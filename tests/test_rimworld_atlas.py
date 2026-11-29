@@ -11,6 +11,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 from support import FIXTURES
 from phobos_modkit.games.rimworld import atlas, planet
@@ -228,6 +229,117 @@ class OnTheFixture(unittest.TestCase):
         answer = json.loads(out.getvalue())
         self.assertEqual(answer["tool"], "rimworld-save")
         self.assertEqual(answer["report"]["blocks"][0]["type"], "globe")
+
+
+class FakeSource:
+    """Defs' values for the atlas, as def_lookup.DefSource gives them, from XML written here."""
+    written = None
+    available = True
+
+    def __init__(self, **defs):
+        self.defs = {key: ET.fromstring(xml) for key, xml in defs.items()}
+
+    def get(self, def_type, name):
+        return self.defs.get(f"{def_type}_{name}")
+
+
+class HowTheGameDrawsIt(OnTheFixture):
+    def test_colours_read_as_the_game_writes_them(self):
+        self.assertEqual(atlas.colour_hex("(0.5, 0.4, 0.3)"), "#80664d")
+        self.assertEqual(atlas.colour_hex("RGBA(1.000, 0.000, 0.000, 1.000)"), "#ff0000")
+        self.assertEqual(atlas.colour_hex("(73, 82, 100)"), "#495264")
+        self.assertEqual(atlas.colour_hex("#A0B0C0FF"), "#a0b0c0")
+        self.assertIsNone(atlas.colour_hex("bright"))
+
+    def test_a_faction_colour_comes_from_along_its_spectrum(self):
+        self.assertEqual(atlas.spectrum_colour(["#000000", "#ffffff"], 0.5), "#808080")
+        self.assertEqual(atlas.spectrum_colour(["#000000", "#ff0000", "#ffffff"], 1.0), "#ffffff")
+        self.assertEqual(atlas.spectrum_colour(["#123456"], 0.7), "#123456")
+
+    def test_the_sun_stands_over_longitude_zero_at_noon_there(self):
+        x, y, z = atlas.sun_direction(30000)                       # day 0, half past: noon at longitude 0
+        self.assertAlmostEqual(x, 0.0, places=6)
+        self.assertLess(z, -0.9)                                    # over the point (0, 0, -1), longitude 0
+        self.assertLess(y, 0)                                       # the first day of the year: the sun stands low
+        x, y, z = atlas.sun_direction(15 * 60000 + 30000)           # a quarter of the year on: level with the equator
+        self.assertAlmostEqual(y, 0.0, places=6)
+        x, y, z = atlas.sun_direction(0)                            # midnight at longitude 0: behind it
+        self.assertGreater(z, 0.9)
+
+    def test_rivers_and_roads_are_styled_from_their_defs(self):
+        source = FakeSource(
+            RiverDef_River="<RiverDef><widthOnWorld>0.4</widthOnWorld></RiverDef>",
+            RoadDef_DirtRoad="<RoadDef><distortionFrequency>0.5</distortionFrequency>"
+                             "<distortionIntensity>0.2</distortionIntensity><worldTransitionGroup>Dirt"
+                             "</worldTransitionGroup><worldRenderSteps><li><layer>Dirt</layer><width>0.4</width></li>"
+                             "<li><layer>Outline</layer><width>0.55</width></li></worldRenderSteps></RoadDef>")
+        with closing(saves.open_read_only(self.index)) as conn:
+            report = atlas.atlas(conn, self.cache / "planet", source=source)
+        globe = render_json(Report("Atlas", blocks=report.blocks))["blocks"][0]
+        lines = {lines["key"]: lines for lines in globe["lines"]}
+        river = lines["rivers"]["styles"][0]
+        self.assertEqual([round(p["width"], 3) for p in river["passes"]], [0.4, 0.2])
+        self.assertEqual(river["passes"][1]["colour"], "#495264")    # the game's own river colour
+        self.assertTrue(river["pointed"])
+        self.assertAlmostEqual(river["bend_frequency"], 60.0)
+        self.assertAlmostEqual(river["bend"], 0.001)
+        road = lines["roads"]["styles"][0]
+        self.assertEqual([(p["colour"], p["width"]) for p in road["passes"]],
+                         [("#1a1a1a", 0.55), ("#80664d", 0.4)])         # the outline first, by layer order
+        self.assertEqual(road["group"], "Dirt")
+        self.assertFalse(road["over_water"])
+        self.assertTrue(road["bend_squashed"])
+        self.assertAlmostEqual(road["bend"], 0.002)
+
+    def test_without_defs_the_games_own_values_still_style_them(self):
+        lines = {lines["key"]: lines for lines in self.globe()["lines"]}
+        self.assertEqual([p["width"] for p in lines["roads"]["styles"][0]["passes"]], [0.55, 0.4])
+        self.assertEqual([round(p["width"], 3) for p in lines["rivers"]["styles"][0]["passes"]], [0.4, 0.2])
+
+    def test_water_hills_light_and_handedness_travel_with_the_globe(self):
+        globe = self.globe()
+        biome = next(layer for layer in globe["layers"] if layer["key"] == "biome")
+        self.assertEqual({c["label"] for c in biome["categories"] if c["water"]}, {"Ocean"})
+        hills = globe["sprites"][0]
+        self.assertEqual(hills["layer"], "hilliness")
+        self.assertEqual(hills["textures"][2:4], ["World/Hills/SmallHills", "World/Hills/LargeHills"])
+        self.assertEqual(hills["cells"], 2)
+        self.assertEqual(globe["handedness"], "left")
+        self.assertEqual(globe["light"]["surface"], "World/WorldMacro")
+        self.assertAlmostEqual(sum(v * v for v in globe["light"]["sun"]), 1.0, places=5)
+
+    def test_a_biome_brings_its_texture_from_its_def(self):
+        source = FakeSource(BiomeDef_TemperateForest="<BiomeDef><texture>World/Biomes/TemperateForest</texture>"
+                                                     "</BiomeDef>")
+        written = fake_defs()
+        self.addCleanup(written.close)
+        with closing(saves.open_read_only(self.index)) as conn:
+            report = atlas.atlas(conn, self.cache / "planet", written, source=source)
+        globe = render_json(Report("Atlas", blocks=report.blocks))["blocks"][0]
+        biome = next(layer for layer in globe["layers"] if layer["key"] == "biome")
+        textures = {c["label"]: c["texture"] for c in biome["categories"]}
+        self.assertEqual(textures["Temperate forest"], "World/Biomes/TemperateForest")
+        self.assertEqual(textures["Ocean"], "")
+
+    def test_a_settlement_takes_its_factions_icon_and_colour(self):
+        source = FakeSource(
+            WorldObjectDef_Settlement="<WorldObjectDef><expandingIcon>true</expandingIcon></WorldObjectDef>",
+            FactionDef_OutlanderRoughPig="<FactionDef><factionIconPath>World/WorldObjects/Expanding/Town"
+                                         "</factionIconPath><colorSpectrum><li>(0, 0, 0)</li><li>(1, 1, 1)</li>"
+                                         "</colorSpectrum></FactionDef>")
+        factions = {"Faction_3": ("OutlanderRoughPig", "#808080", False)}
+        colour, icon, size = atlas._place_look("Settlement", "Settlement", "Faction_3", factions, {}, source)
+        self.assertEqual((colour, icon, size), ("#808080", "World/WorldObjects/Expanding/Town", 1.0))
+        colour, icon, _ = atlas._place_look("Settlement", "Settlement", None, {}, {}, FakeSource(
+            WorldObjectDef_Settlement="<WorldObjectDef><expandingIcon>false</expandingIcon></WorldObjectDef>"))
+        self.assertEqual((colour, icon), ("", ""))
+
+    def test_a_line_style_of_a_strange_colour_is_refused(self):
+        from phobos_modkit.report import GlobeLines, GlobeLineStyle, GlobePass
+        lines = GlobeLines("roads", "Roads", "", "road", array("i", [0, 1]), array("B", [1]), ["Road"],
+                           array("H", [0]), [GlobeLineStyle([GlobePass("tan", 0.4)])])
+        with self.assertRaises(ValueError):
+            GlobeBlock().small(lines=[lines])
 
 
 if __name__ == "__main__":

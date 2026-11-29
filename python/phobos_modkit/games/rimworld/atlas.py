@@ -24,8 +24,11 @@ import math
 from pathlib import Path
 import re
 
-from ...report import (Fact, Globe,GlobeBand, GlobeCategory, GlobeLabel, GlobeLayer, GlobeLines, GlobePlace, GlobeTags,
-                       Report, Table)
+import sqlite3
+
+from ...report import (Fact, Globe, GlobeBand, GlobeCategory, GlobeLabel, GlobeLayer, GlobeLight, GlobeLines,
+                       GlobeLineStyle, GlobePass, GlobePlace, GlobeSprites, GlobeTags, Report, Table)
+from . import def_lookup
 from . import planet
 from . import planet_reports
 from .save_reports import PLAYER_FACTION_PREFIX
@@ -50,6 +53,14 @@ STANDING = {"player": ("Your colonies and camps", "accent", 30), "Ally": ("Allie
 
 MODEL_NOTE = ("Tile positions are rebuilt from a model of the planet that follows the game's own construction; "
               "the save holds none.")
+
+# How the game draws its world (WorldDrawLayer_Rivers, _Roads and _Paths, GenCelestial, read from the 1.7 code, 30 Nov
+# 2026). The game's planet has a radius of 100; a globe block's has 1, so lengths are divided and frequencies multiplied.
+PLANET_RADIUS = 100.0
+RIVER_MAIN_NARROWER = 0.2          # the river's own pass is this much narrower than its border
+TICKS_PER_DAY, DAYS_PER_YEAR = 60000, 60
+SUN_TILT_AT_EQUATOR = 0.2          # SunOffsetFractionFromLatitudeCurve at latitude 0 (the world view's sun)
+ICON_CLASSES_FACTION_COLOURED = ("Settlement", "Caravan", "Site", "Gravship", "TravellingTransporters")
 
 
 # ---- Short hashes ----
@@ -167,7 +178,7 @@ def where(shape, tile):
 
 # ---- Building the globe ----
 
-def _biomes(raw, names, palette, temperature, rainfall, notes):
+def _biomes(raw, names, palette, temperature, rainfall, notes, source=None):
     """(the biome layer, {category index: def name}, per-biome rows for the table)."""
     hashes = short_hashes(names.names("BiomeDef", palette.get("biomes", {})))
     counts = Counter(raw)
@@ -197,7 +208,9 @@ def _biomes(raw, names, palette, temperature, rainfall, notes):
                 guessed.append(label)
                 description = f"{name}; colour chosen from its climate"
         def_names[index[h]] = name
-        categories.append(GlobeCategory(capital(label), colour, description))
+        water = name in set(palette.get("water_biomes", ()))
+        texture = (def_lookup.text(_def(source, "BiomeDef", name), "texture", "") or "") if name else ""
+        categories.append(GlobeCategory(capital(label), colour, description, water=water, texture=texture))
         share = counts[h] / len(raw)
         rows.append((capital(label), f"{counts[h]:,}", f"{share:.1%}",
                      "" if mean_t is None else f"{mean_t:.1f} °C", "" if mean_r is None else f"{mean_r:,.0f} mm"))
@@ -281,7 +294,8 @@ def _features(conn, tiles):
     return layer, labels, found
 
 
-def _lines(conn, shape, names, palette, key, label, description, style, def_type, widths_by_name, notes):
+def _lines(conn, shape, names, palette, key, label, description, style, def_type, widths_by_name, notes,
+           source=None):
     origins = planet.layer_from_index(conn, f"tile{key}Origins", "i")
     adjacency = planet.layer_from_index(conn, f"tile{key}Adjacency", "B")
     defs = planet.layer_from_index(conn, f"tile{key}Def", "H")
@@ -307,7 +321,10 @@ def _lines(conn, shape, names, palette, key, label, description, style, def_type
         counts[kind_names[kind_index[name]]] += 1
     if lost:
         notes.append(f"{lost:,} pieces of {label.lower()} could not be placed (an unknown Def or neighbour).")
-    return GlobeLines(key.lower() + "s", label, description, style, pairs, widths, kind_names, kinds), counts
+    def_of = {i: n for n, i in kind_index.items()}
+    styler = _river_style if style == "river" else _road_style
+    styles = [styler(def_of[i], palette, source) for i in range(len(kind_names))]
+    return GlobeLines(key.lower() + "s", label, description, style, pairs, widths, kind_names, kinds, styles), counts
 
 
 def _mutators(conn, names, tiles):
@@ -329,11 +346,12 @@ def _mutators(conn, names, tiles):
     return GlobeTags("features", "Landscape features", names_out, kept_tiles, kept_tags) if names_out else None
 
 
-def _places(conn, shape, names, tiles):
+def _places(conn, shape, names, tiles, palette=None, source=None):
     standing = _faction_standing(conn)
+    factions = _faction_looks(conn, source)
     places, rows = [], []
-    for tile, name, def_, faction, faction_name in conn.execute(
-            "SELECT tile, name, def, faction, faction_name FROM world_object_view WHERE tile IS NOT NULL "
+    for tile, name, def_, faction, faction_name, class_ in conn.execute(
+            "SELECT tile, name, def, faction, faction_name, class FROM world_object_view WHERE tile IS NOT NULL "
             "ORDER BY object_id"):
         number, _, layer = str(tile).partition(",")
         if not number.lstrip("-").isdigit() or (layer and layer != planet.SURFACE_LAYER):
@@ -344,17 +362,21 @@ def _places(conn, shape, names, tiles):
         kind = capital(names.label("WorldObjectDef", def_)) if def_ else "Place"
         group, role, priority = STANDING[standing.get(faction, "Neutral") if faction else None]
         label = name or kind
-        places.append(GlobePlace(tile, label, kind, group, role, faction_name or "", priority))
+        colour, icon, size = _place_look(def_, class_, faction, factions, palette or {}, source)
+        places.append(GlobePlace(tile, label, kind, group, role, faction_name or "", priority, colour, icon, size))
         rows.append((priority, label, kind, faction_name or "", group, tile, where(shape, tile)))
     rows.sort(key=lambda r: (-r[0], r[4], r[1].lower()))
     return places, [r[1:] for r in rows]
 
 
-def atlas(conn, cache, written=None, top=30, palette=None):
-    """The atlas of the save in this index: a Globe block and tables of what it shows."""
-    palette = palette or load_palette()
+def atlas(conn, cache, written=None, top=30, palette=None, source=None):
+    """The atlas of the save in this index: a Globe block and tables of what it shows. `source` gives Defs' values
+    (def_lookup.DefSource); by default the Def index `written`, when there is one."""
+    palette = dict(palette or load_palette())
     report = Report("Atlas: the world map")
     names = Names(written, palette)
+    if source is None:
+        source = def_lookup.DefSource(written)
     biome_raw = planet.layer_from_index(conn, "tileBiome", "H")
     if biome_raw is None:
         report.lines.append("This save holds no world map tiles.")
@@ -375,7 +397,7 @@ def atlas(conn, cache, written=None, top=30, palette=None):
     notes = []
     raw = {name: _layer(conn, name, typecode, tiles) for name, typecode in RAW_LAYERS}
     biome_layer, def_names, biome_rows = _biomes(biome_raw, names, palette, raw["tileTemperature"],
-                                                 raw["tileRainfall"], notes)
+                                                 raw["tileRainfall"], notes, source)
     layers = [biome_layer, *_measures(raw, _water_tiles(biome_layer, def_names, palette), palette)]
     pollution = _pollution(conn, tiles)
     if pollution is not None:
@@ -384,14 +406,17 @@ def atlas(conn, cache, written=None, top=30, palette=None):
     if region_layer is not None:
         layers.append(region_layer)
     roads, road_counts = _lines(conn, shape, names, palette, "Road", "Roads", "Roads and paths between settlements.",
-                                "road", "RoadDef", palette.get("roads", {}), notes)
+                                "road", "RoadDef", palette.get("roads", {}), notes, source)
     rivers, river_counts = _lines(conn, shape, names, palette, "River", "Rivers", "Rivers and creeks.", "river",
-                                  "RiverDef", palette.get("rivers", {}), notes)
+                                  "RiverDef", palette.get("rivers", {}), notes, source)
     tags = _mutators(conn, names, tiles)
-    places, place_rows = _places(conn, shape, names, tiles)
+    places, place_rows = _places(conn, shape, names, tiles, palette, source)
+    sprites = [s for s in (_hills(layers, palette, seed[0] if seed else None),) if s is not None]
+    light, labels_shown = _light(conn, palette)
     globe = Globe("The world map", "Every tile of the planet's surface: its biome, climate, terrain and pollution, "
                   "with settlements, roads and rivers.", _positions(shape), shape.start, shape.ring, layers, places,
-                  [lines for lines in (rivers, roads) if lines is not None], [tags] if tags else [], labels)
+                  [lines for lines in (rivers, roads) if lines is not None], [tags] if tags else [], labels,
+                  sprites, light, "left", labels_shown)
     report.blocks.append(globe)
     report.section("Biomes", Table(["Biome", "Tiles", "Share", "Mean temperature", "Mean rainfall"], biome_rows[:top],
                                    len(biome_rows)))
@@ -419,3 +444,192 @@ def _positions(shape):
     positions[1::3] = shape.ys
     positions[2::3] = shape.zs
     return positions
+
+
+# ---- How the game draws it (1.161.0) ----
+
+def _def(source, def_type, name):
+    """A Def merged with its parents, or None when there is no source, no such Def, or the index cannot answer."""
+    if source is None or not name or not source.available:
+        return None
+    try:
+        return source.get(def_type, name)
+    except (sqlite3.Error, OSError):
+        return None
+
+
+def colour_hex(text):
+    """'#rrggbb' from a colour as the game writes one: (0.5, 0.4, 0.3), RGBA(0.5, 0.4, 0.3, 1.000), 0 to 255 values or
+    #rrggbb; None when it is none of those."""
+    if not text:
+        return None
+    text = text.strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", text):
+        return text[:7].lower()
+    numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
+    if len(numbers) not in (3, 4):
+        return None
+    rgb = numbers[:3]
+    if any(n > 1 for n in rgb):
+        rgb = [n / 255 for n in rgb]
+    return "#" + "".join(f"{max(0, min(255, int(n * 255 + 0.5))):02x}" for n in rgb)
+
+
+def _mix(a, b, share):
+    """Two '#rrggbb' colours blended, share of the way from a to b (Color.Lerp)."""
+    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{max(0, min(255, round(x + (y - x) * share))):02x}" for x, y in zip(pa, pb))
+
+
+def spectrum_colour(spectrum, value):
+    """A colour along a list of colours, as the game's ColorsFromSpectrum picks a faction's."""
+    if not spectrum:
+        return None
+    if len(spectrum) == 1:
+        return spectrum[0]
+    value = max(0.0, min(1.0, value or 0.0))
+    step = 1 / (len(spectrum) - 1)
+    index = int(value / step)
+    if index >= len(spectrum) - 1:
+        return spectrum[-1]
+    return _mix(spectrum[index], spectrum[index + 1], (value - index * step) / step)
+
+
+def _river_style(def_name, palette, source):
+    width = def_lookup.number(_def(source, "RiverDef", def_name), "widthOnWorld")
+    if width is None:
+        width = palette.get("river_widths", {}).get(def_name, 0.5)    # RiverDef's own default is 0.5
+    bend = palette.get("river_bend", {"frequency": 0.6, "intensity": 0.1})
+    passes = [GlobePass(colour_hex(palette.get("river_border")) or "#2f3541", width, 0),
+              GlobePass(colour_hex(palette.get("river_colour")) or "#495264", max(0.0, width - RIVER_MAIN_NARROWER), 1)]
+    return GlobeLineStyle(passes, bend["frequency"] * PLANET_RADIUS, bend["intensity"] / PLANET_RADIUS, False,
+                          pointed=True)
+
+
+def _road_layers(palette, source):
+    """{layer name: (order, '#rrggbb')} for every road layer: from the Defs where they answer, else the palette."""
+    layers = {name: (order, colour_hex(colour)) for name, (order, colour) in palette.get("road_layers", {}).items()}
+    written = getattr(source, "written", None)
+    if written is not None:
+        try:
+            found = [row[0] for row in written.execute(
+                "SELECT DISTINCT def_name FROM def WHERE def_type = 'RoadWorldLayerDef' AND loads AND wins "
+                "AND NOT abstract AND def_name IS NOT NULL")]
+        except sqlite3.Error:
+            found = []
+        for name in found:
+            element = _def(source, "RoadWorldLayerDef", name)
+            colour = colour_hex(def_lookup.text(element, "color"))
+            if element is not None and colour:
+                layers[name] = (int(def_lookup.number(element, "order", 0)), colour)
+    return layers
+
+
+def _road_style(def_name, palette, source):
+    if "_road_layers" not in palette:
+        palette["_road_layers"] = _road_layers(palette, source)
+    layers = palette["_road_layers"]
+    element = _def(source, "RoadDef", def_name)
+    steps = []
+    if element is not None and element.find("worldRenderSteps") is not None:
+        for item in element.find("worldRenderSteps"):
+            layer, width = def_lookup.text(item, "layer"), def_lookup.number(item, "width", 0.0)
+            if layer:
+                steps.append((layer, width))
+        frequency = def_lookup.number(element, "distortionFrequency", 1.0)
+        intensity = def_lookup.number(element, "distortionIntensity", 0.0)
+        group = def_lookup.text(element, "worldTransitionGroup", "") or ""
+    else:
+        fallback = palette.get("road_styles", {}).get(def_name, {})
+        steps = [tuple(step) for step in fallback.get("steps", [["Outline", 0.55], ["Dirt", 0.4]])]
+        frequency, intensity = fallback.get("frequency", 1.0), fallback.get("intensity", 0.0)
+        group = fallback.get("group", "")
+    passes = sorted((GlobePass(layers[layer][1], width, layers[layer][0]) for layer, width in steps
+                     if layer in layers and width > 0), key=lambda p: p.layer)
+    return GlobeLineStyle(passes, frequency * PLANET_RADIUS, intensity / PLANET_RADIUS, True, group=group,
+                          over_water=False)
+
+
+def _faction_looks(conn, source):
+    """{'Faction_N': (faction def, '#rrggbb' or None, whether it is the player's)}."""
+    try:
+        rows = conn.execute("SELECT load_id, def, color, color_from_spectrum FROM faction").fetchall()
+    except sqlite3.Error:
+        rows = [(load_id, def_, None, None) for load_id, def_ in conn.execute("SELECT load_id, def FROM faction")]
+    looks = {}
+    for load_id, def_, own, along in rows:
+        colour = colour_hex(own)
+        if colour is None:
+            element = _def(source, "FactionDef", def_)
+            spectrum = element.find("colorSpectrum") if element is not None else None
+            colours = [colour_hex(li.text or "") for li in spectrum] if spectrum is not None else []
+            colour = spectrum_colour([c for c in colours if c], along)
+        looks[f"Faction_{load_id}"] = (def_, colour, bool(def_ and def_.startswith(PLAYER_FACTION_PREFIX)))
+    return looks
+
+
+def _place_look(def_, class_, faction, factions, palette, source):
+    """(colour, icon, size) for a place's icon as the game's world view shows it far out (ExpandableWorldObjectsUtility,
+    WorldObject.ExpandingIcon and ExpandingIconColor and their overrides), as near as a save and the Defs tell."""
+    element = _def(source, "WorldObjectDef", def_)
+    if element is not None and not def_lookup.flag(element, "expandingIcon"):
+        return "", "", 1.0
+    short_class = ((class_ or "") or (def_lookup.text(element, "worldObjectClass", "") or "")).rsplit(".", 1)[-1]
+    faction_def, faction_colour, is_player = factions.get(faction, (None, None, False))
+    icon = def_lookup.text(element, "expandingIconTexture", "") or ""
+    if short_class == "Settlement" and faction_def:
+        icon = def_lookup.text(_def(source, "FactionDef", faction_def), "factionIconPath", "") or icon
+    if not icon:
+        icon = def_lookup.text(element, "texture", "") or ""
+    colour = colour_hex(def_lookup.text(element, "expandingIconColor"))
+    if colour is None and short_class in ICON_CLASSES_FACTION_COLOURED:
+        if short_class == "Caravan" and is_player:
+            colour = colour_hex(palette.get("player_caravan_colour"))
+        else:
+            colour = faction_colour
+    size = def_lookup.number(element, "expandingIconDrawSize", 1.0)
+    return colour or "", icon, size
+
+
+def _hills(layers, palette, seed):
+    """Hill and mountain pictures, one per hilly tile, as WorldDrawLayer_Hills scatters them."""
+    hills = palette.get("hills")
+    layer = next((l for l in layers if l.key == "hilliness"), None)
+    if not hills or layer is None:
+        return None
+    textures = [hills["textures"].get(key, "") for key in HILLINESS_KEYS]
+    nudge = [float(hills["nudge"].get(key, 0.0)) for key in HILLINESS_KEYS]
+    seed_number = 0
+    for character in str(seed or ""):
+        seed_number = (seed_number * 31 + ord(character)) & 0x7FFFFFFF
+    return GlobeSprites("hills", "Hills and mountains", "hilliness", textures, nudge, int(hills.get("cells", 1)),
+                        tuple(hills.get("size", (1.0, 1.0))), seed_number)
+
+
+def sun_direction(ticks_abs):
+    """Where the world view's sun is, as a unit vector from the planet, at a moment in absolute ticks
+    (GenCelestial.CurSunPositionInWorldSpace at longitude 0: the sun starts behind the planet, swings round once a day,
+    and rises and falls a little over the year)."""
+    day_of_year = (ticks_abs // TICKS_PER_DAY) % DAYS_PER_YEAR
+    day_tick = ticks_abs % TICKS_PER_DAY or 1
+    day_percent = day_tick / TICKS_PER_DAY
+    x, y, z = 0.0, 0.0, -PLANET_RADIUS
+    y += -math.cos(day_of_year / DAYS_PER_YEAR * math.pi * 2) * PLANET_RADIUS * SUN_TILT_AT_EQUATOR
+    angle = math.radians((day_percent - 0.5) * 360)
+    x, z = x * math.cos(angle) + z * math.sin(angle), -x * math.sin(angle) + z * math.cos(angle)
+    length = math.sqrt(x * x + y * y + z * z)
+    return (x / length, y / length, z / length)
+
+
+def _light(conn, palette):
+    """(the globe's light, whether the save shows region names)."""
+    try:
+        row = conn.execute("SELECT ticks_game, game_start_abs_tick, day_night, world_features FROM game").fetchone()
+    except sqlite3.Error:
+        row = None
+    if row is None:
+        return GlobeLight(None, False, palette.get("surface_texture", "")), True
+    ticks_game, start, day_night, features = row
+    sun = sun_direction((ticks_game or 0) + (start or 0)) if ticks_game is not None else None
+    return GlobeLight(sun, bool(day_night), palette.get("surface_texture", "")), bool(features)

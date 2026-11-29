@@ -109,11 +109,25 @@ the report's tables list what it shows. Arrays are objects of `dtype` (`u8`, `u1
 | `title`, `description`, `tiles` | A name, one sentence, and the number of tiles |
 | `positions` | `f32`: x, y, z of each tile's point on the unit sphere. y is up; longitude is atan2(x, -z) and latitude asin(y) of the mean of the tile's corners, as RimWorld reckons them |
 | `ring_start`, `ring` | `i32`: each tile's neighbours, `ring[ring_start[t]:ring_start[t + 1]]`, in order round it, anticlockwise seen from outside. A tile's corners are the normalised sums of the tile and each pair of neighbours next to each other in its ring |
-| `layers` | One value per tile each: `key`, `label`, `description`, `kind`, `values`, `categories` (`label`, `colour`, `description`), `unit`, `scale`, `offset`, `precision`, `ramp`, `missing`, `missing_label`, `overlay`, `bands` (`label`, `low`, `high`) |
-| `places` | `tile`, `label`, `kind`, `group` (which list it belongs in), `role` (as for charts), `detail`, `priority` (higher is labelled first) |
-| `lines` | Tile centre to tile centre: `key`, `label`, `description`, `style` (`river` or `road`), `pairs` (`i32`, two tiles a piece), `widths` (`u8`, 1 to 4), `names` and `kinds` (`u16`, an index into names) |
+| `layers` | One value per tile each: `key`, `label`, `description`, `kind`, `values`, `categories` (`label`, `colour`, `description`; from 1.161.0 `water`, a sea or lake, and `texture`, the game's picture for it by the game's own path or `""`), `unit`, `scale`, `offset`, `precision`, `ramp`, `missing`, `missing_label`, `overlay`, `bands` (`label`, `low`, `high`) |
+| `places` | `tile`, `label`, `kind`, `group` (which list it belongs in), `role` (as for charts), `detail`, `priority` (higher is labelled first); from 1.161.0 `colour` (`#rrggbb`, the map's own, such as its faction's, or `""`), `icon` (the game's icon by its own path, or `""`) and `icon_size` (1 is the game's usual size) |
+| `lines` | Tile centre to tile centre: `key`, `label`, `description`, `style` (`river` or `road`), `pairs` (`i32`, two tiles a piece), `widths` (`u8`, 1 to 4), `names` and `kinds` (`u16`, an index into names); from 1.161.0 `styles`, one per name or none (below) |
 | `tags` | Short notes, several per tile allowed: `key`, `label`, `names`, `tiles` (`i32`) and `tags` (`u16`, an index into names) |
 | `labels` | Named regions where the game draws their names: `label`, `kind`, `position` (on the unit sphere) and `size` in tiles |
+| `sprites` | (1.161.0) Pictures scattered over a categories layer's tiles, as a game scatters hills: `key`, `label`, `layer` (its key), `textures` and `nudge` (one per category: the game's path or `""`, and how far off the tile's centre it may sit, in tiles), `cells` (each texture is a sheet of cells x cells pictures, one chosen per tile), `size` (smallest and largest across, in tiles) and `seed` |
+| `light` | (1.161.0) `sun` (a unit vector from the planet to the sun, or null for even light), `day_night` (whether the game shows the night side; a person may still turn it either way) and `surface` (a picture laid over all land at a large scale, by the game's path, or `""`), or null |
+| `handedness` | (1.161.0) `left` when positions are a left-handed game's (as Unity's are): a right-handed drawing mirrors them, or the planet shows as its mirror image. `right` otherwise |
+| `labels_shown` | (1.161.0) Whether the game shows region names, as the save says |
+
+**A line style** (1.161.0) draws a kind of line as the game does: ribbons from a tile's centre to the middle of each edge
+it crosses, soft at their sides. `passes` (`colour`, `width`, `layer`) are drawn lowest `layer` first across every kind, so
+a wide dark pass makes an outline; `width` is a half-width as a share of the edge crossed (0.5 fills it). Each point is
+bent by noise of `bend_frequency` waves per planet radius and at most `bend` planet radii (`bend_squashed`: squeezed so it
+never passes `bend`; else added as it comes). `pointed` narrows a line's end to a point; two kinds with different `group`
+meeting in a tile never blend into one; `over_water: false` leaves water tiles undrawn.
+
+Paths such as `World/Biomes/TemperateForest` are the game's own names for its pictures, never files: a program that wants
+the pictures asks a tool that reads them from the person's own install.
 
 A layer's `kind` is `categories` (each value indexes `categories`, whose `colour` is the map's own, such as a biome's look),
 `measure` (shown value = raw x `scale` + `offset`, in `unit`, coloured by `ramp`: `temperature`, `rainfall`, `elevation`,

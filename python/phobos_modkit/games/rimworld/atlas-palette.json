@@ -24,7 +24,13 @@
     "DMSE_ImpactCraterBiome": "#6e6a61"
   },
   "water_biomes": ["Ocean", "Lake"],
-  "hilliness": {"Flat": "#a4b47e", "SmallHills": "#b99f6c", "LargeHills": "#8e6f4c", "Mountainous": "#66513f", "Impassable": "#35302c"},
+  "hilliness": {
+    "Flat": "#a4b47e",
+    "SmallHills": "#b99f6c",
+    "LargeHills": "#8e6f4c",
+    "Mountainous": "#66513f",
+    "Impassable": "#35302c"
+  },
   "roads": {
     "DirtPath": 1,
     "DirtPathBuilt": 1,
@@ -36,11 +42,37 @@
     "AsphaltRoad": 3,
     "AncientAsphaltHighway": 4
   },
-  "rivers": {
-    "Creek": 1,
-    "River": 2,
-    "LargeRiver": 3,
-    "HugeRiver": 4
+  "rivers": {"Creek": 1, "River": 2, "LargeRiver": 3, "HugeRiver": 4},
+  "default_width": 2,
+  "note_drawing": "From the RimWorld 1.7 code and Core Defs (30 Nov 2026), for when the installed mods' Defs cannot be read; read from the Defs whenever they can be. river_colour is the game's (WorldDrawLayer_Rivers); river_border is ours, since the game's RiversBorder material is not in the Defs. Widths are half-widths as a share of the tile edge a line crosses, as the game's own. Hill textures, their nudges and sizes are WorldDrawLayer_Hills'; surface_texture is WorldDrawLayer_Terrain's macro texture.",
+  "river_colour": "(73, 82, 100)",
+  "river_border": "(47, 53, 65)",
+  "river_bend": {"frequency": 0.6, "intensity": 0.1},
+  "river_widths": {"Creek": 0.2, "River": 0.4, "LargeRiver": 0.6, "HugeRiver": 0.8},
+  "road_layers": {
+    "Outline": [0, "(0.1, 0.1, 0.1)"],
+    "Dirt": [100, "(0.5, 0.4, 0.3)"],
+    "Stone": [200, "(0.4, 0.4, 0.4)"],
+    "Gravel": [300, "(0.5, 0.5, 0.5)"],
+    "Asphalt": [400, "(0.3, 0.3, 0.3)"]
   },
-  "default_width": 2
+  "road_styles": {
+    "DirtPath": {"steps": [["Outline", 0.35], ["Dirt", 0.2]], "frequency": 0.5, "intensity": 0.2, "group": "Dirt"},
+    "DirtPathBuilt": {"steps": [["Outline", 0.35], ["Dirt", 0.2]], "frequency": 0.5, "intensity": 0.2, "group": "Dirt"},
+    "DirtRoad": {"steps": [["Outline", 0.55], ["Dirt", 0.4]], "frequency": 0.5, "intensity": 0.2, "group": "Dirt"},
+    "DirtRoadBuilt": {"steps": [["Outline", 0.55], ["Dirt", 0.4]], "frequency": 0.5, "intensity": 0.2, "group": "Dirt"},
+    "StoneRoad": {"steps": [["Outline", 0.55], ["Stone", 0.4]], "frequency": 0.2, "intensity": 0.1, "group": "Stone"},
+    "StoneRoadBuilt": {"steps": [["Outline", 0.55], ["Stone", 0.4]], "frequency": 0.2, "intensity": 0.1, "group": "Stone"},
+    "AncientAsphaltRoad": {"steps": [["Outline", 0.65], ["Gravel", 0.5], ["Asphalt", 0.25]], "frequency": 1.0, "intensity": 0.0, "group": "Asphalt"},
+    "AsphaltRoad": {"steps": [["Outline", 0.65], ["Gravel", 0.5], ["Asphalt", 0.25]], "frequency": 1.0, "intensity": 0.0, "group": "Asphalt"},
+    "AncientAsphaltHighway": {"steps": [["Outline", 0.95], ["Gravel", 0.8], ["Asphalt", 0.55]], "frequency": 1.0, "intensity": 0.0, "group": "Asphalt"}
+  },
+  "hills": {
+    "textures": {"SmallHills": "World/Hills/SmallHills", "LargeHills": "World/Hills/LargeHills", "Mountainous": "World/Hills/Mountains", "Impassable": "World/Hills/Impassable"},
+    "nudge": {"SmallHills": 0.37, "LargeHills": 0.2, "Mountainous": 0.08, "Impassable": 0.08},
+    "cells": 2,
+    "size": [0.9, 1.1]
+  },
+  "surface_texture": "World/WorldMacro",
+  "player_caravan_colour": "(1, 0.863, 0.33)"
 }

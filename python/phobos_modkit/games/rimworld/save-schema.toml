@@ -44,6 +44,15 @@ type = "real"
 [[table.column]]
 name = "world_seed"
 path = "game/world/info/seedString"
+# The world view's own switches (1.161.0): the night side, and the names of regions. Written only when on.
+[[table.column]]
+name = "day_night"
+path = "game/playSettings/usePlanetDayNightSystem"
+type = "bool"
+[[table.column]]
+name = "world_features"
+path = "game/playSettings/showWorldFeatures"
+type = "bool"
 
 # The save's three mod lists are parallel: the same position in each is the same mod.
 [[table]]
@@ -93,6 +102,14 @@ path = "name"
 [[table.column]]
 name = "leader"
 path = "leader"
+# A faction's colour (1.161.0): its own when one was set, else a point along its def's colour spectrum.
+[[table.column]]
+name = "color"
+path = "color"
+[[table.column]]
+name = "color_from_spectrum"
+path = "colorFromSpectrum"
+type = "real"
 
 [[table]]
 name = "map"

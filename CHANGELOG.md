@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.161.0] - 2026-11-30
+
+### Added
+
+- **The atlas carries how the game draws its world** (the owner's choice of 30 Nov 2026, for D'thorga Companion's atlas to look
+  like the game's world view): rivers and roads styled from their Defs (modded ones, such as railways, too), each place's icon
+  and faction colour, water and textures for biomes, hill pictures, the sun at the save's hour with its day and night setting,
+  and that the game's coordinates are left-handed. The save index reads factions' colours and the world view's switches, so a
+  save indexed before reads again once. How: [Atlas](docs/rimworld-save.md#atlas), and the globe block in
+  [the manifest](docs/manifest.md).
+
 ## [1.160.1] - 2026-11-30
 
 ### Fixed

@@ -161,6 +161,8 @@ GLOBE_DTYPES = {"B": "u8", "H": "u16", "i": "i32", "f": "f32"}   # array typecod
 GLOBE_LAYER_KINDS = ("categories", "measure", "names")            # names: a label per tile, never a colour
 GLOBE_RAMPS = ("temperature", "rainfall", "elevation", "sequential", "pollution")
 GLOBE_LINE_STYLES = ("river", "road")
+GLOBE_HANDEDNESS = ("left", "right")
+HEX_COLOUR = re.compile(r"^#[0-9a-f]{6}$")
 
 
 @dataclass
@@ -168,6 +170,8 @@ class GlobeCategory:
     label: str
     colour: str = ""                              # "#rrggbb": the map's own colour for it (a biome's look), not a theme's
     description: str = ""
+    water: bool = False                           # (1.161.0) a sea or lake: drawn as water, its depth from elevation
+    texture: str = ""                             # (1.161.0) the game's picture for it, by the game's own path; "" none
 
 
 @dataclass
@@ -208,6 +212,32 @@ class GlobePlace:
     role: str = "neutral"                         # CHART_ROLES: how a program colours it
     detail: str = ""                              # such as the faction's name
     priority: int = 0                             # higher is labelled first when labels crowd
+    colour: str = ""                              # (1.161.0) "#rrggbb": the map's own colour for it, such as its faction's
+    icon: str = ""                                # (1.161.0) the game's icon for it, by the game's own path; "" none
+    icon_size: float = 1.0                        # (1.161.0) the icon's size, 1 for the game's usual size
+
+
+@dataclass
+class GlobePass:
+    """(1.161.0) One pass of a line's ribbon: its colour and its half-width, as a share of the edge it crosses (0.5 fills
+    the edge). Passes are drawn in order, so a wide dark one first makes an outline."""
+    colour: str
+    width: float
+    layer: int = 0                                # passes of every kind of line are drawn lowest layer first
+
+
+@dataclass
+class GlobeLineStyle:
+    """(1.161.0) How one kind of line is drawn: ribbons from a tile's centre to the middle of each edge it crosses, soft at
+    their sides. Bending is noise added to each point: `bend_frequency` waves per planet radius, `bend` at most, in planet
+    radii; `bend_squashed` squeezes the noise so it never passes `bend` (else it is added as it comes)."""
+    passes: list = field(default_factory=list)    # GlobePass
+    bend_frequency: float = 0.0
+    bend: float = 0.0
+    bend_squashed: bool = False
+    pointed: bool = False                         # where a line ends, it narrows to a point at the tile's centre
+    group: str = ""                               # two kinds in different groups meeting in a tile never blend into one
+    over_water: bool = True                       # False: not drawn in water tiles
 
 
 @dataclass
@@ -221,6 +251,7 @@ class GlobeLines:
     widths: object                                # array.array("B"): one per piece
     names: list = field(default_factory=list)     # what each piece is, by index in kinds
     kinds: object = None                          # array.array("H"): one per piece, an index into names
+    styles: list = field(default_factory=list)    # (1.161.0) GlobeLineStyle, one per name, or none
 
 
 @dataclass
@@ -243,6 +274,32 @@ class GlobeLabel:
 
 
 @dataclass
+class GlobeSprites:
+    """(1.161.0) Pictures scattered over the tiles of a category layer, one per tile whose category has a texture, as the
+    game scatters hills: each texture a sheet of `cells` x `cells` pictures, one chosen per tile; `size` the smallest
+    and largest across, in tiles; `nudge` per category, how far off the tile's centre it may sit, in tiles. Placement
+    comes from `seed`, so it never moves between readings."""
+    key: str
+    label: str
+    layer: str                                    # the key of a categories layer
+    textures: list                                # one per category of that layer, the game's path, "" none
+    nudge: list                                   # one per category
+    cells: int = 1
+    size: tuple = (1.0, 1.0)
+    seed: int = 0
+
+
+@dataclass
+class GlobeLight:
+    """(1.161.0) Light on the planet: `sun` points from the planet to the sun, or None for even light; `day_night` says
+    whether the game shows the night side (a person may still turn it either way); `surface` is a picture laid over all
+    land at a large scale, by the game's own path, or ""."""
+    sun: tuple = None
+    day_night: bool = False
+    surface: str = ""
+
+
+@dataclass
 class Globe:
     """A planet a program can draw and explore. Markdown cannot draw one: it says what the globe holds, and every
     figure a person needs should also be in a table of the report."""
@@ -256,6 +313,10 @@ class Globe:
     lines: list = field(default_factory=list)     # GlobeLines
     tags: list = field(default_factory=list)      # GlobeTags
     labels: list = field(default_factory=list)    # GlobeLabel
+    sprites: list = field(default_factory=list)   # (1.161.0) GlobeSprites
+    light: GlobeLight = None                      # (1.161.0)
+    handedness: str = "right"                     # (1.161.0) "left": positions are a left-handed game's, as Unity's are
+    labels_shown: bool = True                     # (1.161.0) whether the game shows region names, as the save says
 
     @property
     def tiles(self):
@@ -281,6 +342,23 @@ class Globe:
                 problems.append(f"lines {lines.key!r} have style {lines.style!r}")
             if len(lines.pairs) != 2 * len(lines.widths):
                 problems.append(f"lines {lines.key!r} need two tiles and one width per piece")
+            if lines.styles and len(lines.styles) != len(lines.names):
+                problems.append(f"lines {lines.key!r} have {len(lines.styles)} styles for {len(lines.names)} names")
+            for style in lines.styles:
+                problems += [f"lines {lines.key!r} have a pass coloured {p.colour!r}" for p in style.passes
+                             if not HEX_COLOUR.match(p.colour)]
+        for place in self.places:
+            if place.colour and not HEX_COLOUR.match(place.colour):
+                problems.append(f"place {place.label!r} is coloured {place.colour!r}")
+        keys = {layer.key: layer for layer in self.layers}
+        for sprites in self.sprites:
+            layer = keys.get(sprites.layer)
+            if layer is None or layer.kind != "categories":
+                problems.append(f"sprites {sprites.key!r} need a categories layer, not {sprites.layer!r}")
+            elif not len(sprites.textures) == len(sprites.nudge) == len(layer.categories):
+                problems.append(f"sprites {sprites.key!r} need a texture and a nudge per category")
+        if self.handedness not in GLOBE_HANDEDNESS:
+            problems.append(f"handedness {self.handedness!r}")
         if problems:
             raise ValueError("; ".join(problems))
 
@@ -484,7 +562,8 @@ def _globe_json(globe, redact):
             "ring": _array_json(globe.ring),
             "layers": [{"key": layer.key, "label": text(layer.label), "description": text(layer.description),
                         "kind": layer.kind, "values": _array_json(layer.values),
-                        "categories": [{"label": text(c.label), "colour": c.colour, "description": text(c.description)}
+                        "categories": [{"label": text(c.label), "colour": c.colour, "description": text(c.description),
+                                        "water": c.water, "texture": c.texture}
                                        for c in layer.categories],
                         "unit": layer.unit, "scale": layer.scale, "offset": layer.offset, "precision": layer.precision,
                         "ramp": layer.ramp, "missing": layer.missing,
@@ -492,16 +571,32 @@ def _globe_json(globe, redact):
                         "bands": [{"label": text(b.label), "low": b.low, "high": b.high} for b in layer.bands]}
                        for layer in globe.layers],
             "places": [{"tile": p.tile, "label": text(p.label), "kind": text(p.kind), "group": text(p.group),
-                        "role": p.role, "detail": text(p.detail), "priority": p.priority} for p in globe.places],
+                        "role": p.role, "detail": text(p.detail), "priority": p.priority, "colour": p.colour,
+                        "icon": p.icon, "icon_size": float(p.icon_size)} for p in globe.places],
             "lines": [{"key": lines.key, "label": text(lines.label), "description": text(lines.description),
                        "style": lines.style, "pairs": _array_json(lines.pairs), "widths": _array_json(lines.widths),
-                       "names": [text(n) for n in lines.names], "kinds": _array_json(lines.kinds)}
+                       "names": [text(n) for n in lines.names], "kinds": _array_json(lines.kinds),
+                       "styles": [_line_style_json(style) for style in lines.styles]}
                       for lines in globe.lines],
             "tags": [{"key": tags.key, "label": text(tags.label), "names": [text(n) for n in tags.names],
                       "tiles": _array_json(tags.tiles), "tags": _array_json(tags.tags)} for tags in globe.tags],
             "labels": [{"label": text(label.label), "kind": text(label.kind),
                         "position": [float(v) for v in label.position], "size": float(label.size)}
-                       for label in globe.labels]}
+                       for label in globe.labels],
+            "sprites": [{"key": s.key, "label": text(s.label), "layer": s.layer, "textures": list(s.textures),
+                         "nudge": [float(n) for n in s.nudge], "cells": s.cells,
+                         "size": [float(v) for v in s.size], "seed": s.seed} for s in globe.sprites],
+            "light": None if globe.light is None else {
+                "sun": None if globe.light.sun is None else [float(v) for v in globe.light.sun],
+                "day_night": globe.light.day_night, "surface": globe.light.surface},
+            "handedness": globe.handedness, "labels_shown": globe.labels_shown}
+
+
+def _line_style_json(style):
+    return {"passes": [{"colour": p.colour, "width": float(p.width), "layer": p.layer} for p in style.passes],
+            "bend_frequency": float(style.bend_frequency), "bend": float(style.bend),
+            "bend_squashed": style.bend_squashed, "pointed": style.pointed, "group": style.group,
+            "over_water": style.over_water}
 
 
 def _ref_json(ref, redact, column=None):

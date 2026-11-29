@@ -276,6 +276,21 @@ equator and tropical rainforest 4.4, as climate says they should.
 | Roads, rivers | The lower tile, the other's place in its neighbour list, the Def's short hash | Lines between tile centres, 1 to 4 wide by Def (`atlas-palette.json`) |
 | Mutators | Tile and TileMutatorDef short hash | Tags, such as Caves or Coast, named only when the Defs are read |
 
+**How the game draws it** (1.161.0), read from the 1.7 code (`WorldDrawLayer_Rivers`, `_Roads`, `_Paths`, `_Hills`,
+`_Terrain`, `ExpandableWorldObjectsUtility`, `GenCelestial`) and carried in the globe block for a program to draw the same way:
+
+| Part | From |
+| --- | --- |
+| Water and textures | A biome is water when the palette's `water_biomes` names it (the game draws Ocean and Lake as sea); its `texture` is its BiomeDef's |
+| River styles | The RiverDef's `widthOnWorld` (a border pass that wide, the river's own pass 0.2 narrower), the game's river colour (73, 82, 100), and its Perlin bend (0.6 per unit, 0.1 units, on a planet of radius 100). The border's colour is ours |
+| Road styles | The RoadDef's `worldRenderSteps`, each a `RoadWorldLayerDef` with its `order` and `color`, its `distortionFrequency` and `distortionIntensity` (squeezed noise) and its `worldTransitionGroup`; not drawn in water. Modded layers, such as railways, come the same way |
+| Place icons | Far out, the game shows a settlement as its faction's icon (`factionIconPath`) and anything else by its WorldObjectDef's `expandingIconTexture`, in the Def's `expandingIconColor` or else its faction's colour (a player's caravan in the game's caravan yellow), 30 px times `expandingIconDrawSize`. A faction's colour is its saved `color`, else the point `colorFromSpectrum` along its FactionDef's `colorSpectrum`. A Def with `expandingIcon` false has no icon |
+| Hills | One picture per hilly tile from `World/Hills/*`, a 2 x 2 sheet, 0.9 to 1.1 tiles across, nudged up to 0.37 (small hills), 0.2 (large), 0.08 (mountains, impassable) of a tile; placed by our own generator seeded from the world seed, so the same each time but not where the game puts them |
+| Light | The sun where `GenCelestial` puts it at the save's absolute tick (at longitude 0's time: day and year from 60,000-tick days and 60-day years), and whether the world view's day and night setting is on (`playSettings`); `World/WorldMacro` laid over all land |
+
+Without the Defs, the palette holds the game's own values for its rivers and roads (`river_widths`, `road_layers`,
+`road_styles`), so they are still styled.
+
 A short hash is the game's `StableStringHash` of the Def name, modulo 65535, moved past 0 and past hashes earlier Defs of the
 same type took in name order. **Names need the Defs**: the installed mods' Def index names modded biomes, roads, mutators and
 world objects; without it (`--no-defs`, or no install found) only the names in the palette are known, and a hash nothing
