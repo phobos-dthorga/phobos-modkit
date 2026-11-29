@@ -369,9 +369,10 @@ def _places(conn, shape, names, tiles, palette=None, source=None):
     return places, [r[1:] for r in rows]
 
 
-def atlas(conn, cache, written=None, top=30, palette=None, source=None):
+def atlas(conn, cache, written=None, top=30, palette=None, source=None, art=None):
     """The atlas of the save in this index: a Globe block and tables of what it shows. `source` gives Defs' values
-    (def_lookup.DefSource); by default the Def index `written`, when there is one."""
+    (def_lookup.DefSource); by default the Def index `written`, when there is one. `art` (game_art.GameArt) finds the
+    game's pictures the globe names, so a program can draw them."""
     palette = dict(palette or load_palette())
     report = Report("Atlas: the world map")
     names = Names(written, palette)
@@ -417,6 +418,11 @@ def atlas(conn, cache, written=None, top=30, palette=None, source=None):
                   "with settlements, roads and rivers.", _positions(shape), shape.start, shape.ring, layers, places,
                   [lines for lines in (rivers, roads) if lines is not None], [tags] if tags else [], labels,
                   sprites, light, "left", labels_shown)
+    if art is not None:
+        globe.textures, missing = _textures(globe, art)
+        if missing:
+            notes.append(f"{len(missing):,} of the game's pictures were not found, so those parts are drawn in plain "
+                         f"colours: {', '.join(sorted(missing)[:8])}{'…' if len(missing) > 8 else ''}.")
     report.blocks.append(globe)
     report.section("Biomes", Table(["Biome", "Tiles", "Share", "Mean temperature", "Mean rainfall"], biome_rows[:top],
                                    len(biome_rows)))
@@ -633,3 +639,23 @@ def _light(conn, palette):
     ticks_game, start, day_night, features = row
     sun = sun_direction((ticks_game or 0) + (start or 0)) if ticks_game is not None else None
     return GlobeLight(sun, bool(day_night), palette.get("surface_texture", "")), bool(features)
+
+
+def _textures(globe, art):
+    """({the game's path: the file that draws it}, the paths not found) for every picture the globe names."""
+    wanted = set()
+    for layer in globe.layers:
+        wanted.update(c.texture for c in layer.categories if c.texture)
+    for sprites in globe.sprites:
+        wanted.update(t for t in sprites.textures if t)
+    wanted.update(p.icon for p in globe.places if p.icon)
+    if globe.light is not None and globe.light.surface:
+        wanted.add(globe.light.surface)
+    found, missing = {}, []
+    for path in sorted(wanted):
+        file = art.find(path)
+        if file is None:
+            missing.append(path)
+        else:
+            found[path] = str(file)
+    return found, missing

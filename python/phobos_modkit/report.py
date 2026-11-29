@@ -317,6 +317,7 @@ class Globe:
     light: GlobeLight = None                      # (1.161.0)
     handedness: str = "right"                     # (1.161.0) "left": positions are a left-handed game's, as Unity's are
     labels_shown: bool = True                     # (1.161.0) whether the game shows region names, as the save says
+    textures: dict = field(default_factory=dict)  # (1.162.0) the game's path -> a file on this PC that draws it
 
     @property
     def tiles(self):
@@ -589,7 +590,8 @@ def _globe_json(globe, redact):
             "light": None if globe.light is None else {
                 "sun": None if globe.light.sun is None else [float(v) for v in globe.light.sun],
                 "day_night": globe.light.day_night, "surface": globe.light.surface},
-            "handedness": globe.handedness, "labels_shown": globe.labels_shown}
+            "handedness": globe.handedness, "labels_shown": globe.labels_shown,
+            "textures": {path: redact(str(file)) for path, file in sorted(globe.textures.items())}}
 
 
 def _line_style_json(style):

@@ -291,6 +291,15 @@ equator and tropical rainforest 4.4, as climate says they should.
 Without the Defs, the palette holds the game's own values for its rivers and roads (`river_widths`, `road_layers`,
 `road_styles`), so they are still styled.
 
+**The game's pictures** (1.162.0): every picture the globe names (biome textures, hill sheets, `World/WorldMacro`, place
+icons) is looked for as the game looks, the last-loaded mod first: a mod's loose files under `Textures` in its load folders,
+then each DLC's and the base game's `Assets.zip`, as Waylith (the engine the owner's game runs on) packs them. A packed
+texture is often stored with its BC7 blocks reordered (`.split`); `game_art.py` puts them back and writes an ordinary DDS into
+the kit's cache (`game-art`), once per packed file. The globe's `textures` names the file for each path found; a picture not
+found is listed under "What the atlas could not show". On the owner's install all 44 the world names were found (30 Nov 2026).
+A Unity install keeps the base game's pictures in Unity's own files, which are not read: there only mods' pictures are found.
+Nothing is found with `--no-defs`, since the mod list comes from the Def index.
+
 A short hash is the game's `StableStringHash` of the Def name, modulo 65535, moved past 0 and past hashes earlier Defs of the
 same type took in name order. **Names need the Defs**: the installed mods' Def index names modded biomes, roads, mutators and
 world objects; without it (`--no-defs`, or no install found) only the names in the palette are known, and a hash nothing

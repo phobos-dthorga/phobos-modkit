@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.162.0] - 2026-11-30
+
+### Added
+
+- **The atlas finds the game's own pictures** (the owner's card of 30 Nov 2026, "the game's own, read locally"): biome
+  textures, hill sheets, the land's large-scale texture and place icons, looked for as the game looks, from mods' loose files and
+  the base game's and DLCs' Assets.zip, with Waylith's reordered BC7 textures put back into ordinary DDS files in the kit's cache.
+  The globe block names each file in `textures`. How: [Atlas](docs/rimworld-save.md#atlas).
+
 ## [1.161.0] - 2026-11-30
 
 ### Added

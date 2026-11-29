@@ -49,6 +49,7 @@ from . import paths
 from . import perf
 from . import save_mods
 from . import atlas
+from . import game_art
 from . import planet
 from . import planet_reports
 from . import terrain_reports
@@ -311,8 +312,16 @@ def _mood(conn, args, environ, settings_file, top):
 def _atlas(conn, args, environ, settings_file, top):
     cache = derived.folder(planet.CACHE_FOLDER, args.cache, environ, settings_file)
     written, notes = (None, []) if args.no_defs else _written_defs(args, environ, settings_file)
+    art = None
+    if written is not None:
+        try:
+            art = game_art.GameArt(paths.game_path(args.game, environ, settings_file),
+                                   game_art.mods_from_index(written),
+                                   derived.folder(game_art.CACHE_FOLDER, args.cache, environ, settings_file))
+        except (OSError, ValueError) as problem:
+            notes.append(f"The game's pictures could not be looked for ({problem}).")
     try:
-        report = atlas.atlas(conn, cache, written, top)
+        report = atlas.atlas(conn, cache, written, top, art=art)
     except planet.PlanetError as problem:
         raise saves.SaveError(str(problem)) from None
     finally:

@@ -118,6 +118,7 @@ the report's tables list what it shows. Arrays are objects of `dtype` (`u8`, `u1
 | `light` | (1.161.0) `sun` (a unit vector from the planet to the sun, or null for even light), `day_night` (whether the game shows the night side; a person may still turn it either way) and `surface` (a picture laid over all land at a large scale, by the game's path, or `""`), or null |
 | `handedness` | (1.161.0) `left` when positions are a left-handed game's (as Unity's are): a right-handed drawing mirrors them, or the planet shows as its mirror image. `right` otherwise |
 | `labels_shown` | (1.161.0) Whether the game shows region names, as the save says |
+| `textures` | (1.162.0) The game's path of each picture the globe names, to a file on this PC that draws it (DDS or PNG), for those found |
 
 **A line style** (1.161.0) draws a kind of line as the game does: ribbons from a tile's centre to the middle of each edge
 it crosses, soft at their sides. `passes` (`colour`, `width`, `layer`) are drawn lowest `layer` first across every kind, so
