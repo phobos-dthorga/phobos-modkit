@@ -212,6 +212,16 @@ class Diff(SaveIndex):
                          [("Example.WorldComponent_Wars", None, "history/li/tick", 2, 3, "+1")])
         narrowed = {s.heading: s.table.rows for s in alarm_only.sections}
         self.assertEqual(narrowed["Component values that changed"], [])
+        # What changed most comes first, and each pawn and kind links (1.159.0).
+        findings = [f.text for f in report.blocks[0].items]
+        self.assertEqual(["0 things appeared and 1 went.", "Health: 1 condition gained, 1 gone, 0 worse and 1 better."],
+                         findings)
+        self.assertEqual({"Before", "After", "In-game days apart"}, {f.label for f in report.facts})
+        went = next(s for s in report.sections if s.heading == "Things that went, by def").table
+        self.assertEqual("def", went.refs[0][0].kind)
+        health = next(s for s in report.sections if s.heading.startswith("Hediffs of")).table
+        self.assertEqual(len(health.rows), len(health.refs))
+        self.assertEqual("thing", health.refs[0][0].kind)
 
 
 @needs_indexer

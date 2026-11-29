@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.159.0] - 2026-11-29
+
+### Added
+
+- **rimworld-save diff opens on what changed most, and links each pawn and kind** (the owner's yes of 29 Nov 2026 to "save against
+  save", for D'thorga Companion's Save explorer and Timeline): who arrived and left, things that came and went, and health
+  gained and healed, in a few sentences before the tables; the two saves and the in-game days between them as facts; pawns as
+  `thing` refs and kinds as `def` refs. Its report carries the `save` surface. How: [rimworld-save](docs/rimworld-save.md).
+
 ## [1.158.0] - 2026-11-29
 
 ### Added

@@ -6,7 +6,7 @@ life, so one in both saves is the same thing; a hediff keeps its load ID. Times 
 from __future__ import annotations
 
 from ...query import like
-from ...report import Report, Table
+from ...report import Fact, Finding, Findings, Ref, Report, Table
 from .save_reports import PLAYER_FACTION_PREFIX, TICKS_PER_DAY
 
 
@@ -30,9 +30,11 @@ def _diff(conn, before_name, after_name, faction, top, component=None):
     one = lambda sql, params=(): conn.execute(sql, params).fetchone()[0]
     rows = lambda sql, params=(): [tuple(r) for r in conn.execute(sql, params).fetchall()]
     report = Report(f"{after_name} against {before_name}")
+    report.facts = [Fact("Before", before_name), Fact("After", after_name)]
     ticks_after, ticks_before = one("SELECT ticks_game FROM main.game"), one("SELECT ticks_game FROM before.game")
     if ticks_after is not None and ticks_before is not None:
         days = (ticks_after - ticks_before) / TICKS_PER_DAY
+        report.facts.append(Fact("In-game days apart", f"{abs(days):,.1f}"))
         report.lines.append(f"{after_name} is {abs(days):,.1f} in-game days {'after' if days >= 0 else 'before'} "
                             f"{before_name}. Things are matched by ID and hediffs by load ID.")
     clause_after, params_after = _faction_clause("p", faction)
@@ -54,8 +56,13 @@ def _diff(conn, before_name, after_name, faction, top, component=None):
               WHERE NOT EXISTS (SELECT 1 FROM main.thing x WHERE x.thing_id = t.thing_id)
               GROUP BY t.def ORDER BY COUNT(*) DESC, t.def"""
     new_rows, gone_rows = rows(appeared), rows(went)
-    report.section("Things that appeared, by def", Table(["Def", "Things"], new_rows[:top], len(new_rows)))
-    report.section("Things that went, by def", Table(["Def", "Things"], gone_rows[:top], len(gone_rows)))
+    # Each kind links to a search for it, and each pawn and its health to the pawn itself (1.159.0).
+    report.section("Things that appeared, by def", Table(["Def", "Things"], new_rows[:top], len(new_rows),
+                                                         refs=[{0: Ref("def", r[0])} for r in new_rows[:top] if r[0]]
+                                                         if all(r[0] for r in new_rows[:top]) else None))
+    report.section("Things that went, by def", Table(["Def", "Things"], gone_rows[:top], len(gone_rows),
+                                                     refs=[{0: Ref("def", r[0])} for r in gone_rows[:top] if r[0]]
+                                                     if all(r[0] for r in gone_rows[:top]) else None))
     stacks = rows("""SELECT a.def, SUM(COALESCE(a.stack, 1) - COALESCE(b.stack, 1)) AS change, COUNT(*)
                      FROM main.thing a JOIN before.thing b ON b.thing_id = a.thing_id
                      WHERE COALESCE(a.stack, 1) <> COALESCE(b.stack, 1)
@@ -76,35 +83,64 @@ def _diff(conn, before_name, after_name, faction, top, component=None):
             FROM b WHERE NOT EXISTS (SELECT 1 FROM a WHERE a.thing_id = b.thing_id)
         ORDER BY 1""", params_after + params_before)
     report.section(f"Where {who} moved, arrived or left", Table(["Pawn", "ID", before_name, after_name],
-                                                                moved[:top], len(moved)))
+                                                                moved[:top], len(moved),
+                                                                refs=[{0: Ref("thing", r[1]), 1: Ref("thing", r[1])}
+                                                                      for r in moved[:top]]))
 
     hediffs = f"""
         WITH a AS (SELECT p.thing_id, p.name, h.def, h.part_index, h.severity, h.load_id
                    FROM main.hediff h JOIN main.pawn_view p ON p.id = h.pawn WHERE {clause_after}),
              b AS (SELECT p.thing_id, p.name, h.def, h.part_index, h.severity, h.load_id
                    FROM before.hediff h JOIN before.pawn_view p ON p.id = h.pawn WHERE {clause_before})
-        SELECT a.name, 'gained', a.def, a.part_index, NULL, a.severity FROM a
+        SELECT a.name, 'gained', a.def, a.part_index, NULL, a.severity, a.thing_id FROM a
             WHERE NOT EXISTS (SELECT 1 FROM b WHERE b.thing_id = a.thing_id AND b.load_id IS a.load_id
                                                 AND b.def = a.def)
         UNION ALL
-        SELECT b.name, 'lost', b.def, b.part_index, b.severity, NULL FROM b
+        SELECT b.name, 'lost', b.def, b.part_index, b.severity, NULL, b.thing_id FROM b
             WHERE EXISTS (SELECT 1 FROM a WHERE a.thing_id = b.thing_id)
               AND NOT EXISTS (SELECT 1 FROM a WHERE a.thing_id = b.thing_id AND a.load_id IS b.load_id
                                                 AND a.def = b.def)
         UNION ALL
         SELECT a.name, CASE WHEN a.severity > b.severity THEN 'worse' ELSE 'better' END, a.def, a.part_index,
-               b.severity, a.severity
+               b.severity, a.severity, a.thing_id
             FROM a JOIN b ON b.thing_id = a.thing_id AND b.load_id IS a.load_id AND b.def = a.def
             WHERE ABS(COALESCE(a.severity, 0) - COALESCE(b.severity, 0)) >= 0.01
         ORDER BY 1, 2, 3"""
-    changes = rows(hediffs, params_after + params_before)
+    found = rows(hediffs, params_after + params_before)
+    changes = [r[:-1] for r in found]
     report.section(f"Hediffs of {who} gained, lost or changed", Table(
         ["Pawn", "Change", "Hediff", "Part index", f"Severity in {before_name}", f"Severity in {after_name}"],
-        changes[:top], len(changes)))
+        changes[:top], len(changes), refs=[{0: Ref("thing", r[-1])} for r in found[:top]]))
+    report.blocks.append(Findings(_findings(moved, new_rows, gone_rows, changes, who)))
     report.lines.append("Hediffs of pawns missing from either save are not compared; see the pawn table for them.")
     _world_objects(report, rows, before_name, after_name, top)
     _components(report, rows, before_name, after_name, top, component)
     return report
+
+
+def _n(count, word):
+    """"1 thing", "3 things"."""
+    return f"{count:,} {word}{'' if count == 1 else 's'}"
+
+
+def _findings(moved, new_rows, gone_rows, changes, who):
+    """What changed most, in a few sentences, before the tables (1.159.0): who arrived and left, what came and went, and
+    health gained and healed."""
+    gone = "(not in the save)"
+    arrived = sum(1 for r in moved if r[2] == gone)
+    left = sum(1 for r in moved if r[3] == gone)
+    found = []
+    if arrived or left:
+        found.append(Finding(f"Of {who}, {arrived:,} arrived and {left:,} left.", "risk" if left else "observed"))
+    came, went = sum(r[1] for r in new_rows), sum(r[1] for r in gone_rows)
+    if came or went:
+        found.append(Finding(f"{_n(came, 'thing')} appeared and {went:,} went.", "observed"))
+    kinds = {kind: sum(1 for r in changes if r[1] == kind) for kind in ("gained", "lost", "worse", "better")}
+    if any(kinds.values()):
+        found.append(Finding(f"Health: {_n(kinds['gained'], 'condition')} gained, {kinds['lost']:,} gone, {kinds['worse']:,} "
+                             f"worse and {kinds['better']:,} better.",
+                             "risk" if kinds["worse"] > kinds["better"] else "observed"))
+    return found or [Finding("Nothing that matters changed between them.", "success")]
 
 
 def _world_objects(report, rows, before_name, after_name, top):
