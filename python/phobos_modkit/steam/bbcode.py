@@ -2,7 +2,7 @@
 
 The subset: paragraphs, "- " bullets, "### " headings, **bold** and [label](https://...) links. Anything else
 (images, tables, backticks, nested lists, raw tags, a line starting with #) is refused rather than silently lost, and the
-refusal names what it found. A # inside a line is text, as in C#. ASCII double quotes become
+refusal names what it found. A Workshop page (not a change note) may also hold pictures, [img] with an HTTPS address (1.160.0). A # inside a line is text, as in C#. ASCII double quotes become
 typographic ones, because Workshop text travels inside a SteamCMD VDF string whose escapes Valve does not document.
 """
 from __future__ import annotations
@@ -99,9 +99,23 @@ def render(body):
     return "\n".join(output).strip()
 
 
-def validate(text):
-    """Refuse unknown or unbalanced tags, attributes other than a url's, stray brackets and leftover Markdown."""
+IMAGE = re.compile(r"\[img\]([^\[\]]*)\[/img\]")
+
+
+def images(text):
+    """Every picture's address on a page, in order (1.160.0)."""
+    return [match[1] for match in IMAGE.finditer(text)]
+
+
+def validate(text, pictures=False):
+    """Refuse unknown or unbalanced tags, attributes other than a url's, stray brackets and leftover Markdown. With <pictures> (a
+    Workshop page, 1.160.0), [img] holds one absolute HTTPS address and nothing else; release notes never take pictures."""
     stack = []
+    if pictures:
+        for address in images(text):
+            if not re.fullmatch(r"https://[^\s\[\]<>]+", address):
+                raise BBCodeError(f"A picture needs one absolute HTTPS address: {address or '(empty)'}")
+        text = IMAGE.sub("", text)
     for match in re.finditer(r"\[([^\]]*)\]", text):
         tag = match[1]
         if tag == "*":

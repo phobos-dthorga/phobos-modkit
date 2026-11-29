@@ -27,6 +27,10 @@ publishing scripts (owner's request, 8 November 2026), made to work for any game
   Valve does not document. Changelog quotes become typographic ones; pages must use them already.
 - **Pages stay under 7,500 bytes** (our headroom; Steam's limit is 8,000), and a change note longer than Steam's
   limit drops its oldest versions and names them in a closing line.
+- **A page may hold pictures** (1.160.0): `[img]` with one absolute HTTPS address, on its own; change notes never take
+  them. Where a catalogue's layout names `imageBase` (the address its repository's files are served under, such as a public
+  repository's raw address), every picture under it must be a committed file, so a page never points at one that is gone.
+  Each address counts toward the page's bytes.
 - **Not tested against Steam from this kit yet.** The logic was carried over from phobos-ostranauts, whose
   PowerShell uploader (asked for by the owner on 29 September 2026) put its ten items on the Workshop, and checked
   against that repository's records (see [Checked](#checked)). The Python uploader itself has run only against a

@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.160.0] - 2026-11-30
+
+### Added
+
+- **Workshop pages may hold pictures** (the owner's choice of 30 Nov 2026 for the D'thorga pages: pictures first, text behind,
+  hosted from the public repository): `[img]` with one HTTPS address passes a page's check, and change notes still refuse it.
+  A catalogue's new `imageBase` makes every picture served from its own repository a committed file, or the page check names
+  the missing one. How: [workshop publishing](docs/workshop-publishing.md).
+
 ## [1.159.0] - 2026-11-29
 
 ### Added

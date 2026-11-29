@@ -94,6 +94,34 @@ class BBCode(unittest.TestCase):
                 bbcode.validate(text)
 
 
+    def test_a_page_may_hold_pictures_and_release_notes_never(self):
+        # 1.160.0: [img] on a Workshop page, with one absolute HTTPS address; a change note still refuses it.
+        page = "[h1]T[/h1]\n[img]https://example.com/a.png[/img]\ntext"
+        bbcode.validate(page, pictures=True)
+        self.assertEqual(bbcode.images(page), ["https://example.com/a.png"])
+        with self.assertRaises(bbcode.BBCodeError):
+            bbcode.validate(page)
+        for text in ("[img]http://e.com/a.png[/img]", "[img][/img]", "[img]a.png[/img]", "[img][b]x[/b][/img]", "[img]https://e.com/a.png"):
+            with self.subTest(text), self.assertRaises(bbcode.BBCodeError):
+                bbcode.validate(text, pictures=True)
+
+    def test_a_pages_own_pictures_must_be_in_the_repository(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from phobos_modkit.steam.publish import notes
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "workshop" / "M" / "images").mkdir(parents=True)
+            (root / "workshop" / "M" / "images" / "here.png").write_bytes(b"png")
+            base = "https://raw.example.com/repo/main/"
+            project = SimpleNamespace(root=root, layout={"pageRules": {}, "pageMaxBytes": 7500, "imageBase": base})
+            page = (f"[img]{base}workshop/M/images/here.png[/img]\n[img]{base}workshop/M/images/gone.png[/img]\n"
+                    "[img]https://elsewhere.example.com/x.png[/img]")
+            self.assertEqual(notes.page_problems(project, "M", "T", "1.0.0", page),
+                             ["the picture workshop/M/images/gone.png is not in the repository"])
+
+
 class Vdf(unittest.TestCase):
     def test_quoting_and_reading_back(self):
         text = vdf.workshop_item({"appid": "294100", "publishedfileid": "0", "changenote": "line one\nline two"})

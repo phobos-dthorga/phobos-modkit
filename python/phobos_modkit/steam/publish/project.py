@@ -57,6 +57,7 @@ LAYOUT = {
     "pageMaxBytes": 7500,                    # our headroom under Steam's 8,000 bytes, not a Valve figure
     "previewMaxBytes": 1_000_000,            # our cover budget, not a Valve figure
     "pageRules": {"title": True, "version": True, "status": True},
+    "imageBase": None,                       # 1.160.0: the address the repository's files are served under; a page's [img] there must exist
     "build": None,                           # a command run before preparing, e.g. ["python", "scripts/build.py", "{mod}"]
     "contentPrefix": None,                   # 1.100.0: a folder in the item the content goes under, e.g. Contents/mods/{mod}
     "previewSource": None,

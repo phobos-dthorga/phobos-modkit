@@ -28,9 +28,16 @@ def page_problems(project, mod, title, version, text):
     """Every problem with a Workshop page, in words, so an editor can show them all at once (1.99.0)."""
     rules, problems = project.layout["pageRules"], []
     try:
-        bbcode.validate(text)
+        bbcode.validate(text, pictures=True)
     except ValueError as error:
         problems.append(str(error))
+    # 1.160.0: a picture served from the project's own repository (layout "imageBase", the address its files are served under) must be a
+    # committed file there, so a page never points at a picture that is not in the repository.
+    base = project.layout.get("imageBase")
+    if base:
+        for address in bbcode.images(text):
+            if address.startswith(base) and not (project.root / address[len(base):]).is_file():
+                problems.append(f"the picture {address[len(base):]} is not in the repository")
     if '"' in text or "\\" in text:
         problems.append("the page must not contain ASCII double quotes or backslashes; use typographic quotes")
     size, budget = len(text.encode("utf-8")), project.layout["pageMaxBytes"]
