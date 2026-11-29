@@ -242,7 +242,7 @@ def main(argv=None, settings_file=None, environ=None, out=None, now=None):
                 forwarded.append("--json")
             if args.no_redact:
                 forwarded.append("--no-redact")
-            return code_main(forwarded, settings_file=settings_file, environ=environ, out=out)
+            return code_main(forwarded, settings_file=settings_file, environ=environ, out=out, tool="rimworld-archive")
         else:
             report = list_report(archive, getattr(args, "file", None), args.top)
             data = list_data(archive)

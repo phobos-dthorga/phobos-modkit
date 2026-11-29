@@ -233,7 +233,9 @@ def _waiting(corpus):
     print(f"Another run is building the index of {corpus.name}; waiting for it.", file=sys.stderr)
 
 
-def main(argv=None, settings_file=None, environ=None, out=None):
+def main(argv=None, settings_file=None, environ=None, out=None, tool="code"):
+    """`tool` names the command a program asked (1.157.0): `rimworld-archive compare` answers through this one, and its
+    answer must say it came from `rimworld-archive`, or a program that checks the envelope reads it as another tool's."""
     out = out or sys.stdout
     argv = list(sys.argv[1:] if argv is None else argv)
     # The report may come after the corpus options ("code --each-in DIR show X"): move it to the front.
@@ -256,7 +258,7 @@ def main(argv=None, settings_file=None, environ=None, out=None):
             known = corpora(args) if _named(args) else []
             decompiled = derived.folder(compare.CACHE_FOLDER, args.cache, environ, settings_file)
             report, code = compare.run(args, known, cache, decompiled, environ, settings_file)
-            print(envelope_text("code", report, redact) if args.json else render_markdown(report, redact), file=out)
+            print(envelope_text(tool, report, redact) if args.json else render_markdown(report, redact), file=out)
             return code
         chosen, built = [], []
         for corpus in corpora(args):
@@ -278,7 +280,7 @@ def main(argv=None, settings_file=None, environ=None, out=None):
             report.lines.append(f"Indexed now: {', '.join(built)}.")
     except index.CodeError as error:
         report, code = Report("code: error", [str(error)]), EXIT_FAILED
-    print(envelope_text("code", report, redact) if args.json
+    print(envelope_text(tool, report, redact) if args.json
           else render_markdown(report, redact), file=out)
     return code
 

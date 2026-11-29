@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.157.0] - 2026-11-29
+
+### Fixed
+
+- **rimworld-archive compare answers as itself** (the owner's screen note of 28 Nov 2026 on D'thorga Companion's Code map: "Is
+  this supposed to be?"): it handed the work to `code compare`, whose answer said it came from `code`, so every program that
+  checks which tool answered (D'thorga Companion's "What the last update changed in ...") refused it, from 1.49.0 on. The code
+  tool now names the command asked.
+
 ## [1.156.0] - 2026-11-28
 
 ### Fixed

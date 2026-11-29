@@ -174,6 +174,11 @@ class RimWorldTests(unittest.TestCase):
         files = json.loads(text)["data"]["files"]
         game = [f for f in files if f["file"] == "Assembly-CSharp.dll"][0]
         self.assertEqual((game["versions"], game["newest_seen"], game["previous_seen"]), (2, "day two", "day one"))
+        # Its comparison answers as rimworld-archive, the command asked (1.157.0): it answered as "code" from 1.49.0, and D'thorga
+        # Companion refused every update's comparison as another tool's (the owner's screen note of 28 Nov 2026).
+        code, text = self.run_main(["compare", "Assembly-CSharp.dll", "--decompiler", str(Path(self.tmp.name) / "none.exe"),
+                                    "--json"] + self.common)
+        self.assertEqual("rimworld-archive", json.loads(text)["tool"])
 
     def test_asking_for_a_file_the_archive_never_kept_says_so(self):
         self.run_main(self.snapshot)
