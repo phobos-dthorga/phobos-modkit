@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from support import FIXTURES
 from phobos_modkit import native
 from phobos_modkit.games.rimworld import save as saves
+from phobos_modkit.games.rimworld import save_mods
 from phobos_modkit.games.rimworld import save_thing
 from phobos_modkit.games.rimworld import save_reports as reports
 from phobos_modkit.games.rimworld import save_thing
@@ -349,6 +350,62 @@ class Command(Folders):
         code, text = self.run_main("find", "ChunkA*", "--json")
         table = json.loads(text)["report"]["sections"][0]["blocks"][0]
         self.assertEqual("thing", table["refs"][0][0]["kind"])
+
+    def test_each_mod_in_the_save_with_what_removing_it_would_lose(self):
+        self.run_main()
+        index = self.cache / saves.CACHE_FOLDER / "Example.sqlite"
+        defs = sqlite3.connect(":memory:")
+        defs.executescript("""CREATE TABLE mod (position INTEGER, name TEXT, package_id TEXT);
+            CREATE TABLE def (mod_position INTEGER, def_type TEXT, def_name TEXT, label TEXT, wins INTEGER, abstract INTEGER);
+            INSERT INTO mod VALUES (0, 'Core', 'ludeon.rimworld'), (5, 'Example Mod', 'example.mod'), (6, 'Patcher', 'pa.tcher');
+            INSERT INTO def VALUES (0, 'ThingDef', 'Human', 'human', 0, 0), (6, 'ThingDef', 'Human', 'person', 1, 0),
+                                   (0, 'ThingDef', 'Steel', 'steel', 1, 0), (0, 'ThingDef', 'ChunkA', 'chunk', 1, 0),
+                                   (0, 'HediffDef', 'Gunshot', 'gunshot', 1, 0), (5, 'HediffDef', 'Example_Addiction', 'craving', 1, 0),
+                                   (0, 'WorldObjectDef', 'Settlement', 'settlement', 1, 0),
+                                   (5, 'WorldObjectDef', 'Example_Site', 'odd site', 1, 0),
+                                   (0, 'FactionDef', 'PlayerColony', 'colony', 1, 0), (0, 'FactionDef', 'Pirate', 'pirates', 1, 0),
+                                   (5, 'ThoughtDef', 'Example_Fading', 'fading', 1, 0);""")
+        with closing(saves.open_read_only(index)) as conn:
+            found, gone = save_mods.footprint(conn, defs, {"example": "Example Mod"})
+            report = save_mods.mods_report(conn, defs, {"example": "Example Mod"}, active=40)
+            one = save_mods.mods_report(conn, defs, {"example": "Example Mod"}, mod="Example Mod")
+        # A kind counts for the mod that first defines it, not a later one that changes it.
+        self.assertEqual(4, found["RimWorld"]["people"])
+        self.assertNotIn("Patcher", found)
+        example = found["Example Mod"]
+        self.assertEqual((1, 1, 1, 2), (example["conditions"], example["places"], example["memories"], example["state"]))
+        self.assertEqual("example.mod", example["package"])
+        # What no installed mod defines is what a removed mod left behind.
+        self.assertIn(("Things", "Apparel_Parka", 1), gone)
+        # A corpse is made from its kind as the game loads: it counts for the kind's mod, never as left behind.
+        self.assertNotIn("Corpse_Human", [g[1] for g in gone])
+        self.assertEqual("Human", save_mods.base_of("Corpse_Human"))
+        self.assertIsNone(save_mods.base_of("Human"))
+        self.assertIn(("Factions", "OutlanderCivil", 1), gone)
+        role, words = save_mods.verdict(example)
+        self.assertEqual("risk", role)
+        self.assertIn("1 place on the world map", words)
+        # The game and its expansions are named as players know them, and the game itself is never "removed".
+        self.assertEqual(("risk", "It adds 2 factions to this world: removing it can break the save."),
+                         save_mods.verdict(found["RimWorld"]))
+        self.assertEqual(("neutral", "The game itself."), save_mods.verdict(found["RimWorld"], "RimWorld"))
+        self.assertEqual({}, {k: v for k, v in save_mods.owners_of(defs, ["FactionDef"]).items() if v[0] != "RimWorld"})
+        self.assertEqual(("success", "Removing it leaves its saved state unread; usually safe."), save_mods.verdict({"state": 3}))
+        data = report.extra_data
+        self.assertEqual({"RimWorld", "Example Mod"}, {m["name"] for m in data["mods"]})
+        self.assertIn({"label": "Active mods with nothing here", "value": "38"}, [vars(f) for f in report.facts])
+        table = report.sections[-1].blocks[0]
+        self.assertEqual(len(table.rows), len(table.refs))
+        self.assertEqual("mod", table.refs[0][0].kind)
+        self.assertIn("**Removing it loses", one.lines[0])
+        kinds = one.sections[0].blocks[0]
+        self.assertIn(("Health conditions", "craving", "Example_Addiction", "1"), kinds.rows)
+        self.assertEqual("def", kinds.refs[0][2].kind)
+        self.assertEqual("Example Mod", save_mods.state_owner("Example.MapComponent_Alarm", {"example": "Example Mod"}))
+        self.assertIsNone(save_mods.state_owner("Verse.GameComponent_Thing", {"verse": "Nobody"}))
+        code, text = self.run_main("mods", "--no-defs", "--json")
+        self.assertEqual(code, EXIT_OK, text)
+        self.assertIn("could not be read", json.loads(text)["report"]["lines"][0])
 
     def test_one_things_kind_is_named_with_the_mod_that_defines_it(self):
         defs = sqlite3.connect(":memory:")

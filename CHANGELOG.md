@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.158.0] - 2026-11-29
+
+### Added
+
+- **rimworld-save mods: what each mod has in a save, and what removing it would lose** (the owner's card of 29 Nov 2026, "Save
+  explorer: each mod in a save", for D'thorga Companion): things, people, animals and vehicles, health conditions, traits,
+  memories, places on the world map, factions and kept state, per mod, most first, with a plain verdict; and the kinds no
+  installed mod defines, "not in your mods now". On the owner's PG3 it named 214 mods and 31 kinds left behind by removed mods.
+  A new `def` ref. How: [rimworld-save](docs/rimworld-save.md).
+
 ## [1.157.0] - 2026-11-29
 
 ### Fixed

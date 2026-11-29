@@ -67,6 +67,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `things` | Things by def, or a list of them. | reads only |
 | `pawns` | Pawns with their faction, place and health. | reads only |
 | `hediffs` | Hediffs by def, or one pawn's. | reads only |
+| `mods` | What each mod has in the save, and what removing it would lose. | reads only |
 | `search` | Anything whose ID, kind or name matches: things, people and animals, kinds, places on the world map, parts of the save. | reads only |
 | `find` | A thing by its ID, with what holds it. | reads only |
 | `thing` | One thing's saved data in full: every value its comps and mods wrote, read from the save. | reads only |
@@ -107,6 +108,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--place VALUE` | `pawns` | as for things |  |
 | `--pawn VALUE` | `hediffs` | a pawn's name or ID |  |
 | `--def VALUE` | `hediffs` | hediff def; \* and ? are wildcards |  |
+| `--mod VALUE` | `mods` | one mod's kinds in full, by its name |  |
+| `--game VALUE` | `mods`, `mood` | the RimWorld folder, for reading Defs |  |
+| `--workshop VALUE` | `mods`, `mood` | the Workshop content folder, for reading Defs |  |
+| `--config VALUE` | `mods`, `mood` | the folder holding ModsConfig.xml, for reading Defs |  |
+| `--no-defs` | `mods` | read no Defs: nothing is put down to a mod |  |
 | `TEXT` | `search` | words or an ID, e.g. Steel or Sophie; \* and ? are wildcards |  |
 | `THING_ID` | `find` | e.g. ChunkA8061017; \* and ? are wildcards |  |
 | `THING_ID` | `thing` | its ID, e.g. VVE_Dirtbike30494987 (find gives IDs) |  |
@@ -147,9 +153,6 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--who VALUE` | `mood` | whose mood: all (default), colonists, slaves or prisoners | `all` |
 | `--pawn VALUE` | `mood` | one pawn's remembered events and needs, by name |  |
 | `--patched-defs VALUE` | `mood` | the patched-Defs file a running game wrote (else RIMWORLD_PATCHED_DEFS, settings, where D'thorga Framework writes it); used when it exists |  |
-| `--game VALUE` | `mood` | the RimWorld folder, for reading Defs |  |
-| `--workshop VALUE` | `mood` | the Workshop content folder, for reading Defs |  |
-| `--config VALUE` | `mood` | the folder holding ModsConfig.xml, for reading Defs |  |
 | `--no-defs` | `mood` | read no Defs: mood levels and needs only |  |
 | `--mood-file VALUE` | `mood` | the colony mood file a running game wrote at a save (else RIMWORLD_COLONY_MOOD, settings, where D'thorga Framework writes it); used when it matches the save |  |
 | `--no-mood-file` | `mood` | ignore the colony mood file: the save alone |  |
@@ -198,6 +201,7 @@ one. That tie order is approximated, so names whose number moved are marked `(?)
 | `summary` (the default) | Version, scenario, days since the colony began, maps, where things are, the player's pawns by race, the commonest things | |
 | `index` | Indexes the save again now, then the summary | |
 | `schema` | Element paths in the save with how often each occurs, to find where something is saved. From 1.155.0 each row's path is a `place` ref and `data.paths` lists them, so a program can open the save a level at a time | `--under PATH`, `--depth N` |
+| `mods` (1.158.0) | What each mod has in the save (things, people, animals and vehicles, health conditions, traits, memories, places on the world map, factions, and kept state matched to a mod by name), most first, with what removing it would lose, as far as the save shows; and the kinds no installed mod defines, **"not in your mods now"**: what a removed mod left behind. A kind counts for the mod that **first** defines it, not one that later changes it; a corpse, blueprint, frame or meat counts for its base kind's mod; a kind a mod saves as its own kind of Def (a vehicle) is matched by name. On the owner's PG3 (9.5 million elements) the first run read the installed mods' Defs in about 80 s, later ones under 10 s | `--mod NAME` (one mod's kinds in full), `--game`, `--workshop`, `--config`, `--no-defs` |
 | `search TEXT` (1.155.0) | Anything whose ID, kind or name matches: people and animals by name, things by ID (with what holds each), kinds of thing with how many, places on the world map, and parts of the save by element path. Without a wildcard the words may be anywhere in a name. Each row's thing or part is a ref, for D'thorga Companion's Save explorer | |
 | `things` | Things counted by def, or listed one per row | `--def`, `--class`, `--map`, `--place`, `--held` or `--loose`, `--list` |
 | `pawns` | Name, ID, race, kind, faction, place, map and position, age, health state, how many hediffs | `--faction` (`player` or a name), `--name`, `--kind`, `--place` |

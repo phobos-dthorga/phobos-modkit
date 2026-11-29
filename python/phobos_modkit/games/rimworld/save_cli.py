@@ -46,6 +46,8 @@ from . import mood_file as mood_files
 from . import mood_reports
 from . import patched_defs
 from . import paths
+from . import perf
+from . import save_mods
 from . import atlas
 from . import planet
 from . import planet_reports
@@ -60,7 +62,7 @@ from ... import checks as check_engine
 from ...manifest import READS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
-REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "world", "components", "grid", "planet", "terrain",
+REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "mods", "world", "components", "grid", "planet", "terrain",
            "atlas", "mood", "diff", "checks", "sql")
 
 
@@ -105,6 +107,13 @@ def _parser():
     h = sub.add_parser("hediffs", parents=[common], help="hediffs by def, or one pawn's")
     h.add_argument("--pawn", help="a pawn's name or ID")
     h.add_argument("--def", dest="def_", help="hediff def; * and ? are wildcards")
+    mo = sub.add_parser("mods", parents=[common], help="what each mod has in the save, and what removing it would lose")
+    mo.add_argument("--mod", help="one mod's kinds in full, by its name")
+    for option, text in (("--game", "the RimWorld folder, for reading Defs"),
+                         ("--workshop", "the Workshop content folder, for reading Defs"),
+                         ("--config", "the folder holding ModsConfig.xml, for reading Defs")):
+        mo.add_argument(option, help=text)
+    mo.add_argument("--no-defs", action="store_true", help="read no Defs: nothing is put down to a mod")
     se = sub.add_parser("search", parents=[common], help="anything whose ID, kind or name matches: things, people and "
                                                         "animals, kinds, places on the world map, parts of the save")
     se.add_argument("text", help="words or an ID, e.g. Steel or Sophie; * and ? are wildcards")
@@ -252,6 +261,27 @@ def _def_source(args, environ, settings_file):
     return def_lookup.DefSource(written, patched), conns, notes
 
 
+def _mods(conn, args, environ, settings_file, top):
+    """What each mod has in the save (1.158.0), with the installed mods' Defs and assemblies; best effort without them."""
+    defs, notes = (None, []) if args.no_defs else _written_defs(args, environ, settings_file)
+    assemblies, active = {}, None
+    try:
+        if defs is not None:
+            active = defs.execute("SELECT COUNT(*) FROM mod").fetchone()[0]
+            game = paths.game_path(args.game, environ, settings_file)
+            assemblies, _ = perf.active_mod_assemblies(game, paths.workshop_path(game, args.workshop, environ, settings_file),
+                                                       paths.config_path(args.config, environ, settings_file))
+    except Exception:  # noqa: BLE001 - kept state is then put down to no mod, and the report says the rest
+        assemblies = {}
+    try:
+        report = save_mods.mods_report(conn, defs, assemblies, args.mod, top, active)
+    finally:
+        if defs is not None:
+            defs.close()
+    report.lines += notes
+    return report
+
+
 def _mood_file(args, environ, settings_file):
     """(the colony mood file or None, a note or None)."""
     if args.no_mood_file:
@@ -349,6 +379,8 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
                 defs.close()
     if args.report == "search":
         return reports.search(conn, args.text, top)
+    if args.report == "mods":
+        return _mods(conn, args, environ, settings_file, top)
     if args.report == "grid":
         names, note = _names(args, environ, settings_file)
         try:
@@ -482,6 +514,7 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
     "hediffs": {"question": "What injuries and conditions does everyone have?"},
     "thing": {"question": "What has one thing saved: its comps' and mods' values?", "surface": "save"},
     "search": {"question": "Where is something in my save?", "surface": "save"},
+    "mods": {"question": "What has each mod left in my save, and is it safe to remove?", "surface": "save"},
     "world": {"question": "What is on the world map?"},
     "components": {"question": "What have mods stored in my save?"},
     "grid": {"question": "What map grids can I look at?"},
