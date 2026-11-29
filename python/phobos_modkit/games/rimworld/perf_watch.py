@@ -370,6 +370,12 @@ class Watch:
                 series.setdefault((name, tags), ([], []))
                 series[(name, tags)][0].append(t)
                 series[(name, tags)][1].append(value)
+            # The game meter's first longest frame covers the time before the watch, so it is kept apart (1.160.1).
+            self.worst_before = None
+            for key in [k for k in series if k[0] == WORST]:
+                times, values = series[key]
+                self.worst_before = max(self.worst_before or 0.0, values[0])
+                series[key] = (times[1:], values[1:])
             self.series = series
             self.map_times = [r[0] for r in conn.execute("SELECT DISTINCT t FROM map_total ORDER BY t")]
             self.events = conn.execute("SELECT t, kind, text FROM event ORDER BY t").fetchall()
@@ -616,8 +622,10 @@ def _pace_section(report, watch, times, points, title):
                   [ChartSeries("Ticks a second", [_rounded(pace[TICKS][i], 0) for i in picks], "accent"),
                    ChartSeries("Frames a second", [_rounded(pace[FRAMES][i], 0) for i in picks], "comparison")],
                   kind="line", value_label="A second")
+    before = (f" The longest frame before the watch began was {watch.worst_before:,.0f} ms: the meter's first reading, since "
+              "the game loaded or the meter was last read, and not part of the watch." if watch.worst_before else "")
     report.section(title, "From D'thorga Framework's own meter, read with .NET's figures"
-                   + (f"; the game ran at {', '.join(sorted(speeds))}." if speeds else "."),
+                   + (f"; the game ran at {', '.join(sorted(speeds))}." if speeds else ".") + before,
                    chart, Table(["Measure", "Lowest", "Average", "Highest"], rows))
 
 

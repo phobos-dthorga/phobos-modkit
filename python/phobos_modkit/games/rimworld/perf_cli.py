@@ -321,7 +321,7 @@ def build_index(folder, speedscope, counters_file, meta, args, environ, settings
     owners, notes = _owners(modules(index), args, environ, settings_file)
     notes = event_notes + notes
     write_owners(index, owners)
-    write_counters(index, read_counters(counters_file) if counters_file else {})
+    write_counters(index, set_aside_before(read_counters(counters_file)) if counters_file else {})
     packages = perf.mod_packages(args.game, args.workshop, args.config, environ, settings_file)
     used = {o.name for o in owners.values() if o.kind == MOD}
     with closing(sqlite3.connect(index)) as conn:
@@ -552,6 +552,9 @@ def reindex_one(folder, tool, run):
             conn.execute(f"INSERT INTO counter ({columns}) SELECT {columns} FROM old.counter")
             conn.commit()
             conn.execute("DETACH DATABASE old")
+        if (Path(folder) / dd.COUNTERS_FILE).is_file():
+            # Counted again from the kept file, so a rule added since (the longest frame before it, 1.160.1) reaches it too.
+            write_counters(fresh, set_aside_before(read_counters(Path(folder) / dd.COUNTERS_FILE)))
         add_events(fresh, plain)
         fresh.replace(index)           # one step: a failure leaves the old index, never none (1.156.0)
     finally:
@@ -879,6 +882,26 @@ def _patched_rows(rec, samples, whole, top, patch_lookup, packages=None):
     return rows, len(ordered), refs
 
 
+# The game meter's longest frame is "since the last reading", and nothing reads it before a recording: its first reading is the
+# longest frame since the game loaded or was last read, so it is kept apart as the longest frame before the recording (1.160.1;
+# the owner's yes of 30 Nov 2026, after a 30-second frame from before a recording read as one of its own).
+WORST_FRAME, WORST_BEFORE = "rimworld.frame.worst", "rimworld.frame.worst.before"
+WORST_BEFORE_NOTE = ("The longest frame before the recording began is the game meter's first reading: the longest frame since "
+                     "the game loaded or the meter was last read, such as a window opened, an autosave or the game left in the "
+                     "background. It is not part of the recording.")
+
+
+def set_aside_before(counters):
+    """The counters, with the longest frame's first reading moved to a counter of its own (WORST_BEFORE): it covers the time
+    before the recording, not the recording."""
+    found = dict(counters)
+    for (name, tags), values in counters.items():
+        if name.split(" (", 1)[0] == WORST_FRAME and values:
+            found[(WORST_BEFORE + name[len(WORST_FRAME):], tags)] = values[:1]
+            found[(name, tags)] = values[1:]
+    return found
+
+
 NO_GAME_COUNTERS = ("The game's own figures (ticks and frames a second) were not recorded: they need D'thorga Framework 0.380.0 or "
                     "newer running, and rimworld-perf 1.151.0 or newer recording.")
 
@@ -916,9 +939,12 @@ def game_section(rec, report, main, tick_ms):
     frames = rec.counter("rimworld.frames")
     if frames:
         rows.append(("Frames a second", f"{frames[0]:,.0f}", f"slowest second {rec.counter_low('rimworld.frames') or 0:,.0f}"))
-    worst = rec.counter("rimworld.frame.worst")
+    worst = rec.counter(WORST_FRAME)
     if worst:
         rows.append(("Each second's longest frame", f"{worst[0]:,.1f} ms on average", f"longest {worst[1]:,.1f} ms"))
+    before = rec.counter(WORST_BEFORE)
+    if before:
+        rows.append(("Longest frame before the recording began", "-", f"{before[1]:,.1f} ms"))
     speed = rec.counter("rimworld.speed")
     if speed:
         rows.append(("Game speed", perf.SPEEDS.get(round(speed[0]), f"{speed[0]:.1f}"), f"fastest {perf.SPEEDS.get(round(speed[1]), '?')}"))
@@ -932,7 +958,8 @@ def game_section(rec, report, main, tick_ms):
     if per_tick is not None:
         rows.append(("The main thread's ticking, a tick", f"{per_tick:,.2f} ms", "-"))
     report.section("The game, as it counts itself", "From D'thorga Framework's own meter, read once a second beside the runtime's "
-                   "counters: what the player feels, and what makes two recordings fair to compare.",
+                   "counters: what the player feels, and what makes two recordings fair to compare."
+                   + (" " + WORST_BEFORE_NOTE if before else ""),
                    Table(["Measure", "Average", "Worst or most"], rows))
 
 
@@ -1014,7 +1041,7 @@ def report_facts(rec, main, tick_ms):
     per_tick = ms_per_tick(rec, tick_ms, main)
     if per_tick is not None:
         facts.append(Fact("Ticking, a tick", f"{per_tick:,.2f} ms"))
-    worst = rec.counter("rimworld.frame.worst")
+    worst = rec.counter(WORST_FRAME)
     if worst:
         facts.append(Fact("Longest frame", f"{worst[1]:,.0f} ms"))
     speed = rec.counter("rimworld.speed")
@@ -1203,7 +1230,8 @@ def summary_data(rec, folder, main, whole, tick_ms, mod_shares, packages, facts,
             "context": {k: meta[k] for k in ("game_version", "save", "mods_loaded", "mods_active") if meta.get(k)},
             "game": {"ticks_a_second": figure("rimworld.ticks"), "frames_a_second": figure("rimworld.frames"),
                      "ms_a_tick": None if (v := ms_per_tick(rec, tick_ms, main)) is None else round(v, 4),
-                     "longest_frame_ms": figure("rimworld.frame.worst", 1), "speed": figure("rimworld.speed"),
+                     "longest_frame_ms": figure(WORST_FRAME, 1),
+                     "longest_frame_before_ms": figure(WORST_BEFORE, 1), "speed": figure("rimworld.speed"),
                      "pawns": figure("rimworld.pawns"), "maps": figure("rimworld.maps"),
                      "gc_paused": figure("dotnet.gc.pause.time")},
             "ticking_share": round(tick_ms / whole, 4) if whole else 0.0,

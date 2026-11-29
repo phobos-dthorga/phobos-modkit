@@ -245,7 +245,9 @@ class WatchTests(unittest.TestCase):
         self.assertIn("the game ran at superfast.", text)
         self.assertIn("| Ticks a second | 300 | 545 | 600 |", text)        # 3,000 over 5 s is 600 a second
         self.assertIn("| Frames a second | 50 | 58 | 60 |", text)
-        self.assertIn("| Longest frame | 20 ms | 38 ms | 120 ms |", text)
+        self.assertIn("| Longest frame | 20 ms | 40 ms | 120 ms |", text)
+        # The meter's first reading covers the time before the watch, so it is said apart (1.160.1).
+        self.assertIn("The longest frame before the watch began was 20 ms", text)
         _, data = pw.status(folder.parent, folder.name, now=self.clock())
         self.assertEqual((600.0, 60.0, 20.0, 3.0), tuple(data["latest"][k] for k in ("ticks_a_second", "frames_a_second",
                                                                                     "longest_frame_ms", "speed")))

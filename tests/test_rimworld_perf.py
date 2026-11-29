@@ -330,7 +330,14 @@ class CommandTests(unittest.TestCase):
         code, text = self.run_cli("report", *self.common)
         self.assertIn("| Ticks a second | 570 | slowest second 540 |", text)
         self.assertIn("| Frames a second | 55 | slowest second 50 |", text)
-        self.assertIn("| Each second's longest frame | 32.5 ms on average | longest 40.0 ms |", text)
+        # The meter's first longest frame covers the time before the recording, so it stands apart (1.160.1).
+        self.assertIn("| Each second's longest frame | 40.0 ms on average | longest 40.0 ms |", text)
+        self.assertIn("| Longest frame before the recording began | - | 25.0 ms |", text)
+        self.assertIn("It is not part of the recording.", text)
+        self.assertEqual({("rimworld.frame.worst (ms)", ""): [40.0, 30.0], ("rimworld.frame.worst.before (ms)", ""): [900.0],
+                          ("rimworld.ticks", ""): [5.0]},
+                         perf_cli.set_aside_before({("rimworld.frame.worst (ms)", ""): [900.0, 40.0, 30.0],
+                                                    ("rimworld.ticks", ""): [5.0]}))
         self.assertIn("| Game speed | superfast | fastest superfast |", text)
         self.assertIn("| The main thread's ticking, a tick | 1.12 ms | - |", text)      # 70 ms over 570 a second for 0.11 s
         code, text = self.run_cli("index", str(TRACE), "--label", "no meter", *self.common, now=datetime(2026, 11, 17, 19, 0, 0))

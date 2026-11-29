@@ -285,6 +285,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
   second with their slowest second, each second's longest frame, the game speed, spawned pawns and maps. With the ticks, the report
   gives **the main thread's ticking a tick**, in milliseconds: what the player feels, whatever the speed. Without the framework the
   report says the figures were not recorded. The meter's names are its source's; **not yet seen in a real recording**.
+  **The longest frame before the recording began** (1.160.1) is set apart: the meter gives the longest frame since it was last
+  read, and nothing reads it before a recording, so its first reading covers the time since the game loaded (a window opened,
+  an autosave, the game left in the background). The report shows it as its own row, never as the recording's longest frame;
+  `reindex` counts a recording's kept `counters.json` again, so older recordings get the same.
 - **`trend [NAME]`** (1.151.0): the share of ticking the mods matching a name caused in every recording kept, oldest first (by
   default `D'thorga*`, our own, the adapter's `OWN_MODS`), with their milliseconds a tick where the game's meter ran, the busiest
   of them, and a mark where the share moved 2 points or more from the earlier recordings' middle value; then each of them in the
@@ -359,7 +363,8 @@ snapshot shows one instant and pauses the game; a watch follows the whole progra
   allocations); the figures over time as a line chart; and the first and last memory maps side by side.
 - **The game's pace beside its memory** (1.152.0): the watch reads D'thorga Framework's meter with the runtime's counters, so a
   watch with the framework running also shows ticks and frames a second and each interval's longest frame over time, with the
-  lowest, the average and the highest; `watch-status` gives the latest of them. Without the framework it says why they are missing.
+  lowest, the average and the highest; `watch-status` gives the latest of them. The meter's first longest frame covers the time
+  before the watch, so it is said apart (1.160.1). Without the framework it says why they are missing.
   dotnet-counters writes a rate over its refresh interval ("{tick} / 5 sec"); the kit gives every such rate a second.
 - **First reading of the owner's game** (19 November 2026, `--no-counters`, 2 minutes, not a test): 26 GB claimed; one 135 GB
   reservation with 12.9 GB committed (most likely .NET's heap, unconfirmed without the counters), and about 12 GB in some 2,400

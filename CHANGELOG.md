@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.160.1] - 2026-11-30
+
+### Fixed
+
+- **rimworld-perf keeps the longest frame before a recording apart from the recording's own** (the owner's yes of 30 Nov 2026,
+  after a recording's facts said "Longest frame: 30,212 ms" for a frame from before it began): D'thorga Framework's meter gives
+  the longest frame since it was last read, so its first reading covers the time since the game loaded. The report now shows it
+  as its own row, "Longest frame before the recording began", with what it covers; the facts, the averages and the summary's
+  `longest_frame_ms` are the recording's alone, and the summary adds `longest_frame_before_ms`. A memory watch says it apart in
+  the same way. `reindex` counts a recording's kept counters again, so older recordings get it too.
+
 ## [1.160.0] - 2026-11-30
 
 ### Added
