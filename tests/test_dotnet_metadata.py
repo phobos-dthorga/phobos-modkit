@@ -52,6 +52,18 @@ class Reading(unittest.TestCase):
         index = TypeIndex.from_assemblies([fixture_dll()])
         self.assertEqual(index.fields("Game.Pawn"), ({"health": ("prim", "float"), "thingID": ("prim", "int")}, True))
 
+    @unittest.skipUnless(HAVE_DOTNET or REQUIRE, "the .NET SDK builds the fixture assembly")
+    def test_a_type_parameter_inside_a_generic_and_a_grid_are_read_past(self):
+        # 1.162.1: a Dictionary<T, int> field used to make the reader give up on the whole assembly (RimWorld 1.7's own).
+        from test_rimworld_patches import fixture_dll
+        holder = read_assembly_types(fixture_dll())["Game.Holder`1"]
+        self.assertEqual(holder["fields"], {
+            "byKey": ("other", "System.Collections.Generic.Dictionary`2"),
+            "items": ("list", ("other", None)),
+            "grid": ("other", None),
+            "after": ("prim", "float"),
+        })
+
 
 class Index(unittest.TestCase):
     def index(self, cls=Ours):

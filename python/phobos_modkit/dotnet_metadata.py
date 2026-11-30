@@ -146,6 +146,9 @@ def read_assembly_types(path):
                 count, at_ = _compressed(signature, at_)
                 arguments = []
                 for _ in range(count):
+                    if at_ >= len(signature):  # an argument above was not read to its end (a function pointer)
+                        arguments.append(('other', None))
+                        continue
                     argument, at_ = signature_type(signature, at_)
                     arguments.append(argument)
                 if generic == LIST_TYPE:
@@ -154,7 +157,24 @@ def read_assembly_types(path):
             if kind == 0x1D:
                 inner, at_ = signature_type(signature, at_)
                 return ('list', inner), at_
-            return ('other', None), len(signature)
+            # 1.162.1: the other kinds ECMA-335 (II.23.2.12) allows in a field's type are read past, not given up on. Giving up
+            # inside a generic's arguments ran the next argument off the end, and the whole assembly read as nothing (RimWorld
+            # 1.7's own, through a Dictionary<T, ...> field).
+            if kind in (0x13, 0x1E):  # a type's or a method's generic parameter, by number
+                return ('other', None), _compressed(signature, at_)[1]
+            if kind in (0x0F, 0x10, 0x45):  # a pointer, a byref or a pinned type: the type it points at follows
+                return ('other', None), signature_type(signature, at_)[1]
+            if kind == 0x14:  # an array of more than one dimension: its element type, rank, sizes and lower bounds
+                at_ = signature_type(signature, at_)[1]
+                at_ = _compressed(signature, at_)[1]
+                for _ in range(2):
+                    count, at_ = _compressed(signature, at_)
+                    for _ in range(count):
+                        at_ = _compressed(signature, at_)[1]
+                return ('other', None), at_
+            if kind in (0x01, 0x16):  # void (behind a pointer) or a typed reference: nothing follows
+                return ('other', None), at_
+            return ('other', None), len(signature)  # a function pointer: a whole method signature, not read
 
         def field_row(index):
             return row(4, row(3, index)[0] if rows[3] else index)

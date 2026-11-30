@@ -65,6 +65,16 @@ namespace Game
         public void Heal(List<int> parts, float amount) { }
     }
     public class Map { public void Tick() { } }
+
+    // Fields whose signatures hold a type parameter inside a generic and a two-dimensional array (1.162.1): RimWorld 1.7's own
+    // assembly has such fields, and one of them used to make the pure-Python reader give up on the whole file.
+    public class Holder<T>
+    {
+        public Dictionary<T, int> byKey;
+        public List<T> items;
+        public int[,] grid;
+        public float after;
+    }
 }
 
 namespace FixtureMod

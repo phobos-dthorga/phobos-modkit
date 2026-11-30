@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.162.1] - 2026-11-30
+
+### Fixed
+
+- **The assembly reader reads RimWorld 1.7's own assembly** (found by phobos-rimworld's machine noise report, 30 Nov 2026). A
+  field naming a type parameter inside a generic (a Dictionary of T) made `read_assembly_types` give up on the whole file and
+  return nothing; it now reads past type parameters, pointers and many-dimensioned arrays, and reads the game's 16,225 types in
+  under a second. A test fixture type holds each shape.
+
 ## [1.162.0] - 2026-11-30
 
 ### Added
