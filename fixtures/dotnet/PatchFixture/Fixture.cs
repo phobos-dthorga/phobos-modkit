@@ -75,6 +75,24 @@ namespace Game
         public int[,] grid;
         public float after;
     }
+
+    // A field read from XML by a second name too (1.163.0), with an attribute made up after RimWorld's Verse.LoadAliasAttribute.
+    public class Step
+    {
+        [Verse.LoadAlias("minKilograms")]
+        public float minSize;
+        public int count;
+    }
+}
+
+namespace Verse
+{
+    // A stand-in with the public shape of the game's attribute: no code of the game's is copied.
+    [AttributeUsage(AttributeTargets.Field, AllowMultiple = true)]
+    public class LoadAliasAttribute : Attribute
+    {
+        public LoadAliasAttribute(string alias) { }
+    }
 }
 
 namespace FixtureMod

@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.163.0] - 2026-11-30
+
+### Added
+
+- **The assembly reader reads a field's LoadAlias names** (phobos-rimworld's vehicle schema check, once 1.162.1 let the reader see
+  its Framework's fields, called 16 valid aliased fields mistakes). Each type gains `aliases`, and `TypeIndex.fields` answers an
+  alias as its field, so a checker accepts the XML the game accepts. The attribute is matched by its class name.
+
 ## [1.162.1] - 2026-11-30
 
 ### Fixed

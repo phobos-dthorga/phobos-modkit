@@ -64,6 +64,18 @@ class Reading(unittest.TestCase):
             "after": ("prim", "float"),
         })
 
+    @unittest.skipUnless(HAVE_DOTNET or REQUIRE, "the .NET SDK builds the fixture assembly")
+    def test_a_fields_load_alias_is_read_and_answers_as_the_field(self):
+        # 1.163.0: XML may name a field by its LoadAlias; a checker reading only field names called those mistakes.
+        from test_rimworld_patches import fixture_dll
+        step = read_assembly_types(fixture_dll())["Game.Step"]
+        self.assertEqual(step["aliases"], {"minKilograms": "minSize"})
+        self.assertEqual(read_assembly_types(fixture_dll())["Game.Pawn"]["aliases"], {})
+        fields, complete = TypeIndex.from_assemblies([fixture_dll()]).fields("Game.Step")
+        self.assertTrue(complete)
+        self.assertEqual(fields["minKilograms"], ("prim", "float"))
+        self.assertEqual(fields["minSize"], ("prim", "float"))
+
 
 class Index(unittest.TestCase):
     def index(self, cls=Ours):

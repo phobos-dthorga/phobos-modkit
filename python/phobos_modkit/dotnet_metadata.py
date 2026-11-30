@@ -15,6 +15,11 @@ from pathlib import Path
 PRIMITIVES = {0x02: 'bool', 0x03: 'char', 0x04: 'int', 0x05: 'int', 0x06: 'int', 0x07: 'int', 0x08: 'int', 0x09: 'int', 0x0A: 'int',
               0x0B: 'int', 0x0C: 'float', 0x0D: 'float', 0x0E: 'string', 0x18: 'int', 0x19: 'int', 0x1C: 'object'}
 LIST_TYPE = 'System.Collections.Generic.List`1'
+# 1.163.0: the attribute a field carries to be read from XML by another name too (RimWorld's Verse.LoadAliasAttribute), matched by
+# its class name alone; and the tables a custom attribute's parent may be in, in the order of its coded index (ECMA-335 II.24.2.6).
+LOAD_ALIAS = 'LoadAliasAttribute'
+HAS_CUSTOM_ATTRIBUTE = (6, 4, 1, 2, 8, 9, 0x0A, 0, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C,
+                        0x2B)
 
 
 def _compressed(data, at):
@@ -30,7 +35,8 @@ def read_assembly_types(path):
     """The types an assembly defines, from its metadata tables: {full name: info}. Each info holds 'base' (the base type's full
     name, or None), 'fields' (instance fields: {name: kind}), 'members' (an enum's values), 'custom' (it reads its own XML through
     LoadDataFromXmlCustom), 'enum' and 'abstract' (abstract or an interface). A kind is ('prim', 'int'|'float'|'bool'|'string'|
-    'char'|'object'), ('type', full name), ('list', kind) for a List<T> or an array, or ('other', a generic's name or None). A
+    'char'|'object'), ('type', full name), ('list', kind) for a List<T> or an array, or ('other', a generic's name or None).
+    'aliases' (1.163.0) maps each name a field's LoadAlias attribute gives it to the field. A
     nested type has a key of its own after '#', which no XML Class attribute can name. An empty dict for a file that is no .NET
     assembly, or one this reader cannot follow."""
     data = Path(path).read_bytes()
@@ -86,7 +92,14 @@ def read_assembly_types(path):
                   [index_size(4)],                                                        # FieldPtr
                   [2, string_size, blob_size],                                            # Field
                   [index_size(6)],                                                        # MethodPtr
-                  [4, 2, 2, string_size, blob_size, index_size(8)]]                       # MethodDef
+                  [4, 2, 2, string_size, blob_size, index_size(8)],                       # MethodDef
+                  # 1.163.0: on to the custom attributes, for a field's LoadAlias (ECMA-335 II.22.10 to II.22.33)
+                  [index_size(8)],                                                        # ParamPtr
+                  [2, 2, string_size],                                                    # Param
+                  [index_size(2), type_ref],                                              # InterfaceImpl
+                  [coded_size((2, 1, 0x1A, 6, 0x1B), 3), string_size, blob_size],         # MemberRef
+                  [2, coded_size((4, 8, 0x17), 2), blob_size],                            # Constant
+                  [coded_size(HAS_CUSTOM_ATTRIBUTE, 5), coded_size((6, 0x0A), 3), blob_size]]  # CustomAttribute
         starts = []
         for number_, width in enumerate(widths):
             starts.append(at)
@@ -182,13 +195,43 @@ def read_assembly_types(path):
         def method_row(index):
             return row(6, row(5, index)[0] if rows[5] else index)
 
+        def attribute_type(constructor):
+            """The name (without namespace) of the attribute class a custom attribute's constructor belongs to, or None."""
+            tag, index = constructor & 7, constructor >> 3
+            if tag == 3:  # a MemberRef: its class is a TypeRef or a TypeDef
+                parent = row(0x0A, index)[0]
+                if parent & 7 == 1:
+                    return string(row(1, parent >> 3)[1])
+                if parent & 7 == 0:
+                    return string(definitions[(parent >> 3) - 1][1])
+                return None
+            if tag == 2:  # a MethodDef in this assembly: the type whose methods include it
+                owner = None
+                for flags_, name_, namespace_, extends_, first_field_, first_method_ in definitions:
+                    if first_method_ > index:
+                        break
+                    owner = name_
+                return string(owner) if owner is not None else None
+            return None
+
+        aliases_of = {}  # a Field row's number: the names LoadAlias gives it
+        for index in range(1, rows[0x0C] + 1):
+            parent, constructor, value = row(0x0C, index)
+            if parent & 31 != 1 or attribute_type(constructor) != LOAD_ALIAS:  # only a field's LoadAlias
+                continue
+            argument = blob(value)
+            if argument[:2] != b'\x01\x00' or len(argument) < 3 or argument[2] == 0xFF:
+                continue
+            size, start = _compressed(argument, 2)
+            aliases_of.setdefault(parent >> 5, []).append(argument[start:start + size].decode('utf-8', 'replace'))
+
         types = {}
         field_count, method_count = rows[3] or rows[4], rows[5] or rows[6]
         for number_, (flags, name, namespace, extends, first_field, first_method) in enumerate(definitions):
             following = definitions[number_ + 1] if number_ + 1 < len(definitions) else None
             last_field = following[4] if following else field_count + 1
             last_method = following[5] if following else method_count + 1
-            fields, members = {}, []
+            fields, members, aliases = {}, [], {}
             for index in range(first_field, last_field):
                 field_flags, field_name, field_signature = field_row(index)
                 label = string(field_name)
@@ -198,11 +241,14 @@ def read_assembly_types(path):
                     continue
                 if '<' not in label:
                     fields[label] = signature_type(blob(field_signature), 1)[0]
+                    for alias in aliases_of.get(row(3, index)[0] if rows[3] else index, ()):
+                        aliases[alias] = label
             methods = {string(method_row(index)[3]) for index in range(first_method, last_method)}
             base = coded(extends)
             types[definition_name(number_ + 1)] = {
                 'base': base, 'fields': fields, 'members': members, 'custom': 'LoadDataFromXmlCustom' in methods,
-                'enum': base == 'System.Enum', 'abstract': bool(flags & 0xA0)}  # abstract or an interface
+                'enum': base == 'System.Enum', 'abstract': bool(flags & 0xA0),  # abstract or an interface
+                'aliases': aliases}
         return types
     except (IndexError, KeyError, StopIteration, TypeError, ValueError):
         return {}
@@ -256,5 +302,7 @@ class TypeIndex:
                 return fields, False
             for field, kind in info['fields'].items():
                 fields.setdefault(field, kind)
+            for alias, field in info.get('aliases', {}).items():  # 1.163.0: a LoadAlias name is read as its field
+                fields.setdefault(alias, info['fields'][field])
             name = info['base']
         return fields, name is None
