@@ -6,6 +6,10 @@ few hundred tokens.
 
 ## Read this first
 
+- **Two reports read a repository rather than corpora, and have pages of their own**: `code guards` ([code guards](code-guards.md)),
+  new copies of what a repository keeps in one place, which fails a gate; and `code repeats` ([code repeats](code-repeats.md)),
+  blocks repeated across files and copies that have drifted apart, which never fails. Both take `--root`, not `--corpus`.
+
 - **Decompiled code stays on the researcher's machine.** The tool reads trees you name and keeps its indexes in the
   kit's cache, outside any repository. It never copies source anywhere; `show` prints lines to the terminal only.
 - **Indexes build themselves**: on first use, and again when a tree's files change (size or time). 54 trees and about
@@ -35,6 +39,8 @@ python -m phobos_modkit code ... show VehicleStatHandler.ApplyDamage   the sourc
 python -m phobos_modkit code ... refs HighlightedComponent         every line using a name, by member
 python -m phobos_modkit code ... --in "VehicleFramework*" show X   only corpora whose name matches
 python -m phobos_modkit code compare OLD.dll NEW.dll --decompiler ILSPYCMD --reference DIR   what changed between two builds
+python -m phobos_modkit code guards --root REPO                    new copies of a rule kept in one place; fails on one
+python -m phobos_modkit code repeats --root REPO --include src     repeated blocks, and copies that have drifted apart
 ```
 
 A name can be bare (`ApplyDamage`), dotted (`VehicleStatHandler.ApplyDamage`) or full
@@ -54,18 +60,20 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `show` | A declaration's source, numbered. | reads only |
 | `refs` | Every line using a name, grouped by the member it is in. | reads only |
 | `compare` | What changed between two builds, member by member. Runs ilspycmd on the file, which reads it without loading or running it. | runs other programs, when a side is a .dll |
+| `guards` | New copies of what the repository keeps in one place; fails on one. Fails on a new copy of something the repository's config/code-guards.json keeps in one place. | reads only |
+| `repeats` | Blocks of code repeated across files, and near-copies that have drifted apart; never fails. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--corpus NAME=PATH` | all | a source tree (a folder or one .cs file) under a name; repeatable |  |
-| `--each-in DIR` | all | every folder and .cs file directly inside DIR is a corpus, named after it; repeatable |  |
-| `--default-corpus NAME=PATH` | all | like `--corpus`, but read only when no `--corpus` or `--each-in` is given (a calling script's own trees). Repeatable. |  |
-| `--default-each-in DIR` | all | like `--each-in`, but read only when no `--corpus` or `--each-in` is given. Repeatable. |  |
-| `--in PATTERN` | all | query only corpora whose name matches (\* and ?), and build only their indexes; repeatable |  |
-| `--cache VALUE` | all | where indexes are kept (else PHOBOS_MODKIT_CACHE, settings, the temp folder) |  |
-| `--settings VALUE` | all | a JSON settings file with modkitCachePath |  |
-| `--rebuild` | all | index the chosen corpora again |  |
-| `--top N` | all | rows per table (default 40) | `40` |
+| `--corpus NAME=PATH` | all but `guards`, `repeats` | a source tree (a folder or one .cs file) under a name; repeatable |  |
+| `--each-in DIR` | all but `guards`, `repeats` | every folder and .cs file directly inside DIR is a corpus, named after it; repeatable |  |
+| `--default-corpus NAME=PATH` | all but `guards`, `repeats` | like `--corpus`, but read only when no `--corpus` or `--each-in` is given (a calling script's own trees). Repeatable. |  |
+| `--default-each-in DIR` | all but `guards`, `repeats` | like `--each-in`, but read only when no `--corpus` or `--each-in` is given. Repeatable. |  |
+| `--in PATTERN` | all but `guards`, `repeats` | query only corpora whose name matches (\* and ?), and build only their indexes; repeatable |  |
+| `--cache VALUE` | all but `guards`, `repeats` | where indexes are kept (else PHOBOS_MODKIT_CACHE, settings, the temp folder) |  |
+| `--settings VALUE` | all but `guards` | a JSON settings file with modkitCachePath |  |
+| `--rebuild` | all but `guards`, `repeats` | index the chosen corpora again |  |
+| `--top N` | all but `guards`, `repeats` | rows per table (default 40) | `40` |
 | `PATTERN` | `find` | a name or full name; \* and ? are wildcards |  |
 | `--kind VALUE` | `find` | only these kinds (class, method, property, field, ...). Repeatable. |  |
 | `NAME` | `outline` | a type's name or dotted full name |  |
@@ -80,11 +88,22 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--lines N` | `compare` | lines shown per diff (default 150; 0 for all) | `150` |
 | `--decompiler VALUE` | `compare` | ilspycmd, for a .dll (else PHOBOS_MODKIT_ILSPYCMD, settings, the PATH) |  |
 | `--reference DIR` | `compare` | a folder of assemblies the .dll refers to, for a truer decompile; repeatable |  |
+| `--root VALUE` | `guards`, `repeats` | the repository (default: the current folder) |  |
+| `--config VALUE` | `guards` | the guards (default: config/code-guards.json in the repository) |  |
+| `--all` | `guards` | also list each match an exception excuses, with why |  |
+| `--config VALUE` | `repeats` | what was left on purpose (default: config/code-repeats.json in the repository, if any) |  |
+| `--min-lines N` | `repeats` | lines of code in the smallest block (default 6, or the file's minLines) |  |
+| `--min-same N` | `repeats` | hide same-shape families with less than this share of lines alike (default 0.1) |  |
+| `--include DIR` | `repeats` | read only this folder of the repository; repeatable (default: the file's include, else all) |  |
+| `--exclude GLOB` | `repeats` | leave out paths matching this glob or under this folder; repeatable |  |
+| `--top N` | `repeats` | families listed (default 40; 0 for all) | `40` |
+| `--all` | `repeats` | also list the families left on purpose, with why |  |
+| `--cache VALUE` | `repeats` | where each file's reading is kept (else PHOBOS_MODKIT_CACHE, settings, the temp folder) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
 - A path left out is looked for in the order [settings](settings.md) explains: an environment variable, the repository's own settings file, the central settings file, then the default.
-- [Common options](common-options.md) explains `--settings`, `--cache`, `--top`, `--json` and `--no-redact`, which many commands share.
+- [Common options](common-options.md) explains `--root`, `--config`, `--settings`, `--cache`, `--top`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
 
 ## Inputs

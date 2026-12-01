@@ -90,7 +90,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | Folder or modules | Holds |
 | --- | --- |
 | `logs/` | Log triage: entries, signatures, groups, run-to-run comparison, rendering. A game's adapter parses its own log |
-| `code/` | The C# declaration scanner (`scan.py`), one SQLite index per source tree (`index.py`), build comparison, Harmony patches read from source |
+| `code/` | The C# declaration scanner (`scan.py`), one SQLite index per source tree (`index.py`), build comparison, Harmony patches read from source; the languages the guards and the repeat finder read (`languages.py`), code guards (`guards.py`), the repeat finder (`repeats.py`) and their reports (`checks.py`) |
 | `connections/` | How a repository's code fits together, one reader per language: C#, XML Defs, Lua, Python, and each thing's git lineage; with a game named, the names between its data files and its code (`datanames.py`) |
 | `data_names.py` | The names that cross between a game's data files and its code, read by a table of the game's adapter (`games/<game>/data-names.json`): things, rules, and the count every rule passes |
 | `effects.py`, `effects_cli.py` | What a repository's data declares a thing does, and whether anything reads it, by the repository's own `config/effects.json` ([effects](effects.md)) |

@@ -32,7 +32,8 @@ COMMANDS = {
     "steam-reviews": (".steam.reviews", "what players say about a game or one of its DLCs on Steam: how many recommend it, and the newest reviews"),
     "steam-publish": (".steam.publish.cli", "release notes, staging and the owner-run Workshop uploader"),
     "release": (".release.cli", "changelog checks, version constants kept in step, history screen"),
-    "code": (".code.cli", "find, outline and show C# declarations, and every line using a name"),
+    "code": (".code.cli", "find, outline and show C# declarations, every line using a name, new copies of what a repository keeps "
+                          "in one place, and repeated or drifted blocks"),
     "cleanup": (".cleanup_cli", "what the tools, builds and tests left behind; deletes only with --apply"),
     "changes": (".changes_cli", "what the changelogs say changed lately, and the code behind any one entry"),
     "connections": (".connections_cli", "how a repository's code fits together: calls, holds, builds on, overrides, patches, uses"),

@@ -60,7 +60,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`changes`](docs/changes.md) | any | what the changelogs say changed lately, and the code behind any one entry |
 | [`claims`](docs/claims.md) | any | who is working on what: agent sessions take and release version numbers, test rows and files |
 | [`cleanup`](docs/cleanup.md) | any | what the tools, builds and tests left behind; deletes only with `--apply` |
-| [`code`](docs/code.md) | any | find, outline and show C# declarations, and every line using a name |
+| [`code`](docs/code.md) | any | find, outline and show C# declarations, every line using a name, new copies of what a repository keeps in one place, and repeated or drifted blocks |
 | [`command-docs`](docs/command-docs.md) | any | each command's doc lists its reports and options, and the README its commands, from the manifest |
 | [`connections`](docs/connections.md) | any | how a repository's code fits together: calls, holds, builds on, overrides, patches, uses |
 | [`crash-dump`](docs/crash-dump.md) | any | what a Windows crash dump says failed, whether a call loop ran away, and its methods from a full dump |

@@ -6,6 +6,8 @@
     code --corpus NAME=PATH ... refs HighlightedComponent     every line using the name, by the member it is in
     code --each-in DIR ... summary                            each child of DIR is a corpus; their sizes
     code compare OLD.dll NEW.dll                              what changed between two builds, member by member
+    code guards --root REPO                                   new copies of what the repository keeps in one place; fails on one
+    code repeats --root REPO                                  blocks repeated across files, and copies that have drifted apart
 
 Indexes are built on first use and again when a corpus's files change; --in narrows a query to matching corpora, and
 only their indexes are built. A caller's own trees go in --default-corpus and --default-each-in: they are read only when the
@@ -21,13 +23,14 @@ import sys
 
 from .. import cache as derived
 from ..report import Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
-from . import compare, index
+from . import checks, compare, guards, index, repeats
 from .scan import DECOMPILER_NOTE
 from ..manifest import READS, RUNS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
-REPORTS = ("summary", "find", "outline", "show", "refs", "compare")
-FLAGS = ("--rebuild", "--json", "--no-redact", "--raw")      # options that take no value
+REPORTS = ("summary", "find", "outline", "show", "refs", "compare", "guards", "repeats")
+REPOSITORY_REPORTS = ("guards", "repeats")                   # read a repository by --root, not corpora
+FLAGS = ("--rebuild", "--json", "--no-redact", "--raw", "--all")      # options that take no value
 SHOW_LINES = 150
 TEXT_WIDTH = 150
 
@@ -77,7 +80,47 @@ def _parser():
     c.add_argument("--decompiler", help="ilspycmd, for a .dll (else PHOBOS_MODKIT_ILSPYCMD, settings, the PATH)")
     c.add_argument("--reference", action="append", default=[], metavar="DIR",
                    help="a folder of assemblies the .dll refers to, for a truer decompile; repeatable")
+    repo = argparse.ArgumentParser(add_help=False)
+    repo.add_argument("--root", help="the repository (default: the current folder)")
+    repo.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    repo.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    g = sub.add_parser("guards", parents=[repo], help="new copies of what the repository keeps in one place; fails on one")
+    g.add_argument("--config", help="the guards (default: config/code-guards.json in the repository)")
+    g.add_argument("--all", action="store_true", help="also list each match an exception excuses, with why")
+    r = sub.add_parser("repeats", parents=[repo],
+                       help="blocks of code repeated across files, and near-copies that have drifted apart; never fails")
+    r.add_argument("--config", help="what was left on purpose (default: config/code-repeats.json in the repository, if any)")
+    r.add_argument("--min-lines", type=int, help=f"lines of code in the smallest block (default {repeats.MIN_LINES}, or the "
+                   "file's minLines)")
+    r.add_argument("--min-same", type=float, help=f"hide same-shape families with less than this share of lines alike "
+                   f"(default {repeats.MIN_SAME})")
+    r.add_argument("--include", action="append", default=[], metavar="DIR",
+                   help="read only this folder of the repository; repeatable (default: the file's include, else all)")
+    r.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                   help="leave out paths matching this glob or under this folder; repeatable")
+    r.add_argument("--top", type=int, default=40, help="families listed (default 40; 0 for all)")
+    r.add_argument("--all", action="store_true", help="also list the families left on purpose, with why")
+    r.add_argument("--cache", help="where each file's reading is kept (else PHOBOS_MODKIT_CACHE, settings, the temp folder)")
+    r.add_argument("--settings", help="a JSON settings file with modkitCachePath")
     return p
+
+
+def _repository_report(args, settings_file, environ):
+    """(report, data, exit code) of guards or repeats, which read one repository rather than corpora."""
+    root = Path(args.root or ".").resolve()
+    if args.report == "guards":
+        try:
+            report, data, failed = checks.guards_report(root, args.config, args.all)
+        except guards.GuardsError as fault:
+            return Report("Code guards: the guards cannot be used", [str(fault)]), {"error": str(fault)}, EXIT_USAGE
+        return report, data, EXIT_FAILED if failed else EXIT_OK
+    try:
+        cache = derived.folder(repeats.CACHE_FOLDER, args.cache, environ, args.settings or settings_file)
+        report, data, _ = checks.repeats_report(root, args.config, cache, args.min_lines, args.include, args.exclude,
+                                                args.min_same, args.top, args.all)
+    except repeats.RepeatsError as fault:
+        return Report("Repeats: cannot read", [str(fault)]), {"error": str(fault)}, EXIT_USAGE
+    return report, data, EXIT_OK
 
 
 def _named(args):
@@ -249,8 +292,12 @@ def main(argv=None, settings_file=None, environ=None, out=None, tool="code"):
         args = _parser().parse_args(argv)
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
-    settings_file = args.settings or settings_file
     redact = keep if args.no_redact else home_redactor()
+    if args.report in REPOSITORY_REPORTS:
+        report, data, code = _repository_report(args, settings_file, environ)
+        print(envelope_text(tool, report, redact, data) if args.json else render_markdown(report, redact), file=out)
+        return code
+    settings_file = args.settings or settings_file
     code = EXIT_OK
     try:
         cache = derived.folder(index.CACHE_FOLDER, args.cache, environ, settings_file)
@@ -287,4 +334,9 @@ def main(argv=None, settings_file=None, environ=None, out=None, tool="code"):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"compare": {"effect": RUNS, "when": "a side is a .dll",
-                                    "note": "runs ilspycmd on the file, which reads it without loading or running it"}}}
+                                    "note": "runs ilspycmd on the file, which reads it without loading or running it"},
+                        "guards": {"note": "fails on a new copy of something the repository's config/code-guards.json keeps "
+                                           "in one place", "question": "Has anyone written a new copy of a rule we keep in one place?",
+                                   "waits": "waiting"},
+                        "repeats": {"question": "Which blocks of our code are repeated, and which copies have drifted apart?",
+                                    "waits": "waiting"}}}

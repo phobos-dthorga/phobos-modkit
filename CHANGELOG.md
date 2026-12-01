@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.164.0] - 2026-12-01
+
+### Added
+
+- **Code guards: a new copy of a rule kept in one place fails the gate** (the owner's card of 1 Dec 2026, after a day of merging
+  repeated rules in phobos-rimworld's mods). A repository lists its rules in `config/code-guards.json`, each a pattern, the shared
+  place to use instead and its exceptions with why; `code guards` finds every new copy over code with comments and strings
+  blanked, and a repository turns it on with one gate step. How: [code guards](docs/code-guards.md).
+- **The repeat finder: blocks repeated across files, and copies that have drifted apart** (the same card). `code repeats` finds
+  blocks of the same shape apart from names and values, ranks them by the lines a shared version would save, and shows each
+  drifted near-copy's differing lines side by side; a repository leaves families on purpose in `config/code-repeats.json`. It
+  reports and never fails; phobos-rimworld's `src` takes under a second once cached. How: [code repeats](docs/code-repeats.md).
+
 ## [1.163.0] - 2026-11-30
 
 ### Added
