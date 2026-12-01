@@ -20,6 +20,7 @@ Read the file named before doing the work, even when no file of that kind is ope
 | Writing a changelog entry | [changelogs.md](changelogs.md) |
 | Designing or building a new behaviour for a game or mod | [designs.md](designs.md) |
 | Writing or changing a `LICENSE`, starting a repository, or preparing a mod's first public page | [licences.md](licences.md) |
+| Gathering a repeated rule into one shared place, or writing a check the code may already have | [one-place.md](one-place.md) |
 | Drafting a report of another author's fault, or hearing from the owner that one is posted | [reports.md](reports.md) |
 | Making something that cannot be made again (a training, a model, notes or masters kept outside git), or starting on a new game | [safe-copies.md](safe-copies.md) |
 

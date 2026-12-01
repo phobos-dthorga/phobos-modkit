@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.165.0] - 2026-12-01
+
+### Added
+
+- **A shared rule: a rule gathered into one shared place is held by a code guard** (the owner's card of 1 Dec 2026, "Yes, every
+  repository"). The new `rules/one-place.md`, read before gathering a repeated rule: the guard goes in the same change, the repeat
+  finder is asked first, a drifted copy is the owner's choice, and a stale exception is listed, not failed. First stated in
+  phobos-rimworld, which drops its copy when its pin moves.
+
 ## [1.164.0] - 2026-12-01
 
 ### Added
