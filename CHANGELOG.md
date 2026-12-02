@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.166.0] - 2026-12-03
+
+### Added
+
+- **A screen note can be a question, and carries the page's own text** (the owner, 3 Dec 2026, of a check's answers in D'thorga
+  Companion: "There should be an easier way for me to report that back to you"). `note.json` may hold `kind` (`off` or `question`)
+  and `shown`, the text of the part the note is about; `screen-notes list` says which kind each is, and the new `screen-notes show
+  ID` prints one note whole, for a session handed its name. Notes made before read as they did.
+
 ## [1.165.1] - 2026-12-03
 
 ### Fixed

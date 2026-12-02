@@ -10,12 +10,12 @@ import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import screen_notes
 
 
-def write_note(folder, note_id, time, words, page="Mods", picture=True):
+def write_note(folder, note_id, time, words, page="Mods", picture=True, **more):
     where = Path(folder) / note_id
     where.mkdir(parents=True)
     (where / "note.json").write_text(json.dumps({
         "format": 1, "time": time, "game": "Sample Game", "page": page, "address": f"dthorga://{page.lower()}/sample",
-        "words": words, "version": "0.22.0", "window": {"width": 1600, "height": 900}}), encoding="utf-8")
+        "words": words, "version": "0.22.0", "window": {"width": 1600, "height": 900}, **more}), encoding="utf-8")
     if picture:
         (where / "picture.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     return where
@@ -71,6 +71,23 @@ class ScreenNotesTests(unittest.TestCase):
             screen_notes.resolve(self.folder, "20261119-090000", "   ")
         with self.assertRaises(screen_notes.NoteError):
             screen_notes.reopen(self.folder, "20261119-090000")
+
+    def test_a_question_carries_the_text_it_is_about_and_an_older_note_has_neither(self):
+        write_note(self.folder, "20261203-051200", "2026-12-02T18:12:00+00:00", "Is this all good?", kind="question",
+                   shown="2 of 605 things could not be found:\nChinook")
+        write_note(self.folder, "20261119-090000", "2026-11-18T22:00:00+00:00", "Too small")
+        asked, older = screen_notes.notes(self.folder)
+        self.assertEqual(("question", "off", ""), (asked["kind"], older["kind"], older["shown"]))
+        code, text = self.run_cli("show", "20261203-051200")
+        self.assertEqual(code, 0)
+        for part in ("a question", "Is this all good?", "2 of 605 things could not be found:\nChinook", "picture.png",
+                     "screen-notes resolve 20261203-051200"):
+            self.assertIn(part, text)
+        code, text = self.run_cli("show", "20261119-090000", "--json")
+        self.assertEqual("Too small", json.loads(text)["data"]["note"]["words"])
+        self.assertNotIn("What the page said", text)
+        code, text = self.run_cli("show", "20261119-090001")
+        self.assertEqual(code, screen_notes.EXIT_REFUSED)
 
     def test_command_line(self):
         code, text = self.run_cli("list")

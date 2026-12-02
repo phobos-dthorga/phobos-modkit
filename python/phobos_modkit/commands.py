@@ -44,7 +44,7 @@ COMMANDS = {
     "issue-links": (".issue_links", "where a fault in a mod is reported, and GitHub's new-issue form filled in for a person to send"),
     "feeds": (".feeds","a feed folder's index and checks, and reading feeds from GitHub with the last good copy kept"),
     "pins": (".pins", "which version of this tool kit each repository pins, and what moving the pin would bring"),
-    "screen-notes": (".screen_notes", "what the owner flagged as looking wrong in D'thorga Companion; marks a note dealt with"),
+    "screen-notes": (".screen_notes", "what the owner flagged or asked about in D'thorga Companion; marks a note dealt with"),
     "claims": (".claims", "who is working on what: agent sessions take and release version numbers, test rows and files"),
     "decisions": (".decisions", "the questions waiting for the owner, with options and the agent's lean; records answers"),
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),

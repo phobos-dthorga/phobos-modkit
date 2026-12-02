@@ -1,7 +1,7 @@
 # Owner queues: decisions, picks and screen notes
 
 Three lists of things waiting for the owner: questions (decisions), pictures and sounds to choose between (picks), and pages the
-owner flagged as looking wrong (screen notes). They share one way of working, said once here; each command's own page has the rest.
+owner flagged as looking wrong or asked about (screen notes). They share one way of working, said once here; each command's own page has the rest.
 
 ## Read this first
 
@@ -45,7 +45,9 @@ what `list` answers with are on [picks](picks.md).
 
 ## Screen notes
 
-What the owner flagged as looking wrong in D'thorga Companion: the whole page as a picture, the page's address and their words.
+What the owner flagged as looking wrong in D'thorga Companion, or asked about (1.166.0: "Is this all good?"): the page or the part
+asked about as a picture, its text, the page's address and their words. **A question's answer goes to the owner and into
+`resolve --how`**, so the Companion shows it beside the question.
 Agent sessions read the open notes at the start of a session. Resolving never deletes: the owner can look back at every note. A
 note's folder and files are on [screen notes](screen-notes.md).
 
