@@ -1,7 +1,8 @@
 # Rules for designing a new behaviour, in every Phobos and D'thorga repository
 
-Read before designing or building a new behaviour for any game or mod: something a player can newly do, or that newly happens to
-them. Two rules: the four questions it answers, and the setting a riskier one has. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
+Read before designing or building a new behaviour for any game or mod (something a player can newly do, or that newly happens to
+them), and before adding or changing an upgrade or its picture. Three rules: the four questions a behaviour answers, the setting a
+riskier one has, and an upgrade that agrees with the picture of what it is fitted to. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
 
 ## A new behaviour answers for itself
 
@@ -26,6 +27,19 @@ them. Two rules: the four questions it answers, and the setting a riskier one ha
   grade is the designer's proposal until the owner confirms it, and the setting's default follows the grade.
 - **Existing behaviours follow the rule when next touched**, not in a sweep. Telling the owner about a new setting, its default and
   where it is stays each repository's own rule.
+
+## An upgrade and the picture agree, both ways
+
+- **What an upgrade adds that could be seen from outside is drawn on the thing once it is fitted, and the picture never shows gear
+  the thing does not have** (owner, 3 Dec 2026, of a lattice tower offered on a radio antenna that showed none: "The tower and any
+  like it should resemble visually what the upgrades can offer and vice versa. It's disingenious otherwise in my opinion"; for every
+  game the same day: "Yes please, move the rule to the shared rules"). A taller tower stands taller, a second antenna is on the mast,
+  wires in the ground are on the ground. It holds for anything that takes upgrades: a building, a vehicle, a ship, a tool.
+- **The player sees that picture before paying**, where the upgrade is offered, and the words there describe this very thing, not the
+  family it belongs to: the tower's words were true of another antenna and false of that one.
+- **An upgrade whose part cannot be drawn yet waits for its picture.** Gear inside a case (a filter, a computer) needs none.
+- **An upgrade already in a game follows the rule when next touched**, not in a sweep (the agent's default, after the rule above); one
+  found not to match is written down where that repository keeps its open work.
 
 ## Why
 

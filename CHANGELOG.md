@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.168.0] - 2026-12-03
+
+### Added
+
+- **A shared rule: an upgrade and the picture of what it is fitted to agree, both ways** (the owner, 3 Dec 2026: "Yes please, move the
+  rule to the shared rules"). What an upgrade adds that could be seen is drawn once fitted and shown before it is paid for, in words
+  about that very thing; a picture never shows gear the thing lacks. In `rules/designs.md`, read before adding or changing an
+  upgrade. First stated in phobos-rimworld.
+
 ## [1.167.0] - 2026-12-03
 
 ### Added
