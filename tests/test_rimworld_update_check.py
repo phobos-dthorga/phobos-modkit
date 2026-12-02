@@ -269,6 +269,38 @@ class AddingPatchTests(XmlFixture):
         self.assertNotIn("addedBy", rows["Quiet_Thing"])
 
 
+ASKING_PATCHES = """<Patch>
+  <Operation Class="PatchOperationConditional"><xpath>Defs/ThingDef[defName="Cargo_Plane"]/comps</xpath>
+    <match Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Cargo_Plane"]/comps</xpath><value><li/></value></match>
+    <nomatch Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Cargo_Plane"]</xpath><value><comps><li/></comps></value></nomatch>
+  </Operation>
+  <Operation Class="PatchOperationConditional"><xpath>Defs/ThingDef[defName="Gun_Truck"]/comps</xpath>
+    <match Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Gun_Truck"]/comps</xpath><value><li/></value></match>
+  </Operation>
+  <Operation Class="PatchOperationConditional"><xpath>Defs/ThingDef[defName="Tank_Thing"]/comps</xpath>
+    <match Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Tank_Thing"]/tools</xpath><value><li/></value></match>
+    <nomatch Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Tank_Thing"]</xpath><value><other /></value></nomatch>
+  </Operation>
+  <Operation Class="PatchOperationConditional"><xpath>Defs/ThingDef[defName="Quiet_Thing"]/comps</xpath>
+    <match Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Quiet_Thing"]/comps</xpath><value><li/></value></match>
+    <nomatch Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Quiet_Thing"]</xpath><value><other /></value></nomatch>
+  </Operation>
+  <Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Quiet_Thing"]/comps</xpath><value><li/></value></Operation>
+</Patch>"""
+
+
+class AskingPatchTests(XmlFixture):
+    """A patch that asks for its node first and has a nomatch (the Chinook's and the Caracal's flares, 3 Dec 2026) is no problem. One
+    with no nomatch, one that asked about another node, and one with the same patch outside the question still are."""
+    defs_xml, our_patches = ADDING_DEFS, ASKING_PATCHES
+
+    def test_each_kind_of_answer(self):
+        rows = [r for r in uc.xml_rows(self.conn, ["PhobosDthorga.*"])["rows"] if r["xpath"].endswith(("/comps", "/tools"))]
+        self.assertEqual({("Cargo_Plane", "found"), ("Gun_Truck", "node-missing"), ("Tank_Thing", "node-missing"),
+                          ("Quiet_Thing", "node-missing")}, {(r["def"], r["status"]) for r in rows})
+        self.assertIn("asks first", next(r for r in rows if r["def"] == "Cargo_Plane")["detail"])
+
+
 class XmlSectionTests(unittest.TestCase):
     def lead(self, **result):
         report = uc.Report("x")

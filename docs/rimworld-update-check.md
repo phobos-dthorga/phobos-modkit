@@ -90,7 +90,9 @@ change (a fix can be a new constructor).
   (an Add at `Defs`) counts as defined. A node not there as written is looked for in the patched-Defs file (every patch applied),
   when one exists: found there is `patched`, a pass; the file is only as fresh as the last time the game was asked to write it.
   Failing that, each earlier Add, Insert or AddModExtension on the same Def (a Conditional's `nomatch` Add included) is read: when
-  its value makes the node, the row is `found` with `addedBy` naming that patch's file. `node-missing` names how many earlier
+  its value makes the node, the row is `found` with `addedBy` naming that patch's file. A patch inside a Conditional's `match` whose
+  question is that very node is `found` too when the Conditional has a `nomatch` (1.165.1): the game runs the `nomatch` instead, and
+  its own row is checked. `node-missing` names how many earlier
   patches name the Def. Conditional, Test and FindMod xpaths are questions, so they are not
   checked; nor are patches inside a FindMod or MayRequire whose mod is not active. **A patched-Defs file written before the
   window began** (`patchedDefsStale`) may miss what changed since: the lead says so, with `patchedDefsHow` when the repository

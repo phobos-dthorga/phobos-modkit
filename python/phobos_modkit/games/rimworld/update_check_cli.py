@@ -54,7 +54,8 @@ NEW_TYPES_SHOWN = 12
 SIMPLE_XPATH = re.compile(r"""^/?Defs/(?P<type>[\w.*]+)\[defName\s*=\s*(?P<q>["'])(?P<name>[^"']+)(?P=q)\]"""
                           r"""(?P<rest>(?:/[\w.]+(?:\[[\w.]+\s*=\s*(["'])[^"']*\5\])?)*)/?$""")
 # Operations whose xpath is a question, not a target: finding nothing is an answer, not a fault.
-QUESTIONS = ("PatchOperationConditional", "PatchOperationTest", "PatchOperationFindMod")
+CONDITIONAL = "PatchOperationConditional"
+QUESTIONS = (CONDITIONAL, "PatchOperationTest", "PatchOperationFindMod")
 # How much of a build's SHA-256 a temporary row shows, for its "reviewed" note to name.
 BUILD_PREFIX = 12
 # Operations whose value can make a node an xpath later names.
@@ -313,6 +314,29 @@ def _added_by(earlier, name, rest, parsed):
     return None
 
 
+def _answered_both_ways(root, kind, xpath):
+    """Whether every `kind` operation at `xpath` in this patch file runs only once a Conditional has found that node, and the
+    Conditional says what to do without it. Such an operation never runs on a missing node, and the nomatch branch, which has rows of
+    its own, does the work instead. A Conditional with no nomatch does not count: without the node it quietly does nothing."""
+    if root is None:
+        return False
+
+    def same(element):
+        return ((element.get("Class") or "").split(".")[-1] == kind
+                and (element.findtext("xpath") or "").strip().strip("/") == target)
+
+    target = xpath.strip().strip("/")
+    answered = set()
+    for element in root.iter():
+        match = element.find("match")
+        if (element.get("Class") or "").split(".")[-1] != CONDITIONAL or match is None or element.find("nomatch") is None:
+            continue
+        question = (element.findtext("xpath") or "").strip().strip("/")
+        if question == target or question.startswith(target + "/"):
+            answered.update(e for e in match.iter() if same(e))
+    return bool(answered) and all(e in answered for e in root.iter() if same(e))
+
+
 def _patched_has(patched, name, def_type, rest):
     """Whether the patched-Defs file (every patch applied) holds the node: True, False, or None when it lacks the Def."""
     found = patched.execute("SELECT def_type, xml FROM pdef WHERE def_name = ? COLLATE NOCASE", (name,)).fetchall()
@@ -327,7 +351,7 @@ def xml_rows(conn, ours, patched=None):
     """{checked, skipped: {why: count}, rows: [{mod, file, operation, xpath, def, status, detail, definedBy}]} for our patches.
     Status: missing (no active mod defines the Def), node-missing (the Def, but not the node), patched (not in the Def as
     written, but there once every patch has run, by the patched-Defs file `patched`), found (with `addedBy` when an earlier
-    patch's value adds the node), made (the game makes the Def in code, so only its name is checked)."""
+    patch's value adds the node, or when the patch asks first and its nomatch does the work without it), made (the game makes the Def in code, so only its name is checked)."""
     active_names = {r[0] for r in conn.execute("SELECT name FROM mod WHERE installed = 1") if r[0]}
     active_ids = {r[0].lower() for r in conn.execute("SELECT package_id FROM mod WHERE installed = 1") if r[0]}
     patches = conn.execute("SELECT p.id, p.mod_position, p.operation, p.xpath, p.def_type, p.find_mods, p.may_require, "
@@ -406,6 +430,11 @@ def xml_rows(conn, ours, patched=None):
             if adder:
                 rows.append({**row, "status": "found", "addedBy": adder,
                              "detail": f"not in the Def as written; an earlier patch adds it ({adder})"})
+                continue
+            folder = conn.execute("SELECT folder FROM mod WHERE position = ?", (position,)).fetchone()[0]
+            if folder and _answered_both_ways(_patch_root(Path(folder) / where, parsed), row["operation"], xpath):
+                rows.append({**row, "status": "found", "detail": "not there, and the patch asks first and has another way for that "
+                                                                 "(its Conditional's nomatch)"})
                 continue
             rows.append({**row, "status": "node-missing", "earlierPatches": earlier,
                          "detail": f"the Def exists but not {simple.group('rest').strip('/')} in it as written"

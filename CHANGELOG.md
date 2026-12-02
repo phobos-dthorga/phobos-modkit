@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.165.1] - 2026-12-03
+
+### Fixed
+
+- **The check after an update no longer calls a patch broken when it asks first** (the owner's question of 3 Dec 2026, "Is this all
+  good?", over two such lines). A patch inside a Conditional's `match` runs only once its node is found, and the `nomatch` does the
+  work otherwise, yet `rimworld-update-check` reported the node as missing: phobos-rimworld's flares for the Chinook and the
+  Caracal. Such a patch now passes, and the `nomatch` is still checked on its own row. A Conditional with no `nomatch` is still
+  reported, since without its node it quietly does nothing.
+
 ## [1.165.0] - 2026-12-01
 
 ### Added
