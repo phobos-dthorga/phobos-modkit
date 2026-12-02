@@ -51,6 +51,7 @@ COMMANDS = {
     "reviews": (".reviews", "what the owner has marked as read, so a check stops asking about it until a newer build"),
     "game-files": (".game_files", "what a game writes and what Steam records: what changed since you last played, saves, screenshots, space"),
     "mod-list": (".mod_list_cli", "what is wrong with a game's list of active mods and why; safe changes, each after a backup"),
+    "plugins": (".plugins.cli", "plugins for D'thorga Companion: start, check, try, pack and sign one, and the public list of them"),
     "programs": (".programs", "which other programs the tools use, whether each is on this PC, and where to get it"),
     "records": (".records", "a copy of D'thorga Companion's own records in a folder of your choosing, and how old the newest is"),
     "zeroed": (".zeroed", "files a crash left filled with zero bytes, what each is, and putting tracked ones back from git"),

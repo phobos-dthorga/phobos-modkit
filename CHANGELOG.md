@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.167.0] - 2026-12-03
+
+### Added
+
+- **`plugins`: make a plugin for D'thorga Companion** (the owner, 3 Dec 2026: "Go ahead with slice 4, opening it to everyone").
+  `plugins new` starts a small one that already works, `try` runs a report of it as the Companion would, `check` says what is wrong
+  and what would not work, and `pack` makes the one file, signed when a key is named. The rules are the Companion's own: one file of
+  93 cases holds both to the same answers. How: [plugins](docs/plugins.md).
+- **An author can be authorised**: `plugins authorise` signs a card with the owner's key, and the author's own key then counts for
+  plugins whose ids begin as the card says.
+- **The public list of plugins** (the owner's card of 3 Dec 2026, "Plugins too: found, fetched, updated"): `publish` and `withdraw` keep
+  it in a repository's folder, and `list` and `fetch` read it from GitHub's raw files, keyless, each file held to its size and hash.
+
 ## [1.166.0] - 2026-12-03
 
 ### Added

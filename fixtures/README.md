@@ -3,6 +3,11 @@
 Every file here is written by hand. None is cut from a real save, log or mod, and every mod, path and name in
 them is made up.
 
+## Plugins for D'thorga Companion
+
+`plugins/manifests.json` is one made-up `plugin.json` and changes to it, each with whether the result may be used. The kit's checker and
+the Companion's own reader are both held to it, so a rule of the format is changed here and on both sides in one go.
+
 ## RimWorld logs
 
 | File | Layout | How faithful |

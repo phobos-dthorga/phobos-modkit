@@ -76,6 +76,8 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   `writes`, `runs`, `owner-press` or `owner-only`. A repository comes from the games list by name, never a path a program types,
   and every answer is redacted. **A new report that changes anything must say so in its manifest**, or this server would offer
   it. Tests use stand-ins: no test runs a real report through it (`docs/mcp.md`).
+- **Plugins for D'thorga Companion**: the plugin key is the owner's, so agents, tests and CI never run `plugins authorise` or `pack --sign`
+  with it, nor make, see or hold it. `plugins try` runs only our own plugins, or one whose programs were read first.
 - **Open logs for shared reading.** A game may hold its log open.
 - **Paths** come from one resolver: argument, then environment variable, then a local settings file, then
   the platform default. Never hard-code a personal path.

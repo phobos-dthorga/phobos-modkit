@@ -1,0 +1,1677 @@
+{
+ "description": "plugin.json of D'thorga Companion plugins, format 1: one that may be used, and changes to it, each with whether the result may. The kit's checker and the Companion's own reader are both held to these (tests/test_plugins.py; phobos-companion's plugin_file tests). `set` and `remove` are JSON pointers.",
+ "base": {
+  "format": 1,
+  "id": "org.example.sizes",
+  "name": "Sizes",
+  "author": "A tester",
+  "version": "1.0.0",
+  "summary": "How big things are.",
+  "companion": {
+   "from": "0.136.0"
+  },
+  "asks": {
+   "repositories": true,
+   "folder": true
+  },
+  "commands": [
+   {
+    "name": "sizes",
+    "summary": "How big each thing is.",
+    "program": "tools/sizes.py",
+    "reports": [
+     {
+      "effect": "reads",
+      "question": "How big is each thing?",
+      "scope": "machine",
+      "top": true
+     },
+     {
+      "name": "inside",
+      "effect": "reads",
+      "scope": "machine"
+     }
+    ]
+   }
+  ],
+  "pages": [
+   {
+    "name": "overview",
+    "title": "Sizes",
+    "file": "pages/index.html"
+   }
+  ],
+  "files": [
+   {
+    "path": "tools/sizes.py",
+    "size": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "path": "pages/index.html",
+    "size": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "path": "guide/task-sizes.md",
+    "size": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "path": "themes/night.json",
+    "size": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "path": "LICENSE",
+    "size": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "as it is",
+   "ok": true
+  },
+  {
+   "name": "data alone",
+   "ok": true,
+   "set": {
+    "/files": [
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   },
+   "remove": [
+    "/commands",
+    "/pages",
+    "/asks"
+   ]
+  },
+  {
+   "name": "no list of files",
+   "ok": false,
+   "remove": [
+    "/files"
+   ]
+  },
+  {
+   "name": "another format",
+   "ok": false,
+   "set": {
+    "/format": 2
+   }
+  },
+  {
+   "name": "a format that is words",
+   "ok": false,
+   "set": {
+    "/format": "1"
+   }
+  },
+  {
+   "name": "a field nobody knows",
+   "ok": false,
+   "set": {
+    "/surprise": true
+   }
+  },
+  {
+   "name": "a field nobody knows in what it asks",
+   "ok": false,
+   "set": {
+    "/asks/everything": true
+   }
+  },
+  {
+   "name": "a field nobody knows in a report",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/writes": true
+   }
+  },
+  {
+   "name": "the id sizes",
+   "ok": false,
+   "set": {
+    "/id": "sizes"
+   }
+  },
+  {
+   "name": "the id org.sizes",
+   "ok": false,
+   "set": {
+    "/id": "org.sizes"
+   }
+  },
+  {
+   "name": "the id con.example.sizes",
+   "ok": false,
+   "set": {
+    "/id": "con.example.sizes"
+   }
+  },
+  {
+   "name": "the id Org.example.sizes",
+   "ok": false,
+   "set": {
+    "/id": "Org.example.sizes"
+   }
+  },
+  {
+   "name": "the id org.example.sizes.one.two.three",
+   "ok": true,
+   "set": {
+    "/id": "org.example.sizes.one.two.three"
+   }
+  },
+  {
+   "name": "the id org.example.1st",
+   "ok": false,
+   "set": {
+    "/id": "org.example.1st"
+   }
+  },
+  {
+   "name": "the id a.b.c.d.e.f.g",
+   "ok": false,
+   "set": {
+    "/id": "a.b.c.d.e.f.g"
+   }
+  },
+  {
+   "name": "the version 1.0",
+   "ok": false,
+   "set": {
+    "/version": "1.0"
+   }
+  },
+  {
+   "name": "the version 1.0.0-beta",
+   "ok": false,
+   "set": {
+    "/version": "1.0.0-beta"
+   }
+  },
+  {
+   "name": "the version 01.0.0",
+   "ok": false,
+   "set": {
+    "/version": "01.0.0"
+   }
+  },
+  {
+   "name": "the version 10.20.30",
+   "ok": true,
+   "set": {
+    "/version": "10.20.30"
+   }
+  },
+  {
+   "name": "the version 1.0.1234567",
+   "ok": false,
+   "set": {
+    "/version": "1.0.1234567"
+   }
+  },
+  {
+   "name": "a version that is a number",
+   "ok": false,
+   "set": {
+    "/version": 1
+   }
+  },
+  {
+   "name": "a name that turns round",
+   "ok": false,
+   "set": {
+    "/name": "Sizes‮gnp"
+   }
+  },
+  {
+   "name": "a name of two lines",
+   "ok": false,
+   "set": {
+    "/name": "Sizes\nof things"
+   }
+  },
+  {
+   "name": "an empty summary",
+   "ok": false,
+   "set": {
+    "/summary": " "
+   }
+  },
+  {
+   "name": "a name of 64 characters",
+   "ok": true,
+   "set": {
+    "/name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   }
+  },
+  {
+   "name": "a name of 65",
+   "ok": false,
+   "set": {
+    "/name": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   }
+  },
+  {
+   "name": "no Companion it fits",
+   "ok": false,
+   "set": {
+    "/companion": {}
+   }
+  },
+  {
+   "name": "a Companion it doesn't fit",
+   "ok": true,
+   "set": {
+    "/companion/before": "0.200.0"
+   }
+  },
+  {
+   "name": "a Companion in words",
+   "ok": false,
+   "set": {
+    "/companion/from": "newest"
+   }
+  },
+  {
+   "name": "a file named run.exe",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "run.exe",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/parts/one_two-3.py",
+   "ok": true,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/parts/one_two-3.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/data.bin",
+   "ok": true,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/data.bin",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/nul.py",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/nul.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/com1",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/com1",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/.hidden",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/.hidden",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/evil.",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/evil.",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/sp ace.py",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/sp ace.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/../evil.py",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/../evil.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named /etc/evil.py",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "/etc/evil.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools//evil.py",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools//evil.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/é.py",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/é.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named tools/SIZES.py",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "tools/SIZES.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named themes/more/night.json",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/more/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named themes/night.txt",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.txt",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named guide/a.html",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/a.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named pages/companion.js",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/companion.js",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named pages/companion.css",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/companion.css",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named pages/parts/companion.js",
+   "ok": true,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/parts/companion.js",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named pages/run.exe",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/run.exe",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named pages/plain",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/plain",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named pages/data.JSON",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/data.JSON",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named README.md",
+   "ok": true,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "README.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named readme.md",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "readme.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file named plugin.json",
+   "ok": false,
+   "set": {
+    "/files": [
+     {
+      "path": "tools/sizes.py",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "pages/index.html",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "guide/task-sizes.md",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "themes/night.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "LICENSE",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     {
+      "path": "plugin.json",
+      "size": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a check number that isn't one",
+   "ok": false,
+   "set": {
+    "/files/0/sha256": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+   }
+  },
+  {
+   "name": "a size below nothing",
+   "ok": false,
+   "set": {
+    "/files/0/size": -1
+   }
+  },
+  {
+   "name": "asking with a word",
+   "ok": false,
+   "set": {
+    "/asks/folder": "yes"
+   }
+  },
+  {
+   "name": "going online to api.example.org",
+   "ok": true,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "api.example.org",
+      "why": "to look"
+     }
+    ]
+   }
+  },
+  {
+   "name": "going online to https://example.org",
+   "ok": false,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "https://example.org",
+      "why": "to look"
+     }
+    ]
+   }
+  },
+  {
+   "name": "going online to example",
+   "ok": false,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "example",
+      "why": "to look"
+     }
+    ]
+   }
+  },
+  {
+   "name": "going online to example.org/x",
+   "ok": false,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "example.org/x",
+      "why": "to look"
+     }
+    ]
+   }
+  },
+  {
+   "name": "going online to Example.org",
+   "ok": false,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "Example.org",
+      "why": "to look"
+     }
+    ]
+   }
+  },
+  {
+   "name": "going online to *.example.org",
+   "ok": false,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "*.example.org",
+      "why": "to look"
+     }
+    ]
+   }
+  },
+  {
+   "name": "going online without why",
+   "ok": false,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "api.example.org",
+      "why": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "going online to one address twice",
+   "ok": false,
+   "set": {
+    "/asks/online": [
+     {
+      "name": "a.org",
+      "why": "x"
+     },
+     {
+      "name": "a.org",
+      "why": "y"
+     }
+    ]
+   }
+  },
+  {
+   "name": "running git",
+   "ok": true,
+   "set": {
+    "/asks/programs": [
+     {
+      "name": "git",
+      "why": "to read history"
+     }
+    ]
+   }
+  },
+  {
+   "name": "running a path",
+   "ok": false,
+   "set": {
+    "/asks/programs": [
+     {
+      "name": "bin/git",
+      "why": "to read history"
+     }
+    ]
+   }
+  },
+  {
+   "name": "page files and no page",
+   "ok": false,
+   "remove": [
+    "/pages"
+   ]
+  },
+  {
+   "name": "a page of no file",
+   "ok": false,
+   "set": {
+    "/pages/0/file": "pages/missing.html"
+   }
+  },
+  {
+   "name": "a page that is a script",
+   "ok": false,
+   "set": {
+    "/pages/0/file": "tools/sizes.py"
+   }
+  },
+  {
+   "name": "a page's title of 33",
+   "ok": false,
+   "set": {
+    "/pages/0/title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "name": "a page's name with a space",
+   "ok": false,
+   "set": {
+    "/pages/0/name": "over view"
+   }
+  },
+  {
+   "name": "a page named twice",
+   "ok": false,
+   "set": {
+    "/pages": [
+     {
+      "name": "overview",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "overview",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nine pages",
+   "ok": false,
+   "set": {
+    "/pages": [
+     {
+      "name": "page-0",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-1",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-2",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-3",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-4",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-5",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-6",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-7",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     },
+     {
+      "name": "page-8",
+      "title": "Sizes",
+      "file": "pages/index.html"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a page for one game",
+   "ok": true,
+   "set": {
+    "/pages/0/game": "rimworld"
+   }
+  },
+  {
+   "name": "a page for no game said so",
+   "ok": true,
+   "set": {
+    "/pages/0/game": null
+   }
+  },
+  {
+   "name": "a page for a game there can't be",
+   "ok": false,
+   "set": {
+    "/pages/0/game": "a game"
+   }
+  },
+  {
+   "name": "a command of no file",
+   "ok": false,
+   "set": {
+    "/commands/0/program": "tools/other.py"
+   }
+  },
+  {
+   "name": "a command that is a page",
+   "ok": false,
+   "set": {
+    "/commands/0/program": "pages/index.html"
+   }
+  },
+  {
+   "name": "a command named twice",
+   "ok": false,
+   "set": {
+    "/commands": [
+     {
+      "name": "sizes",
+      "summary": "How big each thing is.",
+      "program": "tools/sizes.py",
+      "reports": [
+       {
+        "effect": "reads",
+        "question": "How big is each thing?",
+        "scope": "machine",
+        "top": true
+       },
+       {
+        "name": "inside",
+        "effect": "reads",
+        "scope": "machine"
+       }
+      ]
+     },
+     {
+      "name": "sizes",
+      "summary": "How big each thing is.",
+      "program": "tools/sizes.py",
+      "reports": [
+       {
+        "effect": "reads",
+        "question": "How big is each thing?",
+        "scope": "machine",
+        "top": true
+       },
+       {
+        "name": "inside",
+        "effect": "reads",
+        "scope": "machine"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a command without reports",
+   "ok": false,
+   "set": {
+    "/commands/0/reports": []
+   }
+  },
+  {
+   "name": "a report twice",
+   "ok": false,
+   "set": {
+    "/commands/0/reports": [
+     {
+      "name": "inside",
+      "effect": "reads",
+      "scope": "machine"
+     },
+     {
+      "name": "inside",
+      "effect": "reads",
+      "scope": "machine"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a report that writes",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/effect": "writes"
+   }
+  },
+  {
+   "name": "a report online with no address",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/effect": "reads-online"
+   }
+  },
+  {
+   "name": "a report online with an address",
+   "ok": true,
+   "set": {
+    "/commands/0/reports/0/effect": "reads-online",
+    "/asks/online": [
+     {
+      "name": "api.example.org",
+      "why": "to look"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a report for no game and no scope",
+   "ok": false,
+   "remove": [
+    "/commands/0/reports/0/scope"
+   ]
+  },
+  {
+   "name": "a report for a game and the whole PC",
+   "ok": false,
+   "set": {
+    "/commands/0/game": "rimworld"
+   }
+  },
+  {
+   "name": "reports for one game",
+   "ok": true,
+   "set": {
+    "/commands/0/game": "rimworld"
+   },
+   "remove": [
+    "/commands/0/reports/0/scope",
+    "/commands/0/reports/1/scope"
+   ]
+  },
+  {
+   "name": "a report's name with capitals",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/1/name": "Inside"
+   }
+  },
+  {
+   "name": "a report's question of nothing",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/question": ""
+   }
+  },
+  {
+   "name": "a report's top in words",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/top": "yes"
+   }
+  },
+  {
+   "name": "a report that counts what waits",
+   "ok": true,
+   "set": {
+    "/commands/0/reports/0/waits": "data.items"
+   }
+  },
+  {
+   "name": "a count that is a path",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/waits": "../x"
+   }
+  }
+ ]
+}
