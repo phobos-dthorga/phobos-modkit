@@ -53,19 +53,25 @@ UPDATE_STATUS = {1: "Preparing the item", 2: "Preparing the files", 3: "Uploadin
                  5: "Steam is saving the change"}
 UPLOAD_SECONDS = 3600        # the longest a create or an upload is waited for (agent default)
 PACK = 4 if sys.platform in ("linux", "darwin") else 8
+# Said aloud since Python 3.14, which warns where a packed record leaves it out and will refuse it from 3.19. These hold no bit
+# fields, so this is also how Steam's own Linux and macOS libraries lay them out.
+LAYOUT = "ms"
 
 
 class CreateItemResult(ctypes.Structure):
+    _layout_ = LAYOUT
     _pack_ = PACK
     _fields_ = [("result", ctypes.c_int32), ("item", ctypes.c_uint64), ("needs_agreement", ctypes.c_bool)]
 
 
 class SubmitItemUpdateResult(ctypes.Structure):
+    _layout_ = LAYOUT
     _pack_ = PACK
     _fields_ = [("result", ctypes.c_int32), ("needs_agreement", ctypes.c_bool), ("item", ctypes.c_uint64)]
 
 
 class AddDependencyResult(ctypes.Structure):
+    _layout_ = LAYOUT
     _pack_ = PACK
     _fields_ = [("result", ctypes.c_int32), ("parent", ctypes.c_uint64), ("child", ctypes.c_uint64)]
 

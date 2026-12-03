@@ -1,4 +1,5 @@
 """Where todds is looked for without a setting (1.145.0): the PATH, then on its own, then RimSort's copy. Empty stand-in files only."""
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,7 +28,8 @@ class ToddsLookup(unittest.TestCase):
         self.assertEqual(own, Path(self.tmp.name) / "local-app-data" / "Programs" / "todds" / "todds.exe")
         self.assertEqual(default_todds(self.environ), own)
         self.assertEqual(todds_path(environ=self.environ), own)
-        on_path = self.place(Path(self.tmp.name) / "bin" / "todds.exe")
+        on_path = self.place(Path(self.tmp.name) / "bin" / ("todds.exe" if os.name == "nt" else "todds"))
+        on_path.chmod(0o755)
         self.environ["PATH"] = str(on_path.parent)
         self.assertEqual(Path(default_todds(self.environ)).resolve(), on_path.resolve())
 
