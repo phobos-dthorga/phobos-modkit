@@ -45,18 +45,19 @@ class Lock(unittest.TestCase):
 
     def test_a_second_build_waits_says_so_and_goes_on(self):
         said = []
-        released = threading.Event()
+        holds, done = threading.Event(), threading.Event()
 
         def first():
             with build_lock.held(self.repo, "a gate (dotnet)", folder=self.locks, pid=4242):
+                holds.set()
                 time.sleep(0.3)
-            released.set()
+                done.set()      # said while it still holds the lock: after letting go, the second may already be in
 
         thread = threading.Thread(target=first)
         thread.start()
-        time.sleep(0.1)
+        self.assertTrue(holds.wait(10))
         with build_lock.held(self.repo, "an install", folder=self.locks, wait_s=10, log=said.append) as taken:
-            self.assertTrue(released.is_set(), "the second build ran only after the first let go")
+            self.assertTrue(done.is_set(), "the second build ran only after the first let go")
         thread.join()
         self.assertEqual(taken.waited_for["purpose"], "a gate (dotnet)")
         self.assertIn("a gate (dotnet) (process 4242) since", said[0])

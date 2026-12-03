@@ -10,7 +10,9 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 - **The kit's checks pass on Linux again** (the owner, 3 Dec 2026: "Go ahead and fix the Linux checks"). They had failed since the kit
   moved to Python 3.14, which warns where a record handed to Steam doesn't say how it lies in memory; the checks count a warning as a
-  fault, so 13 test files never ran there. Each record now says it. Nothing changes on Windows, and Steam is handed the same bytes.
+  fault, so 13 test files never ran there. Each record now says it. Two tests were wrong there
+  as well: one looked for a Windows program, and one could look a moment too early. Nothing changes on Windows, and Steam is handed
+  the same bytes.
 
 ## [1.168.0] - 2026-12-03
 
