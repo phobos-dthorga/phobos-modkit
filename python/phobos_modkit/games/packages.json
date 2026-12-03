@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "description": "The games whose own tools may come apart from the kit (docs/game-tools.md). name: the game, as people know it. stays: the files of games/<game>/ a plain kit keeps, because tools for any game use them (reading and changing its mod list, its folders, its Workshop pages); every other file goes into the game's package. tools: the compiled tools only this game's commands use, by their name in a bundle.",
+  "games": {
+    "rimworld": {
+      "name": "RimWorld",
+      "stays": [
+        "__init__.py",
+        "data-names.json",
+        "installs.py",
+        "loading.py",
+        "log.py",
+        "mod_list.py",
+        "mods.py",
+        "paths.py",
+        "programs.py",
+        "textures.py",
+        "workshop.json"
+      ],
+      "tools": [
+        "heap",
+        "xml-index"
+      ]
+    }
+  }
+}

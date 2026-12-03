@@ -5,7 +5,8 @@ on Windows, ~/.cache/phobos-modkit/target elsewhere): a Rust build folder runs t
 not sit in a cloud-synced folder. A build in the repository's own target folder (as CI makes) is found too.
 
 Tools an installer brought ready-built (`programs bundle`, 1.62.0) are found first: in PHOBOS_MODKIT_TOOLS, else a `tools`
-folder beside the kit's package folder, as D'thorga Companion's installer lays them out.
+folder beside the kit's package folder, as D'thorga Companion's installer lays them out. A game's own package brings its own
+(1.169.0, `game_packages`).
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+
+from . import game_packages
 
 KIT_ROOT = Path(__file__).resolve().parents[2]
 ENV_VARS = {"xml-index": "PHOBOS_XML_INDEX"}  # name -> environment variable that points at the program
@@ -48,6 +51,11 @@ def bundled_dir(environ=None, root=KIT_ROOT):
     return Path(environ[BUNDLED_ENV]) if environ.get(BUNDLED_ENV) else Path(root) / "tools"
 
 
+def bundled_dirs(environ=None, root=KIT_ROOT):
+    """Every folder of ready-built tools: the installer's, then those of the game packages in use."""
+    return [bundled_dir(environ, root), *game_packages.tool_folders(environ)]
+
+
 def build_command(root=KIT_ROOT, target_dir=None):
     command = ["cargo", "build", "--release", "--locked", "--manifest-path", str(Path(root) / "Cargo.toml")]
     return command + (["--target-dir", str(target_dir)] if target_dir else [])
@@ -61,10 +69,10 @@ def tool_path(name, explicit=None, environ=None, root=KIT_ROOT):
         return Path(explicit)
     if environ.get(ENV_VARS.get(name, "")):
         return Path(environ[ENV_VARS[name]])
-    candidates = [bundled_dir(environ, root) / program_name(name),
-                  build_dir(environ) / "release" / program_name(name),
+    built = build_dir(environ) / "release" / program_name(name)
+    candidates = [*(place / program_name(name) for place in bundled_dirs(environ, root)), built,
                   Path(root) / "target" / "release" / program_name(name)]
-    return next((c for c in candidates if c.is_file()), candidates[1])
+    return next((c for c in candidates if c.is_file()), built)
 
 
 def require_tool(name, explicit=None, environ=None, root=KIT_ROOT):

@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.169.0] - 2026-12-03
+
+### Added
+
+- **A game's own tools can come apart from the kit** (the owner, 3 Dec 2026: "doing Slice #5", "Fetched when wanted", and own updates "Yes,
+  on its own"). `game-tools split` cuts the kit for D'thorga Companion's installer: a plain kit with no RimWorld commands, and RimWorld's
+  tools as one file of 3 MB that is fetched when wanted. The kit finds them as if they had never left. Nothing changes in a
+  repository: every command is here, as before. How: [game tools](docs/game-tools.md).
+- **A fix to a game's tools can reach people without a new Companion**: `game-tools pack` joins the new tools to each kit that installed
+  Companions carry, compares what they offer, runs the kit's tests of the game on the pair, and makes nothing when one fails. The owner
+  signs it; `publish` puts it on the public list.
+
+### Changed
+
+- RimWorld's commands are listed in `games/rimworld/commands.py`. `phobos_modkit.commands.COMMANDS` still holds every command, in the
+  same order.
+
 ## [1.168.1] - 2026-12-03
 
 ### Fixed

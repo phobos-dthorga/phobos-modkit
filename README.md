@@ -69,6 +69,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`effects`](docs/effects.md) | any | what a repository's data says a thing does, and whether anything reads it |
 | [`feeds`](docs/feeds.md) | any | a feed folder's index and checks, and reading feeds from GitHub with the last good copy kept |
 | [`game-files`](docs/game-files.md) | any | what a game writes and what Steam records: what changed since you last played, saves, screenshots, space |
+| [`game-tools`](docs/game-tools.md) | any | a game's own tools as a package apart from the kit: make, check, sign, list and fetch one |
 | [`gate`](docs/gate.md) | any | run a repository's checks before a commit and report only what failed |
 | [`history`](docs/history.md) | any | what happened to a game's products over time, and any changelog as it stood at any moment |
 | [`installs`](docs/installs.md) | any | what each installed mod would gain or lose by updating or going back to a backup; backs up, goes back, installs |

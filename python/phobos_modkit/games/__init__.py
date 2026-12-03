@@ -1,4 +1,8 @@
 """Game adapters: public file-format knowledge for one game each, in our own words."""
+from ..game_packages import module_folders
+
+# A game's tools that came apart from this kit (1.169.0).
+__path__.extend(module_folders())
 
 
 def publish_adapters():
@@ -48,6 +52,6 @@ def real_assemblies(game, environ=None):
         if game and _plain(game) == _plain(row[0]):
             try:
                 return list(import_module(row[1], __name__).real_assemblies(environ))
-            except (OSError, ValueError):
+            except (ImportError, OSError, ValueError):     # ImportError: that game's own tools are not in this kit
                 return []
     return []

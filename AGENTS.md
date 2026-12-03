@@ -78,6 +78,10 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   it. Tests use stand-ins: no test runs a real report through it (`docs/mcp.md`).
 - **Plugins for D'thorga Companion**: the plugin key is the owner's, so agents, tests and CI never run `plugins authorise` or `pack --sign`
   with it, nor make, see or hold it. `plugins try` runs only our own plugins, or one whose programs were read first.
+- **A game's own tools may come apart from the kit** (the owner, 3 Dec 2026, for D'thorga Companion; `docs/game-tools.md`): its commands go
+  in `games/<game>/commands.py`, and a file tools for any game need is named under `stays` in `games/packages.json`. **Nothing outside
+  `games/<game>/` loads what goes**, except through a lookup that says in words when it isn't there. Agents, tests and CI never run
+  `game-tools sign` with the owner's key.
 - **Open logs for shared reading.** A game may hold its log open.
 - **Paths** come from one resolver: argument, then environment variable, then a local settings file, then
   the platform default. Never hard-code a personal path.

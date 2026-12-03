@@ -14,7 +14,8 @@ compiled tools built) and B7 (each tool says what it needs).
   `programs.FETCHERS`, which a test holds.
 - **`programs bundle` builds**: with Rust's cargo and the .NET 10 SDK, on the PC that makes an installer. It is the one way the
   kit's compiled tools reach another PC ready-built (D'thorga Companion's installer runs it).
-- **A ready-built tool is found first**, before any build: in `PHOBOS_MODKIT_TOOLS`, else `tools` beside the kit's package folder.
+- **A ready-built tool is found first**, before any build: in `PHOBOS_MODKIT_TOOLS`, else `tools` beside the kit's package folder, then in
+  the game packages in use ([game tools](game-tools.md)). A compiled tool only a game's commands use has no row while they are out.
 
 ## Examples
 

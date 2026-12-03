@@ -67,7 +67,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | Module | Holds |
 | --- | --- |
 | `__main__.py` | `python -m phobos_modkit <command>`: looks the command up in `commands.py`, imports only that module, calls its `main(argv)` |
-| `commands.py` | `COMMANDS`: every command's module and one-line summary (50 on 23 Nov 2026: 34 core, 16 RimWorld) |
+| `commands.py` | `COMMANDS`: every command's module and one-line summary (57 on 3 Dec 2026: 41 for any game, 16 RimWorld's, which are listed in `games/rimworld/commands.py`) |
 | `manifest.py` | The effects (`reads`, `reads-online`, `writes`, `runs`, `owner-press`, `owner-only`) and the `manifest` command, which reads each command's `MANIFEST` and parser |
 | `report.py` | The report model (`Report`, `Section`, `Fact`, `Table`, `Bullets`, `Code`, `Chart`, `Globe`), redaction, `render_markdown`, `render_json`, `envelope_text` |
 | `markdown.py`, `query.py` | Safe table cells; user wildcards and capped SQL for reports over SQLite indexes |
@@ -109,6 +109,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `testpass.py`, `testpass_code.py`, `artaudit.py` | The in-game test list with its evidence and verdicts; every shipped image with its record |
 | `checks.py`, `checks_live.py` | Rules written as data that say when a game's saved or running state is wrong: a small safe language, judging and the report; save adapters read the values, and live checks ask the heap reader for every check at once from one snapshot ([checks](checks.md)) |
 | `claims.py`, `decisions.py`, `picks.py`, `screen_notes.py` | The boards agent sessions and the owner share: claims, questions, picture and sound picks, notes on the Companion |
+| `game_packages.py`, `game_tools.py` | A game's own tools apart from the kit: finding a package that is in use, and cutting, checking, signing, listing and fetching one ([game tools](game-tools.md)) |
 | `plugins/` | Plugins for D'thorga Companion: the format's rules, packing and signing, trying one as the Companion runs it, and the public list read and kept ([plugins](plugins.md)) |
 | `reviews.py` | What the owner marked as read, per repository and build, kept in the Companion's folder; a check reads its own kind ([reviews](reviews.md)) |
 | `safe_copies.py`, `safe_copies_daily.py`, `records.py`, `cleanup.py`, `programs.py`, `feeds.py`, `issue_links.py`, `game_files.py`, `rules.py`, `source_clones.py` | Copies of what cannot be made again; leftovers; other programs; published feeds; where a fault is reported; what a game writes; the shared rules; lean clones of other authors' source |

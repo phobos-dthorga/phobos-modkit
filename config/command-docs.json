@@ -49,6 +49,7 @@
     "game-files": "docs/game-files.md",
     "mod-list": "docs/mod-list.md",
     "plugins": "docs/plugins.md",
+    "game-tools": "docs/game-tools.md",
     "programs": "docs/programs.md",
     "records": "docs/records.md",
     "zeroed": "docs/zeroed.md",

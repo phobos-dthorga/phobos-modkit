@@ -46,8 +46,8 @@ class DotnetTool:
 
     def bundled_path(self, environ=None):
         """The tool an installer brought ready-built, or None. It needs only the .NET runtime, and is the kit's own version."""
-        path = native.bundled_dir(environ) / self.folder / native.program_name(self.project)
-        return path if path.is_file() else None
+        places = (place / self.folder / native.program_name(self.project) for place in native.bundled_dirs(environ))
+        return next((path for path in places if path.is_file()), None)
 
     def _sdk(self, run, which):
         if run is subprocess.run and which("dotnet") is None:

@@ -29,7 +29,7 @@ import subprocess
 import sys
 from typing import Callable
 
-from . import __version__, assemblies, code_names, heap_reader, native
+from . import __version__, assemblies, code_names, game_packages, heap_reader, native
 from .dotnet_tools import ToolBuildError
 from .manifest import READS, WRITES
 from .report import Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -65,6 +65,8 @@ class Program:
     fetch: dict | None = None
     after: tuple = ()
     everyday: bool = False
+    # 1.169.0: the compiled tool of the kit's own this is, by its name in a bundle, when a game's package may have taken it along.
+    tool: str | None = None
 
 
 def system(platform=None):
@@ -140,7 +142,7 @@ def _xml_index(environ):
     path = native.tool_path("xml-index", environ=environ)
     if not path.is_file():
         return Found(False, None, "not built: the first save read builds it with Rust's cargo, when Rust is installed")
-    bundled = native.bundled_dir(environ) in path.parents
+    bundled = any(place in path.parents for place in native.bundled_dirs(environ))
     return Found(True, str(path), "came with the installer" if bundled else "built on this PC")
 
 
@@ -229,7 +231,7 @@ CORE = [
             url="https://git-scm.com/downloads",
             fetch={**winget("Git.Git"), **linux_package(apt="git", dnf="git", pacman="git")}, everyday=True),
     Program("xml-index", "The kit's XML indexer", "Reading large XML files fast, such as a game's saves",
-            "Comes with D'thorga Companion's installer; or Rust from https://rustup.rs, and the kit builds it", _xml_index),
+            "Comes with D'thorga Companion; or Rust from https://rustup.rs, and the kit builds it", _xml_index, tool="xml-index"),
     Program("assembly-reader", "The kit's assembly reader",
             "Reading .NET code without running it: the Code map's C# links, Harmony patches, what our code names",
             "Comes with D'thorga Companion's installer and needs the .NET 10 runtime; or the .NET 10 SDK, and the kit builds it",
@@ -237,7 +239,7 @@ CORE = [
     Program("heap-reader", "The kit's heap reader",
             "Looking inside a running game: what is in its memory, any object's values, and why something is still there",
             "Comes with D'thorga Companion's installer and needs the .NET 10 runtime; or the .NET 10 SDK, and the kit builds it",
-            _dotnet_tool(heap_reader.TOOL)),
+            _dotnet_tool(heap_reader.TOOL), tool=heap_reader.TOOL.folder),
     Program("names-reader", "The kit's names reader",
             "Following a name in C# code to where it is declared: what each name is, read from source with Roslyn",
             "Comes with D'thorga Companion's installer and needs the .NET 10 runtime; or the .NET 10 SDK, and the kit builds it",
@@ -291,6 +293,8 @@ def status(environ=None, platform=None, which=shutil.which, family=None):
     family = family if family is not None else (linux_family() if here == "linux" else None)
     rows = []
     for game, program in [(None, p) for p in CORE] + game_programs():
+        if program.tool and game_packages.tool_apart(program.tool, environ):
+            continue        # only a game's own tools use it, and they are not here to use it
         try:
             found = program.find(environ)
         except Exception as problem:  # noqa: BLE001 - a lookup that fails is reported as such, never a crash of the report

@@ -69,19 +69,24 @@ def fetch(reader, where, plugin_id, version, cache):
         and isinstance(digest, str) and form.HASH.fullmatch(digest)
     if not sound:
         raise Refused(f"the list's line for {plugin_id} can't be used")
-    target = Path(cache) / f"{digest}{form.EXTENSION}"
+    repo, path = source(where)
+    return brought(reader, f"{github.RAW}/{repo}/HEAD/{path}/{file}", size, digest, Path(cache) / f"{digest}{form.EXTENSION}",
+                   f"{file} is not the file the list names (the list may be changing just now; try again in a few minutes)")
+
+
+def brought(reader, address, size, digest, target, otherwise):
+    """A file from GitHub, kept at `target`, held to this size and hash; `otherwise` is said when it is another."""
     if target.is_file() and form.digest(target.read_bytes()) == digest:
         return target
-    repo, path = source(where)
     try:
         reader.pacers["raw"].wait()
-        status, content, _ = reader.get(f"{github.RAW}/{repo}/HEAD/{path}/{file}")
+        status, content, _ = reader.get(address)
     except github.GitHubError as problem:
         raise Refused(str(problem)) from None
     if status != 200:
-        raise Refused(f"GitHub answered {status} for {file}")
+        raise Refused(f"GitHub answered {status} for {address.rsplit('/', 1)[-1]}")
     if len(content) != size or form.digest(content) != digest:
-        raise Refused(f"{file} is not the file the list names (the list may be changing just now; try again in a few minutes)")
+        raise Refused(otherwise)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(content)
     return target
@@ -89,6 +94,8 @@ def fetch(reader, where, plugin_id, version, cache):
 
 # ---- Keeping it ----
 
+GAME_TOOLS = "gameTools"          # game packages, beside the plugins (`game_tools`)
+GAME_TOOLS_ID = "org.phobosdthorga.tools."
 EMPTY = {"format": FORMAT, "description": "Plugins anyone may add to D'thorga Companion, and what was withdrawn (docs/plugins.md). "
          "Written with the tool kit's `plugins publish` and `plugins withdraw`.", "plugins": [], "withdrawn": []}
 
@@ -150,6 +157,11 @@ def withdraw(folder, why, plugin_id=None, versions=(), public_file=None, day=Non
     held["withdrawn"].append(entry)
     gone = [one for one in held["plugins"] if plugin_id and one.get("id") == plugin_id and (not versions or one["version"] in versions)]
     held["plugins"] = [one for one in held["plugins"] if one not in gone]
+    # A game's own tools (1.169.0) are withdrawn as a plugin is, by their id.
+    tools = [one for one in held.get(GAME_TOOLS, []) if plugin_id == GAME_TOOLS_ID + one["game"] and (not versions or one["version"] in versions)]
+    if tools:
+        held[GAME_TOOLS] = [one for one in held[GAME_TOOLS] if one not in tools]
+    gone += tools
     for one in gone:
         (Path(folder) / one["file"]).unlink(missing_ok=True)
     return entry, _write(folder, held)
