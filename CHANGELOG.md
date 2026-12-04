@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.180.0] - 2026-12-05
+
+Required items on Steam are right from the first upload (the owner, after the first nine uploads from D'thorga Companion: "Are we able to
+create a fix for the dependencies too?").
+
+### Added
+
+- **`steam-publish` finds which of a repository's own mods a mod needs from the mod's own file**, beside the catalogue's `requires`
+  ([Required items](docs/workshop-publishing.md#required-items)). phobos-rimworld's radio mod told the game it needs the framework and the
+  catalogue did not, so Steam was never told. RimWorld's game file says where its IDs are; another game needs one line.
+
+### Changed
+
+- **Update all runs a build that builds everything once**, not once for each mod.
+
+### Fixed
+
+- **An upload no longer leaves out a mod that has since gone up.** Seven mods were sent from candidates prepared before the framework had its
+  Steam number, so Steam does not list it under their Required items. Such a candidate is now refused, with "Prepare a fresh one".
+- **A Required item Steam turns down is said.** It was only in the receipt.
+
 ## [1.179.2] - 2026-12-05
 
 ### Fixed

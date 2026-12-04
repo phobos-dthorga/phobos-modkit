@@ -20,7 +20,8 @@
   "required": {
     "each": "modDependencies/li",
     "number": "steamWorkshopUrl",
-    "name": "displayName"
+    "name": "displayName",
+    "id": "packageId"
   },
   "idFile": {
     "file": "About/PublishedFileId.txt",

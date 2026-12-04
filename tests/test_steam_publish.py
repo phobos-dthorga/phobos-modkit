@@ -350,6 +350,17 @@ class Publishing(unittest.TestCase):
         self.assertNotIn("[h1]Example Base 0.2.0[/h1]", steam.calls[0])
         self.assertEqual(self.catalogue_now()["Base"]["uploadedVersion"], "0.3.0")
 
+    def test_one_build_for_every_mod_runs_once(self):
+        for mod, number in (("Base", NEW_ID), ("Content", BASE_ID)):
+            self.project.mods[mod].update(itemId=number, uploadedVersion="0.2.0", uploadedVisibility="private")
+        self.project.save()
+        self.project.layout["build"] = ["build-tool", "--everything"]
+        built = []
+        build = lambda command, cwd, **_: built.append(command) or subprocess.CompletedProcess(command, 0)
+        done = upload.update_all(self.project, say=self.lines.append, steamcmd=str(self.steamcmd), steam_user="example",
+                                 run=SteamCmd(returns=None), build_run=build, environ={})
+        self.assertEqual((done, built), (["Base 0.3.0", "Content 0.3.0"], [["build-tool", "--everything"]]))
+
     # ---- pulling and worksheets ----
 
     def test_pull_from_steam(self):

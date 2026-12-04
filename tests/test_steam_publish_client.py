@@ -27,7 +27,9 @@ class Answer:
 class FakeUgc:
     """Stands in for the Steamworks library: every call succeeds unless told otherwise."""
 
-    def __init__(self, path=None, create=NEW_ID, submit=client.RESULT_OK, refuse=(), agreement=False):
+    def __init__(self, path=None, create=NEW_ID, submit=client.RESULT_OK, refuse=(), agreement=False,
+                 dependency=client.RESULT_OK):
+        self.dependency = dependency
         self.create, self.submit_result, self.refuse, self.agreement = create, submit, set(refuse), agreement
         self.calls, self.sets, self.ticks, self.shut = [], {}, 0, False
 
@@ -90,7 +92,7 @@ class FakeUgc:
                           needs_agreement=self.agreement)
         if callback == client.SUBMIT_ITEM_RESULT:
             return Answer(result=self.submit_result, needs_agreement=self.agreement, item=0)
-        return Answer(result=client.RESULT_OK, parent=0, child=0)
+        return Answer(result=self.dependency, parent=0, child=0)
 
 
 class ClientSending(unittest.TestCase):
@@ -130,6 +132,31 @@ class ClientSending(unittest.TestCase):
         stage.prepare(self.project, "Content")
         _, fake = self.send("Content", "create", FakeUgc(create=BASE_ID))
         self.assertIn(("dependency", int(BASE_ID), int(NEW_ID)), fake.calls)
+
+    def test_a_candidate_from_before_its_dependency_was_up_is_refused(self):
+        # The owner's first uploads, 5 Dec 2026: seven mods went up from candidates older than PhobosFramework's item number.
+        stage.prepare(self.project, "Base")
+        stage.prepare(self.project, "Content")
+        self.send("Base", "create")
+        with self.assertRaisesRegex(PublishError, "does not list Base as a Required item.*Prepare a fresh one"):
+            self.send("Content", "create", FakeUgc(create=BASE_ID), acknowledge_hold=True)
+        stage.prepare(self.project, "Content")
+        _, fake = self.send("Content", "create", FakeUgc(create=BASE_ID))
+        self.assertIn(("dependency", int(BASE_ID), int(NEW_ID)), fake.calls)
+
+    def test_a_required_item_steam_turns_down_is_said(self):
+        stage.prepare(self.project, "Base")
+        self.send("Base", "create")
+        for number, (result, said) in enumerate(((29, False), (15, True))):      # 29: it was listed already
+            self.project.mods["Content"].update(itemId=None)
+            self.project.mods["Content"].pop("uploadedVersion", None)
+            self.project.mods["Content"].pop("uploadedVisibility", None)
+            (self.root / "mods/Content/About/PublishedFileId.txt").unlink(missing_ok=True)
+            self.lines.clear()
+            stage.prepare(self.project, "Content")
+            self.send("Content", "create", FakeUgc(create=str(int(BASE_ID) + number), dependency=result))
+            with self.subTest(result):
+                self.assertEqual(any("did not add these Required items: Base." in line for line in self.lines), said)
 
     def test_a_failed_submit_keeps_the_new_item_but_not_the_version(self):
         stage.prepare(self.project, "Base")

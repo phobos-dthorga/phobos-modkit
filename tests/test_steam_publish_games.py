@@ -243,6 +243,29 @@ class MoreGames(unittest.TestCase):
             {"name": "Named in the catalogue", "itemId": "1111111"}])
         self.assertEqual(manifest["requiredItems"], ["2009463077", "836308268", "1111111"])
 
+    def test_rimworld_knows_its_own_mods_by_the_ids_a_mod_names(self):
+        # PhobosRadioFramework, 5 Dec 2026: its About file named PhobosFramework and the catalogue did not, so Steam was never told.
+        needs = "<modDependencies><li><packageId>us.BASE</packageId><displayName>Base</displayName>{link}</li></modDependencies>"
+        about = "<ModMetaData><name>{0}</name><packageId>{1}</packageId><modVersion>1.0.0</modVersion>{2}</ModMetaData>"
+        link = "<steamWorkshopUrl>https://steamcommunity.com/sharedfiles/filedetails/?id=3814698904</steamWorkshopUrl>"
+        for mod, own, more in (("Alpha", "Us.Alpha", needs.format(link="")), ("Beta", "Us.Base", ""), ("Gamma", "", "")):
+            self.write(f"mods/{mod}/About/About.xml", about.format(mod, own, more))
+            self.write(f"mods/{mod}/About/Preview.png", "x")
+            self.write(f"mods/{mod}/CHANGELOG.md", CHANGELOG)
+            self.write(f"workshop/{mod}/page.bbcode", PAGE.format(title=mod))
+        mods = {mod: {"itemId": None, "requires": []} for mod in ("Alpha", "Beta", "Gamma")}
+        project = self.repo({"appId": "294100", "mods": mods})
+        self.assertEqual((project.requires("Alpha"), project.requires("Beta")), (["Beta"], []))
+        self.assertEqual(project.order(), ["Beta", "Gamma", "Alpha"])
+        manifest = stage.plan(project, "Alpha")[0]
+        self.assertEqual(manifest["requiredItemDetails"], [{"name": "Beta", "itemId": None}])
+        self.assertEqual(manifest["blockers"], ["Beta has no published item ID yet; publish it first"])
+        # Once it is on Steam, and once Alpha links to it: listed once.
+        self.write("mods/Alpha/About/About.xml", about.format("Alpha", "Us.Alpha", needs.format(link=link)))
+        project.mods["Beta"]["itemId"] = "3814698904"
+        manifest = stage.plan(project, "Alpha")[0]
+        self.assertEqual((manifest["requiredItems"], manifest["blockers"]), (["3814698904"], []))
+
 
 if __name__ == "__main__":
     unittest.main()

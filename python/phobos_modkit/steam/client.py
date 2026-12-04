@@ -47,6 +47,7 @@ UTILS_VERSIONS = ("SteamAPI_SteamUtils_v010", "SteamAPI_SteamUtils_v009")
 
 # Uploading (1.98.0): Valve's numbers, from the Steamworks headers (isteamugc.h, steamclientpublic.h).
 RESULT_OK = 1                                  # EResult k_EResultOK
+DEPENDENCY_SET = (RESULT_OK, 29)               # a Required item added, or k_EResultDuplicateRequest: it was there already
 WORKSHOP_FILE_COMMUNITY = 0                    # EWorkshopFileType k_EWorkshopFileTypeCommunity
 CREATE_ITEM_RESULT, SUBMIT_ITEM_RESULT, ADD_DEPENDENCY_RESULT = 3403, 3404, 3412
 UPDATE_STATUS = {1: "Preparing the item", 2: "Preparing the files", 3: "Uploading the files", 4: "Uploading the cover",

@@ -159,6 +159,11 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
                            "of date. Prepare a fresh candidate.")
     if manifest["version"] != version:
         raise PublishError(f"The candidate is {manifest['version']} but the source is now {version}. Prepare a fresh one.")
+    newer = [r["name"] for r in stage.requirements(project, mod)[0]
+             if r["itemId"] and r["itemId"] not in manifest["requiredItems"]]
+    if newer:
+        raise PublishError(f"The candidate does not list {', '.join(newer)} as a Required item, and it should now: it was prepared "
+                           "before that was known. Prepare a fresh one.")
 
     # 2. Publication rules.
     blockers = list(manifest["blockers"])
@@ -304,14 +309,19 @@ def reconcile(project, folder, item_id=None, not_created=False, now=datetime.now
     return receipt["status"]
 
 
+def build_command(project, mod):
+    """The mod's build command (its catalogue entry's "build", else the layout's), if any, with {mod} filled in."""
+    return tuple(part.format(mod=mod) for part in project.mods[mod].get("build") or project.layout["build"] or ())
+
+
 def build(project, mod, run=subprocess.run):
-    """The mod's build command (its catalogue entry's "build", else the layout's), if any, from the repository."""
-    command = project.mods[mod].get("build") or project.layout["build"]
+    """Run the mod's build command, if any, from the repository."""
+    command = build_command(project, mod)
     if not command:
         return False
     # The build's own output goes to standard error (1.105.1), so a program reading --json on standard output still gets
     # one whole answer; progress lines a build writes reach the program there too.
-    if run([part.format(mod=mod) for part in command], cwd=project.root, stdout=build_output()).returncode:
+    if run(list(command), cwd=project.root, stdout=build_output()).returncode:
         raise PublishError(f"The build failed for {mod}; no candidate prepared.")
     return True
 
@@ -349,11 +359,13 @@ def update_all(project, mods=None, say=print, no_build=False, what_if=False, ack
     if what_if:
         say("What-if: nothing built, prepared or uploaded.")
         return []
-    done = []
+    done, built = [], set()
     for row in todo:
         say(f"--- {row['mod']} {row['version']}")
-        if not no_build:
+        command = build_command(project, row["mod"])
+        if not no_build and command not in built:      # one command that builds every mod runs once (1.180.0)
             build(project, row["mod"], build_run)
+            built.add(command)
         stage.prepare(project, row["mod"])
         upload(project, Request(row["mod"], "update", steam_user=steam_user, steamcmd=steamcmd,
                                 acknowledge_hold=acknowledge_hold, via=via, steam_library=steam_library,

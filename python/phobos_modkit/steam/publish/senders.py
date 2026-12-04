@@ -176,6 +176,11 @@ class SteamClient:
                                         client.ADD_DEPENDENCY_RESULT)
                     set_.append({"itemId": required, "result": done.result if done else None})
                 fields["requiredItemsSet"] = set_
+                names = {r["itemId"]: r["name"] for r in manifest.get("requiredItemDetails", [])}
+                refused = [names.get(s["itemId"], s["itemId"]) for s in set_ if s["result"] not in client.DEPENDENCY_SET]
+                if refused:
+                    say("Warning: Steam did not add these Required items: " + ", ".join(refused) + ". The files did go up. Add them on "
+                        "the item's page (Owner controls > Add/Remove Required Items).")
         if fields.get("needsAgreement"):
             say("Steam says the Workshop legal agreement must be accepted before others can see the item: open the item's "
                 "page and accept it.")

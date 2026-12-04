@@ -205,6 +205,16 @@ A page needs `[h1]<title>[/h1]`, one `[b]Version:[/b] <version>` line and a `[b]
 (each can be switched off with `pageRules`). `--base <commit>` also refuses content changed since that commit without
 both a changelog and a page edit.
 
+### Required items
+
+Steam lists what a mod needs under Required items. They come from the game's own metadata, the catalogue's `requires` and its
+`externalRequiredItems`, and the Steam client route sets them with every upload.
+
+- **Put a mod up after the mods it needs**: one that is not on Steam yet has no number to list. `status` gives the order.
+- **A candidate prepared before that number was known is refused** (1.180.0): prepare a fresh one.
+- **A mod uploaded too early** gets the missing ones with its next upload. Nothing is ever taken off the list.
+- If Steam turns one down, the upload says which, and it is added on the item's page by hand.
+
 ### Games, as data
 
 **Each game is a small data file, `python/phobos_modkit/games/<game>/workshop.json`** (the owner, 23 November 2026:
@@ -234,7 +244,7 @@ files; Workers & Resources' visibility numbers and tag names, and Kenshi's full 
 | `metadata` | `file` (relative to the mod folder, any letter case, `{mod}` allowed), `format` and the `title` and `version` fields |
 | `preview` | The cover, relative to the uploaded folder |
 | `tags` | `fixed` tags, then each `fields` value; a catalogue entry's own `tags` are added |
-| `required` | Each mod's own Required items from its metadata: `each` element with its `number` and `name` children (XML), or `fields` and `names`; a catalogue entry's `requiredItems` are added |
+| `required` | Each mod's own Required items from its metadata: `each` element with its `number` and `name` children (XML), or `fields` and `names`; a catalogue entry's `requiredItems` are added. `id` (1.180.0) is the field a mod is named by, its own and in `each`: with it, the repository's own mods a mod needs come from its metadata too, beside the catalogue's `requires` |
 | `previewRules`, `refuse` | The game's cover rules (`format` png, `square`, `sizes`, `maxBytes`) and file endings its uploader refuses: blockers |
 | `footer` | Lines ending the page as the game's uploader ends it; `{itemId}` and `{field:<name>}` filled in when sending |
 | `idFile` | Where the game writes the item number: `file` and `format` (`text`, or `keyvalue` with `key` and `separator`) |

@@ -249,11 +249,29 @@ class Project:
             raise PublishError("Duplicate Workshop item IDs")
         self.order()
 
+    def requires(self, mod):
+        """The repository's own mods this one needs: the catalogue's list, then any its own metadata names (1.180.0), so a
+        dependency the game is told of is never forgotten on Steam."""
+        found = list(self.mods[mod].get("requires", []))
+        named = set(self.read_ids(mod, self.adapter.named_ids) or []) if hasattr(self.adapter, "named_ids") else ()
+        if named:
+            if not hasattr(self, "_own_ids"):
+                self._own_ids = {other: self.read_ids(other, self.adapter.own_id) for other in self.mods}
+            found += [other for other, own in sorted(self._own_ids.items())
+                      if own and own in named and other not in (mod, *found)]
+        return found
+
+    def read_ids(self, mod, read):
+        try:
+            return read(self.path("mod", mod), self.mods[mod], mod)
+        except (PublishError, OSError):        # unreadable metadata is said where the mod itself is read
+            return None
+
     def order(self):
         """Dependencies first, then by name; a cycle cannot be published."""
-        order, pending = [], dict(self.mods)
+        order, pending = [], {name: set(self.requires(name)) for name in self.mods}
         while pending:
-            ready = sorted(n for n, item in pending.items() if set(item.get("requires", [])) <= set(order))
+            ready = sorted(n for n, needs in pending.items() if needs <= set(order))
             if not ready:
                 raise PublishError("Circular dependencies between mods")
             order += ready

@@ -250,6 +250,18 @@ class DataAdapter(Adapter):
             names = []
         return list(dict.fromkeys((n, names[i] if names else f"Workshop item {n}") for i, n in enumerate(numbers)))
 
+    def own_id(self, folder, item=None, mod=None):
+        """The ID other mods name this one by (the field required.id names), in lower case; "" when the game has none."""
+        field = (self.spec.get("required") or {}).get("id")
+        return next(iter(self.values(folder, field, item, mod)), "").strip().lower() if field else ""
+
+    def named_ids(self, folder, item=None, mod=None):
+        """The IDs of every mod this one's metadata says it needs (1.180.0), in lower case, with or without a Workshop link."""
+        spec = self.spec.get("required") or {}
+        if not spec.get("each") or not spec.get("id"):
+            return []
+        return [v.strip().lower() for v in self.values(folder, f"{spec['each']}/{spec['id']}", item, mod)]
+
     def footer(self, folder, item=None, mod=None):
         """The footer lines, {field:<name>} filled in from the metadata; {itemId} is filled in when sending."""
         lines = []

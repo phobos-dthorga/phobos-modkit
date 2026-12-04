@@ -54,6 +54,24 @@ def change_note(project, mod, version, uploaded):
             return note, versions[:count], versions[count:]
 
 
+def requirements(project, mod):
+    """(Required items, own mods not on Steam yet): each item as its name and Workshop number, None for one not up yet."""
+    item, adapter = project.mods[mod], project.adapter
+    names = project.config.get("externalRequiredItemNames", {})
+    required = {number: names[number] for number in project.config.get("externalRequiredItems", [])}
+    # 1.100.0: each mod's own Required items, from its metadata (the game file's "required") or its catalogue entry.
+    own = adapter.required_items(project.path("mod", mod), item, mod) if hasattr(adapter, "required_items") else []
+    own += [(i, names.get(i, f"Workshop item {i}")) for i in item.get("requiredItems", [])]
+    ours = {m.get("itemId") for m in project.mods.values() if m.get("itemId")}
+    for number, name in own:
+        if number not in ours:
+            required.setdefault(number, name)
+    needs = project.requires(mod)
+    return ([{"name": name, "itemId": number} for number, name in required.items()]
+            + [{"name": other, "itemId": project.mods[other].get("itemId")} for other in needs],
+            [other for other in needs if not project.mods[other].get("itemId")])
+
+
 def plan(project, mod):
     """(manifest, payload) for mod's next candidate, after every check; nothing is written."""
     item = project.mods[mod]
@@ -83,24 +101,9 @@ def plan(project, mod):
     adapter, folder_of_mod = project.adapter, project.path("mod", mod)
     if hasattr(adapter, "blockers"):
         blockers += adapter.blockers(payload, preview)
-    names = project.config.get("externalRequiredItemNames", {})
-    required_ids = list(project.config.get("externalRequiredItems", []))
-    required = [{"name": names[i], "itemId": i} for i in required_ids]
-    # 1.100.0: each mod's own Required items, from its metadata (the game file's "required") or its catalogue entry.
-    own = adapter.required_items(folder_of_mod, item, mod) if hasattr(adapter, "required_items") else []
-    own += [(i, names.get(i, f"Workshop item {i}")) for i in item.get("requiredItems", [])]
-    ours = {m.get("itemId") for m in project.mods.values() if m.get("itemId")}
-    for number, name in own:
-        if number not in required_ids and number not in ours:
-            required_ids.append(number)
-            required.append({"name": name, "itemId": number})
-    for dependency in item.get("requires", []):
-        dependency_id = project.mods[dependency].get("itemId")
-        required.append({"name": dependency, "itemId": dependency_id})
-        if dependency_id:
-            required_ids.append(dependency_id)
-        else:
-            blockers.append(f"{dependency} has no published item ID yet; publish it first")
+    required, waiting = requirements(project, mod)
+    blockers += [f"{dependency} has no published item ID yet; publish it first" for dependency in waiting]
+    required_ids = [r["itemId"] for r in required if r["itemId"]]
     manifest = {"format": MANIFEST_FORMAT, "mod": mod, "title": info.title, "version": info.version,
                 "appId": str(project.config["appId"]), "itemId": item.get("itemId"), "tags": list(info.tags),
                 "operation": "update" if item.get("itemId") else "create", "preview": preview,
@@ -218,7 +221,7 @@ def status(project):
         except (ValueError, OSError, KeyError, IndexError) as error:
             row = {"mod": name, "itemId": item.get("itemId"), "package": "not ready", "error": str(error),
                    "blockers": [item["hold"]] if item.get("hold") else []}
-        row["requires"] = item.get("requires", [])
+        row["requires"] = project.requires(name)
         rows.append(row)
     return rows
 

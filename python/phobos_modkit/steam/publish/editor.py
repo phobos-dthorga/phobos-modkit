@@ -68,7 +68,7 @@ def show(project, mod):
     item = project.mods[mod]
     found = {"mod": mod, "itemId": item.get("itemId"), "uploadedVersion": item.get("uploadedVersion"),
              "uploadedVisibility": item.get("uploadedVisibility"), "hold": item.get("hold"),
-             "requires": item.get("requires", []), "itemUrl": ITEM_URL.format(item=item["itemId"]) if item.get("itemId")
+             "requires": project.requires(mod), "itemUrl": ITEM_URL.format(item=item["itemId"]) if item.get("itemId")
              else None, "receipts": receipts(project, mod), "reminders": project.adapter.after_upload(project, mod)}
     try:
         info = project.info(mod)
