@@ -350,11 +350,12 @@ class Publishing(unittest.TestCase):
         self.assertNotIn("[h1]Example Base 0.2.0[/h1]", steam.calls[0])
         self.assertEqual(self.catalogue_now()["Base"]["uploadedVersion"], "0.3.0")
 
-    def test_one_build_for_every_mod_runs_once(self):
+    def test_update_all_builds_once_and_writes_each_mods_notes(self):
         for mod, number in (("Base", NEW_ID), ("Content", BASE_ID)):
             self.project.mods[mod].update(itemId=number, uploadedVersion="0.2.0", uploadedVisibility="private")
         self.project.save()
         self.project.layout["build"] = ["build-tool", "--everything"]
+        (self.root / "workshop/Content/releases/0.3.0.bbcode").unlink()        # a new version's note, not written yet
         built = []
         build = lambda command, cwd, **_: built.append(command) or subprocess.CompletedProcess(command, 0)
         done = upload.update_all(self.project, say=self.lines.append, steamcmd=str(self.steamcmd), steam_user="example",

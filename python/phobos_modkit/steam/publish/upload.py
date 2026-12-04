@@ -24,7 +24,7 @@ import sys
 
 from ...files import inside, sha256
 from ...progress import Progress
-from . import senders, stage
+from . import notes, senders, stage
 from .project import ITEM_ID, PublishError
 
 PENDING, SUBMITTED, CREATED = "pending", "submitted-unverified", "created-unverified"
@@ -340,7 +340,7 @@ def update_all(project, mods=None, say=print, no_build=False, what_if=False, ack
                sender=None, steam_library=None, new_console=False, progress=None):
     """Update only the items whose mod has a newer version than the one last uploaded, dependencies first.
 
-    Each is built (unless no_build), prepared and sent as an update keeping its recorded visibility. Stops at the
+    Each is built (unless no_build), its release notes written, prepared and sent as an update keeping its recorded visibility. Stops at the
     first failure or unrecorded upload. Returns the mods updated."""
     selected = set(project.select(mods)) if mods else None
     rows = [r for r in stage.pending(project) if selected is None or r["mod"] in selected]
@@ -366,6 +366,7 @@ def update_all(project, mods=None, say=print, no_build=False, what_if=False, ack
         if not no_build and command not in built:      # one command that builds every mod runs once (1.180.0)
             build(project, row["mod"], build_run)
             built.add(command)
+        notes.run(project, [row["mod"]], write=True)   # a new version's note is not written yet (1.180.1)
         stage.prepare(project, row["mod"])
         upload(project, Request(row["mod"], "update", steam_user=steam_user, steamcmd=steamcmd,
                                 acknowledge_hold=acknowledge_hold, via=via, steam_library=steam_library,

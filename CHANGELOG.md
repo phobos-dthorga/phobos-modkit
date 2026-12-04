@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.180.1] - 2026-12-05
+
+### Fixed
+
+- **`steam-publish update` writes each mod's release notes before it prepares it.** It was refused as stale for any mod with a new version,
+  which is every mod it is for, unless the notes had been written by hand first.
+
 ## [1.180.0] - 2026-12-05
 
 Required items on Steam are right from the first upload (the owner, after the first nine uploads from D'thorga Companion: "Are we able to
