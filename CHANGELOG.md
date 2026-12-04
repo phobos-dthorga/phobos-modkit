@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.171.0] - 2026-12-04
+
+### Added
+
+- **A shared rule: the owner compiles and installs everything themself, in D'thorga Companion** (the owner, 4 Dec 2026: "Can that be
+  recorded somewhere so it's remembered for the future, across all sessions?"). A session says what is committed and ready, and never
+  offers an install or asks for a game to be closed for one. In `rules/every-session.md`.
+
 ## [1.170.0] - 2026-12-04
 
 ### Added

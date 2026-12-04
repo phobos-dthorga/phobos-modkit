@@ -21,7 +21,7 @@ on the owner's word ("Move all 12 now"): ten into `every-session.md`, and two fi
 
 | File | Read | Covers |
 | --- | --- | --- |
-| [every-session.md](every-session.md) | At the start of every session | Working with the owner (slices, testing, mouse and saves, labels, plain writing); git, versions, the gate and what is never committed; every game from the start; commits and changelog entries; claims when sharing the machine with other sessions; which file to read before which work |
+| [every-session.md](every-session.md) | At the start of every session | Working with the owner (slices, testing, mouse and saves, the owner's own installs, labels, plain writing); git, versions, the gate and what is never committed; every game from the start; commits and changelog entries; claims when sharing the machine with other sessions; which file to read before which work |
 | [builds.md](builds.md) | Before setting up or changing how code is built | The same code builds to the same bytes |
 | [brand.md](brand.md) | Before naming anything players or the public see, or writing a public page | D'thorga the one brand; plain names; older names change on return, display names only; the "dthorga" spelling on public pages |
 | [changelogs.md](changelogs.md) | Before writing a changelog entry | Existing entries never moved; new entries short; a mod's changelog form, what it records, no backticks |

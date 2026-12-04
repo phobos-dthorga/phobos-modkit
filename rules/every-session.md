@@ -35,6 +35,11 @@ theirs by the agent that moved them, for the owner to revise.
   test in the game or on screen; write "not yet tested in game" (or "on screen") where it matters.
 - **Never control the owner's mouse or keyboard**; give instructions for interactive steps. **Never edit, replace or delete the
   owner's saves**; read-only copies for diagnosis are fine, and are deleted afterwards.
+- **The owner compiles and installs everything themself, in D'thorga Companion** (owner, 4 Dec 2026: "I actually do all of my
+  compilations and installs via Companion"). So **never offer an install, ask for a "go" to install, or ask them to close a game
+  for one**: end with what is committed and pushed, its version, and that it is ready for them in Companion. An agent still builds
+  for its own checks, and runs an install script only when the owner asks for that install. To say what is in their game, read
+  what is installed; never assume.
 - **Owner choices, agent defaults and agent choices are labelled as such** in design records, so the owner can revise them.
 - **Choices for the owner to revise, and questions left open, go in the repository's `config/decisions.json`** (owner, on D'thorga
   Companion's Decisions page, answered "Yes, every repository"; moved here 25 Nov 2026): a question, two or more options, the
