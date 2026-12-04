@@ -85,7 +85,7 @@ def _counts(rows):
         states[state] += 1
         for kind in {kind for kind, _said in text.findings}:
             findings[kind] = findings.get(kind, 0) + 1
-    return states, findings
+    return states, {kind: findings[kind] for kind in words.FINDINGS if kind in findings}
 
 
 def _summary(args, texts, unread, kept, write):

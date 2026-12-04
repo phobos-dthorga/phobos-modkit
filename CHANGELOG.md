@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.179.2] - 2026-12-05
+
+### Fixed
+
+- **`words` reads a repository with big data files in about a second.** phobos-ostranauts took 9 to 20 seconds, nearly all of it counting
+  lines from the top of a file for every name in it. The answers are the same.
+- **What was seen is always listed in the same order**, the gravest first, in `words summary --json` and `words list --json`.
+
 ## [1.179.1] - 2026-12-05
 
 The owner's screen note on D'thorga Companion's Publish page: "It's still not working :(".

@@ -268,7 +268,7 @@ def find_asks(root, table, texts):
             code = path.read_text(encoding="utf-8-sig")
         except (OSError, ValueError):
             continue
-        lines = None
+        lines, number, at = None, 0, 0
         if path.suffix.lower() in (".xml", ".json"):
             # A name that holds a value ("name": ...) is a text's own place, in this language or another, never somebody asking for it.
             asked = [(match.group(1), match.start(1), False, "") for match in re.finditer(r"[>\"]([A-Za-z_][\w.\-]{4,})[<\"](?!\s*:)", code)]
@@ -280,7 +280,8 @@ def find_asks(root, table, texts):
             whole = by_name.get(words)
             if not whole and not (len(words) >= LEAST_PREFIX and (joined or _begins(names, words))):
                 continue
-            number = code.count("\n", 0, offset)
+            # Names come in the order they stand, so lines are counted on from the last one: from the top each time took 9 s over big data files.
+            number, at = number + code.count("\n", at, offset), offset
             lines = lines or code.splitlines()
             first, statement = _statement(lines, number)
             place = Place(relative, first + 1, statement)
