@@ -1974,6 +1974,39 @@
    }
   },
   {
+   "name": "a job that asks an AI service",
+   "ok": true,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ],
+    "/asks/ai": "The pictures are drawn by one."
+   }
+  },
+  {
+   "name": "ai and no job",
+   "ok": false,
+   "set": {
+    "/asks/ai": "The pictures are drawn by one."
+   }
+  },
+  {
+   "name": "ai without a reason",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ],
+    "/asks/ai": true
+   }
+  },
+  {
    "name": "a setting of every kind",
    "ok": true,
    "set": {

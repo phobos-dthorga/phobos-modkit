@@ -8,8 +8,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
+import zlib
 
 from . import facts, form, packing
 from .form import Refused
@@ -102,6 +104,50 @@ def planned(answer, manifest):
         raise Refused((answer.get("data") or {}).get("refusal") or "it answered with no plan (data.plan)")
     form.check_plan(plan, manifest.get("asks", {}))
     return plan
+
+
+# ---- Answers of an AI service, stood in for ----
+
+def stand_ins(plan, folder, given=None):
+    """The answers a job that asks AI services is handed, made here so trying one sends nothing and costs nothing: a plain picture of
+    the size asked, silence of the length, a line of words; or the file named for a request's id in `given`."""
+    given = given or {}
+    requests = plan.get("requests") or []
+    unknown = sorted(set(given) - {request["id"] for request in requests})
+    if unknown:
+        raise Refused(f"its plan has no request called {', '.join(unknown)}")
+    folder, answers = Path(folder).resolve(), []
+    for request in requests:
+        ending, made_of = STAND_INS[request["makes"]]
+        content = Path(given[request["id"]]).read_bytes() if request["id"] in given else made_of(request)
+        for attempt in range(1, request.get("tries", 1) + 1):
+            folder.mkdir(parents=True, exist_ok=True)
+            file = folder / f"{request['id']}-{attempt}.{ending}"
+            file.write_bytes(content)
+            answer = {"id": request["id"], "try": attempt, "path": str(file)}
+            answers.append(answer | ({"text": content.decode("utf-8"), "cut": False} if request["makes"] == "words" else {}))
+    return answers
+
+
+def _words(request):
+    return f"This stands in for the answer to {request['id']}. Nothing was asked.".encode("utf-8")
+
+
+def _picture(request):
+    """A PNG of one colour, of the size asked."""
+    width, height = request["width"], request["height"]
+    rows = zlib.compress((b"\0" + b"\x80\x60\xa0" * width) * height, 9)
+    parts = ((b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)), (b"IDAT", rows), (b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">I", len(content)) + kind + content + struct.pack(">I", zlib.crc32(kind + content)) for kind, content in parts)
+
+
+def _sound(request):
+    """Silence as an MP3: whole frames of 128 kbit/s and 44.1 kHz, each 1,152 samples with nothing in them."""
+    return (b"\xff\xfb\x90\xc4" + bytes(413)) * -(-int(request["seconds"] * 44_100) // 1152)
+
+
+STAND_INS = {"words": ("txt", _words), "picture": ("png", _picture), "sound": ("mp3", _sound)}
 
 
 def made(out, plan):

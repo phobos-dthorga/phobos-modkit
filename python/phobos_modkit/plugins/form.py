@@ -32,6 +32,11 @@ MAX_ASKED, MAX_PAGES, MAX_JOBS = 16, 8, 16
 # What a job's plan may hold (1.170.0): all of it is shown to the person before anything is done.
 MAX_DOES, MAX_PLAN_FILES, MAX_PLAN_PICKS, MAX_PLAN_OWN = 40, 1000, 200, 256 * 1024
 MAX_MINUTES = 24 * 60
+# What a plan may ask AI services for (1.175.0): the Companion shows all of it with a price of its own, and asks after the yes.
+MAX_REQUESTS, MAX_TRIES, MAX_ANSWERS, MAX_GO_BY = 50, 8, 100, 16
+MAX_PROMPT, MAX_INSTRUCTION, MAX_ASKED_TEXT = 32 * 1024, 8 * 1024, 128 * 1024       # bytes
+MAX_TOKENS, MIN_SIDE, MAX_SIDE = 16_000, 64, 4096
+MIN_SECONDS, MAX_SECONDS = 0.5, 30
 # Settings the Companion draws and keeps for a plugin (1.172.0).
 MAX_SETTINGS, MAX_CHOICES, MAX_UNIT, MAX_NUMBER = 24, 12, 16, 1_000_000_000
 
@@ -46,8 +51,13 @@ SETTING_KINDS = {"switch": {"default"}, "choice": {"default", "choices"}, "numbe
                  "text": {"default"}, "folder": set()}
 # The first Companion that reads a newer part of the format.
 SINCE = {"jobs": "0.139.0", "settings": "0.140.0", "reports that run by themselves": "0.140.0", "charts": "0.141.0",
-         "translations": "0.141.0", "details of games": "0.141.0"}
-PLAN_FIELDS = {"does", "minutes", "files", "picks", "cost", "own"}
+         "translations": "0.141.0", "details of games": "0.141.0", "requests to AI services": "0.142.0"}
+PLAN_FIELDS = {"does", "minutes", "files", "picks", "cost", "own", "requests"}
+REQUEST_FIELDS = {"words": {"id", "makes", "instruction", "prompt", "most_tokens", "tries"},
+                  "picture": {"id", "makes", "with", "prompt", "width", "height", "quality", "go_by", "tries"},
+                  "sound": {"id", "makes", "with", "prompt", "seconds", "loop", "tries"}}
+QUALITIES = ("low", "medium", "high")
+PICTURE_KINDS = ("png", "jpg", "jpeg", "webp")
 DEVICES = {"con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(1, 10))}
 PART = re.compile(r"(?!\.)[A-Za-z0-9._-]{1,80}(?<!\.)")
 WORD = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -59,8 +69,13 @@ PICK = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
 REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,119}")
 MONEY = re.compile(r"[0-9]{1,6}\.[0-9]{2}")
 CURRENCY = re.compile(r"[A-Z]{3}")
+MAKER = re.compile(r"[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9.-]{0,79}")
 ADDRESS = re.compile(r"(?=.{1,100}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 HIDDEN = re.compile("[\x00-\x1f\x7f-\x9f​-‏ -‮⁠-⁩﻿]")
+
+# A question to an AI service may have lines and tabs. Nothing in it may be unseen, so what the person reads is what is asked.
+UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f"
+                    "\u3164\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e0fff]")
 
 
 class Refused(Exception):
@@ -146,7 +161,7 @@ def check(manifest):
     _check_commands(manifest.get("commands", []), paths, bool(asks.get("online")))
     _check_settings(manifest.get("settings", []))
     jobs = any(command.get("jobs") for command in manifest.get("commands", []))
-    for field in ("changes", "money"):
+    for field in ("changes", "money", "ai"):
         if asks.get(field) is not None and not jobs:
             raise Refused(f"it asks for {field}, and only a job may have it")
     if asks.get("changes") is not None and not asks.get("repositories"):
@@ -183,8 +198,8 @@ def _check_files(files):
 
 
 def _check_asks(asks):
-    _only(asks, {"games", "repositories", "folder", "online", "programs", "changes", "money"}, "asks")
-    for field in ("changes", "money"):
+    _only(asks, {"games", "repositories", "folder", "online", "programs", "changes", "money", "ai"}, "asks")
+    for field in ("changes", "money", "ai"):
         if asks.get(field) is not None and not line(asks[field]):
             raise Refused(f"asks.{field} is one plain line saying why")
     for field in ("games", "repositories", "folder"):
@@ -364,8 +379,83 @@ def check_plan(plan, asks):
         _only(cost, {"most", "currency"}, "its plan's cost")
         if not money(cost.get("most")) or not isinstance(cost.get("currency"), str) or not CURRENCY.fullmatch(cost["currency"]):
             raise Refused('its plan\'s cost is the most it may be and its currency, such as "1.50" and "USD"')
+    _check_requests(_list(plan.get("requests", []), "its plan's requests", MAX_REQUESTS), asks)
     if len(json.dumps(plan.get("own"), ensure_ascii=False).encode("utf-8")) > MAX_PLAN_OWN:
         raise Refused(f"its plan keeps more than {MAX_PLAN_OWN // 1024} KB for itself")
+
+
+def _check_requests(requests, asks):
+    """What a plan asks AI services for: every word of it, so that nothing is asked that the person was not shown."""
+    if requests and asks.get("ai") is None:
+        raise Refused("its plan would ask an AI service, and the plugin doesn't ask for ai")
+    seen, answers, text = set(), 0, 0
+    for request in requests:
+        makes = request.get("makes") if isinstance(request, dict) else None
+        if not isinstance(makes, str) or makes not in REQUEST_FIELDS:
+            raise Refused(f"a request of its plan makes {makes!r}, and not {', '.join(REQUEST_FIELDS)}")
+        _only(request, REQUEST_FIELDS[makes], f"a request of its plan for {makes}")
+        name = request.get("id")
+        if not isinstance(name, str) or not PICK.fullmatch(name):
+            raise Refused("a request of its plan has no id it may")
+        _once(seen, name, name)
+        if not asked_text(request.get("prompt"), MAX_PROMPT):
+            raise Refused(f"its request {name} asks nothing, asks more than {MAX_PROMPT // 1024} KB, or holds something that can't be seen")
+        tries = request.get("tries", 1)
+        if not _between(tries, 1, MAX_TRIES):
+            raise Refused(f"its request {name} may be asked from 1 to {MAX_TRIES} times (tries)")
+        answers += tries
+        text += len((request["prompt"] + (request.get("instruction") or "")).encode("utf-8"))
+        REQUEST_CHECKS[makes](name, request, asks)
+        if makes != "words" and not (isinstance(request.get("with"), str) and MAKER.fullmatch(request["with"])):
+            raise Refused(f"its request {name} names no service and model to make it with, such as openai/gpt-image-2.6-flare")
+    if answers > MAX_ANSWERS or text > MAX_ASKED_TEXT:
+        raise Refused(f"its plan asks for more than {MAX_ANSWERS} answers, or with more than {MAX_ASKED_TEXT // 1024} KB of words, "
+                      "which is more than anyone could look over")
+
+
+def _check_words(name, request, _asks):
+    if request.get("instruction") is not None and not asked_text(request["instruction"], MAX_INSTRUCTION):
+        raise Refused(f"its request {name} has an instruction that is empty, longer than {MAX_INSTRUCTION // 1024} KB, or holds something "
+                      "that can't be seen")
+    if not _between(request.get("most_tokens"), 1, MAX_TOKENS):
+        raise Refused(f"its request {name} says no longest answer: most_tokens, from 1 to {MAX_TOKENS}")
+
+
+def _check_picture(name, request, asks):
+    if not _between(request.get("width"), MIN_SIDE, MAX_SIDE) or not _between(request.get("height"), MIN_SIDE, MAX_SIDE):
+        raise Refused(f"its request {name} needs a width and a height, from {MIN_SIDE} to {MAX_SIDE}")
+    if request.get("quality") is not None and request["quality"] not in QUALITIES:
+        raise Refused(f"its request {name} has a quality that is not {', '.join(QUALITIES)}")
+    seen = set()
+    for picture in _list(request.get("go_by", []), f"the pictures its request {name} goes by", MAX_GO_BY):
+        own = isinstance(picture, dict) and "own" in picture
+        _only(picture, {"own"} if own else {"repository", "path"}, f"a picture its request {name} goes by")
+        place = ("", picture["own"]) if own else (_repository(picture), picture.get("path"))
+        if not plain_path(place[1]) or place[1].rpartition(".")[2] not in PICTURE_KINDS:
+            raise Refused(f"its request {name} goes by {place[1]!r}, which is not a picture it may name")
+        if asks.get("folder" if own else "repositories") is not True:
+            raise Refused(f"its request {name} goes by a picture in {'its own folder' if own else 'a repository'}, and it doesn't ask for that")
+        _once(seen, (place[0], place[1].lower()), place[1])
+
+
+def _check_sound(name, request, _asks):
+    seconds = request.get("seconds")
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not MIN_SECONDS <= seconds <= MAX_SECONDS:
+        raise Refused(f"its request {name} needs seconds, from {MIN_SECONDS} to {MAX_SECONDS}")
+    if not isinstance(request.get("loop", False), bool):
+        raise Refused(f"its request {name}: loop is true or left out")
+
+
+REQUEST_CHECKS = {"words": _check_words, "picture": _check_picture, "sound": _check_sound}
+
+
+def asked_text(text, longest):
+    return isinstance(text, str) and bool(text.strip()) and len(text.encode("utf-8", "surrogatepass")) <= longest and \
+        not UNSEEN.search(text)
+
+
+def _between(value, least, most):
+    return _whole(value) and least <= value <= most
 
 
 def money(text):
@@ -438,6 +528,7 @@ def advice(manifest, files):
         found.append("There is no LICENSE file, so nobody may copy or change it.")
     commands = manifest.get("commands", [])
     used = {"jobs": any(command.get("jobs") for command in commands), "settings": manifest.get("settings"),
+            "requests to AI services": manifest.get("asks", {}).get("ai"),
             "reports that run by themselves": any(one.get("itself") for command in commands for one in command.get("reports", [])),
             **{what: any(path.startswith(f"{folder}/") for path in files)
                for what, folder in (("charts", "charts"), ("translations", "words"), ("details of games", "games"))}}

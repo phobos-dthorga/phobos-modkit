@@ -8,6 +8,9 @@ make one, step by step, is in phobos-companion's `docs/plugin-authors.md`**; thi
 - **`try` runs the plugin's own program, as you.** Use it on your own plugin, or on one whose programs you have read.
 - **`try … --do` really does the job it planned**, and spends money if the job does. What it makes stays in the folder you name with
   `--into`: nothing goes into a repository, or on the Picks page. Without `--do`, a job is only planned.
+- **`try` never asks an AI service anything, and never spends on one.** A job whose plan has requests to AI services is handed answers
+  stood in for here: a plain picture of the size asked, silence, a line of words, or the file you name with `--answer`. Only the
+  Companion really asks, after the person's yes, with their own key, which no plugin sees.
 - **The Companion has the last word.** `check` follows the same rules, and `manifests.json`, `plans.json`, `facts.json` and `parts.json` in
   `fixtures/plugins/` hold both to the same answers, but a theme's colours and a signature are checked only there.
 - **The format may still change** until D'thorga Companion's first full release (1.0). A change is said in the Companion's changelog.
@@ -22,6 +25,7 @@ python -m phobos_modkit plugins try hello hello
 python -m phobos_modkit plugins try hello hello --setting most=50 --setting hidden=true
 python -m phobos_modkit plugins try hello draw icons --repository my-mods=C:/work/my-mods
 python -m phobos_modkit plugins try hello draw icons --repository my-mods=C:/work/my-mods --do --into made
+python -m phobos_modkit plugins try hello draw icons --do --into made --answer kettle=my-own-kettle.png
 python -m phobos_modkit plugins check hello
 python -m phobos_modkit plugins check my-words --english locales/en-AU.json
 python -m phobos_modkit plugins chart my-charts/charts/starting.json
@@ -69,6 +73,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--top N` | `try` | how many rows to ask for, when the report takes it |  |
 | `--do` | `try` | do the job it planned: it really runs, and spends money if it says so |  |
 | `--into VALUE` | `try` | with `--do`, the folder what it makes is left in; nothing goes into a repository |  |
+| `--answer REQUEST=FILE` | `try` | with `--do`, a file to stand in for an AI service's answer to one of the plan's requests (repeatable; others get a plain one) |  |
 | `--out VALUE` | `pack` | where the file goes (default: the folder you are in) | `.` |
 | `--author-card VALUE` | `pack` | the .author card House D'thorga made for you, when your key is an authorised author's |  |
 | `--sign KEYFILE` | `pack` | the private key file to sign with; the signer asks for its password |  |
@@ -137,6 +142,10 @@ is, and `stale`, since when, when the last good copy stands in. `fetch`: `file`,
 ## Limits
 
 - It does not check a signature; the Companion does.
+- **A request to an AI service names its maker** (`openai/gpt-image-2.6-flare`), and only the Companion knows which there are, what each can
+  make and what it costs (phobos-companion, `config/ai-makers.json`): `check` and `try` look at a request's form alone.
+- A request may hold lines, tabs and any script, and nothing that can't be seen: no control or direction marks, and no joiners, so some
+  joined emoji are refused.
 - The cost in a job's plan is the plugin's own word. Nothing here, or in the Companion, can measure it.
 - **Where a place or a line lands on a planet is seen only in the Companion**: `try` checks their form, and draws nothing.
 - It knows no game. A plugin for one names the game's id in `plugin.json`, and a next game needs nothing here.

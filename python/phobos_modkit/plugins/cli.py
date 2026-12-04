@@ -22,6 +22,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import tempfile
 import time
 
 from .. import cache as derived
@@ -64,6 +65,9 @@ def _parser():
     t.add_argument("--top", type=int, help="how many rows to ask for, when the report takes it")
     t.add_argument("--do", action="store_true", help="do the job it planned: it really runs, and spends money if it says so")
     t.add_argument("--into", help="with --do, the folder what it makes is left in; nothing goes into a repository")
+    t.add_argument("--answer", action="append", default=[], metavar="REQUEST=FILE",
+                   help="with --do, a file to stand in for an AI service's answer to one of the plan's requests (repeatable; others get a "
+                        "plain one)")
     k = sub.add_parser("pack", help="packs a plugin's folder into one .dthorgaplugin file, signed when a key is named")
     k.add_argument("folder", help="the plugin's folder")
     k.add_argument("--out", default=".", help="where the file goes (default: the folder you are in)")
@@ -132,7 +136,7 @@ def _check(args):
         ["Charts", "; ".join(one["question"] for one in named[parts.CHARTS]) or "none"],
         ["Translations", ", ".join(f"{one['name']} ({len(one['messages']):,} messages)" for one in named[parts.WORDS]) or "none"],
         ["Details of games", ", ".join(one["name"] for one in named[parts.GAMES]) or "none"],
-        ["Asks for", ", ".join([key for key in ("games", "repositories", "folder", "changes", "money") if asks.get(key)]
+        ["Asks for", ", ".join([key for key in ("games", "repositories", "folder", "changes", "money", "ai") if asks.get(key)]
                                + [one["name"] for key in ("online", "programs") for one in asks.get(key, [])]) or "nothing more"]]))
     lacks = {}
     for words in named[parts.WORDS] if english else []:
@@ -197,6 +201,17 @@ def _settings(manifest, named):
     return chosen
 
 
+def _answers(named):
+    """{a request's id: the file to stand in for its answer}."""
+    given = {}
+    for one in named:
+        name, between, file = one.partition("=")
+        if not between or not Path(file).is_file():
+            raise Refused(f"--answer is REQUEST=FILE, with a file that is there: {one}")
+        given[name] = file
+    return given
+
+
 def _try(args):
     folder, manifest, _, _ = trying.read(args.folder)
     if not folder:
@@ -210,8 +225,8 @@ def _try(args):
     command = next((one for one in manifest.get("commands", []) if one["name"] == args.command), {})
     if any(job["name"] == args.name for job in command.get("jobs", [])):
         return _try_job(args, folder, manifest, told)
-    if args.do or args.into:
-        raise Refused("--do and --into are for a job, and that is a report")
+    if args.do or args.into or args.answer:
+        raise Refused("--do, --into and --answer are for a job, and that is a report")
     began = time.monotonic()
     answer, heard = trying.run(folder, manifest, args.command, args.name, told, args.top)
     seconds = time.monotonic() - began
@@ -241,15 +256,27 @@ def _try_job(args, folder, manifest, told):
     for title, things, words in (("Files", plan.get("files") or [], "path"), ("Picks", plan.get("picks") or [], "title")):
         if things:
             report.section(title, Bullets([f"{one['repository']}: {one[words]}" for one in things]))
+    if plan.get("requests"):
+        report.section("What it would ask AI services for", Table(["Request", "Makes", "With", "Times", "Asks"], [
+            [one["id"], one["makes"], one.get("with") or "the model the person chose", str(one.get("tries", 1)), one["prompt"]]
+            for one in plan["requests"]]))
+        report.lines.append("The Companion works out the price and asks; here nothing is asked, and answers are stood in for.")
     if not args.do:
+        if args.answer:
+            raise Refused("--answer goes with --do")
         return report, {"plan": plan}
     out = Path(args.into).resolve()
     if out.exists() and any(out.iterdir()):
         raise Refused(f"{out} has something in it already; name a new folder")
     out.mkdir(parents=True, exist_ok=True)
-    doing = {**told, "input": None, "job": {"name": args.name, "step": "do", "plan": plan, "out": str(out)}}
-    answer, _ = trying.run_job(folder, manifest, args.command, args.name, doing, plan["minutes"] * 60)
+    with tempfile.TemporaryDirectory(prefix="plugin-answers-") as answers:
+        job = {"name": args.name, "step": "do", "plan": plan, "out": str(out),
+               "answers": trying.stand_ins(plan, answers, _answers(args.answer))}
+        answer, _ = trying.run_job(folder, manifest, args.command, args.name, {**told, "input": None, "job": job}, plan["minutes"] * 60)
     files, missing, extra = trying.made(out, plan)
+    said = (answer.get("data") or {}).get("said")
+    if isinstance(said, list) and said:
+        report.section("What it said", Bullets([str(one) for one in said]))
     report.section("What it made", Bullets(files or ["nothing"]))
     for title, things in (("Planned, and not made", missing), ("Made, and not planned: the Companion would leave these out", extra)):
         if things:

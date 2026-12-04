@@ -40,6 +40,25 @@ else:
     data = {}
 print(envelope_text("hello", Report("Write"), data=data))
 '''
+ASKING = '''import json, sys
+from pathlib import Path
+from phobos_modkit.report import Report, envelope_text
+
+job = json.load(sys.stdin)["job"]
+if job["step"] == "plan":
+    data = {"plan": {"does": ["Asks for three things."], "minutes": 2, "requests": [
+        {"id": "name", "makes": "words", "prompt": "Name a kettle.", "most_tokens": 50},
+        {"id": "kettle", "makes": "picture", "with": "openai/x", "prompt": "A kettle.", "width": 64, "height": 128, "tries": 2},
+        {"id": "whistle", "makes": "sound", "with": "elevenlabs/x", "prompt": "A kettle.", "seconds": 1.5}]}}
+else:
+    said = []
+    for one in job["answers"]:
+        held = Path(one["path"]).read_bytes()
+        more = f"{one['text']} {one['cut']}" if "text" in one else             f"{held[:8].hex()} {held[16:24].hex()}" if one["path"].endswith(".png") else f"{held[:4].hex()} {len(held) // 417}"
+        said.append(f"{one['id']} {one['try']} {more}")
+    data = {"said": said}
+print(envelope_text("hello", Report("Write"), data=data))
+'''
 
 
 def stand_in_signer(command, **_):
@@ -373,6 +392,31 @@ class TryingTests(Base):
         self.assertEqual(((out / "mine" / "a.txt").read_text(), list(mine.iterdir())), ("words", []))
         self.assertIn("has something in it", self.run_cli(*job, "--do", "--into", out)[1]["data"]["refusal"])
         self.assertIn("there is nothing to write", self.run_cli(*job[:-1], '"nothing"')[1]["data"]["refusal"])
+
+    def test_a_job_that_asks_an_ai_service_is_handed_answers_stood_in_for_and_nothing_is_asked(self):
+        self.start()
+        (self.folder / "tools" / "hello.py").write_text(ASKING, encoding="utf-8")
+        place = self.folder / "plugin.json"
+        manifest = json.loads(place.read_text(encoding="utf-8"))
+        manifest["asks"] = {"ai": "It asks for a name, a picture and a sound."}
+        manifest["commands"][0] |= {"reports": [], "jobs": [{"name": "write", "title": "Write it"}]}
+        place.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertIn("It has requests to AI services, which Companions before 0.142.0",
+                      " ".join(self.run_cli("check", self.folder)[1]["data"]["advice"]))
+        job = ["try", self.folder, "hello", "write"]
+        code, answer = self.run_cli(*job)
+        self.assertEqual((code, [one["id"] for one in answer["data"]["plan"]["requests"]]), (0, ["name", "kettle", "whistle"]))
+        named = self.here / "name.txt"
+        named.write_text("Whistler", encoding="utf-8")
+        answer = self.run_cli(*job, "--do", "--into", self.here / "made", "--answer", f"name={named}")[1]
+        said = answer["data"]["answer"]["data"]["said"]
+        self.assertEqual(said[0], "name 1 Whistler False")
+        self.assertEqual(said[1:3], [f"kettle {n} 89504e470d0a1a0a 0000004000000080" for n in (1, 2)])
+        self.assertEqual(said[3], "whistle 1 fffb90c4 58")          # frames of 26 ms: a second and a half
+        self.assertIn("What it said", json.dumps(answer["report"]))
+        for wrong, words in (("other=x", "a file that is there"), (f"other={named}", "no request called other")):
+            self.assertIn(words, self.run_cli(*job, "--do", "--into", self.here / "more", "--answer", wrong)[1]["data"]["refusal"])
+        self.assertIn("goes with --do", self.run_cli(*job, "--answer", f"name={named}")[1]["data"]["refusal"])
 
 
 class VouchingTests(Base):

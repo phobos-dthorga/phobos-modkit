@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.175.0] - 2026-12-04
+
+### Added
+
+- **A plugin's job may ask AI services, through D'thorga Companion** (the owner, 4 Dec 2026: "let's go with AI asked through the
+  Companion"). A plan now has `requests`: words, a picture or a sound, each with every word that is asked. The plugin says why under
+  `asks.ai`. The Companion (0.142.0) shows all of it with a price it worked out itself, asks after the yes, and hands the job the answers;
+  the plugin never sees a key. `plugins check` and `plugins try` hold requests to the Companion's own rules, with 44 new shared cases in
+  `fixtures/plugins/plans.json` and 3 in `manifests.json`.
+- **`plugins try --do` stands in for the answers, so trying such a job is free**: nothing is sent and nothing is spent. `--answer REQUEST=FILE`
+  hands it a file of your own instead. It now shows what the job said at its end, too.
+
 ## [1.174.0] - 2026-12-04
 
 ### Added
