@@ -112,6 +112,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `claims.py`, `decisions.py`, `picks.py`, `screen_notes.py` | The boards agent sessions and the owner share: claims, questions, picture and sound picks, notes on the Companion |
 | `game_packages.py`, `game_tools.py` | A game's own tools apart from the kit: finding a package that is in use, and cutting, checking, signing, listing and fetching one ([game tools](game-tools.md)) |
 | `plugins/` | Plugins for D'thorga Companion: the format's rules, packing and signing, trying one as the Companion runs it, and the public list read and kept ([plugins](plugins.md)) |
+| `words.py`, `words_cli.py` | Every text a repository shows its players, read by a table of the game's adapter (`games/<game>/words.json`): what asks for it, what looks wrong, and the answers kept about it ([words](words.md)) |
 | `reviews.py` | What the owner marked as read, per repository and build, kept in the Companion's folder; a check reads its own kind ([reviews](reviews.md)) |
 | `safe_copies.py`, `safe_copies_daily.py`, `records.py`, `cleanup.py`, `programs.py`, `feeds.py`, `issue_links.py`, `game_files.py`, `rules.py`, `source_clones.py` | Copies of what cannot be made again; leftovers; other programs; published feeds; where a fault is reported; what a game writes; the shared rules; lean clones of other authors' source |
 | `games_list.py`, `mcp.py` | The owner's games list as D'thorga Companion keeps it; the reports that read, offered to AI programs over the Model Context Protocol |
@@ -123,9 +124,9 @@ be tested and reused without the parser.
 
 | Game | Folder holds | What reads it |
 | --- | --- | --- |
-| RimWorld | 56 Python modules and three data files: log layouts, the save schema (`save-schema.toml`) and its reports, Defs and patches, one mod's own XML read without the game (`mod_xml.py`: lines, inheritance, Verse.Def's fields; `xml_patches.py`: patches applied), mods and load rules, settings, Harmony patches, startup, readiness, textures, perf, the atlas, the mod list, mod settings from source, publishing data; and the 16 `rimworld-*` commands | Most of the kit |
+| RimWorld | 56 Python modules and four data files: log layouts, the save schema (`save-schema.toml`) and its reports, Defs and patches, one mod's own XML read without the game (`mod_xml.py`: lines, inheritance, Verse.Def's fields; `xml_patches.py`: patches applied), mods and load rules, settings, Harmony patches, startup, readiness, textures, perf, the atlas, the mod list, mod settings from source, publishing data; and the 16 `rimworld-*` commands | Most of the kit |
 | Project Zomboid (`zomboid`) | `mod_list.py` (its lists and `mod.info`), `workshop.json` | `mod-list`, `steam-publish` |
-| Ostranauts | `workshop.json` (and a package marker) | `steam-publish` |
+| Ostranauts | `workshop.json`, `words.json` (and a package marker) | `steam-publish`, `words` |
 | Kenshi | `workshop.json` | `steam-publish` |
 | Workers & Resources (`wrsr`) | `workshop.json` | `steam-publish` |
 

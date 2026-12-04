@@ -31,6 +31,9 @@ owner flagged as looking wrong or asked about (screen notes). They share one way
 Marks of what the owner has read ([reviews](reviews.md), 1.137.0) are kept the same way, in `reviews/<repository>.jsonl`, but
 nothing waits in a repository: the check that asks is the list, and a newer build asks again.
 
+Answers about a mod's texts ([words](words.md), 1.178.0) are kept the same way too, in `words/<repository>.jsonl`. Both the owner and
+agent sessions give them, each under their own name, and a text whose words or proof changed is asked about again.
+
 ## Decisions
 
 A question an agent puts to the owner: two or more options, the agent's lean and why, and where it came from. Ids are unique in

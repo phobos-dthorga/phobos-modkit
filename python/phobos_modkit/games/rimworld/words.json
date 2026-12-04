@@ -1,0 +1,19 @@
+{
+  "ids": ["rimworld"],
+  "about": "RimWorld: where a mod's own words are. Read by phobos_modkit.words. A mod's Keyed files are the words its code asks for; a Def's shown fields are the words of a thing. Rule packs, which the game puts together at random, are not read.",
+  "code": [".cs", ".xml"],
+  "texts": [
+    {
+      "group": "words of the code",
+      "files": ["**/Languages/English/Keyed/*.xml"],
+      "read": "keys-xml"
+    },
+    {
+      "group": "words of a thing",
+      "files": ["mods/**/Defs/**/*.xml", "Defs/**/*.xml"],
+      "read": "fields-xml",
+      "named": "defName",
+      "fields": "label|description|jobString|labelNoun|[a-zA-Z]+(?:Label|Text|Description|Message|Title|Tip)|[a-z]+(?:Report|Command|Inspect)?String"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "ids": ["ostranauts"],
+  "about": "Ostranauts mods laid out as phobos-ostranauts lays them out: a mod's English words in translations/<Mod>/en.json, one object, a key to its words. Read by phobos_modkit.words. The same key in two mods is two texts. The layout is this project's own, not the game's.",
+  "code": [".cs", ".json"],
+  "texts": [
+    {
+      "group": "words of the mod",
+      "files": ["**/translations/*/en.json"],
+      "read": "keys-json",
+      "scope": "(?:.*/)?translations/(?P<scope>[^/]+)/"
+    }
+  ]
+}

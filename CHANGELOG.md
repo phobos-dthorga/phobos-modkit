@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.178.0] - 2026-12-05
+
+Every text a player reads, checked (the owner: "a new feature ... where translatable strings are verified for their accuracy,
+notability, etc.").
+
+### Added
+
+- **`words` reads every text a repository shows its players** and asks three things of each: is it true, is it worth saying, and is it
+  plain? ([words](docs/words.md)). Beside a text stands the code that asks for it, or the whole thing it describes.
+- **It points at what is likely wrong**: a text nothing asks for, a quoted button or setting that no longer has that name, a figure
+  nothing beside it has, a promise, a text said twice, a long one, and words a repository's `config/words.json` says to avoid.
+- **Answers are kept for the words and the proof that were read**, yours and each session's apart. When either changes, the text is
+  asked about again. A session that calls a text true must name the line that shows it, and nothing can be approved in bulk.
+- **Any game, by one small file**: RimWorld's and Ostranauts' are in. phobos-rimworld has 12,950 texts and phobos-ostranauts 4,965.
+
 ## [1.177.0] - 2026-12-05
 
 The first slice of D'thorga Companion's joined statements (the owner's "Build slice 1 whole"): what the tools say of a mod is true
