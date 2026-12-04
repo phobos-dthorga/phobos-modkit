@@ -1,4 +1,5 @@
 """picks: the pictures and sounds waiting for the owner from config/picks.json, and the owner's picks (1.83.0)."""
+from datetime import datetime, timedelta, timezone
 import io
 import json
 from pathlib import Path
@@ -48,6 +49,30 @@ class PicksTests(unittest.TestCase):
         self.assertEqual(picks.listed(self.root, self.environ)[1], [])
         with self.assertRaises(picks.PickError):
             picks.settle(self.root, "billy-kettle")
+
+    def test_a_try_may_have_other_files_beside_it(self):
+        offered = kettle()
+        offered["tries"][0]["also"] = [{"label": "From the side", "path": "tries/kettle-3.png"}, {"label": "At night", "path": "tries/gone.png"}]
+        picks.offer(self.root, offered)
+        first, second = picks.listed(self.root, self.environ)[1][0]["tries"]
+        self.assertEqual([(one["label"], one["there"]) for one in first["also"]], [("From the side", True), ("At night", False)])
+        self.assertTrue(Path(first["also"][0]["path"]).is_absolute())
+        self.assertNotIn("also", second)
+        for also in ("a file", [{"label": "No path"}], ["a file"], [{"label": "x", "path": "y"}] * 5):
+            offered["tries"][0]["also"] = also
+            with self.subTest(also=also), self.assertRaises(picks.PickError):
+                picks.offer(self.root, offered)
+
+    def test_a_pick_offered_again_waits_again(self):
+        first = datetime(2026, 12, 4, 10, tzinfo=timezone.utc)
+        picks.offer(self.root, kettle(), now=first)
+        picks.answer(self.root, kettle()["id"], "none", "too shiny", self.environ, first + timedelta(minutes=5))
+        self.assertEqual(picks.listed(self.root, self.environ)[1][0]["answer"]["words"], "too shiny")
+        picks.offer(self.root, kettle(), now=first + timedelta(hours=1))
+        self.assertIsNone(picks.listed(self.root, self.environ)[1][0]["answer"], "that was about the tries before")
+        picks.answer(self.root, kettle()["id"], kettle()["tries"][0]["id"], None, self.environ, first + timedelta(hours=2))
+        self.assertEqual(picks.listed(self.root, self.environ)[1][0]["answer"]["pick"], kettle()["tries"][0]["id"])
+        self.assertEqual(picks.settle(self.root, kettle()["id"], self.environ)["pick"], kettle()["tries"][0]["id"])
 
     def test_a_sound_never_replaces_a_picture_of_the_same_id(self):
         picks.offer(self.root, kettle())

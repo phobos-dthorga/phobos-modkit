@@ -28,6 +28,9 @@ config/picks.json:
         "tries": [{"id": "3", "label": "Try 3", "path": "K:/art/cards/kettle/export/billy-kettle-3.png", "note": "4 loose specks"}],
         "context": "A redraw: the old one's spout was hidden.", "from": "assets/thing/requests/redraw.json", "asked": "2026-11-23"}]}
 
+A try may have up to four other files to look at or hear beside it (1.176.0), never shipped: `"also": [{"label": "Highs moved down",
+"path": ...}]`, such as a sound's copy for an ear that loses the high notes, or its picture.
+
 A path is the repository's own (relative) or anywhere on this PC (absolute); the list says whether each file is there. `kind` is
 "picture" or "sound". Grounds are colours a game's pictures are seen on, offered beside the Companion's own. No game in it.
 """
@@ -60,6 +63,7 @@ MAX_TEXT = 2000
 MAX_WORDS = 4000
 MAX_TRIES = 40
 MAX_GROUNDS = 6
+MAX_ALSO = 4
 
 
 class PickError(ValueError):
@@ -84,6 +88,17 @@ def _path(root, value):
     return path if path.is_absolute() else Path(root).resolve() / path
 
 
+def _also(found, where):
+    """The other files of a try, tidied: each a label and a path."""
+    also = found.get("also") or []
+    if not isinstance(also, list) or len(also) > MAX_ALSO:
+        raise PickError(f"{where} may have up to {MAX_ALSO} other files to look at or hear beside it (also)")
+    tidied = [{"label": _text(one.get("label"), 120), "path": _text(one.get("path"), 1000)} for one in also if isinstance(one, dict)]
+    if len(tidied) != len(also) or not all(one["label"] and one["path"] for one in tidied):
+        raise PickError(f"each other file of {where} needs a label and a path: {also}")
+    return tidied
+
+
 def check_pick(item, where="a pick"):
     """One pick, checked and tidied; raises PickError in words. Paths stay as written."""
     pick_id = item.get("id") if isinstance(item, dict) else None
@@ -103,8 +118,9 @@ def check_pick(item, where="a pick"):
         if not _text(found.get("path"), 1000):
             raise PickError(f"{pick_id}: try {try_id} has no path")
         seen.add(try_id)
+        also = _also(found, f"{pick_id}'s try {try_id}")
         tries.append({"id": try_id, "label": _text(found.get("label"), 120) or f"Try {try_id}",
-                      "path": _text(found.get("path"), 1000), "note": _text(found.get("note"), 400)})
+                      "path": _text(found.get("path"), 1000), "note": _text(found.get("note"), 400), **({"also": also} if also else {})})
     if not tries:
         raise PickError(f"{pick_id} has no tries to pick from")
     if len(tries) > MAX_TRIES:
@@ -112,6 +128,8 @@ def check_pick(item, where="a pick"):
     picked = {"id": pick_id, "title": _text(item.get("title"), 200) or pick_id, "kind": kind,
               "inUse": _text(item.get("inUse"), 1000) or None, "tries": tries, "context": _text(item.get("context")),
               "from": _text(item.get("from"), 400), "asked": _text(item.get("asked"), 40)}
+    if offered := _text(item.get("offered"), 40):
+        picked["offered"] = offered
     if slot is not None:
         picked["slot"] = slot.replace("\\", "/")
     return picked
@@ -142,12 +160,16 @@ def read_file(root):
     return grounds, picks
 
 
+def file_text(grounds, picks):
+    """config/picks.json as it is written, for a tool whose files are put in place by someone else (1.176.0)."""
+    return json.dumps({"schemaVersion": SCHEMA_VERSION, "grounds": grounds, "picks": picks}, indent=2, ensure_ascii=False) + "\n"
+
+
 def write_file(root, grounds, picks):
     path = Path(root) / CONFIG
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"schemaVersion": SCHEMA_VERSION, "grounds": grounds, "picks": picks}
     partial = path.with_suffix(".json.partial")
-    partial.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    partial.write_text(file_text(grounds, picks), encoding="utf-8", newline="\n")
     # Retried while another program holds the file a moment (1.103.1: the Companion or a sync reading it refused the swap, and an
     # art tool's offers stopped part-way).
     file_lock.patiently(lambda: partial.replace(path))
@@ -169,6 +191,27 @@ def read_answers(path):
             found[answer["id"]] = {"pick": answer["pick"], "words": _text(answer.get("words"), MAX_WORDS),
                                    "time": _text(answer.get("time"), 40)}
     return found
+
+
+def _when(text):
+    try:
+        found = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
+
+
+def answers_for(root, picks, environ=None):
+    """The answer to each of these picks, by its id. One given before the pick was last offered is none: it was to other tries
+    (1.176.0; a picture asked for again, after "none of these", came back already answered)."""
+    found = read_answers(answers_file(root, environ))
+    given = {}
+    for pick in picks:
+        answered, offered = found.get(pick["id"]), _when(pick.get("offered"))
+        at = _when(answered["time"]) if answered else None
+        if answered and not (offered and at and at < offered):
+            given[pick["id"]] = answered
+    return given
 
 
 def _digest(path):
@@ -194,18 +237,23 @@ def in_game(root, pick, answer):
         return False
 
 
+def _found(root, item):
+    path = _path(root, item["path"])
+    return {"path": str(path), "there": path.is_file()}
+
+
 def listed(root, environ=None):
     """The repository's grounds and picks, waiting ones first; each file made absolute with whether it is there, any answer, and
     whether that answer is already in the game."""
     grounds, picks = read_file(root)
-    answers = read_answers(answers_file(root, environ))
+    answers = answers_for(root, picks, environ)
     found = []
     for pick in picks:
         in_use = _path(root, pick["inUse"])
         tries = []
         for item in pick["tries"]:
-            path = _path(root, item["path"])
-            tries.append({**item, "path": str(path), "there": path.is_file()})
+            tries.append({**item, **_found(root, item), **({"also": [{**one, **_found(root, one)} for one in item["also"]]}
+                                                           if item.get("also") else {})})
         given = answers.get(pick["id"])
         found.append({**pick, "inUse": str(in_use) if in_use else None, "inUseThere": bool(in_use and in_use.is_file()),
                       "tries": tries, "answer": given, "inGame": in_game(root, pick, given)})
@@ -240,11 +288,13 @@ def answer(root, pick_id, pick, words=None, environ=None, now=None):
     return line
 
 
-def offer(root, item, grounds=None):
+def offer(root, item, grounds=None, now=None):
     """Adds one waiting pick, or replaces the one with its id (tries made again); grounds, when given, replace the file's. For a
     repository's art tools. Refuses to replace a pick of the other kind (a sound under a picture's id). Returns the pick as kept."""
     pick = check_pick(item)
-    pick["asked"] = pick["asked"] or datetime.now(timezone.utc).date().isoformat()
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    pick["asked"] = pick["asked"] or now.date().isoformat()
+    pick["offered"] = now.isoformat(timespec="seconds")
     kept_grounds, picks = read_file(root)
     other = next((p for p in picks if p["id"] == pick["id"] and p["kind"] != pick["kind"]), None)
     if other is not None:
@@ -263,15 +313,16 @@ def settle(root, pick_id, environ=None):
     grounds, picks = read_file(root)
     if not any(p["id"] == pick_id for p in picks):
         raise PickError(f"{Path(root).resolve().name} has no waiting pick {pick_id!r}: it is settled already, or was never offered")
+    given = answers_for(root, picks, environ).get(pick_id)
     write_file(root, grounds, [p for p in picks if p["id"] != pick_id])
-    return read_answers(answers_file(root, environ)).get(pick_id)
+    return given
 
 
 def settle_applied(root, environ=None):
     """Settles every answered pick that is in the game (1.125.0; the owner's choice: "Settle it by itself"), and the other cards
     of its slot. Returns [(id, answer)] for each settled."""
     grounds, picks = read_file(root)
-    answers = read_answers(answers_file(root, environ))
+    answers = answers_for(root, picks, environ)
     applied = {p["id"] for p in picks if in_game(root, p, answers.get(p["id"]))}
     slots = {p["slot"] for p in picks if p["id"] in applied and p.get("slot")}
     gone = {p["id"] for p in picks if p["id"] in applied or (p.get("slot") in slots and answers.get(p["id"]))}

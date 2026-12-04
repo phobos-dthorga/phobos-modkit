@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.176.0] - 2026-12-04
+
+### Added
+
+- **A pick's try may have up to four other files beside it** (`also`, each a label and a path): a sound's copy with the high notes moved down,
+  or its picture. `picks list` says whether each is there. For D'thorga Companion's Picks page (0.143.0), and the owner's art and sound plugin
+  ("Let's go ahead with Steps #1 through #3").
+- **A plugin's note for Home may name one of the plugin's own pages** (`page`), which the note then opens. `plugins try` checks it, with five new
+  shared cases in `fixtures/plugins/facts.json`.
+- **`picks.file_text`** gives a picks file as it is written, for a tool whose files someone else puts in place.
+
+### Changed
+
+- **A file a plugin puts in a repository may be up to 15 folders deep**, where it was 7. RimWorld's own folders, with a record kept beside them,
+  are deeper than that.
+
+### Fixed
+
+- **A pick offered again waits again.** It kept the answer given to its earlier tries, so a picture asked for again after "none of these" came back
+  already answered. `picks offer` now notes the time, and an older answer is left out.
+
 ## [1.175.1] - 2026-12-04
 
 ### Fixed

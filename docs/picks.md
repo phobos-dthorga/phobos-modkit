@@ -80,9 +80,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `id` | Lower-case letters, digits, dots, hyphens and underscores; a try's id is never `none` |
 | `kind` | `picture` (any picture or DDS texture the Companion draws) or `sound` |
 | `inUse` | The file it would replace, or null for something new |
+| `also` | Optional, of a try (1.176.0): up to four other files to look at or hear beside it, each a `label` and a `path`. Never shipped: a sound's copy with the high notes moved down, its picture |
 | `slot` | Optional (1.125.0): the file it ships as, relative to the repository; cards with the same slot are one pick |
 | `tries` | Up to 40: `id`, `label`, `path`, and a `note` (an edge check's figures, a seed) |
 | `context`, `from`, `asked` | Why it was made, the request it came from, and when it was offered (today when left out) |
+| `offered` | When it was last offered, put in by `picks offer` (1.176.0). An answer older than that was to other tries, and is left out |
 
 ### The answers
 
@@ -93,7 +95,7 @@ last line for a pick decides, so a pick can be changed until it is settled.
 
 ### What `list` answers with
 
-Each repository's `grounds` and `picks`, waiting ones first; every path made absolute with `there` (the try's file is on this PC)
+Each repository's `grounds` and `picks`, waiting ones first; every path made absolute with `there` (the file is on this PC), those in `also` too,
 and `inUseThere`; `answer` (`pick`, `words`, `time`) or null; and `inGame` (1.125.0: the picked try is the file in use, byte for
 byte). `data.readFrom` says where the repositories came from (`named`, `games list` or `this folder`), and each has `hasFile`.
 `settle` says what it settled and with which answer, and a refusal says why in its title. The Markdown list puts the owner's words after the pick, in

@@ -2317,6 +2317,64 @@
      ]
     ]
    }
+  },
+  {
+   "name": "a note that opens a page",
+   "for": "home",
+   "ok": true,
+   "facts": [
+    {
+     "title": "Something waits",
+     "page": "bench"
+    }
+   ]
+  },
+  {
+   "name": "a note that opens no page",
+   "for": "home",
+   "ok": true,
+   "facts": [
+    {
+     "title": "Something waits",
+     "page": null
+    }
+   ]
+  },
+  {
+   "name": "a note that opens an address",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "Something waits",
+     "page": "https://example.org"
+    }
+   ]
+  },
+  {
+   "name": "a note that opens two pages",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "Something waits",
+     "page": [
+      "bench",
+      "other"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a note that opens a page with no name",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "Something waits",
+     "page": ""
+    }
+   ]
   }
  ]
 }

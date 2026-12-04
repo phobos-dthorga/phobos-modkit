@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 
 from ..report import CHART_ROLES
-from .form import ATLAS, HOME, MAX_NAME, Refused, _list, _only, line
+from .form import ATLAS, HOME, MAX_NAME, WORD, Refused, _list, _only, line
 
 MAX_NOTES, MAX_PLACES, MAX_LINES, MAX_POINTS = 3, 2000, 200, 500
 MAX_TILE = 2 ** 31 - 1
@@ -27,13 +27,16 @@ def check(surface, data):
 def check_home(notes):
     """Up to three notes; none at all is an answer too, and takes the last ones away."""
     for note in _list(notes, "data.home", MAX_NOTES):
-        _only(note, {"title", "text", "attention"}, "a note for Home")
+        _only(note, {"title", "text", "attention", "page"}, "a note for Home")
         if not line(note.get("title"), MAX_NAME):
             raise Refused(f"a note for Home needs a title of one plain line, up to {MAX_NAME} characters")
         if note.get("text") is not None and not line(note["text"]):
             raise Refused("the text of a note for Home is not one plain line")
         if not isinstance(note.get("attention", False), bool):
             raise Refused("attention in a note for Home is true or left out")
+        # A page of the plugin's own, which the note then opens (1.176.0).
+        if note.get("page") is not None and not (isinstance(note["page"], str) and WORD.fullmatch(note["page"])):
+            raise Refused("page in a note for Home is the name of one of the plugin's own pages")
 
 
 def check_atlas(facts):
