@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.178.1] - 2026-12-05
+
+### Fixed
+
+- **`products check` passes in a worktree.** Run there, it took the repository's main folder for another repository and said every
+  product shared its ID with itself, so a gate run in a worktree failed. Two working copies of one repository are now one repository.
+
 ## [1.178.0] - 2026-12-05
 
 Every text a player reads, checked (the owner: "a new feature ... where translatable strings are verified for their accuracy,

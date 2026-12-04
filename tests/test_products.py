@@ -105,6 +105,13 @@ class Commands(Fixture):
         (self.root / RADIO_BOATS["changelog"]).unlink()
         self.assertEqual(self.cli("check", "--root", str(self.root))[0], 1)
 
+    def test_a_worktree_is_not_another_repository(self):
+        tree = self.repository("lines", [BOATS, RADIO_BOATS, OARS])
+        self.assertEqual(self.cli("check", "--root", str(tree))[0], 1)
+        (tree / ".git").write_text(f"gitdir: {self.root.as_posix()}/.git/worktrees/lines\n", encoding="utf-8")
+        self.assertEqual(self.cli("check", "--root", str(tree))[0], 0)
+        self.assertEqual(self.cli("check", "--root", str(self.root))[0], 0)
+
 
 class Installed(Fixture):
     def test_each_copy_says_its_version_by_its_record_or_its_own_files(self):

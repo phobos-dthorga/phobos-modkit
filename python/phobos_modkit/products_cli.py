@@ -17,6 +17,7 @@ import sys
 
 from . import games_list, products
 from .manifest import READS
+from .paths import main_checkout
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
@@ -45,14 +46,16 @@ def _parser():
 
 
 def gathered(games, environ, besides=None):
-    """Every other repository's products on the games list, and what could not be read. No games list gives none."""
+    """Every other repository's products on the games list, and what could not be read. No games list gives none.
+
+    Another working copy of the repository being checked is that repository, never another one that shares its IDs."""
     found, faults = [], []
     try:
         folders = games_list.repositories(games_list.games_file(games, environ))
     except games_list.GamesListError:
         return [], []
     for folder in folders:
-        if not folder.is_dir() or (besides and folder.resolve() == Path(besides).resolve()):
+        if not folder.is_dir() or (besides and main_checkout(folder) == main_checkout(besides)):
             continue
         try:
             found += products.load(folder)

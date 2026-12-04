@@ -28,7 +28,7 @@ from xml.parsers import expat
 
 from .connections import source_files
 from .data_names import _glob, _plain
-from .paths import companion_data, resolve
+from .paths import companion_data, main_checkout, resolve
 
 KEPT = ("companionWordsPath", "PHOBOS_WORDS")
 CONFIG = "config/words.json"
@@ -405,12 +405,7 @@ def kept_file(root, environ=None):
 
 def _repository_name(root):
     """The repository's folder name, also for one of its worktrees, so that an answer given there is kept with the rest."""
-    root = Path(root).resolve()
-    try:
-        link = re.match(r"gitdir:\s*(.+?)[/\\]\.git[/\\]worktrees[/\\]", (root / ".git").read_text(encoding="utf-8")) if (root / ".git").is_file() else None
-    except OSError:
-        link = None
-    return Path(link.group(1)).name if link else root.name
+    return main_checkout(root).name
 
 
 def read_kept(path):

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -19,6 +20,17 @@ DEFAULT_CACHE = Path(tempfile.gettempdir()) / "phobos-modkit"
 COMPANION_ID = "org.phobosdthorga.companion"
 CENTRAL_VARIABLE = "PHOBOS_SETTINGS"
 CENTRAL_NAME = "settings.json"
+
+
+def main_checkout(root):
+    """A repository's own folder: the one given, or the folder whose worktree it is. Two working copies of one repository give the same."""
+    root = Path(root).resolve()
+    git = root / ".git"
+    try:
+        link = re.match(r"gitdir:\s*(.+?)[/\\]\.git[/\\]worktrees[/\\]", git.read_text(encoding="utf-8")) if git.is_file() else None
+    except OSError:
+        link = None
+    return Path(link.group(1)).resolve() if link else root
 
 
 def companion_data(environ=None):
