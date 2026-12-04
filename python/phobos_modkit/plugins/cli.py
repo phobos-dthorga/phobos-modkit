@@ -55,6 +55,8 @@ def _parser():
     t.add_argument("--repository", action="append", default=[], metavar="NAME=FOLDER",
                    help="a repository to tell it of, when it asks for them (repeatable)")
     t.add_argument("--keep-in", help="the folder of its own, when it asks for one")
+    t.add_argument("--setting", action="append", default=[], metavar="NAME=VALUE",
+                   help="one of its settings, in place of its default, as the person would choose it (repeatable)")
     t.add_argument("--top", type=int, help="how many rows to ask for, when the report takes it")
     t.add_argument("--do", action="store_true", help="do the job it planned: it really runs, and spends money if it says so")
     t.add_argument("--into", help="with --do, the folder what it makes is left in; nothing goes into a repository")
@@ -135,6 +137,20 @@ def _repositories(named):
         yield {"name": name, "path": str(Path(folder).resolve()), "game": "example"}
 
 
+def _settings(manifest, named):
+    kinds = {one["name"]: one["kind"] for one in manifest.get("settings", [])}
+    chosen = {}
+    for one in named:
+        name, between, text = one.partition("=")
+        if not between:
+            raise Refused(f"--setting is NAME=VALUE: {one}")
+        try:
+            chosen[name] = json.loads(text) if kinds.get(name) in ("switch", "number") else text
+        except ValueError:
+            raise Refused(f"its setting {name} is true or false, or a whole number, not {text}") from None
+    return chosen
+
+
 def _try(args):
     folder, manifest, _, _ = trying.read(args.folder)
     if not folder:
@@ -143,7 +159,8 @@ def _try(args):
         said = json.loads(args.input) if args.input else None
     except ValueError as problem:
         raise Refused(f"--input is not JSON: {problem}") from None
-    told = trying.context(manifest, COMPANION, _repositories(args.repository), kept=args.keep_in, said=said)
+    told = trying.context(manifest, COMPANION, _repositories(args.repository), kept=args.keep_in, said=said,
+                          chosen=_settings(manifest, args.setting))
     command = next((one for one in manifest.get("commands", []) if one["name"] == args.command), {})
     if any(job["name"] == args.name for job in command.get("jobs", [])):
         return _try_job(args, folder, manifest, told)
@@ -157,7 +174,12 @@ def _try(args):
     shown = sum(line.startswith("{") for line in heard.splitlines())
     if shown:
         report.lines.append(f"It said how far it was {shown} times.")
-    return report, {"answer": answer, "seconds": round(seconds, 1)}
+    joins = trying.joined(manifest, args.command, args.name, answer)
+    if isinstance(joins, list):
+        report.section("On Home", Bullets([f"{note['title']}: {note.get('text', '')}" for note in joins] or ["nothing"]))
+    elif joins is not None:
+        report.section("On the Atlas", Bullets([f"{len(joins.get('places', []))} places", f"{len(joins.get('lines', []))} lines"]))
+    return report, {"answer": answer, "seconds": round(seconds, 1), "joins": joins}
 
 
 def _try_job(args, folder, manifest, told):

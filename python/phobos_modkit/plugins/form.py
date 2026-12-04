@@ -32,10 +32,20 @@ MAX_ASKED, MAX_PAGES, MAX_JOBS = 16, 8, 16
 # What a job's plan may hold (1.170.0): all of it is shown to the person before anything is done.
 MAX_DOES, MAX_PLAN_FILES, MAX_PLAN_PICKS, MAX_PLAN_OWN = 40, 1000, 200, 256 * 1024
 MAX_MINUTES = 24 * 60
+# Settings the Companion draws and keeps for a plugin (1.172.0).
+MAX_SETTINGS, MAX_CHOICES, MAX_UNIT, MAX_NUMBER = 24, 12, 16, 1_000_000_000
 
-FIELDS = {"format", "id", "name", "author", "version", "summary", "companion", "asks", "commands", "pages", "files"}
+FIELDS = {"format", "id", "name", "author", "version", "summary", "companion", "asks", "commands", "pages", "settings",
+          "files"}
 NEEDED = ("format", "id", "name", "author", "version", "summary", "companion")
-REPORT_FIELDS = {"name", "effect", "question", "surface", "waits", "scope", "top"}
+REPORT_FIELDS = {"name", "effect", "question", "surface", "waits", "scope", "top", "itself"}
+# The pages of the Companion a report may join, by the facts beside its answer (`facts.py`).
+HOME, ATLAS = "home", "atlas"
+# What each kind of setting says besides its name, title, help and kind.
+SETTING_KINDS = {"switch": {"default"}, "choice": {"default", "choices"}, "number": {"default", "least", "most", "unit"},
+                 "text": {"default"}, "folder": set()}
+# The first Companion that reads a newer part of the format.
+SINCE = {"jobs": "0.139.0", "settings": "0.140.0", "reports that run by themselves": "0.140.0"}
 PLAN_FIELDS = {"does", "minutes", "files", "picks", "cost", "own"}
 DEVICES = {"con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(1, 10))}
 PART = re.compile(r"(?!\.)[A-Za-z0-9._-]{1,80}(?<!\.)")
@@ -133,6 +143,7 @@ def check(manifest):
     _check_asks(asks)
     _check_pages(manifest.get("pages", []), paths)
     _check_commands(manifest.get("commands", []), paths, bool(asks.get("online")))
+    _check_settings(manifest.get("settings", []))
     jobs = any(command.get("jobs") for command in manifest.get("commands", []))
     for field in ("changes", "money"):
         if asks.get(field) is not None and not jobs:
@@ -245,6 +256,64 @@ def _check_commands(commands, paths, online):
             named.add(job["name"])
 
 
+def _check_settings(settings):
+    """What the person may set, in order (1.172.0): the Companion draws and keeps each, and tells the plugin's tools and pages."""
+    seen = set()
+    for setting in _list(settings, "settings", MAX_SETTINGS):
+        kind = setting.get("kind") if isinstance(setting, dict) else None
+        if not isinstance(kind, str) or kind not in SETTING_KINDS:
+            raise Refused(f"a setting is of kind {kind!r}; it is one of {', '.join(SETTING_KINDS)}")
+        _only(setting, {"name", "title", "help", "kind"} | SETTING_KINDS[kind], f"a setting of kind {kind}")
+        name = setting.get("name")
+        if not word(name) or name in seen:
+            raise Refused(f"its setting {name!r} has a name it may not, or one used twice")
+        seen.add(name)
+        if not line(setting.get("title"), MAX_NAME):
+            raise Refused(f"its setting {name} needs a title of one plain line, up to {MAX_NAME} characters")
+        if setting.get("help") is not None and not line(setting["help"]):
+            raise Refused(f"the help of its setting {name} is not one plain line")
+        if kind == "choice":
+            _check_choices(name, setting.get("choices"))
+        if kind == "number":
+            _check_limits(name, setting)
+        if kind != "folder" and not fits_setting(setting, setting.get("default")):
+            raise Refused(f"its setting {name} needs a default that it may be")
+
+
+def _check_choices(name, choices):
+    if not isinstance(choices, list) or not 2 <= len(choices) <= MAX_CHOICES:
+        raise Refused(f"its setting {name} needs from 2 to {MAX_CHOICES} choices")
+    seen = set()
+    for choice in choices:
+        _only(choice, {"name", "title"}, f"a choice of {name}")
+        if not word(choice.get("name")) or choice["name"] in seen or not line(choice.get("title"), MAX_NAME):
+            raise Refused(f"a choice of its setting {name} has no title, or a name it may not or one used twice")
+        seen.add(choice["name"])
+
+
+def _check_limits(name, setting):
+    least, most = setting.get("least"), setting.get("most")
+    if not (_whole(least) and _whole(most) and least < most):
+        raise Refused(f"its setting {name} needs its least and its most, whole numbers up to {MAX_NUMBER:,}")
+    if setting.get("unit") is not None and not line(setting["unit"], MAX_UNIT):
+        raise Refused(f"the unit of its setting {name} is not a plain word of up to {MAX_UNIT} characters")
+
+
+def _whole(value):
+    return isinstance(value, int) and not isinstance(value, bool) and abs(value) <= MAX_NUMBER
+
+
+def fits_setting(setting, value):
+    """Whether a setting may be this value. A folder is any text here: the person picks it in the Companion."""
+    if setting["kind"] == "switch":
+        return isinstance(value, bool)
+    if setting["kind"] == "number":
+        return _whole(value) and setting["least"] <= value <= setting["most"]
+    if setting["kind"] == "choice":
+        return any(choice["name"] == value for choice in setting["choices"])
+    return value == "" or line(value)
+
+
 def _check_job(command, job, online):
     """One job (1.170.0): something it does only after the person said yes to its whole plan."""
     if not word(job.get("name")):
@@ -328,8 +397,11 @@ def _check_report(command, game, report, online):
         raise Refused(f"its report {name} goes online, and it asks for no address")
     if report.get("question") is not None and not line(report["question"]):
         raise Refused(f"its report {name} asks no plain question")
-    if not isinstance(report.get("top", False), bool):
-        raise Refused(f"its report {name}: top is true or left out")
+    for field in ("top", "itself"):
+        if not isinstance(report.get(field, False), bool):
+            raise Refused(f"its report {name}: {field} is true or left out")
+    if report.get("surface") == ATLAS and (game is None or report.get("question") is None):
+        raise Refused(f"its report {name} is for the Atlas, so its command names the game and it has a question")
     if game is None and report.get("scope") != "machine":
         raise Refused(f"its report {name} is for no game, so it must read this PC as a whole (\"scope\": \"machine\")")
     if game is not None and report.get("scope") is not None:
@@ -362,6 +434,12 @@ def advice(manifest, files):
             found.extend(_guide_advice(path, content))
     if "LICENSE" not in files:
         found.append("There is no LICENSE file, so nobody may copy or change it.")
+    commands = manifest.get("commands", [])
+    used = {"jobs": any(command.get("jobs") for command in commands), "settings": manifest.get("settings"),
+            "reports that run by themselves": any(one.get("itself") for command in commands for one in command.get("reports", []))}
+    since = {what: first for what, first in SINCE.items() if used[what] and version(manifest["companion"]["from"]) < version(first)}
+    for what, first in since.items():
+        found.append(f"It has {what}, which Companions before {first} refuse: say {first} or later under companion, from.")
     if not manifest.get("commands") and not manifest.get("pages") and manifest.get("asks"):
         found.append("It asks for things and has nothing that could use them.")
     return found
@@ -403,6 +481,13 @@ def plan_cases(file):
             place, last = _place(both, pointer)
             del place[last]
         yield case["name"], both["asks"], both["plan"], case["ok"]
+
+
+def fact_cases(file):
+    """(name, home or atlas, the facts, whether the Companion may draw them) for each case in fixtures/plugins/facts.json."""
+    held = json.loads(Path(file).read_text(encoding="utf-8"))
+    for case in held["cases"]:
+        yield case["name"], case["for"], case["facts"], case["ok"]
 
 
 def _place(value, pointer):

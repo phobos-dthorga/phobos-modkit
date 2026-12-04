@@ -8,8 +8,8 @@ make one, step by step, is in phobos-companion's `docs/plugin-authors.md`**; thi
 - **`try` runs the plugin's own program, as you.** Use it on your own plugin, or on one whose programs you have read.
 - **`try … --do` really does the job it planned**, and spends money if the job does. What it makes stays in the folder you name with
   `--into`: nothing goes into a repository, or on the Picks page. Without `--do`, a job is only planned.
-- **The Companion has the last word.** `check` follows the same rules, and `fixtures/plugins/manifests.json` holds both to the same
-  answers, but a theme's colours and a signature are checked only there.
+- **The Companion has the last word.** `check` follows the same rules, and `manifests.json`, `plans.json` and `facts.json` in `fixtures/plugins/` hold both to the
+  same answers, but a theme's colours and a signature are checked only there.
 - **The format may still change** until D'thorga Companion's first full release (1.0). A change is said in the Companion's changelog.
 - **`authorise` is the owner's alone**, as is any signing with House D'thorga's key: agents, tests and CI never do either.
 - **`publish` and `withdraw` send nothing.** They write a folder of a repository; committing and pushing it is what makes it public.
@@ -19,6 +19,7 @@ make one, step by step, is in phobos-companion's `docs/plugin-authors.md`**; thi
 ```text
 python -m phobos_modkit plugins new hello --id org.example.hello --name "Hello" --author "Your name" --page
 python -m phobos_modkit plugins try hello hello
+python -m phobos_modkit plugins try hello hello --setting most=50 --setting hidden=true
 python -m phobos_modkit plugins try hello draw icons --repository my-mods=C:/work/my-mods
 python -m phobos_modkit plugins try hello draw icons --repository my-mods=C:/work/my-mods --do --into made
 python -m phobos_modkit plugins check hello
@@ -59,6 +60,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--input VALUE` | `try` | what its page would send, as JSON |  |
 | `--repository NAME=FOLDER` | `try` | a repository to tell it of, when it asks for them (repeatable) |  |
 | `--keep-in VALUE` | `try` | the folder of its own, when it asks for one |  |
+| `--setting NAME=VALUE` | `try` | one of its settings, in place of its default, as the person would choose it (repeatable) |  |
 | `--top N` | `try` | how many rows to ask for, when the report takes it |  |
 | `--do` | `try` | do the job it planned: it really runs, and spends money if it says so |  |
 | `--into VALUE` | `try` | with `--do`, the folder what it makes is left in; nothing goes into a repository |  |
@@ -106,7 +108,8 @@ public key; each with `why` and `since`.
 
 ### With `--json`
 
-`data.ok`, with `refusal` when it is false. `check`: `advice`. `try`: the tool's whole `answer`; for a job its `plan`, and with `--do`
+`data.ok`, with `refusal` when it is false. `check`: `advice`. `try`: the tool's whole `answer`, and `joins`, the notes for Home or
+the places and lines for the Atlas that a report gives, checked as the Companion checks them (null for any other report); for a job its `plan`, and with `--do`
 `made`, `missing` (planned and not made) and `extra` (made and not planned, which the Companion leaves out). `pack`: `file`. `list`: the `list` as it
 is, and `stale`, since when, when the last good copy stands in. `fetch`: `file`, the plugin in the kit's cache.
 
@@ -130,4 +133,5 @@ is, and `stale`, since when, when the last good copy stands in. `fetch`: `file`,
 
 - It does not check a signature; the Companion does.
 - The cost in a job's plan is the plugin's own word. Nothing here, or in the Companion, can measure it.
+- **Where a place or a line lands on a planet is seen only in the Companion**: `try` checks their form, and draws nothing.
 - It knows no game. A plugin for one names the game's id in `plugin.json`, and a next game needs nothing here.

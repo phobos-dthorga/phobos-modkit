@@ -229,7 +229,7 @@
    "name": "a name that turns round",
    "ok": false,
    "set": {
-    "/name": "Sizes\u202egnp"
+    "/name": "Sizes‮gnp"
    }
   },
   {
@@ -250,14 +250,14 @@
    "name": "a name of 64 characters",
    "ok": true,
    "set": {
-    "/name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+    "/name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
    }
   },
   {
    "name": "a name of 65",
    "ok": false,
    "set": {
-    "/name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+    "/name": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
    }
   },
   {
@@ -700,7 +700,7 @@
    }
   },
   {
-   "name": "a file named tools/\u00e9.py",
+   "name": "a file named tools/é.py",
    "ok": false,
    "set": {
     "/files": [
@@ -730,7 +730,7 @@
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
      },
      {
-      "path": "tools/\u00e9.py",
+      "path": "tools/é.py",
       "size": 1,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
      }
@@ -1971,6 +1971,742 @@
    "ok": false,
    "set": {
     "/asks/money": "The pictures are paid for."
+   }
+  },
+  {
+   "name": "a setting of every kind",
+   "ok": true,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 20,
+      "least": 1,
+      "most": 500,
+      "unit": "rows"
+     },
+     {
+      "name": "order",
+      "title": "Order",
+      "kind": "choice",
+      "default": "size",
+      "choices": [
+       {
+        "name": "size",
+        "title": "By size"
+       },
+       {
+        "name": "name",
+        "title": "By name"
+       }
+      ]
+     },
+     {
+      "name": "skip",
+      "title": "Leave out",
+      "kind": "text",
+      "default": ""
+     },
+     {
+      "name": "also",
+      "title": "Another folder to count",
+      "kind": "folder"
+     }
+    ]
+   }
+  },
+  {
+   "name": "no settings",
+   "ok": true,
+   "set": {
+    "/settings": []
+   }
+  },
+  {
+   "name": "a setting twice",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a setting of a kind nobody knows",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "colour",
+      "default": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a setting with no kind",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "default": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a setting with no title",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "kind": "switch",
+      "default": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a setting with a name it may not have",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "Hidden",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a setting's title of 65",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "kind": "switch",
+      "default": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a setting's help of two lines",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false,
+      "help": "one\ntwo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a switch with no default",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "switch"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a switch that is a word",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a switch with choices",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "hidden",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false,
+      "choices": [
+       {
+        "name": "size",
+        "title": "By size"
+       },
+       {
+        "name": "name",
+        "title": "By name"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a number outside its own limits",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 501,
+      "least": 1,
+      "most": 500,
+      "unit": "rows"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a number that is not whole",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 1.5,
+      "least": 1,
+      "most": 500,
+      "unit": "rows"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a number with no most",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 20,
+      "least": 1,
+      "unit": "rows"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a number whose least is its most",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 20,
+      "least": 20,
+      "most": 20,
+      "unit": "rows"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a number past the largest there is",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 20,
+      "least": 1,
+      "most": 1000000001,
+      "unit": "rows"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a number with no unit",
+   "ok": true,
+   "set": {
+    "/settings": [
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 20,
+      "least": 1,
+      "most": 500
+     }
+    ]
+   }
+  },
+  {
+   "name": "a unit of 17",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "most",
+      "title": "Rows to show",
+      "help": "The largest come first.",
+      "kind": "number",
+      "default": 20,
+      "least": 1,
+      "most": 500,
+      "unit": "xxxxxxxxxxxxxxxxx"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a choice of one",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "order",
+      "title": "Order",
+      "kind": "choice",
+      "default": "size",
+      "choices": [
+       {
+        "name": "size",
+        "title": "By size"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a choice that is none of them",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "order",
+      "title": "Order",
+      "kind": "choice",
+      "default": "age",
+      "choices": [
+       {
+        "name": "size",
+        "title": "By size"
+       },
+       {
+        "name": "name",
+        "title": "By name"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a choice twice",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "order",
+      "title": "Order",
+      "kind": "choice",
+      "default": "size",
+      "choices": [
+       {
+        "name": "size",
+        "title": "By size"
+       },
+       {
+        "name": "size",
+        "title": "By size"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a choice of thirteen",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "order",
+      "title": "Order",
+      "kind": "choice",
+      "default": "c0",
+      "choices": [
+       {
+        "name": "c0",
+        "title": "x"
+       },
+       {
+        "name": "c1",
+        "title": "x"
+       },
+       {
+        "name": "c2",
+        "title": "x"
+       },
+       {
+        "name": "c3",
+        "title": "x"
+       },
+       {
+        "name": "c4",
+        "title": "x"
+       },
+       {
+        "name": "c5",
+        "title": "x"
+       },
+       {
+        "name": "c6",
+        "title": "x"
+       },
+       {
+        "name": "c7",
+        "title": "x"
+       },
+       {
+        "name": "c8",
+        "title": "x"
+       },
+       {
+        "name": "c9",
+        "title": "x"
+       },
+       {
+        "name": "c10",
+        "title": "x"
+       },
+       {
+        "name": "c11",
+        "title": "x"
+       },
+       {
+        "name": "c12",
+        "title": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a text of two lines",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "skip",
+      "title": "Leave out",
+      "kind": "text",
+      "default": "one\ntwo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a text with no default",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "skip",
+      "title": "Leave out",
+      "kind": "text"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a folder with a default",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "also",
+      "title": "Another folder to count",
+      "kind": "folder",
+      "default": "C:/"
+     }
+    ]
+   }
+  },
+  {
+   "name": "twenty-five settings",
+   "ok": false,
+   "set": {
+    "/settings": [
+     {
+      "name": "s0",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s1",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s2",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s3",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s4",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s5",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s6",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s7",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s8",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s9",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s10",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s11",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s12",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s13",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s14",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s15",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s16",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s17",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s18",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s19",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s20",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s21",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s22",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s23",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     },
+     {
+      "name": "s24",
+      "title": "Count hidden files",
+      "kind": "switch",
+      "default": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a report that may run by itself",
+   "ok": true,
+   "set": {
+    "/commands/0/reports/0/itself": true
+   }
+  },
+  {
+   "name": "by itself that is a word",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/itself": "daily"
+   }
+  },
+  {
+   "name": "a report for Home",
+   "ok": true,
+   "set": {
+    "/commands/0/reports/1/surface": "home"
+   }
+  },
+  {
+   "name": "a report for the Atlas with no game",
+   "ok": false,
+   "set": {
+    "/commands/0/reports/0/surface": "atlas"
+   }
+  },
+  {
+   "name": "a report for a game's Atlas",
+   "ok": true,
+   "set": {
+    "/commands/0": {
+     "name": "map",
+     "summary": "Where things are.",
+     "program": "tools/sizes.py",
+     "game": "rimworld",
+     "reports": [
+      {
+       "effect": "reads",
+       "question": "Where is everything?",
+       "surface": "atlas"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a report for the Atlas with no question",
+   "ok": false,
+   "set": {
+    "/commands/0": {
+     "name": "map",
+     "summary": "Where things are.",
+     "program": "tools/sizes.py",
+     "game": "rimworld",
+     "reports": [
+      {
+       "effect": "reads",
+       "surface": "atlas"
+      }
+     ]
+    }
    }
   }
  ]

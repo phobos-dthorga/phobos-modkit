@@ -1,0 +1,2322 @@
+{
+ "description": "Facts a plugin's report gives for a page of D'thorga Companion to draw (data.home, data.atlas), and whether it may. Read by phobos-modkit's plugins/facts.py and by phobos-companion's plugin_facts.rs, so both give the same answers.",
+ "cases": [
+  {
+   "name": "a note",
+   "for": "home",
+   "ok": true,
+   "facts": [
+    {
+     "title": "Three repositories grew a lot",
+     "text": "The largest grew by 2 GB this week.",
+     "attention": true
+    }
+   ]
+  },
+  {
+   "name": "no notes",
+   "for": "home",
+   "ok": true,
+   "facts": []
+  },
+  {
+   "name": "a note that is a title alone",
+   "for": "home",
+   "ok": true,
+   "facts": [
+    {
+     "title": "All is well"
+    }
+   ]
+  },
+  {
+   "name": "four notes",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "Three repositories grew a lot",
+     "text": "The largest grew by 2 GB this week.",
+     "attention": true
+    },
+    {
+     "title": "Three repositories grew a lot",
+     "text": "The largest grew by 2 GB this week.",
+     "attention": true
+    },
+    {
+     "title": "Three repositories grew a lot",
+     "text": "The largest grew by 2 GB this week.",
+     "attention": true
+    },
+    {
+     "title": "Three repositories grew a lot",
+     "text": "The largest grew by 2 GB this week.",
+     "attention": true
+    }
+   ]
+  },
+  {
+   "name": "notes that are one note",
+   "for": "home",
+   "ok": false,
+   "facts": {
+    "title": "Three repositories grew a lot",
+    "text": "The largest grew by 2 GB this week.",
+    "attention": true
+   }
+  },
+  {
+   "name": "a note with no title",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "text": "x"
+    }
+   ]
+  },
+  {
+   "name": "a note's title of 65",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ]
+  },
+  {
+   "name": "a note of two lines",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "x",
+     "text": "one\ntwo"
+    }
+   ]
+  },
+  {
+   "name": "a note with a button",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "x",
+     "button": "Press"
+    }
+   ]
+  },
+  {
+   "name": "attention that is a word",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    {
+     "title": "x",
+     "attention": "yes"
+    }
+   ]
+  },
+  {
+   "name": "a place and a line",
+   "for": "atlas",
+   "ok": true,
+   "facts": {
+    "places": [
+     {
+      "title": "North relay",
+      "kind": "Relay",
+      "detail": "On air",
+      "role": "success",
+      "at": 4210
+     }
+    ],
+    "lines": [
+     {
+      "title": "The night path",
+      "kind": "Radio path",
+      "role": "observed",
+      "through": [
+       4210,
+       [
+        12.5,
+        -40.25
+       ],
+       77
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing to show",
+   "for": "atlas",
+   "ok": true,
+   "facts": {}
+  },
+  {
+   "name": "a place by its degrees",
+   "for": "atlas",
+   "ok": true,
+   "facts": {
+    "places": [
+     {
+      "title": "x",
+      "at": [
+       -180,
+       90
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place nowhere",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "x"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place past the pole",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "x",
+      "at": [
+       0,
+       91
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place past halfway round",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "x",
+      "at": [
+       181,
+       0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place by one degree",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "x",
+      "at": [
+       5
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place on a tile below none",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "x",
+      "at": -1
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place on half a tile",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "x",
+      "at": 1.5
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place on a tile by name",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "x",
+      "at": "7"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place with a role nobody knows",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "North relay",
+      "kind": "Relay",
+      "detail": "On air",
+      "role": "pink",
+      "at": 4210
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place with a colour",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "title": "North relay",
+      "kind": "Relay",
+      "detail": "On air",
+      "role": "success",
+      "at": 4210,
+      "colour": "#ff0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a place with no title",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     {
+      "at": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "a line through one point",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "lines": [
+     {
+      "title": "The night path",
+      "kind": "Radio path",
+      "role": "observed",
+      "through": [
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a line through nothing",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "lines": [
+     {
+      "title": "x"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a line of 501 points",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "lines": [
+     {
+      "title": "The night path",
+      "kind": "Radio path",
+      "role": "observed",
+      "through": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "201 lines",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "lines": [
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     },
+     {
+      "title": "x",
+      "through": [
+       1,
+       2
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a map of its own",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [],
+    "globe": {}
+   }
+  },
+  {
+   "name": "facts that are a list",
+   "for": "atlas",
+   "ok": false,
+   "facts": []
+  },
+  {
+   "name": "a note that is a list",
+   "for": "home",
+   "ok": false,
+   "facts": [
+    [
+     "Something waits"
+    ]
+   ]
+  },
+  {
+   "name": "a place that is a list",
+   "for": "atlas",
+   "ok": false,
+   "facts": {
+    "places": [
+     [
+      "Here",
+      null,
+      null,
+      "neutral",
+      7
+     ]
+    ]
+   }
+  }
+ ]
+}

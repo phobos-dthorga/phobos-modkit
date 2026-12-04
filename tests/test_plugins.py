@@ -11,11 +11,12 @@ import zipfile
 
 import support
 from phobos_modkit.github import RAW, GitHubError
-from phobos_modkit.plugins import cli, form, packing, public_list, trying
+from phobos_modkit.plugins import cli, facts, form, packing, public_list, trying
 
 ID = "org.example.hello"
 CASES = support.ROOT / "fixtures" / "plugins" / "manifests.json"
 PLANS = CASES.with_name("plans.json")
+FACTS = CASES.with_name("facts.json")
 JOB = '''import json, sys
 from pathlib import Path
 from phobos_modkit.report import Report, envelope_text
@@ -99,6 +100,19 @@ class FormTests(unittest.TestCase):
                         form.check_plan(plan, asks)
 
 
+    def test_the_shared_facts_come_out_as_the_companion_reads_them(self):
+        for name, surface, given, may in form.fact_cases(FACTS):
+            with self.subTest(name):
+                if may:
+                    self.assertEqual(facts.check(surface, {surface: given}), given)
+                else:
+                    with self.assertRaises(form.Refused):
+                        facts.check(surface, {surface: given})
+        self.assertIsNone(facts.check("log", {}))
+        with self.assertRaisesRegex(form.Refused, "no data.home"):
+            facts.check("home", {"home": None})
+
+
 class MakingTests(Base):
     def test_a_new_plugin_already_works_and_packs_to_the_same_bytes(self):
         self.start("--page")
@@ -171,6 +185,27 @@ class TryingTests(Base):
             self.assertEqual(code, cli.EXIT_REFUSED)
             self.assertIn(words, answer["data"]["refusal"])
         self.assertIn("no command called other", self.run_cli("try", self.folder, "other")[1]["data"]["refusal"])
+
+    def test_a_report_for_home_is_told_its_settings_and_its_notes_are_checked(self):
+        self.start()
+        (self.folder / "tools" / "hello.py").write_text(
+            "import json, sys\nfrom phobos_modkit.report import Report, envelope_text\ntold = json.load(sys.stdin)\n"
+            "print(envelope_text('hello', Report('x'), data={'home': [{'title': str(told['settings'])}]}))\n", encoding="utf-8")
+        place = self.folder / "plugin.json"
+        manifest = json.loads(place.read_text(encoding="utf-8"))
+        manifest["settings"] = [{"name": "most", "title": "Most", "kind": "number", "default": 3, "least": 1, "most": 9},
+                                {"name": "also", "title": "Also", "kind": "folder"}]
+        manifest["commands"][0]["reports"][0] |= {"surface": "home", "itself": True}
+        place.write_text(json.dumps(manifest), encoding="utf-8")
+        for more, said in ([], "{'most': 3, 'also': None}"), (["--setting", "most=9", "--setting", "also=C:/x"],
+                                                              "{'most': 9, 'also': 'C:/x'}"):
+            code, answer = self.run_cli("try", self.folder, "hello", *more)
+            self.assertEqual((code, answer["data"]["joins"]), (0, [{"title": said}]))
+        for wrong, words in ("most=10", "can't be 10"), ("most=x", "a whole number"), ("least=1", "no setting called"), ("most", "NAME=VALUE"):
+            self.assertIn(words, self.run_cli("try", self.folder, "hello", "--setting", wrong)[1]["data"]["refusal"])
+        advice = " ".join(self.run_cli("check", self.folder)[1]["data"]["advice"])
+        self.assertIn("It has settings, which Companions before 0.140.0 refuse", advice)
+        self.assertIn("It has reports that run by themselves", advice)
 
     def test_a_job_is_planned_and_done_only_when_told_to_with_nothing_put_in_a_repository(self):
         self.start()

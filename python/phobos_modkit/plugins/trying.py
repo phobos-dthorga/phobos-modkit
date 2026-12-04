@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import form, packing
+from . import facts, form, packing
 from .form import Refused
 
 # What the Companion does itself (phobos-companion `plugin_tools.rs`): the same start, time and environment, so what works here
@@ -35,14 +35,15 @@ def asked_report(manifest, command, report):
     if not found:
         names = ", ".join(one["name"] for one in manifest.get("commands", [])) or "none"
         raise Refused(f"it has no command called {command}; it has: {names}")
-    declared = next((one for one in found["reports"] if one.get("name") == report), None)
+    reports = found.get("reports", [])
+    declared = next((one for one in reports if one.get("name") == report), None)
     if not declared:
-        names = ", ".join(one.get("name") or "(the one without a name)" for one in found["reports"])
+        names = ", ".join(one.get("name") or "(the one without a name)" for one in reports) or "none"
         raise Refused(f"its command {command} has no such report; it has: {names}")
     return found, declared
 
 
-def context(manifest, companion, repositories=(), games=(), kept=None, said=None):
+def context(manifest, companion, repositories=(), games=(), kept=None, said=None, chosen=None):
     """What the tool is told on standard input: only what the plugin asks for, as in the Companion."""
     asks = manifest.get("asks", {})
     if len(json.dumps(said)) > MAX_INPUT:
@@ -52,7 +53,25 @@ def context(manifest, companion, repositories=(), games=(), kept=None, said=None
     return {"format": 1, "companion": companion, "plugin": {"id": manifest["id"], "version": manifest["version"]},
             "folder": str(Path(kept).resolve()) if asks.get("folder") else None,
             "repositories": list(repositories) if asks.get("repositories") else [],
-            "games": list(games) if asks.get("games") else [], "input": said}
+            "games": list(games) if asks.get("games") else [], "input": said, "settings": settings(manifest, chosen or {}),
+            "by_itself": False}
+
+
+def settings(manifest, chosen):
+    """Each setting as it stands, with what was chosen in place of its default; the Companion leaves a folder null until one is picked."""
+    declared = {one["name"]: one for one in manifest.get("settings", [])}
+    for name, value in chosen.items():
+        if name not in declared:
+            raise Refused(f"it has no setting called {name}; it has: {', '.join(declared) or 'none'}")
+        if not form.fits_setting(declared[name], value):
+            raise Refused(f"its setting {name} can't be {value!r}")
+    return {name: chosen.get(name, one.get("default")) for name, one in declared.items()}
+
+
+def joined(manifest, command, report, answer):
+    """The facts a report gives for Home or the Atlas, checked as the Companion checks them; None for a report that joins neither."""
+    _, declared = asked_report(manifest, command, report)
+    return facts.check(declared.get("surface"), answer.get("data"))
 
 
 def run(folder, manifest, command, report, told, top=None, start=subprocess.run, environ=None):

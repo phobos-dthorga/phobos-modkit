@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.172.0] - 2026-12-04
+
+### Added
+
+- **A plugin for D'thorga Companion may join Home and the Atlas, have settings, and have reports that run by themselves** (the owner, 4 Dec
+  2026: "you are welcome to go ahead with slice 7 as well"). `plugins check` knows the new parts of `plugin.json`: `settings` (a switch, a
+  choice, a number, a text or a folder), `itself` on a report, and the surfaces `home` and `atlas`. The facts such a report gives,
+  `data.home` and `data.atlas`, have a form of their own, which `fixtures/plugins/facts.json` holds the Companion to as well.
+- **`plugins try` takes `--setting NAME=VALUE`**, and shows what a report would put on Home or the Atlas.
+- **`plugins check` says when a plugin uses something its oldest Companion would refuse**, with the version to name instead.
+
+### Fixed
+
+- **`plugins try` of a command that has only jobs** answered with an error of its own when the job's name was wrong. It names what there is.
+
 ## [1.171.0] - 2026-12-04
 
 ### Added
