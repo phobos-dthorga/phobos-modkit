@@ -553,7 +553,7 @@ class CommandTests(unittest.TestCase):
 
     def test_the_performance_page_finds_its_reports(self):
         surfaced = {name for name, report in perf_cli.MANIFEST["reports"].items() if report.get("surface") == perf_cli.PERFORMANCE_SURFACE}
-        self.assertEqual({"report", "record", "list", "callers", "mod", "compare", "trend", "costs", "reindex"}, surfaced)
+        self.assertEqual({"report", "record", "list", "callers", "mod", "compare", "trend", "costs", "savings", "reindex"}, surfaced)
 
     def test_record_without_the_game(self):
         with mock.patch.object(dd, "find_processes", return_value=[]):

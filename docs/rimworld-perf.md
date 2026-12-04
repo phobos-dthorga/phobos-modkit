@@ -28,6 +28,7 @@ python -m phobos_modkit rimworld-perf record --alloc --label "stutter"   also sa
 python -m phobos_modkit rimworld-perf report                       the newest recording again (or name one by ID or label)
 python -m phobos_modkit rimworld-perf mod "Combat Extended"        one mod: its busiest methods and where its time went
 python -m phobos_modkit rimworld-perf callers GenTypes.IsSealedWithCache   what calls one method, and the mods above it
+python -m phobos_modkit rimworld-perf savings                      where our own code could cost less, each piece of work once
 python -m phobos_modkit rimworld-perf compare                      the last two recordings, as shares
 python -m phobos_modkit rimworld-perf compare before after         two recordings by ID or label
 python -m phobos_modkit rimworld-perf list                         every recording kept
@@ -71,6 +72,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `reindex` | Rebuild a recording's index from its kept trace, with its timeline. Runs Microsoft's dotnet-trace convert on a recording's kept trace (a file; no program is attached) and writes a new index for it in the kit's cache; the trace is untouched. | runs other programs |
 | `mod` | One mod in a recording. | reads only |
 | `callers` | How the stacks running one method reach it, and the mods above it. | reads only |
+| `savings` | Where some mods' own code could cost less: each piece of work once, with what it waits on, its file and line, and whether it changed after the version recorded. Reads a kept recording, the mods' source and its git history; the source's index is made in the kit's cache. | reads only |
 | `compare` | Two recordings, as shares of the main thread and of ticking. | reads only |
 | `trend` | Some mods' share of ticking in every recording kept, and where it rose. | reads only |
 | `costs` | Each mod's share in the newest recording against the earlier ones. Reads the recordings' summaries (made in the kit's cache the first time); the newest ten. | reads only |
@@ -111,11 +113,13 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `FILE` | `index` | a .speedscope.json file from dotnet-trace |  |
 | `--counters VALUE` | `index` | dotnet-counters' JSON file from the same time |  |
 | `--label VALUE` | `index` | a few words to find the recording by |  |
-| `RECORDING` | `reindex`, `mod`, `callers` | (optional) a recording's ID or label; the newest when left out |  |
+| `RECORDING` | `reindex`, `mod`, `callers`, `savings` | (optional) a recording's ID or label; the newest when left out |  |
 | `--all` | `reindex` | every recording kept |  |
 | `NAME` | `mod` | a mod's name; \* and ? are wildcards |  |
 | `METHOD` | `callers` | Namespace.Type.Method, or its end (GenTypes.IsSealedWithCache); \* and ? are wildcards |  |
 | `--all-threads` | `callers` | every thread, not only the main one |  |
+| `--mods VALUE` | `savings` | whose code, by mod name; \* and ? are wildcards (default "D'thorga\*": our own) | `D'thorga*` |
+| `--root VALUE` | `savings` | a repository holding the mods' source; may be given more than once (default: RimWorld's repositories on the games list). Repeatable. |  |
 | `FIRST` | `compare` | (optional) the earlier recording; the second newest when both are left out |  |
 | `SECOND` | `compare` | (optional) the later recording; the newest when both are left out |  |
 | `NAME` | `trend` | (optional) the mods to follow, by name; \* and ? are wildcards (default "D'thorga\*": our own) | `D'thorga*` |
@@ -159,7 +163,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
 - A path left out is looked for in the order [settings](settings.md) explains: an environment variable, the repository's own settings file, the central settings file, then the default.
-- [Common options](common-options.md) explains `--game`, `--workshop`, `--config`, `--settings`, `--cache`, `--top`, `--json` and `--no-redact`, which many commands share.
+- [Common options](common-options.md) explains `--root`, `--game`, `--workshop`, `--config`, `--settings`, `--cache`, `--top`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
 
 ## Outputs
@@ -294,6 +298,18 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
   of them, and a mark where the share moved 2 points or more from the earlier recordings' middle value; then each of them in the
   newest recording against that middle. Recordings differ in what was on screen, the save and the speed, so a mark is a place to
   look, not a verdict. On the owner's three recordings of 17 and 18 November 2026 our mods caused 0.1% to 2.6% of ticking.
+- **`savings [RECORDING]`** (1.174.0; `savings` in the library): where the mods matching `--mods` (by default our own) could cost less,
+  largest first. `mod` and the busiest methods list one cost many times: a method, its caller and that one's caller, each with the same
+  time. Here **each sample counts once**, at the innermost method of the mods' on the stack, and a method is folded into its caller when
+  four fifths of its time arrives through it and it is half or more of that caller's time (or under 3% of everything listed). So the rows
+  never overlap and add up to the mods' whole. Each row says **what it waits on**: the game's or another mod's method the code called, a
+  lock and the method it is in, or its own work; **its file and line now** in the source of the repositories given with `--root` (else
+  RimWorld's on the games list); and **whether that code changed after the version recorded**, from the commit that first wrote that
+  version into the mod's `About.xml`. A second table gives the game's methods waited in from several places, which one answer may serve.
+  **The share is larger than *caused by* where our code calls a method in which another mod runs**: it is our call.
+  A repository's own words about a cost go in `config/performance-notes.json`, as `{"notes": [{"method": "Type.Method", "note": "..."}]}`
+  (wildcards as in `callers`): a cost that is there only with a testing setting on, or one kept on purpose. Another game's recordings need
+  only its adapter to hand over the recording and its ticking samples; the rest names no game.
 - **Context** (1.151.0): `record` notes the game's version and the save last loaded before it (from Player.log) and how many mods
   ModsConfig.xml has active; the report says them in one line.
 - **Compare** uses shares of the main thread and of ticking, not milliseconds: a faster game ticks more often, so a mod's

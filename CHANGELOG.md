@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.174.0] - 2026-12-04
+
+### Added
+
+- **`rimworld-perf savings` says where our own mods could cost less, on one page** (the owner, 4 Dec 2026: "Yes, build the savings report
+  first"). Each piece of work is listed once, not again for every caller above it, so the rows add up to the mods' whole. Each says what it
+  waits on (a game method, a lock or its own work), its file and line as the code is now, and whether that code changed after the version
+  recorded. Game methods waited in from several places have a table of their own.
+- **A repository may keep notes on its costs** in `config/performance-notes.json`, such as a cost that is there only with a testing setting
+  on; the report shows them beside the cost.
+
 ## [1.173.0] - 2026-12-04
 
 ### Added

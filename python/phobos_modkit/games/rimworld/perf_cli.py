@@ -5,6 +5,7 @@
     rimworld-perf report                     the newest recording again (or name one: 20261117-1845, or its label)
     rimworld-perf mod "Combat Extended"      one mod in a recording: its busiest methods and where its time went
     rimworld-perf callers GenTypes.IsSealedWithCache   what calls one method, the mods above it, and where its time goes
+    rimworld-perf savings                    where our own code could cost less: each piece of work once, with its file and line
     rimworld-perf compare                    the last two recordings, as shares of the main thread and of ticking
     rimworld-perf trend                      our own mods' share of ticking in every recording kept, and where it rose
     rimworld-perf reindex --all              rebuild recordings indexed before 1.151.0 from their kept traces, with timelines
@@ -70,9 +71,12 @@ from ...sampling import (CPU, ENGINE, GAME, MOD, NATIVE, NO_MOD, UNKNOWN, Record
                          index_speedscope, method_matcher, modules,
                          read_counters, write_counters, write_owners)
 from ... import dotnet_events
+from ... import games_list
 from ... import history
 from ... import heap_reader as hreader
 from ...nettrace import NettraceError
+from ... import savings
+from ...code import index as code_index
 from ... import checks as check_engine
 from ... import checks_live
 from . import installs
@@ -82,7 +86,7 @@ from . import perf_snapshots as snap
 from . import perf_watch as pw
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
-REPORTS = ("report", "record", "index", "reindex", "mod", "callers", "compare", "trend", "costs", "list", "stack", "stack-report", "heap", "heap-report", "heap-compare",
+REPORTS = ("report", "record", "index", "reindex", "mod", "callers", "savings", "compare", "trend", "costs", "list", "stack", "stack-report", "heap", "heap-report", "heap-compare",
            "watch", "watch-report", "watch-status", "watch-stop", "watch-mark", "look", "look-kind", "look-why", "look-serve",
            "look-check", "look-thaw", "pack", "unpack")
 FREEZE_HELP = ("freeze the game and read it in place instead of a snapshot, when Windows has no room to copy it (error 1450); it "
@@ -147,6 +151,15 @@ def _parser():
     cl.add_argument("method", help="Namespace.Type.Method, or its end (GenTypes.IsSealedWithCache); * and ? are wildcards")
     cl.add_argument("recording", nargs="?", help="a recording's ID or label; the newest when left out")
     cl.add_argument("--all-threads", action="store_true", help="every thread, not only the main one")
+    sv = sub.add_parser("savings", parents=[common],
+                        help="where some mods' own code could cost less: each piece of work once, with what it waits on, its file and "
+                             "line, and whether it changed after the version recorded")
+    sv.add_argument("recording", nargs="?", help="a recording's ID or label; the newest when left out")
+    sv.add_argument("--mods", default=perf.OWN_MODS,
+                    help=f"whose code, by mod name; * and ? are wildcards (default {perf.OWN_MODS!r}: our own)")
+    sv.add_argument("--root", action="append",
+                    help="a repository holding the mods' source; may be given more than once (default: RimWorld's repositories on the "
+                         "games list)")
     k = sub.add_parser("compare", parents=[common], help="two recordings, as shares of the main thread and of ticking")
     k.add_argument("first", nargs="?", help="the earlier recording; the second newest when both are left out")
     k.add_argument("second", nargs="?", help="the later recording; the newest when both are left out")
@@ -524,6 +537,44 @@ def callers_report(rec, folder, pattern, top, all_threads=False):
             (_window_text(start, width), ms(shares[True].total if True in shares else 0.0),
              pct(shares[True].total if True in shares else 0.0, sum(s.total for s in shares.values()))) for start, shares in windows]))
     return report
+
+
+def savings_roots(given, environ):
+    """The repositories whose source savings looks in: those named, else RimWorld's on the games list; [] when there is no list."""
+    if given:
+        return [Path(root) for root in given]
+    try:
+        listed = games_list.entries(games_list.games_file(None, environ))
+    except games_list.GamesListError:
+        return []
+    return [entry.folder for entry in listed if entry.game == "rimworld" and entry.folder.is_dir()]
+
+
+def savings_report(rec, folder, pattern, top, roots, code_cache):
+    """savings (1.174.0): (report, data) of the mods' own pieces of work, each once, with where their code is now."""
+    phases, ticking = perf.phases()
+    main = rec.main_thread()
+    samples = rec.thread_samples(main)
+    tick_samples = rec.in_phase(samples, phases, ticking)
+    tick_ms = sum(v for _, _, v in tick_samples)
+    costs, waited = savings.find(rec, samples, {node for node, _, _ in tick_samples}, savings.ours_matcher(pattern))
+    if not costs:
+        raise PerfError(f'No code of a mod matching "{pattern}" was on the main thread in {folder.name}.')
+    versions = _meta_json(rec, "mod_versions", {})
+    notes = []
+    if roots:
+        savings.locate(costs[:top], savings.Sources(roots, code_cache), versions)
+    else:
+        notes.append("No repository was named and the games list gives RimWorld none, so no code is looked up. Name one with --root.")
+    if not versions:
+        notes.append("This recording does not say which versions it ran (made before 1.153.0), so nothing is said to have changed since.")
+    per_tick = None
+    if ms_per_tick(rec, tick_ms, main):
+        ticks = tick_ms / ms_per_tick(rec, tick_ms, main)
+        per_tick = lambda value: value / ticks  # noqa: E731
+    report, data = savings.build_report(f"rimworld-perf: where {pattern} could cost less, in {folder.name}", costs, waited, top,
+                                        rec.duration_ms(main), tick_ms, per_tick, CAVEAT, notes, packages_of(rec))
+    return report, dict(data, recording=folder.name, versions=versions)
 
 
 def reindex_one(folder, tool, run):
@@ -2022,6 +2073,11 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
         elif args.report == "callers":
             folder = find(root, args.recording)
             report = callers_report(Recording(folder / INDEX_NAME), folder, args.method, args.top, args.all_threads)
+        elif args.report == "savings":
+            folder = find(root, args.recording)
+            report, data = savings_report(Recording(folder / INDEX_NAME), folder, args.mods, args.top,
+                                          savings_roots(args.root, environ),
+                                          derived.folder(code_index.CACHE_FOLDER, args.cache, environ, settings_file))
         elif args.report == "mod":
             folder = find(root, args.recording)
             report = mod_report(Recording(folder / INDEX_NAME), folder, args.name, args.top)
@@ -2045,7 +2101,7 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
                 if note not in report.lines:
                     report.lines.insert(1, note)
     except (PerfError, SamplingError, SnapshotError, snap.SnapshotsError, dd.DiagnosticsError, pw.WatchError, pm.MemoryError_,
-            hreader.LookError, hreader.HeapReaderError) as error:
+            hreader.LookError, hreader.HeapReaderError, savings.SavingsError, code_index.CodeError) as error:
         report, code = Report("rimworld-perf: error", [str(error)]), EXIT_FAILED
         data = {"ok": False, "refusal": str(error)}
     print(envelope_text("rimworld-perf", report, redact, data) if args.json else render_markdown(report, redact), file=out)
@@ -2078,6 +2134,8 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
                                          "the kit's cache; never writes over a file."},
     "mod": {"question": "What does one mod cost while the game runs?", "surface": PERFORMANCE_SURFACE},
     "callers": {"question": "Which code calls a slow method, and which mods lead to it?", "surface": PERFORMANCE_SURFACE},
+    "savings": {"question": "Where could our own mods cost less, and in which file?", "surface": PERFORMANCE_SURFACE,
+                "note": "Reads a kept recording, the mods' source and its git history; the source's index is made in the kit's cache."},
     "list": {"question": "Which recordings and snapshots are kept?", "surface": PERFORMANCE_SURFACE,
              "note": "Each recording with its summary file (its figures, findings and mods' shares), made in the kit's cache the "
                      "first time a recording is listed after 1.152.0."},
