@@ -126,11 +126,16 @@ def notes_report(project, args):
     report.lines.append(f"{checked} release entries checked; " + (
         f"{len(rows)} generated files written." if state == "written" else
         f"{len(rows)} generated files missing or stale." if rows else "every generated file is current."))
+    cleared = sum(r[1] == notes.LEFTOVER for r in rows)
+    if cleared:
+        report.lines.append(f"{cleared} of them {'is a leftover draft' if cleared == 1 else 'are leftover drafts'} with no changelog "
+                            f"entry, {'removed' if state == 'written' else 'removed by --write'}.")
     if rows:
         report.section("Files", Table(["File", "SHA-256"], [r[:2] for r in rows]))
     if state == "preview":
         for path, _, text in rows:
-            report.section(path, Code(text.splitlines(), "bbcode"), level=3)
+            if text:
+                report.section(path, Code(text.splitlines(), "bbcode"), level=3)
         report.lines.append("Nothing written. Add --write to save them.")
     data = {"state": state, "checked": checked, "files": [r[0] for r in rows]}
     return report, EXIT_FAILED if state == "stale" else EXIT_OK, data

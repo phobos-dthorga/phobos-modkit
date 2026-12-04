@@ -161,6 +161,33 @@ class Publishing(unittest.TestCase):
             with self.subTest(message), self.assertRaisesRegex(PublishError, message):
                 notes.run(self.project)
 
+    def test_a_renumbered_drafts_note_is_cleared_but_nothing_else_is(self):
+        # The owner's PhobosFramework, 5 Dec 2026: 0.453.1 was prepared, then renumbered, and every Prepare after it was refused.
+        old = self.root / "workshop/Base/releases/0.2.1.bbcode"
+        name = "workshop/Base/releases/0.2.1.bbcode"
+        draft = "[h1]Example Base 0.2.1[/h1]\n[b]Draft - not published | 2026-11-05[/b]\n\nGone.\n"
+        self.write(name, draft)
+        with self.assertRaisesRegex(PublishError, "no changelog entry: 0.2.1"):     # a folder Git does not ignore
+            notes.run(self.project, write=True)
+        self.write(".gitignore", ".local/\nworkshop/*/releases/\n")
+        for text in ("orphan", draft.replace("Draft - not published", "Released"), draft.replace("0.2.1", "0.2.2")):
+            self.write(name, text)
+            with self.subTest(text), self.assertRaisesRegex(PublishError, "no changelog entry: 0.2.1"):
+                notes.run(self.project, write=True)
+        self.write(name, draft)
+        state, checked, rows = notes.run(self.project, ["Base"])
+        self.assertEqual((state, rows), ("stale", [(name, notes.LEFTOVER, "")]))
+        self.assertTrue(old.exists())
+        out = io.StringIO()
+        self.assertEqual(cli.main(["notes", "Base", "--write", "--root", str(self.root), "--cache", str(self.cache)], out=out), 0)
+        self.assertIn("leftover draft with no changelog entry, removed.", out.getvalue())
+        self.assertFalse(old.exists())
+        self.assertEqual(notes.run(self.project, ["Base"]), ("valid", checked, []))
+        self.write(name, draft)
+        git(self.root, "add", "-f", name)         # ignored by pattern, but Git keeps it
+        with self.assertRaisesRegex(PublishError, "no changelog entry: 0.2.1"):
+            notes.run(self.project, write=True)
+
     def test_changed_content_needs_its_records(self):
         self.write("mods/Base/1.7/Defs/Things.xml", "<Defs><!-- changed --></Defs>\n")
         with self.assertRaisesRegex(PublishError, "Base: changed content needs"):

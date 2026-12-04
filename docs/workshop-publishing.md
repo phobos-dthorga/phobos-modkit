@@ -197,6 +197,10 @@ Changelogs follow the [Phobos form](release.md#changelogs): an Unreleased sectio
 (hard-wrapped lines join them), `###` headings, `**bold**` and `[label](https://...)` links; anything else is
 refused rather than lost. Generated files are never edited by hand.
 
+A release file with no changelog entry is refused, except **a leftover draft**: one this tool wrote, still marked Draft, in a
+folder Git ignores. A draft version renumbered after its note was written leaves one; `--write`, and so the Companion's Prepare,
+removes it (1.179.1). A file Git keeps, a Released one and anything written by hand are never removed.
+
 A page needs `[h1]<title>[/h1]`, one `[b]Version:[/b] <version>` line and a `[b]Publication status:[/b] ...` line
 (each can be switched off with `pageRules`). `--base <commit>` also refuses content changed since that commit without
 both a changelog and a page edit.

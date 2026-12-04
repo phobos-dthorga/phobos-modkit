@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.179.1] - 2026-12-05
+
+The owner's screen note on D'thorga Companion's Publish page: "It's still not working :(".
+
+### Fixed
+
+- **A renumbered draft version no longer blocks a mod's upload.** Preparing a mod writes a change note for each version. If a version not
+  yet released was renumbered afterwards, its old note stayed, and `steam-publish notes` refused the mod from then on ("release files with
+  no changelog entry"), so the Companion's Prepare failed every time. `notes --write` now removes such a leftover, and says so. A note Git
+  keeps, a Released one and anything written by hand are still refused and never removed.
+
 ## [1.179.0] - 2026-12-05
 
 ### Added

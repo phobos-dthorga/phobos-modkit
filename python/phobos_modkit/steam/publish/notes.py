@@ -1,11 +1,13 @@
 """Release notes: each changelog entry as a Steam change note, generated beside the Workshop page and checked.
 
 A mod's page must name its title and current version, state its publication status and stay under the page budget;
-its current version needs a dated entry. Generated files are written only with write=True, every input is compared
-again before and after writing, and a file no entry explains is reported, never deleted.
+its current version needs a dated entry. Generated files are written only with write=True, and every input is compared
+again before and after writing. A file no entry explains is reported, never deleted, unless it is a draft this module wrote
+and Git ignores (leftover), whose version the changelog no longer has.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 
 from ...files import atomic_write, inside, sha256
@@ -14,6 +16,8 @@ from .. import bbcode
 from .project import PublishError
 
 STATUS_LINE = "[b]Publication status:[/b] "
+LEFTOVER = "leftover: no changelog entry"
+DRAFT_NOTE = re.compile(r"\[h1\][^\n]+ (?P<version>[^\s\[]+)\[/h1\]\n\[b\]Draft - not published \| \d{4}-\d{2}-\d{2}\[/b\]\n\n")
 
 
 def note_text(title, release):
@@ -77,8 +81,17 @@ def checked_releases(text, where):
     return releases
 
 
+def leftover(project, path):
+    """Whether a note no changelog entry explains is only a leftover (1.179.1): a draft as this module writes them, which Git
+    ignores. A draft version renumbered after its note was written leaves one, and it must not stop the mod's next upload."""
+    if not (head := DRAFT_NOTE.match(read(path).decode("utf-8", "replace"))) or head["version"] != path.stem:
+        return False
+    return subprocess.run(["git", "check-ignore", "-q", "--", project.rel(path)], cwd=project.root,
+                          capture_output=True).returncode == 0
+
+
 def plan(project, mods=None, version=None):
-    """(inputs, outputs): {path: bytes read} and {path: (bytes now or None, bytes generated)}."""
+    """(inputs, outputs): {path: bytes read} and {path: (bytes now or None, bytes generated, or None for a leftover to clear)}."""
     names = project.select(mods, default=sorted(project.mods))
     if version and len(names) != 1:
         raise PublishError("--version needs exactly one mod")
@@ -102,9 +115,11 @@ def plan(project, mods=None, version=None):
             before = path.read_bytes() if path.exists() else None
             outputs[path] = (before, note_text(info.title, releases[release_version]).encode("utf-8"))
         if not version and folder.is_dir():
-            extras = sorted({p.name for p in folder.glob("*.bbcode")} - {v + ".bbcode" for v in releases})
-            if extras:
-                raise PublishError(f"{name}: release files with no changelog entry: {', '.join(extras)}")
+            extras = sorted(p for p in folder.glob("*.bbcode") if p.name not in {v + ".bbcode" for v in releases})
+            unexplained = [p.name for p in extras if not leftover(project, p)]
+            if unexplained:
+                raise PublishError(f"{name}: release files with no changelog entry: {', '.join(unexplained)}")
+            outputs.update({inside(project.root, p): (p.read_bytes(), None) for p in extras})
     return inputs, outputs
 
 
@@ -149,12 +164,16 @@ def run(project, mods=None, version=None, write=False, base=None):
             if (path.read_bytes() if path.exists() else None) != before:
                 raise PublishError(f"Changed while checking: {project.rel(path)}")
         for path, (_, data) in changes.items():
-            atomic_write(inside(project.root, path), data)
+            if data is None:
+                inside(project.root, path).unlink()
+            else:
+                atomic_write(inside(project.root, path), data)
         for path, data in inputs.items():
             if read(path) != data:
                 raise PublishError(f"Source changed while writing: {project.rel(path)}; run again before publishing")
         if any(before != after for before, after in plan(project, mods, version)[1].values()):
             raise PublishError("Read-back failed; check again before publishing")
     state = "written" if write and changes else "stale" if changes else "valid"
-    rows = [(project.rel(path), sha256(data)[:12], data.decode("utf-8")) for path, (_, data) in changes.items()]
-    return state, len(outputs), rows
+    rows = [(project.rel(path), LEFTOVER, "") if data is None else (project.rel(path), sha256(data)[:12], data.decode("utf-8"))
+            for path, (_, data) in changes.items()]
+    return state, sum(data is not None for _, data in outputs.values()), rows
