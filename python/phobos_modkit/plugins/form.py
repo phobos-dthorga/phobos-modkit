@@ -28,11 +28,15 @@ MAX_MANIFEST, MAX_GUIDE = 256 * 1024, 64 * 1024
 MAX_FILES, MAX_PATH, MAX_PARTS = 512, 240, 8
 MAX_ID, MAX_NAME, MAX_LINE, MAX_TITLE = 80, 64, 200, 32
 MAX_COMMANDS = MAX_REPORTS = 32
-MAX_ASKED, MAX_PAGES = 16, 8
+MAX_ASKED, MAX_PAGES, MAX_JOBS = 16, 8, 16
+# What a job's plan may hold (1.170.0): all of it is shown to the person before anything is done.
+MAX_DOES, MAX_PLAN_FILES, MAX_PLAN_PICKS, MAX_PLAN_OWN = 40, 1000, 200, 256 * 1024
+MAX_MINUTES = 24 * 60
 
 FIELDS = {"format", "id", "name", "author", "version", "summary", "companion", "asks", "commands", "pages", "files"}
 NEEDED = ("format", "id", "name", "author", "version", "summary", "companion")
 REPORT_FIELDS = {"name", "effect", "question", "surface", "waits", "scope", "top"}
+PLAN_FIELDS = {"does", "minutes", "files", "picks", "cost", "own"}
 DEVICES = {"con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(1, 10))}
 PART = re.compile(r"(?!\.)[A-Za-z0-9._-]{1,80}(?<!\.)")
 WORD = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -40,6 +44,10 @@ GAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 COUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,119}")
 NUMBER = re.compile(r"(?:0|[1-9][0-9]{0,5})")
 HASH = re.compile(r"[0-9a-f]{64}")
+PICK = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
+REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,119}")
+MONEY = re.compile(r"[0-9]{1,6}\.[0-9]{2}")
+CURRENCY = re.compile(r"[A-Z]{3}")
 ADDRESS = re.compile(r"(?=.{1,100}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 HIDDEN = re.compile("[\x00-\x1f\x7f-\x9f​-‏ -‮⁠-⁩﻿]")
 
@@ -125,6 +133,12 @@ def check(manifest):
     _check_asks(asks)
     _check_pages(manifest.get("pages", []), paths)
     _check_commands(manifest.get("commands", []), paths, bool(asks.get("online")))
+    jobs = any(command.get("jobs") for command in manifest.get("commands", []))
+    for field in ("changes", "money"):
+        if asks.get(field) is not None and not jobs:
+            raise Refused(f"it asks for {field}, and only a job may have it")
+    if asks.get("changes") is not None and not asks.get("repositories"):
+        raise Refused("it asks to put files in repositories, and not to know where they are")
 
 
 def placed(path):
@@ -156,7 +170,10 @@ def _check_files(files):
 
 
 def _check_asks(asks):
-    _only(asks, {"games", "repositories", "folder", "online", "programs"}, "asks")
+    _only(asks, {"games", "repositories", "folder", "online", "programs", "changes", "money"}, "asks")
+    for field in ("changes", "money"):
+        if asks.get(field) is not None and not line(asks[field]):
+            raise Refused(f"asks.{field} is one plain line saying why")
     for field in ("games", "repositories", "folder"):
         if not isinstance(asks.get(field, False), bool):
             raise Refused(f"asks.{field} is true or left out")
@@ -200,7 +217,7 @@ def _check_game(game, what):
 def _check_commands(commands, paths, online):
     seen = set()
     for command in _list(commands, "commands", MAX_COMMANDS):
-        _only(command, {"name", "summary", "program", "game", "reports"}, "a command")
+        _only(command, {"name", "summary", "program", "game", "reports", "jobs"}, "a command")
         name = command.get("name")
         if not word(name) or name in seen:
             raise Refused(f"its command {name!r} has a name it may not, or one used twice")
@@ -211,15 +228,90 @@ def _check_commands(commands, paths, online):
         if not isinstance(program, str) or not program.startswith("tools/") or not program.endswith(".py") or program not in paths:
             raise Refused(f"its command {name} names no Python file of its own in tools/")
         _check_game(command.get("game"), f"its command {name}")
-        reports = command.get("reports")
-        if not isinstance(reports, list) or not 1 <= len(reports) <= MAX_REPORTS:
-            raise Refused(f"its command {name} has no reports, or more than {MAX_REPORTS}")
+        reports = _list(command.get("reports", []), f"the reports of {name}", MAX_REPORTS)
+        jobs = _list(command.get("jobs", []), f"the jobs of {name}", MAX_JOBS)
+        if not reports and not jobs:
+            raise Refused(f"its command {name} has no reports and no jobs")
         named = set()
         for report in reports:
             _check_report(name, command.get("game"), _only(report, REPORT_FIELDS, f"a report of {name}"), online)
             if report.get("name") in named:
                 raise Refused(f"its command {name} names a report twice")
             named.add(report.get("name"))
+        for job in jobs:
+            _check_job(name, _only(job, {"name", "title", "online"}, f"a job of {name}"), online)
+            if job["name"] in named:
+                raise Refused(f"its command {name} has two things called {job['name']}")
+            named.add(job["name"])
+
+
+def _check_job(command, job, online):
+    """One job (1.170.0): something it does only after the person said yes to its whole plan."""
+    if not word(job.get("name")):
+        raise Refused(f"its command {command} has a job with a name it may not")
+    if not line(job.get("title"), MAX_NAME):
+        raise Refused(f"its job {command} {job['name']} needs a title of one plain line, up to {MAX_NAME} characters")
+    if not isinstance(job.get("online", False), bool):
+        raise Refused(f"its job {command} {job['name']}: online is true or left out")
+    if job.get("online") and not online:
+        raise Refused(f"its job {command} {job['name']} goes online, and it asks for no address")
+
+
+# ---- A job's plan ----
+
+def check_plan(plan, asks):
+    """Raises Refused with the first thing wrong in a job's plan: what the person would be asked to say yes to."""
+    _only(plan, PLAN_FIELDS, "its plan")
+    does = plan.get("does")
+    if not isinstance(does, list) or not 1 <= len(does) <= MAX_DOES or not all(map(line, does)):
+        raise Refused(f"its plan's does must be from 1 to {MAX_DOES} plain lines")
+    minutes = plan.get("minutes")
+    if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= MAX_MINUTES:
+        raise Refused(f"its plan's minutes, the longest it may take, must be a number from 1 to {MAX_MINUTES}")
+    files = _list(plan.get("files", []), "its plan's files", MAX_PLAN_FILES)
+    picks = _list(plan.get("picks", []), "its plan's picks", MAX_PLAN_PICKS)
+    if (files or picks) and asks.get("changes") is None:
+        raise Refused("its plan would change a repository, and the plugin doesn't ask for changes")
+    seen = set()
+    for file in files:
+        _only(file, {"repository", "path"}, "a file of its plan")
+        place = _repository(file), file.get("path")
+        if not plain_path(place[1]):
+            raise Refused(f"its plan names a file {place[1]!r}, which a plugin may not write")
+        _once(seen, (place[0], place[1].lower()), place[1])
+    seen = set()
+    for pick in picks:
+        _only(pick, {"repository", "id", "title"}, "a pick of its plan")
+        place = _repository(pick), pick.get("id")
+        if not isinstance(place[1], str) or not PICK.fullmatch(place[1]) or not line(pick.get("title")):
+            raise Refused("a pick of its plan has no id or no title it may")
+        _once(seen, place, place[1])
+    cost = plan.get("cost")
+    if cost is not None:
+        if asks.get("money") is None:
+            raise Refused("its plan would spend money, and the plugin doesn't ask for money")
+        _only(cost, {"most", "currency"}, "its plan's cost")
+        if not money(cost.get("most")) or not isinstance(cost.get("currency"), str) or not CURRENCY.fullmatch(cost["currency"]):
+            raise Refused('its plan\'s cost is the most it may be and its currency, such as "1.50" and "USD"')
+    if len(json.dumps(plan.get("own"), ensure_ascii=False).encode("utf-8")) > MAX_PLAN_OWN:
+        raise Refused(f"its plan keeps more than {MAX_PLAN_OWN // 1024} KB for itself")
+
+
+def money(text):
+    return isinstance(text, str) and bool(MONEY.fullmatch(text))
+
+
+def _repository(entry):
+    name = entry.get("repository")
+    if not isinstance(name, str) or not REPOSITORY.fullmatch(name):
+        raise Refused(f"its plan names a repository {name!r}, which there can't be")
+    return name
+
+
+def _once(seen, place, words):
+    if place in seen:
+        raise Refused(f"its plan names {words} twice")
+    seen.add(place)
 
 
 def _check_report(command, game, report, online):
@@ -231,7 +323,7 @@ def _check_report(command, game, report, online):
         raise Refused(f"its report {name} names a count it may not")
     effect = report.get("effect")
     if effect not in ("reads", "reads-online"):
-        raise Refused(f"its report {name} is {effect!r}; a plugin's tools may only read (reads, or reads-online)")
+        raise Refused(f"its report {name} is {effect!r}; a report may only read (reads, or reads-online). What changes something is a job")
     if effect == "reads-online" and not online:
         raise Refused(f"its report {name} goes online, and it asks for no address")
     if report.get("question") is not None and not line(report["question"]):
@@ -297,6 +389,20 @@ def cases(file):
             place, last = _place(manifest, pointer)
             del place[last]
         yield case["name"], manifest, case["ok"]
+
+
+def plan_cases(file):
+    """(name, what the plugin asks for, the plan, whether it may be shown) for each case in fixtures/plugins/plans.json."""
+    held = json.loads(Path(file).read_text(encoding="utf-8"))
+    for case in held["cases"]:
+        both = copy.deepcopy({"asks": held["asks"], "plan": held["plan"]})
+        for pointer, value in case.get("set", {}).items():
+            place, last = _place(both, pointer)
+            place[last] = value
+        for pointer in case.get("remove", []):
+            place, last = _place(both, pointer)
+            del place[last]
+        yield case["name"], both["asks"], both["plan"], case["ok"]
 
 
 def _place(value, pointer):

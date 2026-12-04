@@ -3,6 +3,7 @@
     plugins new FOLDER --id org.example.name --name TEXT --author TEXT [--page]   a small plugin that already works
     plugins check PLACE                                                           what is wrong with a folder or a packed file
     plugins try FOLDER COMMAND [REPORT]                                           run one report as the Companion would
+    plugins try FOLDER COMMAND JOB [--do --into FOLDER]                           plan one job as it would, and do it only with --do
     plugins pack FOLDER [--sign KEYFILE] [--author-card FILE]                     one .dthorgaplugin file
     plugins authorise --name TEXT --ids org.example --key FILE.pub --sign KEYFILE a card that lets an author's own key count
     plugins publish FILE --into FOLDER                                            put a signed plugin on a public list's folder
@@ -46,15 +47,17 @@ def _parser():
     n.add_argument("--data-only", action="store_true", help="with no program: themes and Guide entries only")
     c = sub.add_parser("check", help="what is wrong with a plugin, and what would not work")
     c.add_argument("place", help="the plugin's folder, or a packed file")
-    t = sub.add_parser("try", help="runs one of your plugin's reports as the Companion would, and shows its answer")
+    t = sub.add_parser("try", help="runs one of your plugin's reports, or plans one of its jobs, as the Companion would, and shows its answer")
     t.add_argument("folder", help="the plugin's folder")
     t.add_argument("command", help="the command, as plugin.json names it")
-    t.add_argument("name", nargs="?", help="the report, when it has a name")
+    t.add_argument("name", nargs="?", help="the report when it has a name, or the job")
     t.add_argument("--input", help="what its page would send, as JSON")
     t.add_argument("--repository", action="append", default=[], metavar="NAME=FOLDER",
                    help="a repository to tell it of, when it asks for them (repeatable)")
     t.add_argument("--keep-in", help="the folder of its own, when it asks for one")
     t.add_argument("--top", type=int, help="how many rows to ask for, when the report takes it")
+    t.add_argument("--do", action="store_true", help="do the job it planned: it really runs, and spends money if it says so")
+    t.add_argument("--into", help="with --do, the folder what it makes is left in; nothing goes into a repository")
     k = sub.add_parser("pack", help="packs a plugin's folder into one .dthorgaplugin file, signed when a key is named")
     k.add_argument("folder", help="the plugin's folder")
     k.add_argument("--out", default=".", help="where the file goes (default: the folder you are in)")
@@ -115,8 +118,9 @@ def _check(args):
     report.section("What it is", Table(["", ""], [
         ["Id", manifest["id"]], ["Files", str(len(files))], ["Signed", "yes" if signed else "no"],
         ["Commands", ", ".join(one["name"] for one in manifest.get("commands", [])) or "none"],
+        ["Jobs", ", ".join(job["title"] for one in manifest.get("commands", []) for job in one.get("jobs", [])) or "none"],
         ["Pages", ", ".join(one["title"] for one in manifest.get("pages", [])) or "none"],
-        ["Asks for", ", ".join([key for key in ("games", "repositories", "folder") if asks.get(key)]
+        ["Asks for", ", ".join([key for key in ("games", "repositories", "folder", "changes", "money") if asks.get(key)]
                                + [one["name"] for key in ("online", "programs") for one in asks.get(key, [])]) or "nothing more"]]))
     if advice:
         report.section("Worth a look", Bullets(advice))
@@ -140,6 +144,11 @@ def _try(args):
     except ValueError as problem:
         raise Refused(f"--input is not JSON: {problem}") from None
     told = trying.context(manifest, COMPANION, _repositories(args.repository), kept=args.keep_in, said=said)
+    command = next((one for one in manifest.get("commands", []) if one["name"] == args.command), {})
+    if any(job["name"] == args.name for job in command.get("jobs", [])):
+        return _try_job(args, folder, manifest, told)
+    if args.do or args.into:
+        raise Refused("--do and --into are for a job, and that is a report")
     began = time.monotonic()
     answer, heard = trying.run(folder, manifest, args.command, args.name, told, args.top)
     seconds = time.monotonic() - began
@@ -149,6 +158,35 @@ def _try(args):
     if shown:
         report.lines.append(f"It said how far it was {shown} times.")
     return report, {"answer": answer, "seconds": round(seconds, 1)}
+
+
+def _try_job(args, folder, manifest, told):
+    if args.do and not args.into:
+        raise Refused("--do needs --into: the folder what it makes is left in")
+    answer, _ = trying.run_job(folder, manifest, args.command, args.name, {**told, "job": {"name": args.name, "step": "plan"}})
+    plan = trying.planned(answer, manifest)
+    report = Report(f"{args.command} {args.name}: its plan", ["This is what the person would be asked to say yes to."])
+    report.section("What it would do", Bullets(plan["does"]))
+    cost = plan.get("cost")
+    report.section("What it may use", Table(["", ""], [
+        ["At most", f"{plan['minutes']} minutes"], ["Cost", f"{cost['most']} {cost['currency']} at most" if cost else "none"]]))
+    for title, things, words in (("Files", plan.get("files") or [], "path"), ("Picks", plan.get("picks") or [], "title")):
+        if things:
+            report.section(title, Bullets([f"{one['repository']}: {one[words]}" for one in things]))
+    if not args.do:
+        return report, {"plan": plan}
+    out = Path(args.into).resolve()
+    if out.exists() and any(out.iterdir()):
+        raise Refused(f"{out} has something in it already; name a new folder")
+    out.mkdir(parents=True, exist_ok=True)
+    doing = {**told, "input": None, "job": {"name": args.name, "step": "do", "plan": plan, "out": str(out)}}
+    answer, _ = trying.run_job(folder, manifest, args.command, args.name, doing, plan["minutes"] * 60)
+    files, missing, extra = trying.made(out, plan)
+    report.section("What it made", Bullets(files or ["nothing"]))
+    for title, things in (("Planned, and not made", missing), ("Made, and not planned: the Companion would leave these out", extra)):
+        if things:
+            report.section(title, Bullets(things))
+    return report, {"plan": plan, "answer": answer, "made": files, "missing": missing, "extra": extra}
 
 
 def _pack(args):

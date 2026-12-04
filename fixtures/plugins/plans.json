@@ -1,0 +1,422 @@
+{
+ "description": "The plan of a D'thorga Companion plugin's job, which the person says yes or no to: what the plugin asks for, one plan that may be shown, and changes to both, each with whether the result may. The kit's checker and the Companion's own reader are both held to these (tests/test_plugins.py; phobos-companion's plugin_jobs tests).",
+ "asks": {
+  "repositories": true,
+  "changes": "It puts the pictures in your repository.",
+  "money": "The pictures are paid for."
+ },
+ "plan": {
+  "does": [
+   "Draws two kettles."
+  ],
+  "minutes": 10,
+  "files": [
+   {
+    "repository": "example-mods",
+    "path": "art/kettle-1.png"
+   }
+  ],
+  "picks": [
+   {
+    "repository": "example-mods",
+    "id": "kettle",
+    "title": "The kettle"
+   }
+  ],
+  "cost": {
+   "most": "1.50",
+   "currency": "USD"
+  },
+  "own": {
+   "seed": 7
+  }
+ },
+ "cases": [
+  {
+   "name": "as it is",
+   "ok": true
+  },
+  {
+   "name": "only what it does and how long",
+   "ok": true,
+   "remove": [
+    "/plan/files",
+    "/plan/picks",
+    "/plan/cost",
+    "/plan/own"
+   ]
+  },
+  {
+   "name": "no cost said as nothing",
+   "ok": true,
+   "set": {
+    "/plan/cost": null
+   }
+  },
+  {
+   "name": "a field nobody knows",
+   "ok": false,
+   "set": {
+    "/plan/later": 1
+   }
+  },
+  {
+   "name": "nothing said of what it does",
+   "ok": false,
+   "set": {
+    "/plan/does": []
+   }
+  },
+  {
+   "name": "no list of what it does",
+   "ok": false,
+   "remove": [
+    "/plan/does"
+   ]
+  },
+  {
+   "name": "what it does in two lines of one",
+   "ok": false,
+   "set": {
+    "/plan/does": [
+     "One\nTwo"
+    ]
+   }
+  },
+  {
+   "name": "what it does turned round",
+   "ok": false,
+   "set": {
+    "/plan/does": [
+     "safe \u202eelif"
+    ]
+   }
+  },
+  {
+   "name": "forty lines",
+   "ok": true,
+   "set": {
+    "/plan/does": [
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x"
+    ]
+   }
+  },
+  {
+   "name": "forty-one lines",
+   "ok": false,
+   "set": {
+    "/plan/does": [
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x",
+     "x"
+    ]
+   }
+  },
+  {
+   "name": "no time said",
+   "ok": false,
+   "remove": [
+    "/plan/minutes"
+   ]
+  },
+  {
+   "name": "no time at all",
+   "ok": false,
+   "set": {
+    "/plan/minutes": 0
+   }
+  },
+  {
+   "name": "a whole day",
+   "ok": true,
+   "set": {
+    "/plan/minutes": 1440
+   }
+  },
+  {
+   "name": "more than a day",
+   "ok": false,
+   "set": {
+    "/plan/minutes": 1441
+   }
+  },
+  {
+   "name": "half a minute",
+   "ok": false,
+   "set": {
+    "/plan/minutes": 0.5
+   }
+  },
+  {
+   "name": "files without asking to change any",
+   "ok": false,
+   "remove": [
+    "/asks/changes",
+    "/plan/picks"
+   ]
+  },
+  {
+   "name": "picks without asking to change any",
+   "ok": false,
+   "remove": [
+    "/asks/changes",
+    "/plan/files"
+   ]
+  },
+  {
+   "name": "no files and no picks without asking",
+   "ok": true,
+   "remove": [
+    "/asks/changes",
+    "/plan/files",
+    "/plan/picks"
+   ]
+  },
+  {
+   "name": "a file outside",
+   "ok": false,
+   "set": {
+    "/plan/files/0/path": "../evil.py"
+   }
+  },
+  {
+   "name": "a file at the root of the disk",
+   "ok": false,
+   "set": {
+    "/plan/files/0/path": "C:/evil.py"
+   }
+  },
+  {
+   "name": "a file of git's own",
+   "ok": false,
+   "set": {
+    "/plan/files/0/path": ".git/config"
+   }
+  },
+  {
+   "name": "a file named as a device",
+   "ok": false,
+   "set": {
+    "/plan/files/0/path": "art/nul.png"
+   }
+  },
+  {
+   "name": "a file twice, in capitals",
+   "ok": false,
+   "set": {
+    "/plan/files": [
+     {
+      "repository": "example-mods",
+      "path": "art/kettle-1.png"
+     },
+     {
+      "repository": "example-mods",
+      "path": "art/KETTLE-1.png"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the same file in two repositories",
+   "ok": true,
+   "set": {
+    "/plan/files": [
+     {
+      "repository": "example-mods",
+      "path": "art/kettle-1.png"
+     },
+     {
+      "repository": "other-mods",
+      "path": "art/kettle-1.png"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file in no repository",
+   "ok": false,
+   "remove": [
+    "/plan/files/0/repository"
+   ]
+  },
+  {
+   "name": "a repository that is a path",
+   "ok": false,
+   "set": {
+    "/plan/files/0/repository": "../example-mods"
+   }
+  },
+  {
+   "name": "a file with more said",
+   "ok": false,
+   "set": {
+    "/plan/files/0/why": "x"
+   }
+  },
+  {
+   "name": "a pick with no title",
+   "ok": false,
+   "set": {
+    "/plan/picks/0/title": " "
+   }
+  },
+  {
+   "name": "a pick with capitals in its id",
+   "ok": false,
+   "set": {
+    "/plan/picks/0/id": "Kettle"
+   }
+  },
+  {
+   "name": "a pick twice",
+   "ok": false,
+   "set": {
+    "/plan/picks": [
+     {
+      "repository": "example-mods",
+      "id": "kettle",
+      "title": "The kettle"
+     },
+     {
+      "repository": "example-mods",
+      "id": "kettle",
+      "title": "The kettle"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a cost without asking for money",
+   "ok": false,
+   "remove": [
+    "/asks/money"
+   ]
+  },
+  {
+   "name": "a cost as a number",
+   "ok": false,
+   "set": {
+    "/plan/cost/most": 1.5
+   }
+  },
+  {
+   "name": "a cost of whole dollars",
+   "ok": false,
+   "set": {
+    "/plan/cost/most": "2"
+   }
+  },
+  {
+   "name": "a cost of a million",
+   "ok": false,
+   "set": {
+    "/plan/cost/most": "1000000.00"
+   }
+  },
+  {
+   "name": "a cost below nothing",
+   "ok": false,
+   "set": {
+    "/plan/cost/most": "-1.00"
+   }
+  },
+  {
+   "name": "a currency in small letters",
+   "ok": false,
+   "set": {
+    "/plan/cost/currency": "usd"
+   }
+  },
+  {
+   "name": "no currency",
+   "ok": false,
+   "remove": [
+    "/plan/cost/currency"
+   ]
+  },
+  {
+   "name": "nothing of its own",
+   "ok": true,
+   "set": {
+    "/plan/own": null
+   }
+  }
+ ]
+}

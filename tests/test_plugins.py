@@ -15,6 +15,28 @@ from phobos_modkit.plugins import cli, form, packing, public_list, trying
 
 ID = "org.example.hello"
 CASES = support.ROOT / "fixtures" / "plugins" / "manifests.json"
+PLANS = CASES.with_name("plans.json")
+JOB = '''import json, sys
+from pathlib import Path
+from phobos_modkit.report import Report, envelope_text
+
+told = json.load(sys.stdin)
+job = told["job"]
+assert sys.argv[1:] == ["write", job["step"], "--json"]
+if job["step"] == "plan":
+    if told["input"] == "nothing":
+        data = {"ok": False, "refusal": "there is nothing to write"}
+    else:
+        data = {"plan": {"does": ["Writes one file."], "minutes": 2, "files": [
+            {"repository": "mine", "path": "a.txt"}, {"repository": "mine", "path": "b.txt"}], "own": told["input"]}}
+else:
+    out = Path(job["out"], "mine")
+    out.mkdir()
+    (out / "a.txt").write_text(job["plan"]["own"])
+    (out / "stray.txt").write_text("not planned")
+    data = {}
+print(envelope_text("hello", Report("Write"), data=data))
+'''
 
 
 def stand_in_signer(command, **_):
@@ -66,6 +88,15 @@ class FormTests(unittest.TestCase):
                 else:
                     with self.assertRaises(form.Refused):
                         form.check(manifest)
+
+    def test_the_shared_plans_come_out_as_the_companion_reads_them(self):
+        for name, asks, plan, may in form.plan_cases(PLANS):
+            with self.subTest(name):
+                if may:
+                    form.check_plan(plan, asks)
+                else:
+                    with self.assertRaises(form.Refused):
+                        form.check_plan(plan, asks)
 
 
 class MakingTests(Base):
@@ -140,6 +171,27 @@ class TryingTests(Base):
             self.assertEqual(code, cli.EXIT_REFUSED)
             self.assertIn(words, answer["data"]["refusal"])
         self.assertIn("no command called other", self.run_cli("try", self.folder, "other")[1]["data"]["refusal"])
+
+    def test_a_job_is_planned_and_done_only_when_told_to_with_nothing_put_in_a_repository(self):
+        self.start()
+        (self.folder / "tools" / "hello.py").write_text(JOB, encoding="utf-8")
+        place = self.folder / "plugin.json"
+        manifest = json.loads(place.read_text(encoding="utf-8"))
+        manifest["asks"] = {"repositories": True, "changes": "It writes a file."}
+        manifest["commands"][0] |= {"reports": [], "jobs": [{"name": "write", "title": "Write it"}]}
+        place.write_text(json.dumps(manifest), encoding="utf-8")
+        mine, out = self.here / "mine", self.here / "made"
+        mine.mkdir()
+        job = ["try", self.folder, "hello", "write", "--repository", f"mine={mine}", "--input", '"words"']
+        code, answer = self.run_cli(*job)
+        self.assertEqual((code, answer["data"]["plan"]["own"], "made" in answer["data"]), (0, "words", False))
+        self.assertIn("--do needs --into", self.run_cli(*job, "--do")[1]["data"]["refusal"])
+        code, answer = self.run_cli(*job, "--do", "--into", out)
+        self.assertEqual((code, answer["data"]["made"], answer["data"]["missing"], answer["data"]["extra"]),
+                         (0, ["mine/a.txt"], ["mine/b.txt"], ["mine/stray.txt"]))
+        self.assertEqual(((out / "mine" / "a.txt").read_text(), list(mine.iterdir())), ("words", []))
+        self.assertIn("has something in it", self.run_cli(*job, "--do", "--into", out)[1]["data"]["refusal"])
+        self.assertIn("there is nothing to write", self.run_cli(*job[:-1], '"nothing"')[1]["data"]["refusal"])
 
 
 class VouchingTests(Base):

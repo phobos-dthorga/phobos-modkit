@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.170.0] - 2026-12-04
+
+### Added
+
+- **A plugin for D'thorga Companion may have jobs** (the owner, 4 Dec 2026: "I want to expand on the plugin system", and by card: all four
+  new abilities, "What your art plugin needs" first). A job changes something, so it runs twice: first it only says what it would do, as a
+  plan; the person sees all of it and says yes or no; then it does that. `plugins check` knows the new fields (`jobs`, `asks.changes`,
+  `asks.money`) and the plan's own form, which `fixtures/plugins/plans.json` holds the Companion to as well.
+- **`plugins try` plans a job, and does it only with `--do --into FOLDER`.** What it makes stays in that folder.
+
 ## [1.169.0] - 2026-12-03
 
 ### Added

@@ -1,4 +1,5 @@
-"""Starting a plugin from nothing, and running one of its reports as the Companion does, before anything is packed or installed.
+"""Starting a plugin from nothing, and running one of its reports or jobs as the Companion does, before anything is packed or
+installed. A job tried here puts nothing in a repository: what it makes stays in the folder named.
 
 **Trying runs the plugin's own program**, as the person who types it: only ever one's own plugin, or one read first.
 """
@@ -56,21 +57,57 @@ def context(manifest, companion, repositories=(), games=(), kept=None, said=None
 
 def run(folder, manifest, command, report, told, top=None, start=subprocess.run, environ=None):
     """Runs one report and gives its envelope; raises Refused with what the Companion would say."""
-    environ = os.environ if environ is None else environ
     found, declared = asked_report(manifest, command, report)
+    arguments = ([report] if report else []) + ["--json"] + (["--top", str(top)] if top and declared.get("top") else [])
+    return _answer(folder, manifest, found, arguments, told, TIME_LIMIT, start, environ)
+
+
+def run_job(folder, manifest, command, job, told, limit=TIME_LIMIT, start=subprocess.run, environ=None):
+    """Runs one step of a job, `told["job"]["step"]`: "plan" reads and says what it would do, "do" does it."""
+    found, _ = asked_job(manifest, command, job)
+    return _answer(folder, manifest, found, [job, told["job"]["step"], "--json"], told, limit, start, environ)
+
+
+def asked_job(manifest, command, job):
+    found = next((one for one in manifest.get("commands", []) if one["name"] == command), None)
+    declared = next((one for one in (found or {}).get("jobs", []) if one["name"] == job), None)
+    if not declared:
+        raise Refused(f"it has no job called {command} {job}")
+    return found, declared
+
+
+def planned(answer, manifest):
+    """The plan in a job's answer, checked as the Companion checks it."""
+    plan = (answer.get("data") or {}).get("plan")
+    if plan is None:
+        raise Refused((answer.get("data") or {}).get("refusal") or "it answered with no plan (data.plan)")
+    form.check_plan(plan, manifest.get("asks", {}))
+    return plan
+
+
+def made(out, plan):
+    """What a finished job left in its folder: (files the plan named, named and not made, made and not named)."""
+    out = Path(out)
+    found = {path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()}
+    named = {f"{file['repository']}/{file['path']}" for file in plan.get("files") or []}
+    return sorted(found & named), sorted(named - found), sorted(found - named)
+
+
+def _answer(folder, manifest, found, arguments, told, limit, start, environ):
+    environ = os.environ if environ is None else environ
+    command = found["name"]
     names = ALWAYS + (FOR_PROGRAMS if manifest.get("asks", {}).get("programs") else ())
     environment = {name: environ[name] for name in names if name in environ}
     environment["PHOBOS_MODKIT_PROGRESS"] = "1"
-    arguments = ([report] if report else []) + ["--json"] + (["--top", str(top)] if top and declared.get("top") else [])
     folder = Path(folder).resolve()
     if told["folder"]:
         Path(told["folder"]).mkdir(parents=True, exist_ok=True)
     try:
         ran = start([sys.executable, "-I", "-B", "-X", "utf8", "-c", START, str(folder / found["program"]), str(folder / "tools"),
                      str(KIT), *arguments], input=json.dumps(told).encode("utf-8"), capture_output=True, cwd=folder, env=environment,
-                    timeout=TIME_LIMIT)
+                    timeout=limit)
     except subprocess.TimeoutExpired:
-        raise Refused(f"it took longer than {TIME_LIMIT} seconds, so it was ended") from None
+        raise Refused(f"it took longer than {limit} seconds, so it was ended") from None
     said = ran.stderr.decode("utf-8", errors="replace").strip()
     if len(ran.stdout) > MAX_ANSWER:
         raise Refused("it answered with more than any report holds")

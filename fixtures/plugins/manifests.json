@@ -229,7 +229,7 @@
    "name": "a name that turns round",
    "ok": false,
    "set": {
-    "/name": "Sizes‮gnp"
+    "/name": "Sizes\u202egnp"
    }
   },
   {
@@ -250,14 +250,14 @@
    "name": "a name of 64 characters",
    "ok": true,
    "set": {
-    "/name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    "/name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
    }
   },
   {
    "name": "a name of 65",
    "ok": false,
    "set": {
-    "/name": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    "/name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
    }
   },
   {
@@ -700,7 +700,7 @@
    }
   },
   {
-   "name": "a file named tools/é.py",
+   "name": "a file named tools/\u00e9.py",
    "ok": false,
    "set": {
     "/files": [
@@ -730,7 +730,7 @@
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
      },
      {
-      "path": "tools/é.py",
+      "path": "tools/\u00e9.py",
       "size": 1,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
      }
@@ -1671,6 +1671,306 @@
    "ok": false,
    "set": {
     "/commands/0/reports/0/waits": "../x"
+   }
+  },
+  {
+   "name": "a job",
+   "ok": true,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ]
+   }
+  },
+  {
+   "name": "jobs and no reports",
+   "ok": true,
+   "set": {
+    "/commands/0": {
+     "name": "sizes",
+     "summary": "x",
+     "program": "tools/sizes.py",
+     "jobs": [
+      {
+       "name": "write",
+       "title": "Write it down"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a command with neither",
+   "ok": false,
+   "set": {
+    "/commands/0/reports": [],
+    "/commands/0/jobs": []
+   }
+  },
+  {
+   "name": "a job without a title",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job without a name",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "title": "Write"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job's title of 65",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job named as a report is",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "inside",
+      "title": "Write"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job twice",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     },
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job with a field nobody knows",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down",
+      "time": 5
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job online with no address",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down",
+      "online": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job online with an address",
+   "ok": true,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down",
+      "online": true
+     }
+    ],
+    "/asks/online": [
+     {
+      "name": "api.example.org",
+      "why": "to ask"
+     }
+    ]
+   }
+  },
+  {
+   "name": "seventeen jobs",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "job-0",
+      "title": "x"
+     },
+     {
+      "name": "job-1",
+      "title": "x"
+     },
+     {
+      "name": "job-2",
+      "title": "x"
+     },
+     {
+      "name": "job-3",
+      "title": "x"
+     },
+     {
+      "name": "job-4",
+      "title": "x"
+     },
+     {
+      "name": "job-5",
+      "title": "x"
+     },
+     {
+      "name": "job-6",
+      "title": "x"
+     },
+     {
+      "name": "job-7",
+      "title": "x"
+     },
+     {
+      "name": "job-8",
+      "title": "x"
+     },
+     {
+      "name": "job-9",
+      "title": "x"
+     },
+     {
+      "name": "job-10",
+      "title": "x"
+     },
+     {
+      "name": "job-11",
+      "title": "x"
+     },
+     {
+      "name": "job-12",
+      "title": "x"
+     },
+     {
+      "name": "job-13",
+      "title": "x"
+     },
+     {
+      "name": "job-14",
+      "title": "x"
+     },
+     {
+      "name": "job-15",
+      "title": "x"
+     },
+     {
+      "name": "job-16",
+      "title": "x"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a job that changes files",
+   "ok": true,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ],
+    "/asks/changes": "It writes the sizes down."
+   }
+  },
+  {
+   "name": "changes without a why",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ],
+    "/asks/changes": ""
+   }
+  },
+  {
+   "name": "changes that are yes",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ],
+    "/asks/changes": true
+   }
+  },
+  {
+   "name": "changes and no job",
+   "ok": false,
+   "set": {
+    "/asks/changes": "It writes the sizes down."
+   }
+  },
+  {
+   "name": "changes and no repositories",
+   "ok": false,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ],
+    "/asks/changes": "It writes the sizes down.",
+    "/asks/repositories": false
+   }
+  },
+  {
+   "name": "a job that spends money",
+   "ok": true,
+   "set": {
+    "/commands/0/jobs": [
+     {
+      "name": "write",
+      "title": "Write it down"
+     }
+    ],
+    "/asks/money": "The pictures are paid for."
+   }
+  },
+  {
+   "name": "money and no job",
+   "ok": false,
+   "set": {
+    "/asks/money": "The pictures are paid for."
    }
   }
  ]
