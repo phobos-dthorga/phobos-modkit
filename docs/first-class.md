@@ -82,9 +82,11 @@ The owner asked for "a central settings page where everything or at least, most,
 
 ## Open questions for the owner
 
-- **Should a Product carry an ID of its own** (a short slug that never changes, beside the display name), so a rename in a
-  changelog's title is never mistaken for a new product? Today a rename is read from the title, which works only while one
-  changelog keeps one product.
+- **Answered, not built: a Product carries an ID of its own** (the owner, by card, 5 Dec 2026: "Yes, a fixed ID each"). The kit
+  keeps one list: each product's fixed ID, with its folder, package ID, changelog, Workshop item and every name it has had, and
+  nothing is matched by words. Until it is built, a rename is read from a changelog's title, which works only while one changelog
+  keeps one product. The other options put, and what the list would hold, are in D'thorga Companion's
+  [joined-statements.md](https://github.com/phobos-dthorga/phobos-companion/blob/main/docs/joined-statements.md).
 - **Should Rules get IDs**, so a check, a commit message or a page can name one exactly?
 - **Should a change to a Setting be an Event** on the timeline (who changed it, from what to what)?
 - **Which of the principles above should become rules**, and in which file?
