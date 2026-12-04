@@ -488,7 +488,7 @@ def _mod_rows(shares, whole, top, packages=None):
 def callers_report(rec, folder, pattern, top, all_threads=False):
     """callers: how the stacks running one method reach it, and where its time goes."""
     matches = method_matcher(pattern)
-    main = rec.main_thread()
+    main = perf.main_thread(rec)
     threads = sorted(rec.threads) if all_threads else [main]
     by_thread = {t: rec.callers(rec.thread_samples(t), matches) for t in threads}
     found = rec.callers([s for t in threads for s in rec.thread_samples(t)], matches)
@@ -553,7 +553,7 @@ def savings_roots(given, environ):
 def savings_report(rec, folder, pattern, top, roots, code_cache):
     """savings (1.174.0): (report, data) of the mods' own pieces of work, each once, with where their code is now."""
     phases, ticking = perf.phases()
-    main = rec.main_thread()
+    main = perf.main_thread(rec)
     samples = rec.thread_samples(main)
     tick_samples = rec.in_phase(samples, phases, ticking)
     tick_ms = sum(v for _, _, v in tick_samples)
@@ -1111,7 +1111,7 @@ def report_facts(rec, main, tick_ms):
 def summary_report(rec, folder, top, patch_lookup=None, keep_summary=None):
     """The whole report of one recording. When `keep_summary` is a dict, it is filled with what the summary file keeps."""
     phases, ticking = perf.phases()
-    main = rec.main_thread()
+    main = perf.main_thread(rec)
     samples = rec.thread_samples(main)
     whole = rec.duration_ms(main)
     meta = rec.meta
@@ -1122,7 +1122,7 @@ def summary_report(rec, folder, top, patch_lookup=None, keep_summary=None):
     found = []
     report.lines.append(f"Recorded {float(meta.get('seconds') or whole / 1000):.0f} s{label} at {meta.get('recorded_at', '?')}: "
                         f"{len(rec.threads)} threads; the main thread is {rec.thread_label(main)}"
-                        f"{' (' + role + ')' if (role := rec.thread_role(main, roles)) else ''}, the busiest running managed code.")
+                        f"{' (' + role + ')' if (role := rec.thread_role(main, roles)) else ''}.")
     report.lines.append(CAVEAT)
     said = context_text(meta)
     if said:
@@ -1332,7 +1332,7 @@ def summary_of(folder, top=15, patch_lookup=None):
 
 def mod_report(rec, folder, pattern, top):
     phases, ticking = perf.phases()
-    main = rec.main_thread()
+    main = perf.main_thread(rec)
     samples = rec.thread_samples(main)
     whole = rec.duration_ms(main)
     names = sorted({o.name for o in rec.owners.values() if o.kind == MOD and fnmatch.fnmatchcase(o.name.lower(), pattern.lower())})
@@ -1358,7 +1358,7 @@ def mod_report(rec, folder, pattern, top):
 
 def _shares(rec):
     phases, ticking = perf.phases()
-    main = rec.main_thread()
+    main = perf.main_thread(rec)
     samples = rec.thread_samples(main)
     whole = rec.duration_ms(main)
     by_phase = {name: s.total / whole if whole else 0.0 for name, s in rec.by_phase(samples, phases).items()}
@@ -1480,7 +1480,7 @@ def trend_report(root, pattern, top):
     rows, refs, shares, charted, per_mod, earlier_shares, packages = [], [], [], [], {}, [], {}
     for position, folder in enumerate(found):
         rec = Recording(folder / INDEX_NAME)
-        main = rec.main_thread()
+        main = perf.main_thread(rec)
         samples = rec.in_phase(rec.thread_samples(main), phases, ticking)
         tick_total = sum(v for _, _, v in samples)
         mods = {o.name: s.total for o, s in rec.by_owner(samples).items()

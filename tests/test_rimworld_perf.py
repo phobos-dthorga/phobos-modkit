@@ -115,6 +115,18 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual("thread 100", self.rec.thread_label(self.main))
         self.assertEqual(110, self.rec.duration_ms(self.main))
 
+    def test_the_main_thread_is_the_game_loop_though_another_is_busier(self):
+        # As in the owner's recording of 5 December 2026, where the sound mixer's thread was the busiest by a hair.
+        audio = next(t for t in self.rec.threads if t != self.main)
+        name, start, end, _, native = self.rec.threads[audio]
+        self.rec.threads[audio] = (name, start, end, 10_000.0, native)
+        self.assertEqual(audio, self.rec.main_thread())
+        loop = perf.thread_roles()[0][0]
+        with mock.patch.object(self.rec, "thread_role", lambda thread, roles: loop if thread == self.main else "audio"):
+            self.assertEqual(self.main, perf.main_thread(self.rec))
+        with mock.patch.object(self.rec, "thread_role", lambda thread, roles: None):
+            self.assertEqual(audio, perf.main_thread(self.rec))
+
     def test_phases(self):
         phases, _ = perf.phases()
         by_phase = {k: round(v.total, 3) for k, v in self.rec.by_phase(self.samples, phases).items()}

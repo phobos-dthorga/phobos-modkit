@@ -411,7 +411,7 @@ class Recording:
     # Threads
 
     def main_thread(self):
-        """The thread that spent most time running managed code: a game's main loop."""
+        """The thread that spent most time running managed code. A game's adapter knows its main loop better (rimworld's perf.main_thread)."""
         return min(self.threads, key=lambda t: (-self.threads[t][3], t))
 
     def duration_ms(self, thread):

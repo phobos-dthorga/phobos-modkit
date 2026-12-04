@@ -46,6 +46,17 @@ def thread_roles():
     return [(name, list(patterns)) for name, patterns in data["threads"]] + DOTNET_THREADS
 
 
+def main_thread(rec):
+    """The thread running the game's main loop, known by its methods (the data file's first name); the busiest when none is.
+    The busiest alone is not enough: the engine's sound mixer was, by a hair, in the owner's recording of 5 December 2026 (1.176.1)."""
+    roles = thread_roles()
+    loop = roles[0][0]
+    for thread in sorted(rec.threads, key=lambda t: (-rec.threads[t][3], t)):
+        if rec.threads[thread][3] > 0 and rec.thread_role(thread, roles) == loop:
+            return thread
+    return rec.main_thread()
+
+
 def context(logs_file, mods_config, before=None):
     """What a recording was of, for a fair comparison: {"game_version", "save", "mods_loaded"} from Player.log's header and the
     last save loaded before `before` (a "YYYY-MM-DD HH:MM:SS" text), and {"mods_active"} from ModsConfig.xml. Best effort: what

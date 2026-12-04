@@ -204,7 +204,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 - **For programs, every row says what it is about** (1.152.0): with `--json`, a table's `refs` give each row's mods, methods,
   types, threads or recordings by column, and each finding its own (`docs/manifest.md`), so a page links them without reading the
   words. A mod carries its package ID where the recording knew it (recordings from 1.152.0).
-- **The main thread** is the thread that spent most time running managed code: RimWorld's game loop.
+- **The main thread** is the one running RimWorld's game loop, known by its methods (`games/rimworld/perf-threads.json`), and the
+  busiest in managed code when none is known so. Until 1.176.1 it was the busiest alone, and the sound mixer could be that.
 - **Parts of the game loop** come from `games/rimworld/perf-phases.json`: ticking (`Verse.TickManager.DoSingleTick`, the
   simulation), map and world drawing, the alerts column, the interface, sound and music, the engine's own frame drawing, and
   loading or saving. Each sample belongs to the first part whose method is

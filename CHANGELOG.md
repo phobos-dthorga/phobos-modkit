@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.176.1] - 2026-12-05
+
+### Fixed
+
+- **rimworld-perf knows the game's main loop by what it runs.** It took the busiest thread, and in a recording of the owner's that was
+  the sound mixer by a hair, so the report said the game had hardly ticked. Every report on that recording is right when run again.
+
 ## [1.176.0] - 2026-12-04
 
 ### Added
