@@ -31,7 +31,7 @@ import sys
 import zlib
 
 from ... import __version__
-from ... import cache as derived
+from ... import cache as derived, file_lock
 
 POLLUTION_FULL = 65535
 ELEMENT = b"tilePollution"
@@ -221,7 +221,7 @@ def load_shape(cache, subdivisions):
         return Shape(*(_array(code, parts[name]) for name, code in _PARTS))
     shape = build_shape(subdivisions)
     Path(cache).mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".building")
+    temporary = file_lock.own_name(path)
     derived.remove(temporary)
     with closing(sqlite3.connect(temporary)) as conn:
         conn.execute("CREATE TABLE shape (name TEXT PRIMARY KEY, data BLOB)")
@@ -229,7 +229,7 @@ def load_shape(cache, subdivisions):
                          [(name, getattr(shape, name).tobytes()) for name, _ in _PARTS])
         derived.write_meta(conn, expected)
         conn.commit()
-    temporary.replace(path)
+    file_lock.patiently(lambda: temporary.replace(path))
     return shape
 
 

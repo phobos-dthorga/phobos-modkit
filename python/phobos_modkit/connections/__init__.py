@@ -29,7 +29,7 @@ import re
 import sqlite3
 import time
 
-from .. import cache as derived
+from .. import cache as derived, file_lock
 
 CACHE_NAMESPACE = "connections"
 SCHEMA = "2"   # 2 (1.128.0): TypeScript, Svelte and Rust
@@ -186,16 +186,21 @@ def open_graph(root, environ=None, settings=None, progress=None, rebuild=False, 
     wanted = {"schema": SCHEMA, "inputs": fingerprint(_inputs(root, table))}
     if table:
         wanted["data_names"] = hashlib.sha1(table.sha.encode("utf-8")).hexdigest()
-    if not rebuild and path.is_file():
-        conn = sqlite3.connect(path)
-        meta = dict(conn.execute("SELECT key, value FROM meta").fetchall()) if _has_meta(conn) else {}
-        if all(meta.get(k) == v for k, v in wanted.items()):
-            return conn
-        conn.close()
+    if not rebuild and derived.is_current(path, wanted):
+        return sqlite3.connect(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with derived.one_builder(path, ConnectionsError):
+        # The run this one waited for may have just read it (1.175.1: two reading at once shared one half-built file).
+        if rebuild or not derived.is_current(path, wanted):
+            _keep_graph(root, environ, progress, table, path, wanted)
+    return sqlite3.connect(path)
+
+
+def _keep_graph(root, environ, progress, table, path, wanted):
+    """Reads the repository's graph and puts it in the cache at `path`."""
     started = time.monotonic()
     graph = read_graph(root, environ, progress, table)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".building")
+    temporary = file_lock.own_name(path)
     derived.remove(temporary)
     with closing(sqlite3.connect(temporary)) as conn:
         conn.executescript("""
@@ -215,13 +220,8 @@ def open_graph(root, environ=None, settings=None, progress=None, rebuild=False, 
                          [(e.source, e.target, e.kind, int(e.exact)) for e in unique.values()])
         derived.write_meta(conn, {**wanted, "readers": json.dumps(graph.readers), "seconds": f"{time.monotonic() - started:.2f}"})
         conn.commit()
-    derived.remove(path)
-    temporary.replace(path)
-    return sqlite3.connect(path)
-
-
-def _has_meta(conn):
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone() is not None
+    file_lock.patiently(lambda: derived.remove(path))
+    file_lock.patiently(lambda: temporary.replace(path))
 
 
 # ---------------------------------------------------------------- questions

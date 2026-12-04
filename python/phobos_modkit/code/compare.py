@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import time
 
-from .. import __version__, paths
+from .. import __version__, file_lock, paths
 from .. import cache as derived
 from ..report import Code, Report, Table
 from . import index
@@ -30,13 +30,17 @@ from .scan import DECOMPILER_NOTE, blank, uncommented
 
 CACHE_FOLDER = "decompiled"
 DECOMPILER = ("ilspycmdPath", "PHOBOS_MODKIT_ILSPYCMD")
-DECOMPILE_FORMAT = "1"
+DECOMPILE_FORMAT = "2"   # 2 (1.175.1): one made while another run wrote the same folder could lack files and still count as whole
 DECOMPILE_SECONDS = 1800
 DECOMPILES_KEPT = 12
 # A decompile used within this many days is kept as well (1.147.3): the update reports read one per side of every update, often
 # more than DECOMPILES_KEPT, and each other compare cut them back, so the next report decompiled them all again.
 DECOMPILES_RECENT_DAYS = 7
 COMPLETE_MARKER = "phobos-modkit-source.json"
+# How often a finished decompile is tried to be moved into place: a virus scanner may still be reading its thousands of new files.
+MOVE_TRIES = 500                                          # at file_lock.HELD_WAIT_S, ten seconds
+# What the decompiler says when something else held a file it was writing (Windows' own words, in English; it exits 70).
+HELD_WORDS = "being used by another process"
 EXIT_OK, EXIT_FAILED = 0, 1
 CONTAINER_KINDS = ("class", "struct", "interface", "record")      # a member's changes are reported on the member
 NUMBER = re.compile(r"(?<![\w.])(?:0[xX][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)[fFdDmMuUlL]*(?!\w)")
@@ -71,7 +75,9 @@ def _key(content, references):
 def decompile(dll, cache, find_tool, references=(), rebuild=False, run=subprocess.run):
     """The folder holding dll's decompiled source, decompiling only when no finished copy exists. Returns (folder, built).
 
-    A folder counts as finished only once its marker is written, so an interrupted run is never read as a whole build.
+    A folder counts as finished only once its marker is written, so an interrupted run is never read as a whole build. One run
+    decompiles an assembly at a time (1.175.1); another wanting it waits, then uses what the first made. Before, both wrote into one
+    folder, the second deleting it under the first ("being used by another process"; the owner's screen note of 4 Dec 2026).
     """
     dll, cache = Path(dll), Path(cache)
     content = hashlib.sha256(dll.read_bytes()).hexdigest()
@@ -82,29 +88,51 @@ def decompile(dll, cache, find_tool, references=(), rebuild=False, run=subproces
         os.utime(marker)                                     # the newest used are the ones kept
         return target, False
     tool = find_tool()
-    building = target.with_name(target.name + ".building")
-    for stale in (building, target):
-        if stale.exists():
-            shutil.rmtree(stale)
-    building.mkdir(parents=True)
+    before = index._stamp(marker)
+    with derived.one_builder(target, index.CodeError):
+        # The run this one waited for may have just made it, a rebuild included.
+        if marker.is_file() and (not rebuild or index._stamp(marker) != before):
+            return target, False
+        for left in cache.glob("*.building"):
+            if file_lock.abandoned(left, derived.BUILD_STALE_S):
+                shutil.rmtree(left, ignore_errors=True)
+        _decompile(dll, target, tool, references, run, content)
+    return target, True
+
+
+def _decompile(dll, target, tool, references, run, content):
+    """Decompiles dll into a folder of this run's own, then moves it to target. Leaves nothing behind when it fails."""
+    building = file_lock.own_name(target)
     command = [tool, "-p", "-o", str(building)]
     for reference in references:
         command += ["-r", str(reference)]
     command.append(str(dll))
     try:
-        done = run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=DECOMPILE_SECONDS)
-    except (OSError, subprocess.SubprocessError) as error:
+        for _ in range(2):
+            shutil.rmtree(building, ignore_errors=True)
+            building.mkdir(parents=True, exist_ok=True)
+            try:
+                done = run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=DECOMPILE_SECONDS)
+            except (OSError, subprocess.SubprocessError) as error:
+                raise index.CodeError(f"The decompiler could not read {dll.name}: {error}") from error
+            said = ((done.stderr or "") + (done.stdout or "")).strip()
+            if done.returncode == 0 or HELD_WORDS not in said:
+                break                                     # only a file held for a moment (a virus scanner's) is worth a second try
+        if done.returncode != 0 or not any(building.rglob("*.cs")):
+            last = "\n".join(said.splitlines()[-FAILURE_LINES:])
+            raise index.CodeError(f"The decompiler produced no source for {dll.name} (exit {done.returncode}). {last}".strip())
+        (building / COMPLETE_MARKER).write_text(json.dumps(
+            {"source": dll.name, "sha256": content, "references": [str(r) for r in references], "kit_version": __version__},
+            indent=1), encoding="utf-8")
+        if target.exists():
+            shutil.rmtree(target)
+        try:
+            file_lock.patiently(lambda: building.replace(target), tries=MOVE_TRIES)
+        except PermissionError:
+            raise index.CodeError(f"{dll.name} was decompiled, but another program held its new files for over ten seconds, so "
+                                  f"they could not be moved into place. Run this again.") from None
+    finally:
         shutil.rmtree(building, ignore_errors=True)
-        raise index.CodeError(f"The decompiler could not read {dll.name}: {error}") from error
-    if done.returncode != 0 or not any(building.rglob("*.cs")):
-        said = "\n".join(((done.stderr or "") + (done.stdout or "")).strip().splitlines()[-FAILURE_LINES:])
-        shutil.rmtree(building, ignore_errors=True)
-        raise index.CodeError(f"The decompiler produced no source for {dll.name} (exit {done.returncode}). {said}".strip())
-    (building / COMPLETE_MARKER).write_text(json.dumps(
-        {"source": dll.name, "sha256": content, "references": [str(r) for r in references], "kit_version": __version__},
-        indent=1), encoding="utf-8")
-    building.replace(target)
-    return target, True
 
 
 def evict(cache, keep=DECOMPILES_KEPT, recent_days=DECOMPILES_RECENT_DAYS, now=None):

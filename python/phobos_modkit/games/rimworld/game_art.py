@@ -28,6 +28,8 @@ from pathlib import Path
 import struct
 import zipfile
 
+from ... import file_lock
+
 CACHE_FOLDER = "game-art"
 HEADER = 148                       # a DDS header with the DX10 extension, as Waylith writes them
 DXGI_BC1 = (71, 72)
@@ -219,9 +221,9 @@ class GameArt:
         except (OSError, KeyError, ArtError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
             return None
         target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_suffix(".part")
+        partial = file_lock.own_name(target, ".part")
         partial.write_bytes(data)
-        partial.replace(target)
+        file_lock.patiently(lambda: partial.replace(target))
         return target
 
 

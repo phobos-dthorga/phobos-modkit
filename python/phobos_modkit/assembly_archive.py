@@ -21,8 +21,8 @@ import shutil
 import sqlite3
 import sys
 
-from . import __version__
-from .cache import CacheError, file_stamp, remove, write_meta
+from . import __version__, file_lock
+from .cache import CacheError, file_stamp, one_builder, remove, write_meta
 from .paths import resolve
 
 ARCHIVE = ("assemblyArchivePath", "PHOBOS_ASSEMBLY_ARCHIVE")
@@ -123,10 +123,10 @@ class Archive:
         if target.is_file():
             return
         target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_suffix(".partial")
+        partial = file_lock.own_name(target, ".partial")
         with open(path, "rb") as src, gzip.open(partial, "wb", compresslevel=6) as out:
             shutil.copyfileobj(src, out, CHUNK)
-        os.replace(partial, target)
+        file_lock.patiently(lambda: os.replace(partial, target))
 
     def add(self, sources, now):
         """Keep each source whose content differs from the last version kept for its owner and file.
@@ -134,7 +134,8 @@ class Archive:
         Returns [(Source, "new" | "first" | "same")]. now is the time text to record (passed in, for tests).
         """
         results = []
-        with closing(self._connect()) as conn:
+        # One run keeps builds at a time (1.175.1): two at once would each record the same new build.
+        with one_builder(self.index), closing(self._connect()) as conn:
             for source in sources:
                 path = Path(source.path)
                 before = file_stamp(path)
@@ -179,13 +180,13 @@ class Archive:
         if target.is_file() and target.stat().st_size == version.size:
             return target
         target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_name(target.name + ".partial")
+        partial = file_lock.own_name(target, ".partial")
         with gzip.open(source, "rb") as src, open(partial, "wb") as out:
             shutil.copyfileobj(src, out, CHUNK)
         if _sha256(partial) != version.sha256:
             remove(partial)
             raise ArchiveError(f"The stored copy of {version.file} ({version.sha256[:12]}) does not unpack to what was kept.")
-        os.replace(partial, target)
+        file_lock.patiently(lambda: os.replace(partial, target))
         return target
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from . import assemblies
+from . import assemblies, file_lock
 from .paths import cache_root
 
 CACHE_FORMAT = 3              # 2 (1.84.0): which assemblies its types inherit from; 3 (1.85.0): its version
@@ -43,7 +43,7 @@ def _load(path):
 def _save(path, files):
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        partial = Path(path).with_name(Path(path).name + ".partial")
+        partial = file_lock.own_name(path, ".partial")
         partial.write_text(json.dumps({"format": CACHE_FORMAT, "files": files}), encoding="utf-8")
         os.replace(partial, path)
     except OSError:

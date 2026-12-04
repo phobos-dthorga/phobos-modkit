@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -38,6 +39,59 @@ class Held(unittest.TestCase):
         with file_lock.held(self.lock, 0, 60):
             pass
         self.assertFalse(self.lock.exists())
+
+    def ended(self):
+        """The number of a process that has just ended."""
+        done = subprocess.Popen([sys.executable, "-c", "pass"])
+        done.wait()
+        return done.pid
+
+    def test_a_lock_whose_process_has_ended_is_broken_at_once(self):
+        """1.175.1: the Companion ends its own reading tools as it closes, and the next run must not wait an hour for one."""
+        self.lock.parent.mkdir(parents=True)
+        self.lock.write_text(f"{file_lock.HOLDER}{self.ended()}\n", encoding="utf-8")
+        with file_lock.held(self.lock, 0, 3600):
+            self.assertEqual(self.lock.read_text(encoding="utf-8"), f"{file_lock.HOLDER}{os.getpid()}\n")
+
+    def test_a_lock_whose_process_still_runs_is_kept(self):
+        other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+        try:
+            self.lock.parent.mkdir(parents=True)
+            self.lock.write_text(f"{file_lock.HOLDER}{other.pid}\n", encoding="utf-8")
+            with self.assertRaises(file_lock.LockBusy):
+                with file_lock.held(self.lock, 0.1, 3600, poll_s=0.01):
+                    pass
+        finally:
+            other.communicate(b"\n")
+
+    def test_a_lock_that_names_no_process_is_judged_by_its_age(self):
+        self.lock.parent.mkdir(parents=True)
+        for said in ("", '{"purpose": "a gate", "pid": 1}', "process x"):
+            self.lock.write_text(said, encoding="utf-8")
+            with self.assertRaises(file_lock.LockBusy):
+                with file_lock.held(self.lock, 0, 3600):
+                    pass
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows says here when a process began")
+    def test_a_number_given_to_a_later_process_is_not_the_holder(self):
+        other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+        try:
+            self.assertTrue(file_lock.running(other.pid, time.time() + 5))
+            self.assertFalse(file_lock.running(other.pid, time.time() - 3600))
+        finally:
+            other.communicate(b"\n")
+
+    def test_what_a_run_that_ended_left_is_told_from_what_one_is_making(self):
+        folder = Path(self.tmp.name)
+        mine = file_lock.own_name(folder / "Thing.7-abc")
+        theirs = folder / f"Thing.{self.ended()}-5.building"
+        older = folder / "Thing.7-abc.building"                              # named as before 1.175.1: only its age says
+        for path in (mine, theirs, older):
+            path.mkdir()
+        self.assertEqual([file_lock.abandoned(p, 60) for p in (mine, theirs, older)], [False, True, False])
+        os.utime(older, (time.time() - 120,) * 2)
+        self.assertTrue(file_lock.abandoned(older, 60))
+        self.assertFalse(file_lock.abandoned(folder / "gone.building", 60))
 
     def test_a_run_waits_for_another_to_let_go(self):
         order = []

@@ -32,7 +32,7 @@ import re
 import sqlite3
 
 from ... import __version__
-from ... import cache as derived
+from ... import cache as derived, file_lock
 from ...checks import notes_of
 from . import paths
 from . import save as saves
@@ -224,7 +224,7 @@ def _kept(cache, save, key):
 def _keep(cache, save, key, answer):
     """Keeps a save's answer, written whole beside its index and moved into place; a failure only means it is read again."""
     path = answer_for(cache, save)
-    temporary = path.with_name(f"{path.name}.building")
+    temporary = file_lock.own_name(path)
     try:
         derived.remove(temporary)
         with closing(sqlite3.connect(temporary)) as conn:

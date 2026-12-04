@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.175.1] - 2026-12-04
+
+### Fixed
+
+- **Two runs at once no longer spoil each other's decompile** (the owner's screen note of 4 Dec 2026: "Another problem with file-locking").
+  The check after an update stopped with "being used by another process": both runs wrote one assembly into the same folder, and the second
+  deleted it under the first. Now one decompiles and the other waits, then uses what the first made. Each works in a folder of its own, and
+  a file held for a moment by something else, such as a virus scanner, gets one more try.
+- **A decompile that came out short is no longer used.** In such a clash the first run could finish, count as whole and lack files: the owner's
+  kept copy of RimPacts had 1,158 of 1,196. Its missing classes would have been reported as removed by the update. Which older copies
+  are whole cannot be told, so **each is made again once, the first time it is asked for**: the first check takes longer.
+- **The same gap is closed in the kit's other shared files**: a repository's connections, the kept builds (two runs could also have recorded
+  one new build twice) and the files unpacked from them, a planet's shape, a save's answers, pictures unpacked from the game, and which
+  assemblies each is built on.
+- **A lock left by a run that was stopped is noticed at once**, where the next run could wait 20 minutes for one that was gone. A lock now says
+  which process holds it. D'thorga Companion 0.142.1 ends its own reading tools as it closes, which would have left such locks.
+
 ## [1.175.0] - 2026-12-04
 
 ### Added

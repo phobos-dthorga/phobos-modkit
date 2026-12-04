@@ -4,10 +4,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
 
 import support  # noqa: F401  (the package on the import path)
+from phobos_modkit import file_lock
 from phobos_modkit.code import compare, index
 from phobos_modkit.code.cli import EXIT_FAILED, EXIT_OK, main
 
@@ -260,6 +264,65 @@ class Decompile(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, "", "")
         with self.assertRaisesRegex(index.CodeError, "no source"):
             compare.decompile(self.dll, self.cache, self.tool, run=empty)
+
+    def test_two_runs_at_once_decompile_once_and_never_share_a_folder(self):
+        """The owner's screen note of 4 Dec 2026: the second run deleted the first one's folder while it was being written."""
+        begun, go = threading.Event(), threading.Event()
+
+        def slow(command, **kwargs):
+            begun.set()
+            go.wait(10)
+            return self.fake(command, **kwargs)
+
+        answers = []
+
+        def ask(run):
+            answers.append(compare.decompile(self.dll, self.cache, self.tool, run=run))
+
+        runs = [threading.Thread(target=ask, args=(slow,)), threading.Thread(target=ask, args=(self.fake,))]
+        runs[0].start()
+        self.assertTrue(begun.wait(10))
+        runs[1].start()
+        time.sleep(0.2)
+        self.assertEqual(answers, [], "the second waits for the first")
+        go.set()
+        for run in runs:
+            run.join(10)
+        self.assertEqual(sorted(built for _, built in answers), [False, True])
+        self.assertEqual(len(self.commands), 1)
+        self.assertEqual([p.name for p in self.cache.iterdir()], [answers[0][0].name], "no lock and nothing half made is left")
+
+    def test_a_file_held_for_a_moment_is_worth_one_more_try(self):
+        tries = []
+
+        def held_once(command, **kwargs):
+            tries.append(command)
+            if len(tries) == 1:
+                return subprocess.CompletedProcess(command, 70, "", "The process cannot access the file 'Thing.csproj' because it is "
+                                                                    "being used by another process.")
+            return self.fake(command, **kwargs)
+
+        self.assertTrue(compare.decompile(self.dll, self.cache, self.tool, run=held_once)[1])
+        self.assertEqual(len(tries), 2)
+
+        def always(command, **_):
+            tries.append(command)
+            return subprocess.CompletedProcess(command, 70, "", "being used by another process")
+
+        self.dll.write_bytes(b"another build")
+        with self.assertRaisesRegex(index.CodeError, "used by another process"):
+            compare.decompile(self.dll, self.cache, self.tool, run=always)
+        self.assertEqual(len(tries), 4)
+
+    def test_what_a_run_that_stopped_left_is_cleared(self):
+        done = subprocess.Popen([sys.executable, "-c", "pass"])
+        done.wait()
+        left = self.cache / f"Other-abc.{done.pid}-1.building"
+        theirs = file_lock.own_name(self.cache / "Busy-abc")                  # this very process is still making it
+        for folder in (left, theirs):
+            folder.mkdir(parents=True)
+        compare.decompile(self.dll, self.cache, self.tool, run=self.fake)
+        self.assertEqual([left.exists(), theirs.exists()], [False, True])
 
     def test_evict_keeps_the_most_recent(self):
         for number in range(4):

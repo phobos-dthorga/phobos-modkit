@@ -1,7 +1,9 @@
 """One lock file shared by separate runs of the kit, so two runs never change the same thing at once (1.70.2). Game-free.
 
 A lock is a file created only if it is not there; whoever created it holds it until it is deleted. A run waits up to `wait_s` for
-another to let go, and breaks a lock older than `stale_s`, which a run that stopped without letting go left behind. The claims
+another to let go, and breaks a lock older than `stale_s`, which a run that stopped without letting go left behind. The file says
+which process holds it, so a lock whose process has ended is broken at once (1.175.1): D'thorga Companion ends its own reading
+tools as it closes, and the next run would otherwise wait on one that is gone. The claims
 board, safe copies' destinations, the build of the kit's C# tools and a repository's builds (build_lock, 1.103.0) each hold one.
 """
 from __future__ import annotations
@@ -9,28 +11,122 @@ from __future__ import annotations
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
+import sys
+import threading
 import time
 
 POLL_S = 0.05
 # Windows can refuse a rename or a delete for a moment while a virus scanner or the indexer holds a file just written.
 HELD_TRIES = 50
 HELD_WAIT_S = 0.02
+# What a lock file starts with, before the process holding it. A lock that says anything else is judged by its age alone.
+HOLDER = "process "
+# How many polls between two looks at whether the holder still runs.
+POLLS_A_LOOK = 20
+# How a name from `own_name` ends, its last ending aside: the process and the thread.
+OWN_NAME = re.compile(r"\.(\d+)-\d+$")
 
 
 class LockBusy(RuntimeError):
     """Another run held the lock for longer than this one would wait."""
 
 
-def patiently(step, sleep=time.sleep):
-    """Runs a file step, trying again for up to a second while Windows says another program holds the file."""
-    for attempt in range(HELD_TRIES):
+def patiently(step, sleep=time.sleep, tries=HELD_TRIES):
+    """Runs a file step, trying again (for up to a second, unless told otherwise) while Windows says another program holds the file."""
+    for attempt in range(tries):
         try:
             return step()
         except PermissionError:
-            if attempt == HELD_TRIES - 1:
+            if attempt == tries - 1:
                 raise
             sleep(HELD_WAIT_S)
     return None
+
+
+def own_name(target, ending=".building"):
+    """A name beside `target` that no other run or thread uses, to make something under before it is moved into place."""
+    target = Path(target)
+    return target.with_name(f"{target.name}.{os.getpid()}-{threading.get_ident()}{ending}")
+
+
+def abandoned(path, stale_s, now=time.time):
+    """Whether something made under `own_name` was left by a run that ended, or, when its name says no process, is older than
+    `stale_s`."""
+    path = Path(path)
+    try:
+        since = path.stat().st_mtime
+    except OSError:
+        return False
+    own = OWN_NAME.search(path.stem)
+    if own:
+        return not running(int(own.group(1)), since)
+    return now() - since > stale_s
+
+
+def _running_windows(pid, since):
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    limited_information, no_such_process, still_active = 0x1000, 87, 259
+    handle = kernel.OpenProcess(limited_information, False, pid)
+    if not handle:
+        return ctypes.get_last_error() != no_such_process          # there, but not ours to ask: it runs
+    try:
+        code = wintypes.DWORD()
+        if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != still_active:
+            return False
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if since is not None and kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            began = ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600
+            return began <= since + 1                              # begun after the lock: another process was given its number
+        return True
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def running(pid, since=None):
+    """Whether the process is still there; on Windows, also that it began before `since` (seconds), since numbers are used again.
+    True whenever that cannot be told."""
+    if pid == os.getpid():
+        return True
+    try:
+        if sys.platform == "win32":
+            return _running_windows(pid, since)
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except (OSError, AttributeError, ValueError, OverflowError):
+        return True
+
+
+def _left_behind(lock):
+    """Whether the process a lock names has ended. False when the lock names none, or is gone."""
+    try:
+        said, since = lock.read_text(encoding="utf-8"), lock.stat().st_mtime
+    except (OSError, ValueError):
+        return False
+    number = said[len(HOLDER):].strip()
+    if not said.startswith(HOLDER) or not number.isdecimal() or running(int(number), since):
+        return False
+    try:
+        return lock.read_text(encoding="utf-8") == said            # still the same one, not a new holder's
+    except (OSError, ValueError):
+        return False
+
+
+def _take(lock):
+    handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        os.write(handle, f"{HOLDER}{os.getpid()}\n".encode("utf-8"))
+    finally:
+        os.close(handle)
 
 
 @contextmanager
@@ -39,20 +135,22 @@ def held(lock, wait_s, stale_s, poll_s=POLL_S, clock=time.monotonic, now=time.ti
     lock = Path(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
     deadline = clock() + wait_s
+    polls = 0
     while True:
         try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            _take(lock)
             break
         except (FileExistsError, PermissionError):
             # Windows answers PermissionError, not FileExistsError, while a lock just let go is still being deleted: busy either way.
             try:
-                if now() - lock.stat().st_mtime > stale_s:
+                if now() - lock.stat().st_mtime > stale_s or (polls % POLLS_A_LOOK == 0 and _left_behind(lock)):
                     lock.unlink(missing_ok=True)
                     continue
             except OSError:
                 continue
             if clock() >= deadline:
                 raise LockBusy(str(lock)) from None
+            polls += 1
             sleep(poll_s)
     try:
         yield
