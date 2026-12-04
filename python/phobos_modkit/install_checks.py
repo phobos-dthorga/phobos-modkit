@@ -293,7 +293,7 @@ def look_out(root, name, installed, repository):
         rows = testpass.parse_rows((Path(root) / config["doc"]).read_text(encoding="utf-8"))
     except (testpass.TestPassError, OSError, KeyError):
         return []
-    names = {k: v for k, v in (config.get("versionNames") or {}).items() if k == name}
+    names = {k: v for k, v in testpass.version_names(root, config).items() if k == name}
     if not names:
         return []
     found = []

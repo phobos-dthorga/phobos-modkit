@@ -393,6 +393,49 @@ class Judging(unittest.TestCase):
         found = testpass.row_versions(row, {"D'thorga Framework": "Framework", "D'thorga Patches": ["Patches"]})
         self.assertEqual(found, {"D'thorga Framework": (0, 137, 3), "D'thorga Patches": (0, 21, 0)})
 
+    def test_another_mods_version_in_brackets_is_not_this_ones(self):
+        # Until 1.177.0 the bracket hid the word before the name, and 540 radio rows were read as the Framework's.
+        names = {"D'thorga Framework": "Framework", "D'thorga Radio Framework": ["Radio Framework", "Radio"]}
+        for text, expected in (("(Radio Framework 0.97.0; slice E)", {"D'thorga Radio Framework": (0, 97, 0)}),
+                               ("(Vehicle Framework 1.7.2537)", {}), ("**Radio Framework 0.97.0**", {"D'thorga Radio Framework": (0, 97, 0)}),
+                               ("(Framework 0.85.0)", {"D'thorga Framework": (0, 85, 0)}),
+                               ("(Radio 0.9.0, Framework 0.85.0)", {"D'thorga Radio Framework": (0, 9, 0), "D'thorga Framework": (0, 85, 0)})):
+            self.assertEqual(testpass.row_versions(testpass.Row("9", "", [], ["9", text], 0), names), expected, text)
+
+    def test_a_row_with_no_evidence_still_says_its_versions(self):
+        repo = Repo(config={**CONFIG, "rows": {}, "versionNames": {"D'thorga Framework": "Framework"}})
+        try:
+            rows = json.loads(repo.run("report", "--json")[1])["data"]["rows"]
+            self.assertEqual(rows[0]["versions"], {"D'thorga Framework": "0.115.0"})
+        finally:
+            repo.close()
+
+    def test_a_number_two_rows_share_and_evidence_written_twice_are_said(self):
+        repo = Repo()
+        try:
+            path = repo.root / "docs" / "test-pass.md"
+            path.write_text(DOC.replace("| 4 | **A pipe", "| 1 | **A pipe"), encoding="utf-8")
+            (repo.root / "config" / "test-evidence.json").write_text(
+                '{"doc": "docs/test-pass.md", "rows": {"1": ["a.first"], "1": ["b.second"]}}', encoding="utf-8")
+            code, text = repo.run("report", "--json")
+            data = json.loads(text)["data"]
+            self.assertEqual(code, 0)
+            self.assertIn("row 1 is 2 different rows", data["row_problems"][0])
+            self.assertIn("1 is written more than once", data["map_problems"][0])
+        finally:
+            repo.close()
+
+    def test_a_verdict_keeps_the_versions_it_was_given_on(self):
+        given = json.dumps({"format": 1, "time": "2026-12-05T10:00:00Z", "row": "1", "verdict": "passed", "note": "",
+                            "versions": {"rimworld-framework": "0.449.1"}})
+        repo = Repo(verdicts=[given, verdict("4", "passed", "2026-12-05T10:00:00Z")])
+        try:
+            rows = {r["id"]: r for r in json.loads(repo.run("report", "--json")[1])["data"]["rows"]}
+            self.assertEqual(rows["1"]["verdict"]["versions"], {"rimworld-framework": "0.449.1"})
+            self.assertEqual(rows["4"]["verdict"]["versions"], {})
+        finally:
+            repo.close()
+
     def test_order_rules_find_a_refusal_with_no_warning_before_it(self):
         rule = {"name": "warn first", "row": "1", "first": {"key": "stage", "variant": "barely"},
                 "then": {"key": "stage", "variant": "too weak"}}

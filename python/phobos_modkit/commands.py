@@ -47,6 +47,7 @@ _REST = {
     "records": (".records", "a copy of D'thorga Companion's own records in a folder of your choosing, and how old the newest is"),
     "zeroed": (".zeroed", "files a crash left filled with zero bytes, what each is, and putting tracked ones back from git"),
     "safe-copies": (".safe_copies", "copies of what cannot be made again, kept apart by kind; checks them and copies them back"),
+    "products": (".products_cli", "each mod, tool and program under one fixed ID, with every name it goes by, and what is installed"),
     "rules": (".rules_cli", "the rules every repository shares, and whether a repository reads them"),
     "effects": (".effects_cli", "what a repository's data says a thing does, and whether anything reads it"),
     "settings": (".settings_cli", "the settings the tools read, where each value comes from, and the central settings file"),

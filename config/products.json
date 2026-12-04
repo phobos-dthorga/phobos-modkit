@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "description": "What this repository makes, under fixed IDs (docs/products.md).",
+  "products": [
+    {"id": "tools-modkit", "kind": "tool", "names": ["Phobos ModKit"], "changelog": "CHANGELOG.md"}
+  ]
+}

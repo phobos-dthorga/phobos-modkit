@@ -81,6 +81,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`picks`](docs/picks.md) | any | the pictures and sounds waiting for the owner to pick one, with their tries; records picks |
 | [`pins`](docs/pins.md) | any | which version of this tool kit each repository pins, and what moving the pin would bring |
 | [`plugins`](docs/plugins.md) | any | plugins for D'thorga Companion: start, check, try, pack and sign one, and the public list of them |
+| [`products`](docs/products.md) | any | each mod, tool and program under one fixed ID, with every name it goes by, and what is installed |
 | [`programs`](docs/programs.md) | any | which other programs the tools use, whether each is on this PC, and where to get it |
 | [`records`](docs/records.md) | any | a copy of D'thorga Companion's own records in a folder of your choosing, and how old the newest is |
 | [`release`](docs/release.md) | any | changelog checks, version constants kept in step, history screen |

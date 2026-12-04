@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import changes
+from . import changes, products
 from .installs import UNRELEASED
 from .manifest import READS
 from .progress import Progress
@@ -68,6 +68,7 @@ def _entry(entry, commits=None):
 
 def list_report(root, versions, top, progress):
     found = changes.changelogs(root)
+    identities = products.by_changelog(products.load_or_none(root))
     logs = []
     for position, path in enumerate(found, 1):
         progress(f"Reading {path}", position, len(found))
@@ -77,6 +78,7 @@ def list_report(root, versions, top, progress):
         named = [v for v in log.headings if v != UNRELEASED]
         order += named if versions == 0 else named[:max(1, versions)]
         logs.append({"changelog": path, "product": changes.product_name(log.title, path, root),
+                     "productId": identities.get(path),
                      "versionsInAll": sum(v != UNRELEASED for v in log.headings),
                      "versions": [{"version": v, "heading": log.headings.get(v, ""), "summary": log.summaries.get(v, ""),
                                    "entries": [_entry(e, commits) for e in log.entries if e.version == v]} for v in order]})

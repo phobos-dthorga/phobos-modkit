@@ -154,10 +154,10 @@ def _row_data(row, evidence):
                  "stale_version": max((n.version for n in p.stale), key=lambda v: testpass.version_tuple(v) or (), default="")}
                 for p in check.parts],
             "kinds": [] if check is None else check.kinds,
-            "versions": {} if check is None else {m: _version(v) for m, v in sorted(check.versions.items())},
+            "versions": {m: _version(v) for m, v in sorted(evidence.versions.get(row.line, {}).items())},
             "order_problems": [_order_data(o) for o in evidence.order if o.row == row.id],
             "verdict": None if verdict is None else {"verdict": verdict.verdict, "time": verdict.time, "note": verdict.note,
-                                                     "via": verdict.via},
+                                                     "via": verdict.via, "versions": verdict.versions},
             "pending": evidence.pending(row)}
 
 
@@ -224,7 +224,7 @@ def saved_notes(config, environ, settings, skip=False, root=None):
     return notes, read, sentences
 
 
-def build_report(evidence, changed=None, applied=False, everything=False, top=40, map_problems=()):
+def build_report(evidence, changed=None, applied=False, everything=False, top=40, map_problems=(), row_problems=()):
     rows = evidence.rows
     waiting = [r for r in rows if r.status in ("open", "partial", "seen") and r.id not in evidence.verdicts]
     seen = [r for r in waiting if evidence.sightings(r.id)]
@@ -288,6 +288,7 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
               _DECIDED.get(evidence.decisions[k].decision, "") if k in evidence.decisions else ""] for k in evidence.unmapped[:top]],
             total=len(evidence.unmapped)))
     notes = []
+    notes.extend(f"Test list: {problem}." for problem in row_problems)
     if map_problems:
         notes.extend(f"Evidence map: {problem}." for problem in map_problems)
     if evidence.unchecked_order:
@@ -326,7 +327,8 @@ def main(argv=None, environ=None, out=None, now=None):
         given = [testpass.parse_verdict(text, stamp) for text in args.verdict]
         from_saves, saves_read, saves_sentences = saved_notes(config, environ, args.settings, args.no_saves, root)
         evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], from_saves)
-        problems = testpass.map_problems(config)
+        problems = testpass.map_problems(config) + testpass.repeated_evidence(root)
+        row_problems = testpass.row_problems(evidence.rows)
     except testpass.TestPassError as error:
         print(redact(str(error)), file=sys.stderr)
         return EXIT_USAGE
@@ -338,13 +340,13 @@ def main(argv=None, environ=None, out=None, now=None):
         if args.apply and changed:
             with open(doc, "w", encoding="utf-8", newline="") as fh:
                 fh.write(written)
-    report = build_report(evidence, changed, bool(getattr(args, "apply", False)), args.all, args.top, problems)
+    report = build_report(evidence, changed, bool(getattr(args, "apply", False)), args.all, args.top, problems, row_problems)
     for n, sentence in enumerate(saves_sentences):
         report.lines.insert(2 + n, sentence)
     data = {"doc": config["doc"], "seen_files": [str(p) for p in seen], "verdicts_file": str(verdicts),
             "decisions_file": str(decisions), "rows": [_row_data(r, evidence) for r in evidence.rows],
             "order_problems": [_order_data(o) for o in evidence.order], "unchecked_order": evidence.unchecked_order,
-            "unrowed": _unrowed_data(evidence), "map_problems": problems,
+            "unrowed": _unrowed_data(evidence), "map_problems": problems, "row_problems": row_problems,
             "saves_read": [{"save": name, "notes": count, "ledger": ledger} for name, count, ledger in saves_read]}
     out.write((envelope_text("test-pass", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_OK

@@ -4,6 +4,32 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.177.0] - 2026-12-05
+
+The first slice of D'thorga Companion's joined statements (the owner's "Build slice 1 whole"): what the tools say of a mod is true
+before anything is joined to it.
+
+### Added
+
+- **Every mod, tool and program can have one fixed ID** (the owner's "Yes, a fixed ID each"). A repository lists its products in
+  `config/products.json`: the ID, every name it has had, its folder, changelog, package IDs, Workshop item, and how the test list writes
+  it. `products list`, `which`, `installed` and `check` read it ([products](docs/products.md)). `changes list`, `installs status`, the
+  install record and `history` give the ID beside the name. A repository with no list works as before.
+- **The log reader says which version of each mod a run loaded** (`log.versions`), from the line a mod writes at start, and `mod-list`
+  keeps it with each run it judges. D'thorga Framework and the rest of ours write that line already.
+- **A verdict may carry the versions installed when it was given** (`versions`, by product ID), and `test-pass report --json` gives them.
+- **test-pass says when two rows share a number**, and when the evidence map names a row twice, of which only the last is read.
+
+### Changed
+
+- **test-pass gives the versions of every row**, not only of rows with evidence mapped: 304 waiting rows of phobos-rimworld's could never
+  be listed under a version.
+
+### Fixed
+
+- **A row naming "(Radio Framework 0.97.0" is no longer read as D'thorga Framework 0.97.0.** The bracket hid the word before the name.
+  540 rows of phobos-rimworld's test list were filed under a Framework version they never name.
+
 ## [1.176.1] - 2026-12-05
 
 ### Fixed

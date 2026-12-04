@@ -115,7 +115,7 @@ backup made from that install carries it too. A copy installed before records be
 | `installedCommit` | The install record's commit (`exact`), or for older installs the commit that first gave the mod its installed version (approximate) |
 | `settings` | The settings changes since that commit for this mod, from `settingsChanges`; read once per commit, only for mods not already in step |
 | `state` | `up-to-date`, `behind`, `ahead` or `differs` by the changelogs, or `unlisted` when the only difference is entries set aside (1.53.0); when they agree but files differ, `rebuilt` (every changed file only rebuilt) or `unlogged` (1.26.0) |
-| `lookOut` | Test-list rows still waiting whose named version of the mod lies after the installed version and no later than the repository's (test-pass's `versionNames`) |
+| `lookOut` | Test-list rows still waiting whose named version of the mod lies after the installed version and no later than the repository's (its product's `inRows`, or test-pass's `versionNames`) |
 
 ## Effects
 

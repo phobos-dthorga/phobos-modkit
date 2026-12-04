@@ -68,3 +68,4 @@ class LogFile:
     notices: list = field(default_factory=list)
     limits: list = field(default_factory=list)   # sentences on what this parse cannot see
     line_total: int = 0
+    versions: dict = field(default_factory=dict)     # {mod's name in the log: the version it said it loaded} (1.177.0)

@@ -301,8 +301,11 @@ def repository_facts(root, environ=None, settings=None, progress=None):
             if progress:
                 progress(f"Reading the history of {path}", position, len(paths))
             found += _changelog_facts(conn, root, path, blobs)
+    from . import products
+    identities = products.by_changelog(products.load_or_none(root))
     for fact in found:
         fact["repository"] = root.name
+        fact["productId"] = identities.get(fact.get("changelog"))
     return sorted(found, key=lambda f: f["time"])
 
 

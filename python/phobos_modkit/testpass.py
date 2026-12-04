@@ -120,6 +120,7 @@ class Verdict:
     time: str
     note: str = ""
     via: str = "companion"
+    versions: dict = field(default_factory=dict)    # {product ID: the version installed when it was given} (1.177.0)
 
 
 @dataclass
@@ -255,6 +256,7 @@ class Evidence:
     unchecked_order: int = 0        # notes an order rule names that say nothing of what they were seen on
     decisions: dict = field(default_factory=dict)  # key -> Decision
     unrowed: dict = field(default_factory=dict)    # key -> why it needs no row
+    versions: dict = field(default_factory=dict)   # a row's line -> {mod: the newest version it names} (every row, 1.177.0)
 
     def keys(self, row_id):
         return list(dict.fromkeys(item.key for part in self.mapping.get(row_id, []) for item in part.items))
@@ -517,7 +519,9 @@ def read_verdicts(paths):
             if row in latest and latest[row].time > time:
                 continue
             via = str(entry.get("via") or "companion")
-            latest[row] = Verdict(row, verdict, time, " ".join(str(entry.get("note") or "").split()), via if via in VIA else "companion")
+            versions = entry.get("versions") if isinstance(entry.get("versions"), dict) else {}
+            latest[row] = Verdict(row, verdict, time, " ".join(str(entry.get("note") or "").split()), via if via in VIA else "companion",
+                                  {str(k): str(v) for k, v in versions.items()})
     return {r: v for r, v in latest.items() if v.verdict != "cleared"}, bad
 
 
@@ -555,17 +559,50 @@ def version_tuple(text):
     return tuple(int(x) for x in found.group(1).split(".")) if found else None
 
 
+def version_names(root, config):
+    """How each mod is written in rows: the repository's products (config/products.json, 1.177.0), with the map's own `versionNames`
+    over them for a repository that has no products yet."""
+    from . import products
+    return {**products.row_names(products.load_or_none(root)), **(config.get("versionNames") or {})}
+
+
+def row_problems(rows):
+    """Row numbers more than one row has: a verdict or a note on one would stand for both."""
+    lines = {}
+    for row in rows:
+        lines.setdefault(row.id, []).append(row.line + 1)
+    return [f"row {number} is {len(found)} different rows, on lines {', '.join(str(n) for n in found)}: give each its own number"
+            for number, found in lines.items() if len(found) > 1]
+
+
+def repeated_evidence(root):
+    """Rows the evidence map names more than once: JSON keeps only the last, so the evidence written first is lost."""
+    repeats = []
+
+    def pairs(found):
+        keys = [key for key, _ in found]
+        repeats.extend(key for key in dict.fromkeys(keys) if keys.count(key) > 1)
+        return dict(found)
+
+    try:
+        json.loads((Path(root) / CONFIG).read_text(encoding="utf-8"), object_pairs_hook=pairs)
+    except (OSError, ValueError):
+        return []
+    return [f"{key} is written more than once in {CONFIG}, and only the last is read" for key in repeats]
+
+
 def row_versions(row, names):
     """The newest version of each mod the row names, {mod: version tuple}. <names> says how each mod is written in rows
     ({"D'thorga Framework": "Framework"}, or a list of ways). Verdict and seen sentences are left out, and a name straight after
-    another capitalised word ("Vehicle Framework 1.7.2537") is someone else's."""
+    another capitalised word ("Vehicle Framework 1.7.2537") is someone else's, whatever bracket or mark that word starts with
+    ("(Radio Framework 0.97.0)", read as the Framework's until 1.177.0)."""
     text = _STATUS_SENTENCE.sub("", " ".join(row.cells[1:]))
     found = {}
     for mod, aliases in names.items():
         for alias in [aliases] if isinstance(aliases, str) else list(aliases):
             pattern = re.compile(r"(\S+ )?(?<![\w'])" + re.escape(alias) + r" v?(\d+(?:\.\d+){1,3})\b")
             for match in pattern.finditer(text):
-                before = (match.group(1) or "").strip()
+                before = (match.group(1) or "").strip().lstrip("([{*_`\"'")
                 if before and before[0].isupper() and before[-1].isalpha() and before != "D'thorga":
                     continue
                 version = version_tuple(match.group(2))
@@ -658,13 +695,14 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     decisions, bad_decisions = read_decisions(decision_paths)
     for verdict in given:
         verdicts[verdict.row] = verdict
-    names = config.get("versionNames") or {}
+    names = version_names(root, config)
     checks = {}
     by_key = index_by_key(notes)
+    versions_of = {}
     for row in rows:
+        versions = versions_of[row.line] = row_versions(row, names)
         parts = mapping.get(row.id)
         if parts:
-            versions = row_versions(row, names)
             checks[row.id] = RowCheck([check_part(p, notes, versions, by_key) for p in parts], versions)
     order, unchecked = check_order(rules, notes)
     unrowed = {str(k): str(v) for k, v in (config.get("unrowed") or {}).items()}
@@ -673,7 +711,7 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     unmapped = sorted(k for k in seen if k not in mapped and k not in unrowed
                       and not (k in decisions and decisions[k].decision == "no-row"))
     return Evidence(rows, seen, verdicts, mapping, prefixes, bad_seen + bad_verdicts + bad_decisions, unmapped, notes, checks,
-                    order, unchecked, decisions, unrowed)
+                    order, unchecked, decisions, unrowed, versions_of)
 
 
 # ---- Writing ----

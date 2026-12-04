@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import changes, install_checks as checks, installs
+from . import changes, install_checks as checks, installs, products
 from .manifest import READS, RUNS, WRITES
 from .progress import Progress
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -146,6 +146,7 @@ def mod_data(state, root=None):
                         "delta": _delta(moved, installed.changelog if installed else None, b.changelog, commits=commits)})
     return {"mod": state.mod, "name": state.repository.name or (installed.name if installed else "") or state.mod,
             "changelog": state.changelog,
+            "productId": products.by_folder(products.load_or_none(root)).get(state.mod) if root else None,
             "state": state_of(state, update),
             "repository": _copy(state.repository, installed),
             "installed": _copy(installed) if installed else None,

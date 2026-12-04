@@ -14,6 +14,20 @@ def kinds(entry):
     return [(e.kind, e.value) for e in entry.evidence]
 
 
+class LoadedVersions(unittest.TestCase):
+    """The version each mod says it loaded, from its own line at start (1.177.0)."""
+
+    def test_each_mods_own_line_gives_its_version_once(self):
+        log = rimworld_log.parse("\n".join([
+            "=== Waylith log ===",
+            "2026-12-05 00:51:14.116  INFO [D'thorga Framework] 0.449.0 loaded. On: gas layer.",
+            "2026-12-05 00:51:14.215  INFO [D'thorga Framework] 0.449.0 loaded (vehicle systems). On: 36 systems.",
+            "2026-12-05 00:51:15.000  INFO [Verse] [Rivers] v1.5.0.0 loaded.",
+            "2026-12-05 00:51:15.100  INFO [Verse] 1.2.3 loaded.",
+            "2026-12-05 00:51:15.200  INFO [Verse] Patch 1.2.3 loaded for a thing"]), "Player.log")
+        self.assertEqual(log.versions, {"D'thorga Framework": "0.449.0", "Rivers": "1.5.0.0"})
+
+
 class Layout17(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

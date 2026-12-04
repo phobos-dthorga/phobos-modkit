@@ -37,7 +37,7 @@ A thing is first-class when it has all six:
 | --- | --- | --- | --- | --- |
 | **Change** (a changelog entry) | Its product, its version and its first words | changelog path + version + opening | git: added, reworded, removed; its commit | Full: `changes`, `history`, the Changes and Timeline pages |
 | **Version** | Its product and its version number | product + version | git: written, released, removed | Full: `history`, `installs` |
-| **Product** (a mod, a tool, the Companion) | Where it started: its first changelog, and the package ID it keeps | changelog path (+ package ID for a mod) | git: started, renamed, ended (merged into) | Partial: named by title today; a stable ID beside the label is still to come |
+| **Product** (a mod, a tool, the Companion) | A fixed ID its repository declares ([products](products.md), 1.177.0) | the ID | git: started, renamed, ended (merged into) | Partial: the ID is beside the name in `changes`, `installs`, `history` and verdicts; a repository takes it up by writing its list |
 | **Install** (a copy of a product in a game) | The game, the product and when it was put there | game + mod folder + install record's time | The history log: installed, went back, backed up | Partial: from 19 Nov 2026 on; the record in each copy names its commit |
 | **Event** (a fact) | Its kind, its time and its source; never changed once written | kind + time + source (+ commit) | It is history | Full: the history log and the facts from git |
 | **Game** | A short ID (`rimworld`, `zomboid`, `ostranauts`, `kenshi`) | the ID | Its history log | Partial: named in each repository's installs config; a list of games is still to come |
@@ -82,10 +82,9 @@ The owner asked for "a central settings page where everything or at least, most,
 
 ## Open questions for the owner
 
-- **Answered, not built: a Product carries an ID of its own** (the owner, by card, 5 Dec 2026: "Yes, a fixed ID each"). The kit
-  keeps one list: each product's fixed ID, with its folder, package ID, changelog, Workshop item and every name it has had, and
-  nothing is matched by words. Until it is built, a rename is read from a changelog's title, which works only while one changelog
-  keeps one product. The other options put, and what the list would hold, are in D'thorga Companion's
+- **Answered and built (1.177.0): a Product carries an ID of its own** (the owner, by card, 5 Dec 2026: "Yes, a fixed ID each").
+  Each repository lists its products ([products](products.md)): the fixed ID, with its folder, package ID, changelog, Workshop item
+  and every name it has had. The other options put are in D'thorga Companion's
   [joined-statements.md](https://github.com/phobos-dthorga/phobos-companion/blob/main/docs/joined-statements.md).
 - **Should Rules get IDs**, so a check, a commit message or a page can name one exactly?
 - **Should a change to a Setting be an Event** on the timeline (who changed it, from what to what)?

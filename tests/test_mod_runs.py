@@ -64,6 +64,12 @@ class Verdicts(Fixture):
         self.assertEqual(since["new"][0]["message"], "Could not find type IAmMother.Compat")
         self.assertIn("move example.hostel", since["change"]["why"])
 
+    def test_a_run_keeps_the_versions_its_mods_said_they_loaded(self):
+        self.runs = [self.run_at(T0)]
+        self.report("Player.log")
+        self.reports["Player.log"]["versions"] = {"D'thorga Framework": "0.449.0"}
+        self.assertEqual(self.judge()["versions"], {"D'thorga Framework": "0.449.0"})
+
     def test_not_run_since_too_late_and_running(self):
         self.change(T0)
         self.runs = [self.run_at(T0 - timedelta(hours=1))]

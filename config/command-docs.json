@@ -54,6 +54,7 @@
     "records": "docs/records.md",
     "zeroed": "docs/zeroed.md",
     "safe-copies": "docs/safe-copies.md",
+    "products": "docs/products.md",
     "rules": "rules/README.md",
     "effects": "docs/effects.md",
     "settings": "docs/settings.md",

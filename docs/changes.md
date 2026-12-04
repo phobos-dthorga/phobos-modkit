@@ -29,7 +29,8 @@ python -m phobos_modkit changes commits --root REPO [--top N] [--skip N]
 `--commit` shows one commit's code with every entry it wrote into the changelog, for a fact on the timeline whose entries may
 since have been reworded or removed (docs/history.md); the changelog may be one the repository no longer has.
 
-`--text` takes the entry's whole text or its bold opening. Add `--json` for the envelope ([common options](common-options.md)).
+`--text` takes the entry's whole text or its bold opening. Add `--json` for the envelope ([common options](common-options.md)). `list` gives each changelog's `productId` (1.177.0), or null for
+a repository with no list of products ([products](products.md)).
 
 ## Reports and options
 

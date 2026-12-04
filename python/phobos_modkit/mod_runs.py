@@ -112,6 +112,7 @@ def judge_latest(adapter, installed, environ=None, settings=None, running=False,
                   "compared": compared, "clean": (not new) if compared else None, "new_errors": len(new),
                   "new": new[:NEW_SHOWN], "errors": report.get("errors", 0),
                   "error_mods": sorted({by_name.get(name, name) for name in report.get("error_mods", [])}),
+                  "versions": report.get("versions", {}),
                   "list": saved.ref if saved else "",
                   "active": [adapter.key(i) for i in saved.ids] if saved else [],
                   "judged": _iso(now or datetime.now(timezone.utc))}

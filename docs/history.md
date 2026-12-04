@@ -67,7 +67,8 @@ read is skipped. The tests point it into a folder of their own, so a test never 
 ### The facts
 
 Every fact has `kind`, `time` (UTC), `source` (`git` or `log`) and `product`; facts from git add `repository`, `commit`,
-`subject` and `changelog`, and most add `version`.
+`subject`, `changelog` and `productId`, and most add `version`. `productId` (1.177.0) is the product's fixed ID
+([products](products.md)), or null where its repository lists none; `product` is the name it had then.
 
 | Kind | From | When |
 | --- | --- | --- |

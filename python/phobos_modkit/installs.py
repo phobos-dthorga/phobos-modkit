@@ -319,9 +319,15 @@ def record_for(root, config, mod, version, now=None):
     mods = config["mods"]
     changed = uncommitted(root, [f"{mods}/{mod}", *config.get("sharedSources", [])])
     return {"format": RECORD_FORMAT, "mod": mod, "version": version, "repository": Path(root).resolve().name,
-            "game": config.get("game"), "product": _product_of(root, config, mod), "changelog": f"{mods}/{mod}/{CHANGELOG}",
+            "game": config.get("game"), "product": _product_of(root, config, mod), "productId": _product_id(root, mod), "changelog": f"{mods}/{mod}/{CHANGELOG}",
             "commit": head(root), "uncommitted": changed[:50], "uncommittedCount": len(changed),
             "installed": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")}
+
+
+def _product_id(root, mod):
+    """A mod's fixed ID (config/products.json), or None where its repository declares none."""
+    from . import products
+    return products.by_folder(products.load_or_none(root)).get(mod)
 
 
 def _product_of(root, config, mod):
@@ -339,7 +345,8 @@ def write_record(target, record, settings=None, environ=None):
     if record.get("game"):
         from . import history
         history.record(record["game"], "installed", environ, settings, repository=record.get("repository"), mod=record.get("mod"),
-                       product=record.get("product"), version=record.get("version"), commit=record.get("commit"),
+                       product=record.get("product"), productId=record.get("productId"), version=record.get("version"),
+                       commit=record.get("commit"),
                        uncommittedCount=record.get("uncommittedCount") or None, changelog=record.get("changelog"))
 
 

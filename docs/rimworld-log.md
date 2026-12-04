@@ -82,6 +82,11 @@ Each signature's JSON carries `frames`: its first message's stack, nearest the f
 where it names a DLL; what the log does not give is empty or 0. A message with no exception trace gives the stack that logged it,
 less the game's own `Verse.Log` frames. A program can look a frame's method up in its code (phobos-modkit's `connections`).
 
+### The versions a run loaded
+
+`log.versions` (1.177.0) is `{mod: version}`, from the line a mod writes at start, such as `[D'thorga Framework] 0.449.0 loaded.` Only
+a mod that writes one is there: its absence says nothing about the mod.
+
 ### How mods are named
 
 | Clue | Where it comes from | Strength |

@@ -817,6 +817,7 @@ class RimWorld:
             self._mod_index.annotate(before.entries)
             new = [c.group for c in compare(groups, group(before.entries)).new if c.group.level in ("ERROR", "FATAL")]
         return {"errors": sum(g.count for g in errors), "error_mods": named, "loaded": _save_loaded(text),
+                "versions": now.versions,
                 "previous_loaded": previous_loaded,
                 "new": [{"id": g.id, "level": g.level, "count": g.count, "message": g.signature[:300],
                          "mods": [e.mod for e in g.top_evidence() if e.mod]} for g in new]}

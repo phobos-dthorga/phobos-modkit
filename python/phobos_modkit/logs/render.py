@@ -199,7 +199,7 @@ def to_json(report, redact=None, brief=None):
     result = {
         "format": JSON_FORMAT,
         "log": {"name": log.name, "layout": log.layout, "lines": log.line_total, "messages": len(log.entries),
-                "header": {k: redact(v) for k, v in log.header.items()}},
+                "header": {k: redact(v) for k, v in log.header.items()}, "versions": dict(log.versions)},
         "notices": [{"kind": n.kind, "text": redact(n.text), "data": n.data} for n in log.notices],
         "limits": [redact(limit) for limit in log.limits],
         "levels": {level: {"messages": e, "signatures": s} for level, (e, s) in report.level_counts().items()},

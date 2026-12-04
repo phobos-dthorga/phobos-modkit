@@ -66,7 +66,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `order` | Rules on the order of notes on one thing: `{"name", "row", "first": evidence, "then": evidence}`, and since 1.154.0 an optional `"since": "0.197.0"`: notes from older builds of their mod are left out, for a rule a fix made true from that build on (a note that names no version is kept) |
 | `shared` | Keys with nothing narrowing them that stand for more than one row on purpose, with why |
 | `unrowed` | Keys that need no row, with why |
-| `versionNames` | How each mod is written in rows (`{"D'thorga Framework": "Framework"}`, or a list), for sightings older than the row |
+| `versionNames` | Only for a repository with no [products](products.md) yet: how each mod is written in rows (`{"D'thorga Framework": "Framework"}`, or a list). The products' `inRows` gives it otherwise (1.177.0) |
 | `saved` | Optional (1.121.0): lists a mod keeps in its saves to read as notes too. See [Saved histories](#saved-histories). Live checks' figures (1.134.0) are read too, from the kit's cache (`live-notes/<game>.jsonl`), whenever that file exists |
 
 **A piece of evidence** is a key, or an object narrowing it:
@@ -84,6 +84,10 @@ fresh note that meets every expectation counts (*expected* when the item has any
 same thing since its last `then`; notes without `on` cannot be checked and are counted. `map_problems` (and the report's "Left out")
 names a key with nothing narrowing it that stands for several rows without a `shared` entry; `mapped_keys` gives every key the map
 names, for a repository's own checks.
+
+**Every row says the versions it names** (`versions`), with evidence mapped or not (1.177.0). `row_problems` (and "Left out") names a
+number two rows share, and `map_problems` evidence written twice for one row, of which JSON keeps only the last. A verdict carries
+`versions`, what was installed when it was given, where D'thorga Companion kept it.
 
 A row's status is read from its last cell: `Passed in part` or a lower-case "passed: the owner" (part of a row) is passed in
 part, `Passed` is passed, `**Failed` is failed, "Seen working by the game" is seen; the last of these in the cell decides.

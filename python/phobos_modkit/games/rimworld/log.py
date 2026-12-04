@@ -39,6 +39,9 @@ WORKSHOP_PATH = re.compile(r"[\\/]294100[\\/](\d{6,})(?=[\\/])")
 LOCAL_MOD_PATH = re.compile(r"[\\/]RimWorld[\\/]Mods[\\/]([^\\/\r\n\"']+)[\\/]", re.IGNORECASE)
 UNITY_FILENAME = re.compile(r"^\(Filename: .* Line: -?\d+\)\s*$")
 
+# A mod saying at start which version of itself runs: "[D'thorga Framework] 0.449.0 loaded. On: ...", "[Rivers] v1.5.0.0 loaded.". A
+# mod of several parts says it once for each. The 1.7 layout's category may have taken the bracketed name already.
+MOD_LOADED = re.compile(r"^(?:\[([^\]]+)\] )?v?(\d+(?:\.\d+){1,3}) loaded(?: \([^)]*\))?\.")
 LOADING_GAME = re.compile(r"^Loading game from file (.+?) with mods:\s*$")
 LOADED_MOD = re.compile(r"^  - (\S+)(?: \((.+)\))?\s*$")
 NOTED_SHOWN = 8  # mods listed by name per note in the save-loaded notice
@@ -272,6 +275,17 @@ def _loads(entries):
     return loads
 
 
+def loaded_versions(entries):
+    """{mod's name in the log: version}, from each mod's own line at start; the last one where a mod says two."""
+    found = {}
+    for entry in entries:
+        match = MOD_LOADED.match(entry.headline)
+        name = match and (match.group(1) or entry.category)
+        if name and name not in GAME_NAMESPACES:
+            found[name] = match.group(2)
+    return dict(sorted(found.items()))
+
+
 def _notices(entries):
     notices = []
     previous_load = None
@@ -360,4 +374,5 @@ def parse(text, name="Player.log"):
         entry.frames = frames(entry)
     log = LogFile(name=name, layout=layout, entries=entries, header=header, limits=limits, line_total=len(lines))
     log.notices = _notices(entries)
+    log.versions = loaded_versions(entries)
     return log
