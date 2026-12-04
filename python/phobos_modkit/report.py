@@ -102,7 +102,7 @@ class Findings:
 
 # What a chart's series or line means, so a program can colour it from its own theme. Never a colour itself.
 CHART_ROLES = ("accent", "observed", "comparison", "risk", "success", "neutral")
-CHART_KINDS = ("bar", "line")
+CHART_KINDS = ("bar", "line", "area")            # area: a line with the room under it filled (1.173.0)
 BAR_WIDTH = 30                                    # characters in the longest text bar
 
 
@@ -126,7 +126,7 @@ class Chart:
     """A picture of numbers a report already states: a program draws it, and Markdown shows text bars.
 
     Every figure in a chart should also be in a table or a line of the report, so nothing depends on seeing it.
-    Bars run sideways, one per category; a line chart runs along the categories in order.
+    Bars run sideways, one per category; a line or area chart runs along the categories in order.
     """
     title: str
     description: str                              # one sentence saying what it shows, read in place of the picture
@@ -446,7 +446,7 @@ def _chart_lines(chart, redact):
     if not chart.categories:
         return [title, "", NOTHING]
     single = all(sum(s.values[i] is not None for s in chart.series) <= 1 for i in range(len(chart.categories)))
-    if not single or chart.kind == "line":
+    if not single or chart.kind != "bar":
         headers = [chart.value_label or "Category", *(s.label for s in chart.series)]
         rows = [(c, *(_chart_value(s.values[i], chart.unit) for s in chart.series))
                 for i, c in enumerate(chart.categories)]

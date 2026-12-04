@@ -7,7 +7,9 @@ import tempfile
 import unittest
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import game_files
+from phobos_modkit import game_files, game_places
+from phobos_modkit.logs import plain
+from phobos_modkit.logs.triage import build_report
 
 MANIFEST = '''"AppState"
 {
@@ -98,7 +100,7 @@ class GameFilesTests(unittest.TestCase):
         (self.home / "AppData" / "Local" / "AutomationGame").mkdir(parents=True)
         (self.home / "AppData" / "Local" / "Projects").mkdir(parents=True)
         (self.home / "AppData" / "Local" / "Unreal Engine" / "Engine").mkdir(parents=True)
-        environ = {**self.environ, game_files.DOCUMENTS: str(documents)}
+        environ = {**self.environ, game_places.DOCUMENTS: str(documents)}
         self.assertIsNone(game_files.guess_data("Farming Simulator 25", self.environ))
         found = game_files.guess_candidates("Farming Simulator 25", environ)
         self.assertEqual([(c["path"], c["score"]) for c in found], [(str(farm), 80)])
@@ -168,6 +170,75 @@ class GameFilesTests(unittest.TestCase):
         out = io.StringIO()
         game_files.main(["steam-games", "--json"], out, self.environ)
         self.assertEqual(json.loads(out.getvalue())["data"]["games"][0]["appId"], 4242)
+
+    # ---- places a program knows, and any game's log (1.173.0) ----
+
+    def asked(self, *argv):
+        out = io.StringIO()
+        code = game_files.main([*argv, "--json", "--no-redact"], out, self.environ)
+        return code, json.loads(out.getvalue())["data"] if out.getvalue().startswith("{") else out.getvalue()
+
+    def test_a_place_a_program_knows_stands_before_a_guess_and_after_one_given(self):
+        kept = self.home / "Saved Games" / "Colony"
+        kept.mkdir(parents=True)
+        known = ("--known", "saves=saved-games:Colony", "--known", "screenshots=home:Not There")
+        _, found = self.asked("report", "--name", "Sample Colony", *known)
+        self.assertEqual(found["places"]["saves"], str(kept))
+        self.assertEqual(found["placesFound"], {"data": "guessed", "saves": "known", "screenshots": "guessed"})
+        _, found = self.asked("report", "--name", "Sample Colony", "--saves", str(self.data / "Saves"), *known)
+        self.assertEqual((found["places"]["saves"], found["placesFound"]["saves"]), (str(self.data / "Saves"), "given"))
+        install = self.steam / "steamapps" / "common" / "Sample Colony" / "Shots"
+        install.mkdir(parents=True)
+        (install / "one.png").write_bytes(b"x")
+        _, found = self.asked("screenshots", "--name", "Sample Colony", "--known", "screenshots=install:Shots")
+        self.assertIn(str(install), found["folders"])
+
+    def test_a_place_is_never_a_step_up_or_a_full_path(self):
+        for wrong in ("saves", "saves=locallow", "mods=home:Mods", "saves=c:Windows", "saves=home:../x", "saves=home:C:/x", "saves=home:.ssh",
+                      "saves=home:", "log=home:game.exe"):
+            code, said = self.asked("report", "--name", "Sample Colony", "--known", wrong)
+            self.assertEqual(code, 2, wrong)
+            self.assertIn("the place", said)
+
+    def test_a_known_data_folder_is_offered_first(self):
+        elsewhere = self.home / "Colony Files"
+        elsewhere.mkdir()
+        _, found = self.asked("steam-games", "--known-data", "4242=home:Colony Files", "--known-data", "7=home:Other")
+        guesses = found["games"][0]["dataGuesses"]
+        self.assertEqual([guess["path"] for guess in guesses], [str(elsewhere), str(self.data)])
+        self.assertEqual(self.asked("steam-games", "--known-data", "colony=home:Colony Files")[0], 2)
+
+    def test_a_games_log_is_found_grouped_and_compared_with_the_run_before(self):
+        self.assertEqual(self.asked("log", "--name", "Sample Colony")[1], {"available": False, "place": None, "found": None})
+        log = self.data / "Player.log"
+        log.write_text("Started\nERROR: lamp 12 is broken\nERROR: lamp 13 is broken\nWarning: cold\n", encoding="utf-8")
+        (self.data / "Player-prev.log").write_text("Started\nERROR: lamp 1 is broken\n", encoding="utf-8")
+        _, found = self.asked("log", "--name", "Sample Colony", "--brief")
+        self.assertEqual((found["available"], found["place"], found["found"]), (True, str(log), "guessed"))
+        self.assertEqual([(g["level"], g["count"]) for g in found["groups"]], [("ERROR", 2), ("WARN", 1)])
+        self.assertEqual(found["comparison"]["previous"], "Player-prev.log")
+        self.assertEqual([c["headline"] for c in found["comparison"]["new"]], ["Warning: cold"])
+        own = self.home / "Colony.txt"
+        own.write_text("nothing to say\n", encoding="utf-8")
+        _, found = self.asked("log", "--name", "Sample Colony", "--known", "log=home:Colony.txt")
+        self.assertEqual((found["found"], found["groups"][0]["level"]), ("known", "UNKNOWN"))
+        out = io.StringIO()
+        group = build_report(plain.parse(log.read_text(), "x")).groups[0].id
+        game_files.main(["log", "--name", "Sample Colony", "--show", group], out, self.environ)
+        self.assertIn("lamp 12 is broken", out.getvalue())
+
+    def test_a_log_is_found_in_a_folder_of_logs_or_beside_the_game(self):
+        install = self.steam / "steamapps" / "common" / "Sample Colony"
+        install.mkdir(parents=True)
+        (install / "samplecolony.log").write_text("x")
+        (install / "other.log").write_text("x")
+        self.assertEqual(game_files.find_log("Sample Colony", environ=self.environ), (install / "samplecolony.log", None, "guessed"))
+        logs = self.data / "Logs"
+        logs.mkdir()
+        for day, name in enumerate(("old.log", "new.log")):
+            (logs / name).write_text("x")
+            os.utime(logs / name, (1000 + day, 1000 + day))
+        self.assertEqual(game_files.find_log("Sample Colony", environ=self.environ), (logs / "new.log", logs / "old.log", "guessed"))
 
 
 class Launches(unittest.TestCase):

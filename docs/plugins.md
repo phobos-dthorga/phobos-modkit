@@ -8,8 +8,8 @@ make one, step by step, is in phobos-companion's `docs/plugin-authors.md`**; thi
 - **`try` runs the plugin's own program, as you.** Use it on your own plugin, or on one whose programs you have read.
 - **`try … --do` really does the job it planned**, and spends money if the job does. What it makes stays in the folder you name with
   `--into`: nothing goes into a repository, or on the Picks page. Without `--do`, a job is only planned.
-- **The Companion has the last word.** `check` follows the same rules, and `manifests.json`, `plans.json` and `facts.json` in `fixtures/plugins/` hold both to the
-  same answers, but a theme's colours and a signature are checked only there.
+- **The Companion has the last word.** `check` follows the same rules, and `manifests.json`, `plans.json`, `facts.json` and `parts.json` in
+  `fixtures/plugins/` hold both to the same answers, but a theme's colours and a signature are checked only there.
 - **The format may still change** until D'thorga Companion's first full release (1.0). A change is said in the Companion's changelog.
 - **`authorise` is the owner's alone**, as is any signing with House D'thorga's key: agents, tests and CI never do either.
 - **`publish` and `withdraw` send nothing.** They write a folder of a repository; committing and pushing it is what makes it public.
@@ -23,6 +23,8 @@ python -m phobos_modkit plugins try hello hello --setting most=50 --setting hidd
 python -m phobos_modkit plugins try hello draw icons --repository my-mods=C:/work/my-mods
 python -m phobos_modkit plugins try hello draw icons --repository my-mods=C:/work/my-mods --do --into made
 python -m phobos_modkit plugins check hello
+python -m phobos_modkit plugins check my-words --english locales/en-AU.json
+python -m phobos_modkit plugins chart my-charts/charts/starting.json
 python -m phobos_modkit plugins pack hello
 python -m phobos_modkit plugins pack hello --sign my.key --author-card org.example.author
 python -m phobos_modkit plugins list --source phobos-dthorga/phobos-companion
@@ -37,6 +39,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `new` | Writes a small plugin that already works, to change into your own. Writes the new folder named. | writes |
 | `check` | What is wrong with a plugin, and what would not work. | reads only |
+| `chart` | Works out one chart a plugin holds, from the kit's report it names. Runs the one report of the kit's that the chart names, which must only read. | reads only |
 | `try` | Runs one of your plugin's reports, or plans one of its jobs, as the Companion would, and shows its answer. Runs the plugin's own program as you, as the Companion would. | runs other programs |
 | `pack` | Packs a plugin's folder into one .dthorgaplugin file, signed when a key is named. Writes one file; with `--sign`, Tauri's signer asks for the key's password. | writes |
 | `authorise` | Signs a card that lets an author's own key count as authorised. Signs with House D'thorga's key, which is the owner's alone. | only the owner runs it |
@@ -52,8 +55,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--name VALUE` | `new` | what people see it called. Required. |  |
 | `--author VALUE` | `new` | who made it, as people see it. Required. |  |
 | `--page` | `new` | with a page of its own in the Companion |  |
-| `--data-only` | `new` | with no program: themes and Guide entries only |  |
+| `--data-only` | `new` | with no program: themes, Guide entries, charts, translations and games |  |
 | `PLACE` | `check` | the plugin's folder, or a packed file |  |
+| `--english FILE` | `check` | the Companion's locales/en-AU.json, to say what its translations lack |  |
+| `FILE` | `chart` | the chart's file, in the plugin's charts/ |  |
 | `FOLDER` | `try`, `pack` | the plugin's folder |  |
 | `COMMAND` | `try` | the command, as plugin.json names it |  |
 | `NAME` | `try` | (optional) the report when it has a name, or the job |  |

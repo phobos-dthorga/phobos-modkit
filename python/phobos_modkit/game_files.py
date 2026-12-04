@@ -3,6 +3,7 @@
     game-files report --name NAME [--app-id N] [--data DIR] [--saves DIR] [--screenshots DIR] [--since TIME]
     game-files steam-games                       every game Steam has installed on this PC
     game-files screenshots --name NAME [--app-id N] [--data DIR] [--screenshots DIR]   only the screenshots, quickly (1.59.0)
+    game-files log --name NAME [--app-id N] [--data DIR] [--log FILE]   the game's log, for a game with no reader of its own (1.173.0)
 
 One report, in four parts, read only:
 
@@ -25,15 +26,22 @@ from pathlib import Path
 import re
 import sys
 
-from . import cache as derived
+from . import cache as derived, game_places
+from .game_places import DATA, LOG, documents_folder, own_home
+from .logs import plain, render
+from .logs.triage import build_report
 from .manifest import READS
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_USAGE = 0, 2
 STEAM = ("steamPath", "PHOBOS_STEAM")
 PICTURES = frozenset({".png", ".jpg", ".jpeg", ".bmp", ".webp"})
-SAVE_FOLDERS = ("Saves", "saves", "save", "Save")
-SHOT_FOLDERS = ("Screenshots", "screenshots", "Screenshot")
+SAVES, SHOTS = "saves", "screenshots"
+FOLDERS = {SAVES: ("Saves", "saves", "save", "Save"), SHOTS: ("Screenshots", "screenshots", "Screenshot")}
+# What many games call their log, where they keep several, and how the run before is named beside the newest (1.173.0).
+LOG_NAMES = ("Player.log", "output_log.txt", "console.txt", "latest.log", "game.log")
+LOG_FOLDERS = ("Logs", "logs", "Saved/Logs")
+LOG_BEFORE = ("-prev", "-previous", ".old", "_old", ".1")
 AUTOSAVE = re.compile(r"auto", re.IGNORECASE)
 LISTED = 200
 SHOTS_LISTED = 2000   # screenshots one `screenshots` answer lists (1.59.0); the counts cover every one
@@ -45,9 +53,8 @@ WORKSHOP_TITLE_FILES = (("About/About.xml", re.compile(r"<name>\s*(.*?)\s*</name
                         ("mod.info", re.compile(r"^name\s*=\s*(.+)$", re.M)))
 TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
 # Guessing a game's data folder (1.58.0; agent defaults, the owner confirms each guess when adding a game in D'thorga Companion).
-DOCUMENTS = "PHOBOS_DOCUMENTS"
-SHELL_FOLDERS = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
 GUESSES_KEPT = 3
+KNOWN = 200            # a place a program knows, above any guess
 MIN_WORD = 7          # letters a last word needs before a folder named for it alone counts ("Zomboid"; not "Engine", "Studio")
 MIN_FIRST = 8         # letters a first word needs for a folder starting with it ("Automation"; not "Project", "Euro")
 MIN_BARE = 8          # letters a name needs, digits aside, before its numbering may differ ("FarmingSimulator2025")
@@ -169,27 +176,9 @@ def workshop_items(game):
 
 # ---------------------------------------------------------------- the game's own files
 
-def documents_folder(environ=None):
-    """The person's Documents folder where Windows keeps it, which may be moved off the home folder (the owner's is in their
-    SynologyDrive, 20 Nov 2026, so Documents\\My Games was never found). PHOBOS_DOCUMENTS names it; else Windows' own record of
-    it, read only for this process's environment; None when neither says."""
-    environ = os.environ if environ is None else environ
-    if environ.get(DOCUMENTS):
-        return Path(environ[DOCUMENTS])
-    if sys.platform != "win32" or environ is not os.environ:
-        return None
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, SHELL_FOLDERS) as key:
-            value, _ = winreg.QueryValueEx(key, "Personal")
-    except OSError:
-        return None
-    return Path(os.path.expandvars(value)) if value else None
-
-
 def _homes(environ=None):
     environ = os.environ if environ is None else environ
-    home = Path(environ.get("USERPROFILE") or environ.get("HOME") or Path.home())
+    home = own_home(environ)
     documents = documents_folder(environ)
     found = [home / "AppData" / "LocalLow",
              *([documents / "My Games", documents] if documents else []),
@@ -410,26 +399,102 @@ def _since(text):
     return int((when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp())
 
 
-def shots_only(name, app_id=None, data=None, shots_folder=None, environ=None):
+def _places(name, game, given, known, kinds, environ):
+    """(each kind's place, how each was found): the one given, else one a program knows that is on this PC, else the guess for it."""
+    known = game_places.there(known, (game or {}).get("install"), environ)
+    places, how = {}, {}
+    for kind in kinds:
+        if given.get(kind):
+            places[kind], how[kind] = Path(given[kind]), "given"
+        elif kind in known:
+            places[kind], how[kind] = known[kind], "known"
+        else:
+            places[kind] = guess_data(name, environ) if kind == DATA else _first_child(places.get(DATA), FOLDERS[kind])
+            how[kind] = "guessed" if places[kind] else None
+    return places, how
+
+
+# ---------------------------------------------------------------- the game's log (1.173.0)
+
+def _logs_in(folder):
+    """The logs directly in a folder, newest first."""
+    if folder is None or not Path(folder).is_dir():
+        return []
+    found = [file for file in Path(folder).iterdir() if file.is_file() and file.suffix.lower() == ".log"]
+    return sorted(found, key=lambda file: -file.stat().st_mtime)
+
+
+def guess_log(name, data, install):
+    """(the log, the one before it or None): a name many games give theirs, else the newest in a folder of logs, else one named for the
+    game in its own folder. None when there is none of them."""
+    for folder in filter(None, (data, install)):
+        for own in LOG_NAMES:
+            if (folder / own).is_file():
+                return folder / own, None
+        for inside in LOG_FOLDERS:
+            logs = _logs_in(folder / inside)
+            if logs:
+                return logs[0], logs[1] if len(logs) > 1 else None
+    named = next((log for log in _logs_in(install) if _match(log.stem, name)), None)
+    return named, None
+
+
+def log_before(log):
+    """The log of the run before, where a game keeps it beside the newest."""
+    return next((log.with_name(log.stem + end + log.suffix) for end in LOG_BEFORE if log.with_name(log.stem + end + log.suffix).is_file()),
+                None)
+
+
+def find_log(name, app_id=None, data=None, log=None, known=(), environ=None):
+    """(the log, the one before it, how it was found), each None where there is none."""
+    game = find_game(steam_root(environ), name, app_id)
+    install = Path(game["install"]) if game else None
+    if log:
+        return Path(log), log_before(Path(log)), "given"
+    there = game_places.there(known, install, environ)
+    if LOG in there:
+        return there[LOG], log_before(there[LOG]), "known"
+    places, _ = _places(name, game, {DATA: data}, known, (DATA,), environ)
+    found, before = guess_log(name, places[DATA], install)
+    return found, before or (log_before(found) if found else None), "guessed" if found else None
+
+
+def log_report(args, redact, environ=None):
+    """(the report, its data) of `game-files log`: the same triage a game's own log reader gives."""
+    path, before, how = find_log(args.name, args.app_id, args.data, args.log, args.known, environ)
+    if path is None or not path.is_file():
+        none = Report(f"{args.name}: no log was found", [f"There is no log at {path}." if path else "Give --log, the file itself."])
+        return none, {"available": False, "place": str(path) if path else None, "found": how}
+    read = [plain.parse(text, each.name, cut) for each in filter(None, (path, before)) for text, cut in [plain.read(each)]]
+    found = build_report(*read)
+    levels = tuple(level.strip().upper() for level in args.levels.split(",") if level.strip())
+    data = render.to_json(found, redact=redact, brief=(args.top, levels) if args.brief else None)
+    if args.show:
+        group = found.find(args.show)
+        if group is None:
+            return Report("Nothing shown", [f"No one signature starts with {args.show}."]), {"available": True, **data}
+        return render.detail_report(found, group), {"available": True, **data}
+    return render.summary_report(found, args.top, levels), {"available": True, "place": str(path), "found": how, **data}
+
+
+def shots_only(name, app_id=None, data=None, shots_folder=None, environ=None, known=()):
     """Only the screenshots (1.59.0), for D'thorga Companion's gallery: the same folders the report reads, without sizing the
     data folder (gigabytes on the owner's RimWorld) or the saves. Up to SHOTS_LISTED, newest first."""
     steam = steam_root(environ)
     game = find_game(steam, name, app_id)
-    data = Path(data) if data else guess_data(name, environ)
-    own_shots = Path(shots_folder) if shots_folder else _first_child(data, SHOT_FOLDERS)
-    folders = [own_shots, *steam_screenshots(steam, game["appId"] if game else app_id)]
+    places, _ = _places(name, game, {DATA: data, SHOTS: shots_folder}, known, (DATA, SHOTS), environ)
+    folders = [places[SHOTS], *steam_screenshots(steam, game["appId"] if game else app_id)]
     found = screenshots(folders)
     return {"name": name, "folders": [str(f) for f in folders if f is not None and Path(f).is_dir()],
             "list": found[:SHOTS_LISTED], "count": len(found), "bytes": sum(s["bytes"] for s in found)}
 
 
-def report(name, app_id=None, data=None, saves_folder=None, shots_folder=None, since=None, environ=None):
+def report(name, app_id=None, data=None, saves_folder=None, shots_folder=None, since=None, environ=None, known=()):
     """Everything the four parts show, as one dict."""
     steam = steam_root(environ)
     game = find_game(steam, name, app_id)
-    data = Path(data) if data else guess_data(name, environ)
-    saves_folder = Path(saves_folder) if saves_folder else _first_child(data, SAVE_FOLDERS)
-    own_shots = Path(shots_folder) if shots_folder else _first_child(data, SHOT_FOLDERS)
+    places, how = _places(name, game, {DATA: data, SAVES: saves_folder, SHOTS: shots_folder}, known, (DATA, SAVES, SHOTS), environ)
+    data, saves_folder, own_shots = places[DATA], places[SAVES], places[SHOTS]
     shot_folders = [own_shots, *steam_screenshots(steam, game["appId"] if game else app_id)]
     items = workshop_items(game) if game else []
     last_played = (game or {}).get("lastPlayed")
@@ -452,6 +517,7 @@ def report(name, app_id=None, data=None, saves_folder=None, shots_folder=None, s
                                                               "lastPlayedAt": _when(game["lastPlayed"])},
         "places": {"data": str(data) if data else None, "saves": str(saves_folder) if saves_folder else None,
                    "screenshots": [str(f) for f in shot_folders if f is not None and Path(f).is_dir()]},
+        "placesFound": how,
         "changed": {"since": _when(since_seconds), "sinceLastPlayed": since is None,
                     "sincePrevious": since == PREVIOUS and previous is not None, "previousLaunchAt": _when(previous),
                     "launchesSeen": len(seen),
@@ -463,6 +529,18 @@ def report(name, app_id=None, data=None, saves_folder=None, shots_folder=None, s
         "space": {"data": found_space, "dataBytes": sum(s["bytes"] for s in found_space),
                   "install": (game or {}).get("sizeOnDisk"), "workshop": workshop_bytes},
     }
+
+
+def _known_data(said):
+    """{app ID: ["data=HOME:PATH"]} of each --known-data; raises ValueError."""
+    found = {}
+    for each in said:
+        app, between, place = each.partition("=")
+        if not between or not app.isdecimal():
+            raise ValueError(f"--known-data is APP=HOME:PATH, not {each!r}")
+        game_places.read(place, DATA)
+        found.setdefault(int(app), []).append(f"{DATA}={place}")
+    return found
 
 
 def _size_words(size):
@@ -492,7 +570,23 @@ def _parser():
     g.add_argument("--app-id", type=int, help="its Steam app ID, when its name is not enough")
     g.add_argument("--data", help="its data folder (default: guessed from its name)")
     g.add_argument("--screenshots", help="its own screenshots folder (default: inside the data folder)")
-    for parser in (r, s, g):
+    l = sub.add_parser("log", help="one game's log, its messages grouped and compared with the run before, by the signs most logs share")
+    l.add_argument("--name", required=True, help="the game's name, as Steam shows it")
+    l.add_argument("--app-id", type=int, help="its Steam app ID, when its name is not enough")
+    l.add_argument("--data", help="its data folder (default: guessed from its name)")
+    l.add_argument("--log", help="the log itself (default: where most games keep theirs, in the data folder or the game's own)")
+    l.add_argument("--show", metavar="ID", help="one signature in full (an ID, or the start of one)")
+    l.add_argument("--top", type=int, default=20, help="signatures to list (default 20)")
+    l.add_argument("--levels", default=",".join(render.DEFAULT_LEVELS), help="levels to list, comma-separated (default %(default)s)")
+    l.add_argument("--brief", action="store_true", help="with --json, keep only the --top signatures of the listed levels: a page's worth")
+    for parser in (r, g, l):
+        parser.add_argument("--known", action="append", default=[], metavar="KIND=HOME:PATH",
+                            help=f"a place a program knows of the game, such as saves=locallow:Maker/Game/Saves, used when that kind is not "
+                                 f"given and it is on this PC (kinds: {', '.join(game_places.PLACES)}; homes: "
+                                 f"{', '.join(game_places.HOMES)}; repeatable)")
+    s.add_argument("--known-data", action="append", default=[], metavar="APP=HOME:PATH",
+                   help="a data folder a program knows, by the game's Steam app ID, offered first when it is on this PC (repeatable)")
+    for parser in (r, s, g, l):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -503,6 +597,12 @@ def main(argv=None, out=None, environ=None):
     try:
         args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
         since = _since(getattr(args, "since", None))
+        for said in getattr(args, "known", []):
+            game_places.read(said)
+        known_data = _known_data(getattr(args, "known_data", []))
+    except ValueError as problem:
+        out.write(f"{problem}\n")
+        return EXIT_USAGE
     except SystemExit as stop:
         if isinstance(stop.code, str):
             out.write(stop.code + "\n")
@@ -513,6 +613,10 @@ def main(argv=None, out=None, environ=None):
         scanned = _scan(environ)
         for game in games:
             game["dataGuesses"] = guess_candidates(game["name"], environ, scanned)
+            place = game_places.there(known_data.get(game["appId"]), game["install"], environ).get(DATA)
+            if place:
+                known = {"path": str(place), "score": KNOWN, "reason": "a program that knows the game says so"}
+                game["dataGuesses"] = [known, *(g for g in game["dataGuesses"] if g["path"] != str(place))][:GUESSES_KEPT]
         found = Report(f"Steam games installed: {len(games)}")
         found.section("Games", Table(["App", "Name", "Build", "Last played", "Size", "Data folder (surest guess)"],
                                      [[str(g["appId"]), g["name"], g["buildId"] or "", _when(g["lastPlayed"])[:10],
@@ -521,14 +625,18 @@ def main(argv=None, out=None, environ=None):
         out.write((envelope_text("game-files", found, redact, {"games": games}) if args.json
                    else render_markdown(found, redact)) + "\n")
         return EXIT_OK
+    if args.report == "log":
+        found, data = log_report(args, redact, environ)
+        out.write((envelope_text("game-files", found, redact, data) if args.json else render_markdown(found, redact)) + "\n")
+        return EXIT_OK
     if args.report == "screenshots":
-        shots = shots_only(args.name, args.app_id, args.data, args.screenshots, environ)
+        shots = shots_only(args.name, args.app_id, args.data, args.screenshots, environ, args.known)
         found = Report(f"{args.name}: {shots['count']} screenshots, {_size_words(shots['bytes'])}")
         found.section("Newest", Bullets([f"{_when(s['taken'])[:16]}  {s['name']}" for s in shots["list"][:20]]
                                         if shots["folders"] else ["No screenshots folder found: give --data or --screenshots."]))
         out.write((envelope_text("game-files", found, redact, shots) if args.json else render_markdown(found, redact)) + "\n")
         return EXIT_OK
-    data = report(args.name, args.app_id, args.data, args.saves, args.screenshots, since, environ)
+    data = report(args.name, args.app_id, args.data, args.saves, args.screenshots, since, environ, args.known)
     game = data["game"]
     found = Report(f"{args.name}: what it writes, and what Steam records")
     changed = data["changed"]
@@ -561,4 +669,5 @@ def main(argv=None, out=None, environ=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"report": {"note": "what changed since you last played, saves, screenshots and space, for one game"},
                         "steam-games": {"note": "every game Steam has installed on this PC"},
-                        "screenshots": {"note": "only one game's screenshots, quickly, for a gallery"}}}
+                        "screenshots": {"note": "only one game's screenshots, quickly, for a gallery"},
+                        "log": {"note": "any game's log, for a game with no reader of its own"}}}

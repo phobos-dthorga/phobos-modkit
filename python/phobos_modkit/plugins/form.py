@@ -17,7 +17,7 @@ MANIFEST, SIGNATURE = "plugin.json", "signature"
 # An author House D'thorga vouches for: who they are and their key, signed with ours, and the plugin signed with theirs.
 AUTHOR, AUTHOR_SIGNATURE = "author.json", "author.signature"
 EXTENSION = ".dthorgaplugin"
-FOLDERS = ("themes", "guide", "tools", "pages")
+FOLDERS = ("themes", "guide", "tools", "pages", "charts", "words", "games")
 READ_BY_PEOPLE = ("README.md", "LICENSE", "CHANGELOG.md")
 PAGE_KINDS = {"html", "js", "mjs", "css", "json", "txt", "svg", "png", "jpg", "jpeg", "webp", "gif", "woff2", "ogg", "mp3", "wav",
               "md", "csv"}
@@ -45,7 +45,8 @@ HOME, ATLAS = "home", "atlas"
 SETTING_KINDS = {"switch": {"default"}, "choice": {"default", "choices"}, "number": {"default", "least", "most", "unit"},
                  "text": {"default"}, "folder": set()}
 # The first Companion that reads a newer part of the format.
-SINCE = {"jobs": "0.139.0", "settings": "0.140.0", "reports that run by themselves": "0.140.0"}
+SINCE = {"jobs": "0.139.0", "settings": "0.140.0", "reports that run by themselves": "0.140.0", "charts": "0.141.0",
+         "translations": "0.141.0", "details of games": "0.141.0"}
 PLAN_FIELDS = {"does", "minutes", "files", "picks", "cost", "own"}
 DEVICES = {"con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(1, 10))}
 PART = re.compile(r"(?!\.)[A-Za-z0-9._-]{1,80}(?<!\.)")
@@ -72,14 +73,14 @@ def digest(content):
 
 # ---- Small checks ----
 
-def _device(part):
+def device(part):
     return part.split(".", 1)[0].lower() in DEVICES
 
 
 def plain_path(path):
     parts = path.split("/") if isinstance(path, str) else [""]
     return len(path or "") <= MAX_PATH and len(parts) <= MAX_PARTS and \
-        all(PART.fullmatch(part) and not _device(part) for part in parts)
+        all(PART.fullmatch(part) and not device(part) for part in parts)
 
 
 def line(text, longest=MAX_LINE):
@@ -93,7 +94,7 @@ def word(text):
 
 def valid_id(text):
     parts = text.split(".") if isinstance(text, str) else []
-    return 3 <= len(parts) <= 6 and len(text) <= MAX_ID and all(map(word, parts)) and not _device(text)
+    return 3 <= len(parts) <= 6 and len(text) <= MAX_ID and all(map(word, parts)) and not device(text)
 
 
 def version(text):
@@ -158,6 +159,7 @@ def placed(path):
     alone = "/" not in own
     return (path in READ_BY_PEOPLE or (folder == "themes" and alone and own.endswith(".json"))
             or (folder == "guide" and alone and own.endswith(".md")) or (folder == "tools" and bool(own))
+            or (folder in ("charts", "words", "games") and alone and own.endswith(".json"))
             or (folder == "pages" and "." in own and own.rsplit(".", 1)[1] in PAGE_KINDS and own not in DOOR_FILES))
 
 
@@ -436,7 +438,9 @@ def advice(manifest, files):
         found.append("There is no LICENSE file, so nobody may copy or change it.")
     commands = manifest.get("commands", [])
     used = {"jobs": any(command.get("jobs") for command in commands), "settings": manifest.get("settings"),
-            "reports that run by themselves": any(one.get("itself") for command in commands for one in command.get("reports", []))}
+            "reports that run by themselves": any(one.get("itself") for command in commands for one in command.get("reports", [])),
+            **{what: any(path.startswith(f"{folder}/") for path in files)
+               for what, folder in (("charts", "charts"), ("translations", "words"), ("details of games", "games"))}}
     since = {what: first for what, first in SINCE.items() if used[what] and version(manifest["companion"]["from"]) < version(first)}
     for what, first in since.items():
         found.append(f"It has {what}, which Companions before {first} refuse: say {first} or later under companion, from.")
@@ -455,32 +459,38 @@ def _guide_advice(path, content):
 
 # ---- The cases both sides must agree on ----
 
+def _changed(base, case):
+    """A copy of the base with one case's changes made to it."""
+    made = copy.deepcopy(base)
+    for pointer, value in case.get("set", {}).items():
+        place, last = _place(made, pointer)
+        place[last] = value
+    for pointer in case.get("remove", []):
+        place, last = _place(made, pointer)
+        del place[last]
+    return made
+
+
 def cases(file):
     """(name, plugin.json, whether it may be used) for each shared case in fixtures/plugins/manifests.json."""
     held = json.loads(Path(file).read_text(encoding="utf-8"))
     for case in held["cases"]:
-        manifest = copy.deepcopy(held["base"])
-        for pointer, value in case.get("set", {}).items():
-            place, last = _place(manifest, pointer)
-            place[last] = value
-        for pointer in case.get("remove", []):
-            place, last = _place(manifest, pointer)
-            del place[last]
-        yield case["name"], manifest, case["ok"]
+        yield case["name"], _changed(held["base"], case), case["ok"]
 
 
 def plan_cases(file):
     """(name, what the plugin asks for, the plan, whether it may be shown) for each case in fixtures/plugins/plans.json."""
     held = json.loads(Path(file).read_text(encoding="utf-8"))
     for case in held["cases"]:
-        both = copy.deepcopy({"asks": held["asks"], "plan": held["plan"]})
-        for pointer, value in case.get("set", {}).items():
-            place, last = _place(both, pointer)
-            place[last] = value
-        for pointer in case.get("remove", []):
-            place, last = _place(both, pointer)
-            del place[last]
+        both = _changed({"asks": held["asks"], "plan": held["plan"]}, case)
         yield case["name"], both["asks"], both["plan"], case["ok"]
+
+
+def part_cases(file):
+    """(name, charts, words or games, what such a file says, whether it may be used) for each case in fixtures/plugins/parts.json."""
+    held = json.loads(Path(file).read_text(encoding="utf-8"))
+    for case in held["cases"]:
+        yield case["name"], case["for"], _changed(held["base"][case["for"]], case), case["ok"]
 
 
 def fact_cases(file):

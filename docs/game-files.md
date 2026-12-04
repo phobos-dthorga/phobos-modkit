@@ -12,6 +12,10 @@ candidates `steam-games` offers.
   each report remembers the launch it sees in the kit's cache (`game-files/launches-<id>.json`, the newest 30), so while the
   game runs a program can still ask what changed since the session before; until the kit has seen an earlier launch it uses
   the last one and says so (`sincePrevious` false).
+- **`log` reads by general signs**: the words ERROR and WARNING, names of exceptions, and stacks. It names no mod. A game with a reader of its
+  own is better read by that ([rimworld-log](rimworld-log.md)). It finds the log where most games keep theirs; `--log` names any other.
+- **`--known` is for a program that knows the game**, such as a plugin of the Companion's: a home every PC has and a path inside it. A place
+  given outright always comes first, and one that isn't on this PC is passed over.
 - **The data folder is guessed by the game's name**, and a guess is a guess: `--data` overrides it, and the Companion passes the
   game's `places` from its list. [How the data folder is guessed](#how-the-data-folder-is-guessed) gives the rules.
 
@@ -23,6 +27,8 @@ python -m phobos_modkit game-files report --name "Project Zomboid" --data "%USER
 python -m phobos_modkit game-files report --name RimWorld --since 2026-11-18
 python -m phobos_modkit game-files steam-games
 python -m phobos_modkit game-files screenshots --name RimWorld
+python -m phobos_modkit game-files log --name Barotrauma
+python -m phobos_modkit game-files report --name "Sample Colony" --known "saves=locallow:Sample Studio/Sample Colony/Saves"
 ```
 
 ## Reports and options
@@ -35,18 +41,26 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `report` | What changed since you last played, saves, screenshots and space, for one game. What changed since you last played, saves, screenshots and space, for one game. | reads only |
 | `steam-games` | Every game Steam has installed on this PC. Every game Steam has installed on this PC. | reads only |
 | `screenshots` | Only one game's screenshots, quickly: the same folders as the report. Only one game's screenshots, quickly, for a gallery. | reads only |
+| `log` | One game's log, its messages grouped and compared with the run before, by the signs most logs share. Any game's log, for a game with no reader of its own. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--name VALUE` | `report`, `screenshots` | the game's name, as Steam shows it. Required. |  |
-| `--app-id N` | `report`, `screenshots` | its Steam app ID, when its name is not enough |  |
-| `--data VALUE` | `report`, `screenshots` | its data folder (default: guessed from its name) |  |
+| `--name VALUE` | `report`, `screenshots`, `log` | the game's name, as Steam shows it. Required. |  |
+| `--app-id N` | `report`, `screenshots`, `log` | its Steam app ID, when its name is not enough |  |
+| `--data VALUE` | `report`, `screenshots`, `log` | its data folder (default: guessed from its name) |  |
 | `--saves VALUE` | `report` | its saves folder (default: inside the data folder) |  |
 | `--screenshots VALUE` | `report`, `screenshots` | its own screenshots folder (default: inside the data folder) |  |
 | `--since VALUE` | `report` | list Workshop items updated since this time (default: the last launch); 'previous' for the launch before the last, as far as the kit has seen (1.51.0: while the game runs) |  |
+| `--known KIND=HOME:PATH` | `report`, `screenshots`, `log` | a place a program knows of the game, such as saves=locallow:Maker/Game/Saves, used when that kind is not given and it is on this PC (kinds: data, saves, screenshots, log; homes: locallow, local, roaming, documents, saved-games, home, install; repeatable) |  |
+| `--known-data APP=HOME:PATH` | `steam-games` | a data folder a program knows, by the game's Steam app ID, offered first when it is on this PC (repeatable) |  |
+| `--log VALUE` | `log` | the log itself (default: where most games keep theirs, in the data folder or the game's own) |  |
+| `--show ID` | `log` | one signature in full (an ID, or the start of one) |  |
+| `--top N` | `log` | signatures to list (default 20) | `20` |
+| `--levels VALUE` | `log` | levels to list, comma-separated (default FATAL,ERROR,WARN,UNKNOWN) | `FATAL,ERROR,WARN,UNKNOWN` |
+| `--brief` | `log` | with `--json`, keep only the `--top` signatures of the listed levels: a page's worth |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
-- [Common options](common-options.md) explains `--json` and `--no-redact`, which many commands share.
+- [Common options](common-options.md) explains `--top`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
 
 ## Inputs

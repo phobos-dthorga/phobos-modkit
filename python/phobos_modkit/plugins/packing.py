@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from . import form
+from . import form, parts
 from .form import Refused
 
 LEFT_OUT = ("__pycache__",)
@@ -59,6 +59,7 @@ def listed(folder, files):
                          for path, content in sorted(files.items())]
     form.check(manifest)
     _sizes(files)
+    parts.check(files)
     content = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     if len(content) > form.MAX_MANIFEST:
         raise Refused(f"its {form.MANIFEST} is larger than {form.MAX_MANIFEST // 1024} KB")

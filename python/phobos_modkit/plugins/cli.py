@@ -2,6 +2,7 @@
 
     plugins new FOLDER --id org.example.name --name TEXT --author TEXT [--page]   a small plugin that already works
     plugins check PLACE                                                           what is wrong with a folder or a packed file
+    plugins chart FILE                                                            work out one chart of a plugin, from its file in charts/
     plugins try FOLDER COMMAND [REPORT]                                           run one report as the Companion would
     plugins try FOLDER COMMAND JOB [--do --into FOLDER]                           plan one job as it would, and do it only with --do
     plugins pack FOLDER [--sign KEYFILE] [--author-card FILE]                     one .dthorgaplugin file
@@ -25,9 +26,9 @@ import time
 
 from .. import cache as derived
 from .. import github
-from ..manifest import ONLINE, OWNER_ONLY, READS, RUNS, WRITES
+from ..manifest import ONLINE, OWNER_ONLY, READS, RUNS, WRITES, manifest as read_manifest
 from ..report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
-from . import form, packing, public_list, trying
+from . import form, packing, parts, public_list, sums, trying
 from .form import Refused
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
@@ -44,9 +45,12 @@ def _parser():
     n.add_argument("--name", required=True, help="what people see it called")
     n.add_argument("--author", required=True, help="who made it, as people see it")
     n.add_argument("--page", action="store_true", help="with a page of its own in the Companion")
-    n.add_argument("--data-only", action="store_true", help="with no program: themes and Guide entries only")
+    n.add_argument("--data-only", action="store_true", help="with no program: themes, Guide entries, charts, translations and games")
     c = sub.add_parser("check", help="what is wrong with a plugin, and what would not work")
     c.add_argument("place", help="the plugin's folder, or a packed file")
+    c.add_argument("--english", metavar="FILE", help="the Companion's locales/en-AU.json, to say what its translations lack")
+    h = sub.add_parser("chart", help="works out one chart a plugin holds, from the kit's report it names")
+    h.add_argument("file", help="the chart's file, in the plugin's charts/")
     t = sub.add_parser("try", help="runs one of your plugin's reports, or plans one of its jobs, as the Companion would, and shows its answer")
     t.add_argument("folder", help="the plugin's folder")
     t.add_argument("command", help="the command, as plugin.json names it")
@@ -113,7 +117,10 @@ def _new(args):
 
 def _check(args):
     _, manifest, files, signed = trying.read(args.place)
-    advice = form.advice(manifest, files)
+    data = parts.check(files)
+    advice = [*form.advice(manifest, files), *_chart_advice(data)]
+    english = _english(args.english)
+    named = {kind: [one for path, one in data.items() if parts.kind_of(path) == kind] for kind in parts.KINDS}
     report = Report(f"{manifest['name']} {manifest['version']}: nothing is wrong with its form",
                     ["Its themes' colours, and who signed it, are for the Companion to check: Look at a plugin file."])
     asks = manifest.get("asks", {})
@@ -122,11 +129,50 @@ def _check(args):
         ["Commands", ", ".join(one["name"] for one in manifest.get("commands", [])) or "none"],
         ["Jobs", ", ".join(job["title"] for one in manifest.get("commands", []) for job in one.get("jobs", [])) or "none"],
         ["Pages", ", ".join(one["title"] for one in manifest.get("pages", [])) or "none"],
+        ["Charts", "; ".join(one["question"] for one in named[parts.CHARTS]) or "none"],
+        ["Translations", ", ".join(f"{one['name']} ({len(one['messages']):,} messages)" for one in named[parts.WORDS]) or "none"],
+        ["Details of games", ", ".join(one["name"] for one in named[parts.GAMES]) or "none"],
         ["Asks for", ", ".join([key for key in ("games", "repositories", "folder", "changes", "money") if asks.get(key)]
                                + [one["name"] for key in ("online", "programs") for one in asks.get(key, [])]) or "nothing more"]]))
+    lacks = {}
+    for words in named[parts.WORDS] if english else []:
+        lacks[words["locale"]] = found = parts.beside_english(words, english)
+        report.section(f"{words['name']} beside English", Table(["", "Messages", "Such as"], [
+            [what, len(found[key]), ", ".join(found[key][:5])] for what, key in (
+                ("Not there, so shown in English", "missing"), ("Not in English, so never shown", "unknown"),
+                ("With other blanks than English, so shown in English", "blanks"))]))
     if advice:
         report.section("Worth a look", Bullets(advice))
-    return report, {"id": manifest["id"], "version": manifest["version"], "signed": signed, "advice": advice}
+    return report, {"id": manifest["id"], "version": manifest["version"], "signed": signed, "advice": advice, "beside_english": lacks}
+
+
+def _chart_advice(data):
+    """Each chart whose report the kit hasn't, or may not read for it."""
+    charts = [(path, one) for path, one in data.items() if parts.kind_of(path) == parts.CHARTS]
+    held = read_manifest() if charts else None
+    for path, one in charts:
+        try:
+            sums.source(one, held)
+        except Refused as why:
+            yield f"{path}: {why}."
+
+
+def _english(file):
+    if not file:
+        return None
+    try:
+        return json.loads(Path(file).read_text(encoding="utf-8"))["messages"]
+    except (ValueError, KeyError, TypeError) as problem:
+        raise Refused(f"--english is the Companion's locales/en-AU.json, and {file} is not ({problem})") from None
+
+
+def _chart(args):
+    file = Path(args.file)
+    if not file.is_file():
+        raise Refused(f"there is no {file}")
+    chart = parts.read(f"{parts.CHARTS}/{file.name}", file.read_bytes())
+    declared = sums.source(chart)
+    return sums.report(chart, sums.answered(chart, declared), declared)
 
 
 def _repositories(named):
@@ -260,7 +306,7 @@ def _fetch(args, reader, cache):
     return Report(f"Fetched {args.id} {args.version}", [str(target)]), {"file": str(target)}
 
 
-REPORTS = {"new": _new, "check": _check, "try": _try, "pack": _pack, "authorise": _authorise, "publish": _publish,
+REPORTS = {"new": _new, "check": _check, "chart": _chart, "try": _try, "pack": _pack, "authorise": _authorise, "publish": _publish,
            "withdraw": _withdraw}
 FROM_GITHUB = {"list": _list, "fetch": _fetch}
 
@@ -289,6 +335,7 @@ def main(argv=None, out=None, environ=None, get=None, clock=time.time, settings_
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"new": {"effect": WRITES, "note": "writes the new folder named"},
+                        "chart": {"effect": READS, "note": "runs the one report of the kit's that the chart names, which must only read"},
                         "try": {"effect": RUNS, "note": "runs the plugin's own program as you, as the Companion would"},
                         "pack": {"effect": WRITES, "note": "writes one file; with --sign, Tauri's signer asks for the key's password"},
                         "authorise": {"effect": OWNER_ONLY, "note": "signs with House D'thorga's key, which is the owner's alone"},

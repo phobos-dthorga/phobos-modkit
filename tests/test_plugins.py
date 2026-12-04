@@ -11,12 +11,14 @@ import zipfile
 
 import support
 from phobos_modkit.github import RAW, GitHubError
-from phobos_modkit.plugins import cli, facts, form, packing, public_list, trying
+from phobos_modkit.report import Report, Table, envelope_text
+from phobos_modkit.plugins import cli, facts, form, packing, parts, public_list, sums, trying
 
 ID = "org.example.hello"
 CASES = support.ROOT / "fixtures" / "plugins" / "manifests.json"
 PLANS = CASES.with_name("plans.json")
 FACTS = CASES.with_name("facts.json")
+PARTS = CASES.with_name("parts.json")
 JOB = '''import json, sys
 from pathlib import Path
 from phobos_modkit.report import Report, envelope_text
@@ -111,6 +113,150 @@ class FormTests(unittest.TestCase):
         self.assertIsNone(facts.check("log", {}))
         with self.assertRaisesRegex(form.Refused, "no data.home"):
             facts.check("home", {"home": None})
+
+
+    def test_the_shared_data_parts_come_out_as_the_companion_reads_them(self):
+        for name, kind, held, may in form.part_cases(PARTS):
+            with self.subTest(name):
+                content = json.dumps(held, ensure_ascii=False).encode("utf-8")
+                if may:
+                    self.assertEqual(parts.read(f"{kind}/one.json", content), held)
+                else:
+                    with self.assertRaises(form.Refused):
+                        parts.read(f"{kind}/one.json", content)
+        for content in (b"{", b"\xff", b"NaN", b'{"first": Infinity}', b" " * (parts.MAX_PART + 1), b"[" * 5000):
+            with self.assertRaises(form.Refused):
+                parts.read("charts/one.json", content)
+
+
+def option(name, kind="text", required=False):
+    return {"name": name, "kind": kind, "required": required}
+
+
+class ChartTests(Base):
+    """Charts worked out from a made-up report of the kit's (1.173.0)."""
+
+    REPORT = {"name": "report", "effect": "reads", "question": "How large are the textures?", "scope": None,
+              "options": [option("--json"), option("--top", "integer")]}
+    MANIFEST = {"commands": [{"name": "textures", "game": "rimworld", "reports": [REPORT]},
+                             {"name": "records", "game": None, "reports": [
+                                 {**REPORT, "name": None, "scope": "machine"}, {**REPORT, "name": "wide"}]}]}
+
+    def setUp(self):
+        super().setUp()
+        self.chart = next(held for name, kind, held, _ in form.part_cases(PARTS) if name == "a chart")
+
+    def answer(self, rows, total=None, heading="By mod", headers=("Mod", "MB", "Textures")):
+        made = Report("Textures")
+        made.section("Other", Table(["Mod"], [["Not this one"]]))
+        made.section(heading, Table(list(headers), rows, total=total))
+        return json.loads(envelope_text("textures", made))
+
+    def worked(self, *rows, **how):
+        answer = self.answer([list(row) for row in rows], **how)
+        report, data = sums.report(self.chart, answer, self.REPORT)
+        return json.loads(envelope_text("plugins", report))["report"], data
+
+    def test_sums_are_done_row_by_row_and_the_rows_put_in_order(self):
+        report, data = self.worked(("Lamps", "1.5 MB", 3), ("Walls", "4.5 MB", 2), total=40)
+        chart, (section,) = report["blocks"][0], report["sections"]
+        self.assertEqual(chart["categories"], ["Walls", "Lamps"])
+        self.assertEqual(chart["series"], [{"label": "KB each", "role": "comparison", "values": [2304.0, 512.0]}])
+        table = section["blocks"][0]
+        self.assertEqual(table["headers"], ["Mod", "MB", "Textures", "For each picture (KB)", "All of them", "Share (%)"])
+        self.assertEqual(table["rows"], [["Walls", 4.5, 2.0, 2304.0, 6.0, 75.0], ["Lamps", 1.5, 3.0, 512.0, 6.0, 25.0]])
+        self.assertIn("the first 2 of the 40 rows", report["lines"][0])
+        self.assertEqual((data["rows"], data["of"], data["total"]), (2, 2, 40))
+        self.assertEqual(report["facts"], [{"label": "Worked out from", "value": self.REPORT["question"]}])
+
+    def test_the_first_rows_may_stand_the_other_way_round(self):
+        self.chart |= {"backwards": True, "first": 2}
+        del self.chart["by"]
+        report, _ = self.worked(("Newest", 3, 1), ("Before", 2, 1), ("Oldest", 1, 1))
+        self.assertEqual(report["blocks"][0]["categories"], ["Before", "Newest"])
+
+    def test_a_number_that_is_missing_is_never_nothing(self):
+        self.chart["sums"].append({"name": "both", "title": "Both", "do": "add", "of": ["size", "pictures"]})
+        report, _ = self.worked(("None", "", 3), ("Empty", "2 MB", 0), ("Lamps", "1 MB", 4))
+        rows = report["sections"][0]["blocks"][0]["rows"]
+        self.assertEqual(rows, [["Lamps", 1.0, 4.0, 256.0, 3.0, 33.3333, 5.0], ["None", None, 3.0, None, 3.0, None, None],
+                                ["Empty", 2.0, 0.0, None, 3.0, 66.6667, 2.0]])
+
+    def test_every_sum_and_one_too_large_to_be_a_number(self):
+        of = {"a": 8.0, "b": 2.0, "none": None, "huge": 1e308}
+        for do, names, times, expected in (
+                ("add", "ab", None, 10), ("subtract", "ab", None, 6), ("multiply", "aab", None, 128), ("divide", "ab", None, 4),
+                ("divide", "ab", 10, 40), ("scale", "a", 0.5, 4), ("add", ["a", "none"], None, None), ("multiply", ["huge", "huge"], None, None),
+                ("scale", ["huge"], 1e9, None)):
+            row = dict(of)
+            sums._add_sum({"name": "it", "do": do, "of": list(names), "times": times}, [row])
+            self.assertEqual(row["it"], expected, (do, names))
+        rows = [{"huge": 1e308}, {"huge": 1e308}]
+        sums._add_sum({"name": "it", "do": "total", "of": ["huge"]}, rows)
+        self.assertIsNone(rows[0]["it"])
+
+    def test_a_table_that_is_not_there_and_one_with_nothing_in_it(self):
+        with self.assertRaisesRegex(form.Refused, "no table with Mod, MB, Textures under By mod"):
+            self.worked(("Lamps", 1, 2), heading="By maker")
+        with self.assertRaisesRegex(form.Refused, "may have changed"):
+            self.worked(("Lamps", 1, 2), headers=("Mod", "MB", "Pictures"))
+        report, _ = self.worked()
+        self.assertEqual((report["blocks"], report["sections"]), ([], []))
+        self.assertIn("no rows just now", report["lines"][0])
+        report, _ = self.worked(("Lamps", "", 2))
+        self.assertIn("none of the rows has a number for it", report["lines"][0])
+
+    def test_only_a_report_the_companion_lists_for_the_game_is_read(self):
+        def source(game, command, report=None):
+            return sums.source({**self.chart, "game": game, "reads": {"command": command, "report": report}}, self.MANIFEST)
+
+        self.assertEqual(source("rimworld", "textures", "report")["name"], "report")
+        self.assertIsNone(source(None, "records")["name"])
+        self.assertIsNone(source("rimworld", "records")["name"])
+        for game, command, report, why in (("zomboid", "textures", "report", "may be read"), (None, "textures", "report", "may be read"),
+                                           (None, "records", "wide", "may be read"), ("rimworld", "textures", "clean", "has no report"),
+                                           ("rimworld", "nothing", None, "has no report")):
+            with self.assertRaisesRegex(form.Refused, why):
+                source(game, command, report)
+        for change in ({"effect": "writes"}, {"question": None}, {"options": [option("--root", required=True)]}):
+            with self.assertRaisesRegex(form.Refused, "only read"):
+                sums.source(self.chart, {"commands": [{"name": "textures", "game": "rimworld", "reports": [{**self.REPORT, **change}]}]})
+
+    def test_the_report_is_run_as_the_companion_runs_it_and_its_silence_is_told(self):
+        asked = []
+
+        def run(argv, cwd):
+            asked.append(argv)
+            return 0, json.dumps(self.answer([])), ""
+
+        sums.answered(self.chart, self.REPORT, run)
+        self.assertEqual(asked, [["textures", "report", "--json", "-", "--top=5000"]])
+        for said in ("", "[]", '{"report": null}'):
+            with self.assertRaisesRegex(form.Refused, "it broke"):
+                sums.answered(self.chart, self.REPORT, lambda argv, cwd, said=said: (1, said, "it broke\n"))
+
+    def test_a_chart_is_worked_out_from_its_file_and_a_plugin_of_data_is_described(self):
+        self.start("--data-only")
+        for kind, name in (("charts", "room"), ("words", "de"), ("games", "colony")):
+            held = json.loads(PARTS.read_text(encoding="utf-8"))["base"][kind]
+            (self.folder / kind).mkdir()
+            (self.folder / kind / f"{name}.json").write_text(json.dumps(held, ensure_ascii=False), encoding="utf-8")
+        english = self.here / "en.json"
+        english.write_text(json.dumps({"messages": {"action-back": "Back", "tools-found": "{ $found } found", "more": "x"}}), encoding="utf-8")
+        code, answer = self.run_cli("check", self.folder, "--english", english)
+        self.assertEqual(code, 0, answer)
+        self.assertEqual(answer["data"]["beside_english"], {"de": {"missing": ["more"], "unknown": [], "blanks": ["tools-found"]}})
+        advice = " ".join(answer["data"]["advice"])
+        for words in ("charts/room.json: the tool kit has no report textures report", "It has charts", "It has translations",
+                      "It has details of games", "0.141.0"):
+            self.assertIn(words, advice)
+        code, answer = self.run_cli("chart", self.folder / "charts" / "room.json")
+        self.assertEqual((code, answer["data"]["refusal"]), (3, "the tool kit has no report textures report"))
+        self.assertEqual(self.run_cli("chart", self.folder / "charts" / "none.json")[0], 3)
+        (self.folder / "words" / "de.json").write_text("{}", encoding="utf-8")
+        code, answer = self.run_cli("check", self.folder)
+        self.assertEqual(code, 3)
+        self.assertIn("its words/de.json can't be used", answer["data"]["refusal"])
 
 
 class MakingTests(Base):

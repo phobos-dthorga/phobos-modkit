@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.173.0] - 2026-12-04
+
+### Added
+
+- **A plugin for D'thorga Companion may hold parts that run nothing** (the owner, 4 Dec 2026: "Go ahead with slice 8, please"): **charts**
+  worked out from one of the kit's own reports (`charts/`), the Companion's **words in another language** (`words/`), and **details of a
+  game**, where it keeps its files (`games/`). `plugins check` reads each strictly, and `fixtures/plugins/parts.json` holds it and the
+  Companion to the same answers. `check --english locales/en-AU.json` says what a translation lacks.
+- **`plugins chart FILE` works out one such chart.** It runs the report the chart names, which must be one the Companion lists for that
+  game and only read, takes one of its tables, and does the plugin's sums row by row: add, subtract, multiply, divide, scale and total. **A
+  number that is missing is never counted as nothing**, and a number divided by nothing has no value.
+- **`game-files log` reads any game's log**, for a game with no reader of its own, by the signs most logs share: the words ERROR and WARNING,
+  the names of exceptions, and the stacks of .NET, Unity and Java. Messages are grouped and compared with the run before, as
+  `rimworld-log` does. No mod is named.
+- **`game-files` takes places a program knows** (`--known saves=locallow:Maker/Game/Saves`, and `--known-data` for `steam-games`): a home
+  every PC has and a path inside it, used when that kind isn't given and it is on this PC. `placesFound` says which were given, known or
+  guessed.
+- **A chart may be an area**: a line with the room under it filled.
+
 ## [1.172.0] - 2026-12-04
 
 ### Added

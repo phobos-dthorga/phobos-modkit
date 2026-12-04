@@ -1,0 +1,1280 @@
+{
+ "description": "The data-only parts of a plugin for D'thorga Companion: charts worked out from a report (charts/), the Companion's words in another language (words/) and details of a game (games/). One of each that may be used, and changes to it, each with whether the result may. Read by phobos-modkit's plugins/parts.py and by phobos-companion's plugin_data.rs, so both give the same answers. `set` and `remove` are JSON pointers.",
+ "base": {
+  "charts": {
+   "question": "Which mods take the most room for each picture?",
+   "game": "rimworld",
+   "reads": {
+    "command": "textures",
+    "report": "report"
+   },
+   "table": "By mod",
+   "label": "Mod",
+   "columns": [
+    {
+     "name": "size",
+     "heading": "MB"
+    },
+    {
+     "name": "pictures",
+     "heading": "Textures"
+    }
+   ],
+   "sums": [
+    {
+     "name": "each",
+     "title": "For each picture",
+     "unit": "KB",
+     "do": "divide",
+     "of": [
+      "size",
+      "pictures"
+     ],
+     "times": 1024
+    },
+    {
+     "name": "whole",
+     "title": "All of them",
+     "do": "total",
+     "of": [
+      "size"
+     ]
+    },
+    {
+     "name": "share",
+     "title": "Share",
+     "unit": "%",
+     "do": "divide",
+     "of": [
+      "size",
+      "whole"
+     ],
+     "times": 100
+    }
+   ],
+   "by": "each",
+   "first": 20,
+   "charts": [
+    {
+     "title": "Room for each picture",
+     "description": "Each mod's textures, by how much room one takes.",
+     "kind": "bar",
+     "unit": "KB",
+     "shows": [
+      {
+       "of": "each",
+       "title": "KB each",
+       "role": "comparison"
+      }
+     ]
+    }
+   ]
+  },
+  "words": {
+   "locale": "de",
+   "name": "Deutsch",
+   "messages": {
+    "action-back": "Zurück",
+    "tools-found": "{ $count ->\n    [one] Ein Werkzeug gefunden.\n   *[other] { $count } Werkzeuge gefunden.\n}"
+   }
+  },
+  "games": {
+   "id": "sample-colony",
+   "name": "Sample Colony",
+   "steam_app_id": 4242,
+   "places": {
+    "data": {
+     "in": "locallow",
+     "path": "Sample Studio/Sample Colony"
+    },
+    "saves": {
+     "in": "documents",
+     "path": "My Games/Sample Colony/Saves"
+    },
+    "screenshots": {
+     "in": "install",
+     "path": "Shots"
+    },
+    "log": {
+     "in": "locallow",
+     "path": "Sample Studio/Sample Colony/Player.log"
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "a chart",
+   "for": "charts",
+   "ok": true
+  },
+  {
+   "name": "a chart with only what it must have",
+   "for": "charts",
+   "ok": true,
+   "set": {
+    "/charts/0/shows/0/of": "size"
+   },
+   "remove": [
+    "/game",
+    "/table",
+    "/sums",
+    "/by",
+    "/first",
+    "/reads/report",
+    "/charts/0/unit",
+    "/charts/0/shows/0/role"
+   ]
+  },
+  {
+   "name": "a chart with every optional part null",
+   "for": "charts",
+   "ok": true,
+   "set": {
+    "/game": null,
+    "/table": null,
+    "/by": null,
+    "/first": null,
+    "/reads/report": null,
+    "/charts/0/unit": null,
+    "/charts/0/shows/0/role": null,
+    "/sums/1/unit": null,
+    "/sums/1/times": null
+   }
+  },
+  {
+   "name": "a chart with no question",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/question"
+   ]
+  },
+  {
+   "name": "a chart with no reads",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/reads"
+   ]
+  },
+  {
+   "name": "a chart with no label",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/label"
+   ]
+  },
+  {
+   "name": "a chart with no columns",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/columns"
+   ]
+  },
+  {
+   "name": "a chart with no charts",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/charts"
+   ]
+  },
+  {
+   "name": "a chart with a formula",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/formula": "size / pictures"
+   }
+  },
+  {
+   "name": "a question of two lines",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/question": "one\ntwo"
+   }
+  },
+  {
+   "name": "a chart for a game with no id there can be",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/game": "Rim World"
+   }
+  },
+  {
+   "name": "a chart that reads a path",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/reads/command": "../x"
+   }
+  },
+  {
+   "name": "a chart that reads with options",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/reads/options": [
+     "--fix"
+    ]
+   }
+  },
+  {
+   "name": "reads that is a list",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/reads": [
+     "textures",
+     "report"
+    ]
+   }
+  },
+  {
+   "name": "a column that is a list",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/columns/0": [
+     "size",
+     "MB"
+    ]
+   }
+  },
+  {
+   "name": "no columns",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/columns": [],
+    "/sums": []
+   }
+  },
+  {
+   "name": "columns that are null",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/columns": null
+   }
+  },
+  {
+   "name": "17 columns",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/columns": [
+     {
+      "name": "size",
+      "heading": "MB"
+     },
+     {
+      "name": "pictures",
+      "heading": "Textures"
+     },
+     {
+      "name": "c0",
+      "heading": "x"
+     },
+     {
+      "name": "c1",
+      "heading": "x"
+     },
+     {
+      "name": "c2",
+      "heading": "x"
+     },
+     {
+      "name": "c3",
+      "heading": "x"
+     },
+     {
+      "name": "c4",
+      "heading": "x"
+     },
+     {
+      "name": "c5",
+      "heading": "x"
+     },
+     {
+      "name": "c6",
+      "heading": "x"
+     },
+     {
+      "name": "c7",
+      "heading": "x"
+     },
+     {
+      "name": "c8",
+      "heading": "x"
+     },
+     {
+      "name": "c9",
+      "heading": "x"
+     },
+     {
+      "name": "c10",
+      "heading": "x"
+     },
+     {
+      "name": "c11",
+      "heading": "x"
+     },
+     {
+      "name": "c12",
+      "heading": "x"
+     },
+     {
+      "name": "c13",
+      "heading": "x"
+     },
+     {
+      "name": "c14",
+      "heading": "x"
+     }
+    ]
+   }
+  },
+  {
+   "name": "two columns of one name",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/columns/1/name": "size"
+   }
+  },
+  {
+   "name": "a column with a capital in its name",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/columns/1/name": "Pictures"
+   }
+  },
+  {
+   "name": "a column with a heading of 101",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/columns/0/heading": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "name": "a column with no heading",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/columns/0/heading"
+   ]
+  },
+  {
+   "name": "a sum of one after it",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/of": [
+     "size",
+     "share"
+    ]
+   }
+  },
+  {
+   "name": "a sum of itself",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/of": [
+     "size",
+     "each"
+    ]
+   }
+  },
+  {
+   "name": "a sum named as a column",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/name": "size"
+   }
+  },
+  {
+   "name": "a sum that does something else",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/do": "power"
+   }
+  },
+  {
+   "name": "a sum that is a list",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/1": [
+     "whole",
+     "All of them",
+     null,
+     "total",
+     [
+      "size"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "sums that are null",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums": null
+   }
+  },
+  {
+   "name": "dividing three",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/of": [
+     "size",
+     "pictures",
+     "size"
+    ]
+   }
+  },
+  {
+   "name": "adding one",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/1/do": "add"
+   }
+  },
+  {
+   "name": "adding eight",
+   "for": "charts",
+   "ok": true,
+   "set": {
+    "/sums/1/do": "add",
+    "/sums/1/of": [
+     "size",
+     "size",
+     "size",
+     "size",
+     "size",
+     "size",
+     "size",
+     "size"
+    ]
+   }
+  },
+  {
+   "name": "adding nine",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/1/do": "add",
+    "/sums/1/of": [
+     "size",
+     "size",
+     "size",
+     "size",
+     "size",
+     "size",
+     "size",
+     "size",
+     "size"
+    ]
+   }
+  },
+  {
+   "name": "multiplying and taking away",
+   "for": "charts",
+   "ok": true,
+   "set": {
+    "/sums/1/do": "multiply",
+    "/sums/1/of": [
+     "size",
+     "pictures"
+    ],
+    "/sums/2/do": "subtract",
+    "/sums/2/of": [
+     "size",
+     "pictures"
+    ]
+   },
+   "remove": [
+    "/sums/2/times"
+   ]
+  },
+  {
+   "name": "scaling",
+   "for": "charts",
+   "ok": true,
+   "set": {
+    "/sums/1/do": "scale",
+    "/sums/1/times": 0.5
+   }
+  },
+  {
+   "name": "scaling by nothing named",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/1/do": "scale"
+   }
+  },
+  {
+   "name": "scaling by 0",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/1/do": "scale",
+    "/sums/1/times": 0
+   }
+  },
+  {
+   "name": "times that is a word",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/times": "1024"
+   }
+  },
+  {
+   "name": "times that is true",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/times": true
+   }
+  },
+  {
+   "name": "times larger than it may be",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/times": 10000000000.0
+   }
+  },
+  {
+   "name": "times on a total",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/1/times": 2
+   }
+  },
+  {
+   "name": "a sum with no title",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/sums/1/title"
+   ]
+  },
+  {
+   "name": "a unit of 17",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/sums/0/unit": "xxxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "name": "ordered by what isn't there",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/by": "weight"
+   }
+  },
+  {
+   "name": "no rows kept",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/first": 0
+   }
+  },
+  {
+   "name": "101 rows kept",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/first": 101
+   }
+  },
+  {
+   "name": "2.0 rows kept",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/first": 2.0
+   }
+  },
+  {
+   "name": "rows the other way round",
+   "for": "charts",
+   "ok": true,
+   "set": {
+    "/backwards": true
+   }
+  },
+  {
+   "name": "backwards that is a word",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/backwards": "yes"
+   }
+  },
+  {
+   "name": "no charts",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts": []
+   }
+  },
+  {
+   "name": "nine charts",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts": [
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "bar",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a line and an area",
+   "for": "charts",
+   "ok": true,
+   "set": {
+    "/charts": [
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "line",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ]
+     },
+     {
+      "title": "Room for each picture",
+      "description": "Each mod's textures, by how much room one takes.",
+      "kind": "area",
+      "unit": "KB",
+      "shows": [
+       {
+        "of": "each",
+        "title": "KB each",
+        "role": "comparison"
+       }
+      ],
+      "stacked": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a pie",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts/0/kind": "pie"
+   }
+  },
+  {
+   "name": "a chart with a colour",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts/0/shows/0/colour": "#ff0000"
+   }
+  },
+  {
+   "name": "a chart with no description",
+   "for": "charts",
+   "ok": false,
+   "remove": [
+    "/charts/0/description"
+   ]
+  },
+  {
+   "name": "a chart that shows nothing",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts/0/shows": []
+   }
+  },
+  {
+   "name": "a chart that shows what isn't there",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts/0/shows/0/of": "weight"
+   }
+  },
+  {
+   "name": "a role there isn't",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts/0/shows/0/role": "red"
+   }
+  },
+  {
+   "name": "stacked that is null",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts/0/stacked": null
+   }
+  },
+  {
+   "name": "what is shown as a list",
+   "for": "charts",
+   "ok": false,
+   "set": {
+    "/charts/0/shows/0": [
+     "each",
+     "KB each",
+     null
+    ]
+   }
+  },
+  {
+   "name": "a translation",
+   "for": "words",
+   "ok": true
+  },
+  {
+   "name": "a translation for a country, in a script",
+   "for": "words",
+   "ok": true,
+   "set": {
+    "/locale": "zh-Hant-TW"
+   }
+  },
+  {
+   "name": "letters joined and turned as Persian needs",
+   "for": "words",
+   "ok": true,
+   "set": {
+    "/messages/action-back": "می‌خواهم‏"
+   }
+  },
+  {
+   "name": "a translation with no locale",
+   "for": "words",
+   "ok": false,
+   "remove": [
+    "/locale"
+   ]
+  },
+  {
+   "name": "a translation with no name",
+   "for": "words",
+   "ok": false,
+   "remove": [
+    "/name"
+   ]
+  },
+  {
+   "name": "a translation with no messages",
+   "for": "words",
+   "ok": false,
+   "remove": [
+    "/messages"
+   ]
+  },
+  {
+   "name": "a locale with a capital first",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/locale": "De"
+   }
+  },
+  {
+   "name": "a locale that is a path",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/locale": "../de"
+   }
+  },
+  {
+   "name": "a locale with a line break after it",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/locale": "de\n"
+   }
+  },
+  {
+   "name": "no messages",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages": {}
+   }
+  },
+  {
+   "name": "messages that are a list",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages": [
+     "Zurück"
+    ]
+   }
+  },
+  {
+   "name": "a message with nothing in it",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages/action-back": " "
+   }
+  },
+  {
+   "name": "a message that is a number",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages/action-back": 3
+   }
+  },
+  {
+   "name": "a message of 4,001",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages/action-back": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "name": "a message that turns the text round",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages/action-back": "‮kcab"
+   }
+  },
+  {
+   "name": "a message with a tab",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages/action-back": "a\tb"
+   }
+  },
+  {
+   "name": "a message's name with a capital",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages/Action": "x"
+   }
+  },
+  {
+   "name": "a message's name that is two",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/messages/a = b": "x"
+   }
+  },
+  {
+   "name": "a translation with a script",
+   "for": "words",
+   "ok": false,
+   "set": {
+    "/script": "alert(1)"
+   }
+  },
+  {
+   "name": "a game's details",
+   "for": "games",
+   "ok": true
+  },
+  {
+   "name": "a game known by its id alone, with one place",
+   "for": "games",
+   "ok": true,
+   "remove": [
+    "/steam_app_id",
+    "/places/data",
+    "/places/saves",
+    "/places/screenshots"
+   ]
+  },
+  {
+   "name": "a place in letters of another script",
+   "for": "games",
+   "ok": true,
+   "set": {
+    "/places/data/path": "制作者/ゲーム"
+   }
+  },
+  {
+   "name": "a place with an apostrophe and brackets",
+   "for": "games",
+   "ok": true,
+   "set": {
+    "/places/data/path": "Maker's Games (2)/Colony & Co.x"
+   }
+  },
+  {
+   "name": "a game with no id",
+   "for": "games",
+   "ok": false,
+   "remove": [
+    "/id"
+   ]
+  },
+  {
+   "name": "a game with no name",
+   "for": "games",
+   "ok": false,
+   "remove": [
+    "/name"
+   ]
+  },
+  {
+   "name": "a game with no places",
+   "for": "games",
+   "ok": false,
+   "remove": [
+    "/places"
+   ]
+  },
+  {
+   "name": "a game's id with a space",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/id": "sample colony"
+   }
+  },
+  {
+   "name": "a game's id that is null",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/id": null
+   }
+  },
+  {
+   "name": "a Steam app ID of 0",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/steam_app_id": 0
+   }
+  },
+  {
+   "name": "a Steam app ID that is a word",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/steam_app_id": "4242"
+   }
+  },
+  {
+   "name": "no places",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places": {}
+   }
+  },
+  {
+   "name": "places that are a list",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places": []
+   }
+  },
+  {
+   "name": "a place of another kind",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/mods": {
+     "in": "install",
+     "path": "Mods"
+    }
+   }
+  },
+  {
+   "name": "a place that is null",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data": null
+   }
+  },
+  {
+   "name": "a place that is a list",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data": [
+     "locallow",
+     "Sample"
+    ]
+   }
+  },
+  {
+   "name": "a place in another home",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/in": "C:"
+   }
+  },
+  {
+   "name": "a place with a step up",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "Sample/../../Windows"
+   }
+  },
+  {
+   "name": "a place with a full path",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "C:/Users/somebody"
+   }
+  },
+  {
+   "name": "a place with a backslash",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "Sample\\Colony"
+   }
+  },
+  {
+   "name": "a place with nothing",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": ""
+   }
+  },
+  {
+   "name": "a place with a hidden folder",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": ".ssh"
+   }
+  },
+  {
+   "name": "a place with a space at its end",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "Sample /Colony"
+   }
+  },
+  {
+   "name": "a place with a dot at its end",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "Sample./Colony"
+   }
+  },
+  {
+   "name": "a place with a device",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "Sample/CON"
+   }
+  },
+  {
+   "name": "a place with a star",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "Sample*"
+   }
+  },
+  {
+   "name": "a place with a line break",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "Sample\nColony"
+   }
+  },
+  {
+   "name": "a place with nine steps",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "a/b/c/d/e/f/g/h/i"
+   }
+  },
+  {
+   "name": "a place with a slash before it",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/data/path": "/Sample"
+   }
+  },
+  {
+   "name": "a log that is a program",
+   "for": "games",
+   "ok": false,
+   "set": {
+    "/places/log/path": "Sample/game.exe"
+   }
+  },
+  {
+   "name": "a log ending in capitals",
+   "for": "games",
+   "ok": true,
+   "set": {
+    "/places/log/path": "Sample/Player.LOG"
+   }
+  }
+ ]
+}
