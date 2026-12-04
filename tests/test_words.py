@@ -165,6 +165,23 @@ class WordsTests(unittest.TestCase):
         code, data = self.run_main("judge", "--id", "Mod_Lef", "--by", "owner", "--true", "yes")
         self.assertEqual((words_cli.EXIT_REFUSED, "no text is called Mod_Lef: perhaps Mod_Left"), (code, data["refusal"]))
 
+    def listed(self, *argv):
+        code, data = self.run_main("list", *argv)
+        self.assertEqual(0, code)
+        return data
+
+    def test_the_list_says_how_all_of_them_stand_and_what_was_said(self):
+        data = self.listed()
+        self.assertEqual(sum(data["states"].values()), data["all"])
+        self.assertEqual(sum(data["folders"].values()), data["all"])
+        self.assertEqual(data["texts"][0]["answers"], {})
+        folder = sorted(data["folders"])[0]
+        self.assertEqual(self.listed("--in", folder)["folders"], data["folders"], "the other folders stay to choose from")
+
+    def test_the_texts_a_changed_file_shows_are_found_by_it(self):
+        self.assertIn("Mod_Wear", [one["id"] for one in self.listed("--shown-by", "src/Thing.cs", "--top", "99")["texts"]])
+        self.assertEqual(self.listed("--shown-by", "src/Thin")["total"], 0, "a path is a file or a folder, never the beginning of one")
+
     def test_a_game_with_no_table_is_refused(self):
         with self.assertRaises(words.WordsError):
             words.table_for("some other game")

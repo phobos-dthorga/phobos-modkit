@@ -30,6 +30,7 @@ on the owner's word ("Move all 12 now"): ten into `every-session.md`, and two fi
 | [one-place.md](one-place.md) | Before gathering a repeated rule into one shared place, and before writing a check the code may already have | A gathered rule is held by a code guard in the same change; ask the repeat finder first, and drifted copies are the owner's choice; a stale exception is listed, not failed |
 | [reports.md](reports.md) | Before drafting a report of another author's fault, and when the owner says one is posted | Find it with the tools and look for an existing report; a plain draft in the owner's private tracker, ready to paste; the owner posts; check how it shows, then mark it posted everywhere |
 | [safe-copies.md](safe-copies.md) | Before making something that cannot be made again, and before starting on a new game | List it when it is made, in the same commit; a game's own files once, for the game; each kind said truthfully, the narrower when unsure; the numbers and every removal the owner's |
+| [words.md](words.md) | Before changing how something works that players read about, and before writing texts for them | Read the texts about what you change, put them right in the same commit and keep the answers; a text is true, worth saying and plain |
 
 `python -m phobos_modkit rules list` prints this with each file's rules counted, and `tests/test_rules.py` fails if a file here is
 missing from the table.

@@ -505,6 +505,20 @@ def read(root, game=None, only=None):
     texts, unread = read_texts(root, table, notes.get("skip", ()))
     find_asks(root, table, texts)
     look(texts, notes)
-    if only:
-        texts = {key: one for key, one in texts.items() if any(one.file.startswith(start) for start in only)}
-    return texts, unread, notes
+    return within(texts, only), unread, notes
+
+
+def within(texts, folders):
+    """The texts that stand in files whose path begins as one of these; all of them without any."""
+    return {key: one for key, one in texts.items() if any(one.file.startswith(start) for start in folders)} if folders else texts
+
+
+def folder_of(text):
+    """The part of the repository a text belongs to: its file's first two folders, which is a mod's own where mods stand side by side."""
+    return "/".join(text.file.split("/")[:-1][:2])
+
+
+def shown_by(text, path):
+    """Whether this file, or one in this folder, shows whether the text is true, or holds it."""
+    path = path.replace("\\", "/").rstrip("/")
+    return any(file == path or file.startswith(path + "/") for file in (text.file, *(place.file for place in text.proof)))

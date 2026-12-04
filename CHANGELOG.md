@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.179.0] - 2026-12-05
+
+### Added
+
+- **A new shared rule: a session reads the texts about what it changes** (your card: "Sessions, as they touch them"). `rules/words.md`,
+  read before changing how something works that players read about: put right what is no longer true in the same commit, and keep an
+  answer for each text that was read.
+- **`words list --shown-by PATH` finds the texts a changed file decides**, so that a session asks with the files it changed.
+- **`words list` says how all the texts stand, what was seen in them and which folders they are in, and what was said of each**, so that
+  a page asks once. `--in` narrows the list, and the folders to choose from stay whole.
+
 ## [1.178.1] - 2026-12-05
 
 ### Fixed

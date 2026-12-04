@@ -2,6 +2,7 @@
 
     words summary --root REPO [--game G]                  how many texts there are, how they stand, and what was seen in them
     words list --root REPO [--state S] [--finding F]      the texts most worth looking at first, each with why
+    words list --root REPO --shown-by src/Thing.cs        the texts that this file shows to be true or not: ask with what you changed
     words show --root REPO --id ID                        one text, with the code or data that shows whether it is true
     words judge --root REPO --id ID --by WHO --true yes   keeps one answer; nothing in the repository changes
 
@@ -46,6 +47,7 @@ def _parser():
     s = made["list"]
     s.add_argument("--state", choices=words.STATES, action="append", help="only texts that stand so; may be repeated")
     s.add_argument("--finding", choices=sorted(words.FINDINGS), action="append", help="only texts in which this was seen; may be repeated")
+    s.add_argument("--shown-by", dest="shown_by", action="append", metavar="PATH", help="only texts that this file or folder holds, or shows to be true or not; may be repeated. Ask with the files you changed")
     s.add_argument("--find", help="only texts whose words or id hold this")
     s.add_argument("--top", type=int, default=20, help="how many to show (%(default)s)")
     made["show"].add_argument("--id", required=True, help="the text, as list names it")
@@ -76,14 +78,22 @@ def _limits(unread):
     return lines
 
 
-def _summary(args, texts, unread, kept, write):
-    rows = words.queue(texts, kept)
-    states = {state: sum(1 for _text, other, _why in rows if other == state) for state in words.STATES}
-    groups, findings = {}, {}
-    for text in texts.values():
-        groups[text.group] = groups.get(text.group, 0) + 1
+def _counts(rows):
+    """({state: how many}, {finding: how many}) of these texts."""
+    states, findings = dict.fromkeys(words.STATES, 0), {}
+    for text, state, _why in rows:
+        states[state] += 1
         for kind in {kind for kind, _said in text.findings}:
             findings[kind] = findings.get(kind, 0) + 1
+    return states, findings
+
+
+def _summary(args, texts, unread, kept, write):
+    texts = words.within(texts, args.folders)
+    rows, groups = words.queue(texts, kept), {}
+    states, findings = _counts(rows)
+    for text in texts.values():
+        groups[text.group] = groups.get(text.group, 0) + 1
     judged = len(rows) - states["new"] - states["changed"]
     report = Report(f"Words: {len(texts):,} texts, {judged:,} judged")
     report.lines.extend(_limits(unread))
@@ -94,8 +104,13 @@ def _summary(args, texts, unread, kept, write):
 
 
 def _list(args, texts, unread, kept, write):
-    rows = [(text, state, why) for text, state, why in words.queue(texts, kept)
+    folders = {}
+    for text in texts.values():
+        folders[words.folder_of(text)] = folders.get(words.folder_of(text), 0) + 1
+    every = words.queue(words.within(texts, args.folders), kept)
+    rows = [(text, state, why) for text, state, why in every
             if (not args.state or state in args.state) and (not args.finding or {kind for kind, _said in text.findings} & set(args.finding))
+            and (not args.shown_by or any(words.shown_by(text, path) for path in args.shown_by))
             and (not args.find or args.find.lower() in text.text.lower() or args.find.lower() in text.id.lower())]
     top = rows[:max(0, args.top)]
     report = Report(f"Words: {len(top):,} of {len(rows):,} texts")
@@ -103,7 +118,9 @@ def _list(args, texts, unread, kept, write):
     for text, state, why in top:
         body = [f"{text.group}, {text.file}:{text.line}. {STATE_WORDS[state]}" + (f": {why}" if why else "") + "."]
         report.section(text.id, *body, Code(text.text.split("\n")), *([Bullets([said for _kind, said in text.findings])] if text.findings else []), level=3)
-    write(report, {"total": len(rows), "texts": [_as_data(text, state, why, proof=True) for text, state, why in top]})
+    states, findings = _counts(every)
+    write(report, {"total": len(rows), "all": len(every), "states": states, "findings": findings, "folders": folders, "unread": unread,
+                   "texts": [{**_as_data(text, state, why, proof=True), "answers": kept.get(text.id, {})} for text, state, why in top]})
 
 
 def _show(args, texts, kept, write):
@@ -147,7 +164,7 @@ def main(argv=None, out=None, environ=None):
         out.write((envelope_text("words", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
 
     try:
-        texts, unread, _notes = words.read(args.root, args.game, getattr(args, "folders", None))
+        texts, unread, _notes = words.read(args.root, args.game)
         kept = words.read_kept(words.kept_file(args.root, environ))
         if args.report == "summary":
             _summary(args, texts, unread, kept, write)

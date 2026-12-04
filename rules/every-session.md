@@ -23,6 +23,7 @@ Read the file named before doing the work, even when no file of that kind is ope
 | Gathering a repeated rule into one shared place, or writing a check the code may already have | [one-place.md](one-place.md) |
 | Drafting a report of another author's fault, or hearing from the owner that one is posted | [reports.md](reports.md) |
 | Making something that cannot be made again (a training, a model, notes or masters kept outside git), or starting on a new game | [safe-copies.md](safe-copies.md) |
+| Changing how something works that players read about, or writing texts for them | [words.md](words.md) |
 
 ## Working with the owner
 

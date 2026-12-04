@@ -136,6 +136,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--in FOLDER` | `summary`, `list` | only texts in files whose path begins so; may be repeated |  |
 | `--state VALUE` | `list` | only texts that stand so; may be repeated. One of `changed`, `doubted`, `new`, `read`, `settled`, `wrong`. |  |
 | `--finding VALUE` | `list` | only texts in which this was seen; may be repeated. One of `avoided`, `figure`, `long`, `names-nothing`, `nobody-asks`, `promise`, `twice`. |  |
+| `--shown-by PATH` | `list` | only texts that this file or folder holds, or shows to be true or not; may be repeated. Ask with the files you changed |  |
 | `--find VALUE` | `list` | only texts whose words or id hold this |  |
 | `--top N` | `list` | how many to show (20) | `20` |
 | `--id VALUE` | `show`, `judge` | the text, as list names it. Required. |  |
