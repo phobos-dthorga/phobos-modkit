@@ -15,6 +15,9 @@ a repository's gate report and the owner.
   closes itself, and `take` then copies what it wrote into the set's folder. Refused while the game runs.
 - **A change still in the working tree counts too**: a set whose sources were changed and not committed shows as "changed, not
   committed", so a session sees it before its commit makes the set stale.
+- **The player's own log, saves, settings and mod list are kept** (1.194.0): the game runs on a data folder of its own in the
+  staging folder (`data`: the player's mod list and settings copied in, the sound off), and under [game-runs](game-runs.md)' log
+  guard, which puts the player's Player.log and Player-prev.log back exactly afterwards and keeps the run's own in `logs`.
 - **Taking them uses the graphics card and starts the game with the owner's mod list**: only on the owner's word, never while they
   play; the night queue they run may do it.
 

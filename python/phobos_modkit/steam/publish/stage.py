@@ -103,6 +103,8 @@ def plan(project, mod):
         blockers += adapter.blockers(payload, preview)
     required, waiting = requirements(project, mod)
     blockers += [f"{dependency} has no published item ID yet; publish it first" for dependency in waiting]
+    from ...game_runs import release_blockers   # 1.194.0: the owner's card, "a refused release" while a game run's finding stands
+    blockers += release_blockers(project.root, folder_of_mod.name, info.version)
     required_ids = [r["itemId"] for r in required if r["itemId"]]
     manifest = {"format": MANIFEST_FORMAT, "mod": mod, "title": info.title, "version": info.version,
                 "appId": str(project.config["appId"]), "itemId": item.get("itemId"), "tags": list(info.tags),

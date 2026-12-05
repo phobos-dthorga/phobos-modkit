@@ -4,6 +4,35 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.194.0] - 2026-12-06
+
+**The game can be started by the tools to check itself at start-up** (GR1, the owner's go of 6 Dec 2026: "Yes, start building GR1").
+The owner's cards chose the start-up check first, run from the night queue when stale, our mods alone each time and the full list
+weekly, and a fault giving a note and a refused release, never a failed gate. Not yet run against the real game: its first run needs
+D'thorga Framework with the run harness installed.
+
+### Added
+
+- **`game-runs`** ([docs/game-runs.md](docs/game-runs.md)): `take` starts the game on a data folder of its own in the kit's cache
+  (the player's mod list and settings copied in, the sound off), waits for it to write `run.json` and close itself, and reads its log
+  for errors and warnings of ours; `take --stale` takes only the runs that are due (ours when an install of ours or the game's build
+  changed, the whole list weekly); `list` says each run's state and findings, and `list --gate` gives one line per finding for an
+  advisory gate step. Each result is kept in the cache, with a line in a history file, for the Companion's page to come.
+- **The log guard** (`log_guard`): before a run the tools start, the player's own logs are copied aside, and afterwards put back
+  exactly, times included, with the run's own log kept beside its result. A guard stopped half-way (a power cut) is put right by the
+  next one. RimWorld writes Player.log in the player's folder whatever it is started with, so without it every run replaced the
+  player's log.
+- **RimWorld's adapter can start a run**: our mods alone in the player's own order with everything they need, a data folder of the
+  run's own, and the argument that points the game at it (`-savedatafolder`).
+
+### Changed
+
+- **A Workshop upload is refused while a game run's finding stands** (`steam-publish`): the last run that loaded that version of the
+  mod found an error or a warning of ours, or never reached the main menu. It clears once a later run of that version is clean.
+- **`pictures take` keeps the player's log, saves, settings and mod list**: the game runs on a data folder of its own in the staging
+  folder, as a game run does, and under the log guard, with the run's own log kept in the staging folder's `logs`. Before, a run that
+  crashed could have had RimWorld reset the player's own mod list (its "reset the mod list after a crash" setting).
+
 ## [1.193.0] - 2026-12-06
 
 **D'thorga Companion's look after a cut is power-cut's look** (the owner, 6 Dec 2026: "Yes, have Companion auto-run it after a cut").

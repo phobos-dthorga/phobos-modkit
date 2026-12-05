@@ -559,6 +559,68 @@ class RimWorld:
     def _version_number(self):
         return ".".join(self._version.split(".")[:2]) if self._version else ""
 
+    # -------------------------------------------------- runs the tools start (1.194.0, game-runs)
+
+    def log_folder(self):
+        """The folder the game writes Player.log to: RimWorld 1.7 writes it there whatever data folder it is started with."""
+        return Path(logs_path(None, self.environ, self.settings))
+
+    def run_mods(self, ours, always=()):
+        """A run of `ours` alone: (the active list, ours left out). The list keeps the player's own order and holds the game and its
+        expansions, ours, `always` (a loader such as Harmony), and everything those need, picking the copy the player has active."""
+        active = list(self._ids)
+        keys = [self.key(i) for i in active]
+        by_key = {}
+        for mod in self.installed():
+            by_key.setdefault(self.key(mod.id), mod)
+        wanted, queue = set(), [self.key(i) for i in (*ours, *always)]
+        while queue:
+            key = queue.pop()
+            if key in wanted:
+                continue
+            wanted.add(key)
+            for need in getattr(by_key.get(key), "needs", None) or []:
+                options = [self.key(i) for i in need.ids]
+                queue.append(next((o for o in options if o in keys), options[0]) if options else "")
+        picked = [listed for listed, key in zip(active, keys) if key in wanted or key.startswith("ludeon.rimworld")]
+        left_out = [i for i in ours if self.key(i) not in keys]
+        return picked, left_out
+
+    def prepare_run(self, data, ids=None):
+        """Makes `data` the run's own data folder (saves, settings, caches), so a run never writes the player's: Config/ModsConfig.xml
+        is the player's, with `ids` as its active list when given, and Config/Prefs.xml the player's with the sound off."""
+        config = Path(data) / "Config"
+        config.mkdir(parents=True, exist_ok=True)
+        text = self.config.read_bytes().decode("utf-8-sig")
+        if ids is not None:
+            text = self.render(text, ids)
+        (config / "ModsConfig.xml").write_bytes(text.encode("utf-8"))
+        prefs = self.config.parent / "Prefs.xml"
+        if prefs.is_file():
+            text = prefs.read_bytes().decode("utf-8-sig")
+            text = re.sub(r"<volumeMaster>[^<]*</volumeMaster>", "<volumeMaster>0</volumeMaster>", text)
+            text = re.sub(r"<resetModsConfigOnCrash>[^<]*</resetModsConfigOnCrash>",
+                          "<resetModsConfigOnCrash>False</resetModsConfigOnCrash>", text)
+            (config / "Prefs.xml").write_bytes(text.encode("utf-8"))
+
+    def run_arguments(self, data):
+        """The arguments that start the game on the run's own data folder. The game splits an argument at "=", so the folder must
+        hold none."""
+        if "=" in str(data) or '"' in str(data):
+            raise ValueError(f"the run's data folder {data} holds = or a quote, which the game cannot read in an argument")
+        return [f"-savedatafolder={data}"]
+
+    def run_logs(self, kept, data):
+        """The log a run wrote: the copy the log guard kept, or one in the run's own data folder."""
+        for path in (Path(kept) / LOG_NAME, Path(data) / "Logs" / LOG_NAME, Path(data) / LOG_NAME):
+            if path.is_file():
+                return path
+        return None
+
+    def parse_log(self, text, name=LOG_NAME):
+        from .log import parse
+        return parse(text, name)
+
     def _active_assemblies(self, reader=None):
         """(the active mods in load order, {key: [their loaded .dll files]}, {path: what the reader says of it})."""
         from ...assembly_refs import read_references

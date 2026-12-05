@@ -137,6 +137,38 @@ class PicturesTests(unittest.TestCase):
         self.assertEqual(self.started[1], "-take-pictures=" + plan["staging"])
         self.assertEqual(self.state()["pieces"], ["rows", "tiles"])
 
+    def test_take_runs_on_its_own_data_folder_and_keeps_the_players_log(self):
+        logs = self.root / "Logs"
+        logs.mkdir()
+        (logs / "Player.log").write_text("the player's own log\n", encoding="utf-8")
+
+        class GuardedGame(FakeGame):
+            game = "somegame"
+
+            def log_folder(self):
+                return logs
+
+            def run_arguments(self, data):
+                return [f"-data={data}"]
+
+            def prepare_run(self, data, ids=None):
+                self.prepared = (data, ids)
+
+        game = GuardedGame()
+
+        def runner(command, **options):
+            (logs / "Player.log").write_text("the run's log\n", encoding="utf-8")
+            self.fake_game([command[0], command[2]], **options)
+            self.started = command
+
+        environ = {"PHOBOS_MODKIT_CACHE": str(self.root / "cache")}
+        with mock.patch.object(pictures, "_game", return_value=(game, self.root / "game" / "SomeGame.exe")):
+            plan = pictures.take(self.root, pictures.sets(self.root)[0], True, environ, runner=runner, running=lambda names: set())
+        self.assertEqual(self.started[1], "-data=" + str(Path(plan["staging"]) / "data"))
+        self.assertEqual(game.prepared[1], None)
+        self.assertEqual((logs / "Player.log").read_text(encoding="utf-8"), "the player's own log\n")
+        self.assertEqual((Path(plan["staging"]) / "logs" / "Player.log").read_text(encoding="utf-8"), "the run's log\n")
+
     def test_take_refuses_while_the_game_runs_or_when_it_wrote_nothing(self):
         with self.assertRaisesRegex(pictures.PicturesError, "is running"):
             self.run_take(True, running=lambda names: {"SomeGame.exe"})

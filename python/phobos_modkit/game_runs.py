@@ -1,0 +1,427 @@
+"""game-runs: the game started by the tools to check itself, and what its log said (1.194.0; GR1, the owner's cards of 6 Dec 2026).
+
+    game-runs list --root REPO [--gate]                     each run's last result: fresh or due, and what it found
+    game-runs take --root REPO --kind startup [--mods ours|all] [--apply]   starts the game for one run and reads its log
+    game-runs take --root REPO --kind startup --stale [--apply]             only the runs that are due (the night queue's step)
+
+A repository lists its runs in `config/game-runs.json`: the game, the argument its own code answers (`{kind}` and `{folder}` in it),
+the marks that make a log message ours, and each kind of run. The first kind is `startup` (GR1): the game loads, waits at its main
+menu, writes `run.json` into the folder and closes itself; then the tools read its log for what went wrong on the way.
+
+**Our mods alone each time, the full list weekly** (the owner's card): a run of `ours` loads the game and its expansions, the
+repository's mods (`config/products.json`), what they need and the config's `always` (a loader such as Harmony), in the player's own
+order; a run of `all` loads the player's whole active list. `ours` is due when the game's build or an installed mod of ours changed
+since its last run (each install's record), `all` when its last run is older than `fullEveryDays` or the game's build changed.
+
+**A run never writes the player's saves, settings, mod list or log.** It starts the game on a data folder of its own in the kit's
+cache (the player's mod list and settings copied in, the sound off), and RimWorld's Player.log, which the game writes in the player's
+folder whatever it is started with, is kept safe by the log guard (`log_guard`): copied aside before, put back exactly after, the
+run's own copy kept with its result.
+
+**A finding never fails a gate** (the owner's card: "a note and a refused release"): `list --gate` exits 1 for an advisory gate step's
+note, and a Workshop upload of a mod is refused while the last run that loaded that version of it has findings (`release_blockers`).
+A finding is an error, or a warning, with one of our marks; in a run of `ours`, any error is one too, as only our mods and what
+they need are loaded. A run that never reached the main menu, or did not close itself, is a finding of its own.
+
+`take` exits 0 once its runs are done, whatever they found (a night queue reads a non-zero exit as a step that failed); the
+findings are in its report and in `list`. `take` with --apply starts the game: it uses the graphics card, so only from the night queue or on the owner's word, never while
+they play; it is refused while the game runs.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timedelta, timezone
+from fnmatch import fnmatchcase
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from .log_guard import LogGuard, LogGuardError
+from .manifest import READS, RUNS
+from .paths import cache_root
+from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
+
+EXIT_OK, EXIT_FINDINGS, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 3
+CONFIG = Path("config") / "game-runs.json"
+RUN_FILE = "run.json"
+RESULT_FILE = "result.json"
+HISTORY_FILE = "history.jsonl"
+OURS, ALL = "ours", "all"
+TIMEOUT = 1800                    # seconds a run may take to load, do its work and close itself
+FULL_EVERY_DAYS = 7
+FINDING_LEVELS = ("FATAL", "ERROR", "WARN")
+ERROR_LEVELS = ("FATAL", "ERROR")
+MARK_KINDS = ("source", "file", "assembly", "namespace", "caller")   # never "patch" or "finalizer": involved, rarely the cause
+FRESH, DUE, NEVER = "fresh", "due", "never run"
+
+
+class GameRunsError(ValueError):
+    """A request this command refuses, with the reason in words."""
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _time(text):
+    try:
+        when = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _read_json(path):
+    try:
+        found = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def load(root):
+    """config/game-runs.json, with its defaults filled in."""
+    config = _read_json(Path(root) / CONFIG)
+    if config is None:
+        raise GameRunsError(f"{CONFIG.as_posix()} is missing or not a JSON object")
+    if not isinstance(config.get("game"), str) or "{kind}" not in str(config.get("argument")) or "{folder}" not in str(config.get("argument")):
+        raise GameRunsError(f"{CONFIG.as_posix()} needs a game, and an argument with {{kind}} and {{folder}} in it")
+    kinds = [k for k in config.get("kinds") or [] if isinstance(k, dict) and isinstance(k.get("name"), str)]
+    if not kinds:
+        raise GameRunsError(f"{CONFIG.as_posix()} lists no kinds of run")
+    marks = config.get("marks") if isinstance(config.get("marks"), dict) else {}
+    return {"game": config["game"], "argument": config["argument"], "kinds": kinds,
+            "marks": {k: [v for v in marks.get(k) or [] if isinstance(v, str)] for k in (*MARK_KINDS, "headline", "category")},
+            "always": [a for a in config.get("always") or [] if isinstance(a, str)],
+            "fullEveryDays": float(config.get("fullEveryDays") or FULL_EVERY_DAYS)}
+
+
+def kind_of(config, name):
+    found = next((k for k in config["kinds"] if k["name"] == name), None)
+    if found is None:
+        raise GameRunsError(f"no kind of run is named {name}; {CONFIG.as_posix()} lists " + ", ".join(k["name"] for k in config["kinds"]))
+    return found
+
+
+def folder_of(root, kind, mods, environ=None):
+    """A run's own folder in the kit's cache: data (the game's data folder), run (what the game writes), logs (its log), result.json."""
+    return Path(cache_root(environ=environ)) / "game-runs" / Path(root).resolve().name / f"{kind}-{mods}"
+
+
+def _products(root):
+    from . import products
+    return [p for p in (products.load_or_none(root) or []) if p.folder and p.package_ids and not p.merged_into]
+
+
+def installed_now(root, environ=None):
+    """{mod folder: "VERSION installed TIME"} for each of the repository's mods installed in its game, from each install's record."""
+    from . import installs
+    try:
+        place = installs.place(root, None, environ)
+    except (installs.InstallsError, OSError, ValueError):
+        return {}
+    found = {}
+    for product in _products(root):
+        copy = place.installed(product.folder)
+        if copy.is_dir():
+            record = installs.read_record(copy) or {}
+            found[product.folder] = f"{record.get('version') or place.game.identity(copy)[1]} installed {record.get('installed') or '?'}"
+    return found
+
+
+def last(root, kind, mods, environ=None):
+    return _read_json(folder_of(root, kind, mods, environ) / RESULT_FILE)
+
+
+def state(root, config, kind, mods, adapter, environ=None, now=None):
+    """(FRESH, DUE or NEVER, why) for one run."""
+    result = last(root, kind, mods, environ)
+    if result is None:
+        return NEVER, "it has never run"
+    build = adapter.game_build() if hasattr(adapter, "game_build") else ""
+    if build and result.get("gameBuild") != build:
+        return DUE, f"the game is now {build}, not {result.get('gameBuild') or 'unknown'}"
+    if mods == OURS:
+        changed = sorted(f for f, v in installed_now(root, environ).items() if (result.get("installed") or {}).get(f) != v)
+        if changed:
+            return DUE, "installed since its last run: " + ", ".join(changed)
+        return FRESH, "nothing of ours was installed since"
+    finished = _time(result.get("finished"))
+    if finished is None or (now or _now()) - finished > timedelta(days=config["fullEveryDays"]):
+        return DUE, f"its last run is more than {config['fullEveryDays']:g} days old"
+    return FRESH, f"it ran within {config['fullEveryDays']:g} days"
+
+
+def _matches(value, patterns):
+    return any(fnmatchcase(value.lower(), p.lower()) for p in patterns)
+
+
+def ours_in(evidence, marks, folders, items):
+    """The clues among `evidence` that make a message ours."""
+    found = []
+    for clue in evidence:
+        if clue.kind == "file":
+            name = clue.value.split(":", 1)[-1]
+            if (clue.value.startswith("mods:") and name in folders) or (clue.value.startswith("workshop:") and name in items):
+                found.append(clue)
+        elif clue.kind in MARK_KINDS and _matches(clue.value, marks.get(clue.kind) or []):
+            found.append(clue)
+    return found
+
+
+def findings(log, marks, folders, items, mods):
+    """(findings, other errors): each finding a dict of level, headline, count, first line, the mods its files name and the marks
+    that made it ours; other errors are the error groups that were not findings."""
+    from .logs.triage import group
+    found, others = [], 0
+    for g in group(log.entries):
+        if g.level not in FINDING_LEVELS:
+            continue
+        clues = ours_in(list(g.evidence), marks, folders, items)
+        headline = g.example.headline if g.example is not None else g.signature
+        marked = bool(clues) or _matches(headline, marks.get("headline") or []) or _matches(g.category, marks.get("category") or [])
+        if not marked and not (mods == OURS and g.level in ERROR_LEVELS):
+            others += g.level in ERROR_LEVELS
+            continue
+        named = sorted({c.value.split(":", 1)[1] for c in clues if c.kind == "file" and c.value.startswith("mods:")})
+        found.append({"level": g.level, "headline": headline[:300], "count": g.count, "line": g.first_line, "id": g.id,
+                      "mods": named, "marks": [f"{c.kind} {c.value}" for c in clues[:3]],
+                      "why": "ours" if marked else "an error while only our mods and what they need were loaded"})
+    return found, others
+
+
+def _adapter(game, environ=None):
+    from .games import mod_list_adapter, mod_list_game
+    row = mod_list_game(game)
+    if row is None:
+        raise GameRunsError(f"the tools cannot start {game} yet")
+    adapter = mod_list_adapter(row, environ)
+    needed = ("program", "log_folder", "run_mods", "prepare_run", "run_arguments", "run_logs", "parse_log")
+    missing = [n for n in needed if not hasattr(adapter, n)]
+    if missing:
+        raise GameRunsError(f"the tools cannot run {adapter.name} yet: its adapter has no {', '.join(missing)}")
+    program = adapter.program()
+    if program is None:
+        raise GameRunsError(f"{adapter.name}'s own program was not found in its folder: check the game's folder in the settings")
+    return adapter, Path(program)
+
+
+def guard_folder(game, environ=None):
+    """Where the log guard keeps the player's logs during a run, one folder per game."""
+    return Path(cache_root(environ=environ)) / "game-runs" / "log-guard" / game
+
+
+def take(root, kind, mods=OURS, apply=False, environ=None, runner=subprocess.run, running=None, adapter=None, now=None):
+    """Starts the game for one run and reads its log. Without apply, says what it would do. Returns the run's result (or plan)."""
+    from .installs import game_running
+    config = load(root)
+    run_kind = kind_of(config, kind)
+    if mods not in (OURS, ALL):
+        raise GameRunsError(f"mods must be {OURS} or {ALL}")
+    if adapter is None:
+        adapter, program = _adapter(config["game"], environ)
+    else:
+        program = Path(adapter.program())
+    busy = (running or game_running)(list(getattr(adapter, "processes", ())))
+    if busy:
+        raise GameRunsError(f"{adapter.name} is running ({', '.join(sorted(busy))}): close it first")
+    place = folder_of(root, kind, mods, environ)
+    data, written, kept = place / "data", place / "run", place / "logs"
+    products = _products(root)
+    left_out = []
+    ids = None
+    if mods == OURS:
+        ids, left_out = adapter.run_mods([p.package_ids[0] for p in products], config["always"])
+    arguments = [*adapter.run_arguments(data),
+                 "-" + config["argument"].lstrip("-").replace("{kind}", kind).replace("{folder}", str(written))]
+    plan = {"kind": kind, "mods": mods, "program": str(program), "arguments": arguments, "folder": str(place),
+            "loads": len(ids) if ids is not None else None, "leftOut": left_out, "applied": bool(apply)}
+    if not apply:
+        return plan
+    adapter.prepare_run(data, ids)
+    written.mkdir(parents=True, exist_ok=True)
+    (written / RUN_FILE).unlink(missing_ok=True)
+    for old in kept.glob("*") if kept.is_dir() else []:
+        if old.is_file():
+            old.unlink()
+    timeout = int(run_kind.get("timeout") or TIMEOUT)
+    closed, started = True, _now()
+    try:
+        with LogGuard(adapter.log_folder(), guard_folder(config["game"], environ), kept) as guard:
+            try:
+                runner([str(program), *arguments], cwd=str(program.parent), timeout=timeout, check=False,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                closed = False
+    except LogGuardError as refused:
+        raise GameRunsError(str(refused)) from None
+    run = _read_json(written / RUN_FILE)
+    log_path = adapter.run_logs(kept, data)
+    found, others = [], 0
+    if log_path is not None:
+        log = adapter.parse_log(log_path.read_text(encoding="utf-8", errors="replace"))
+        found, others = findings(log, config["marks"], {p.folder for p in products}, {p.workshop_item for p in products if p.workshop_item}, mods)
+    if run is None:
+        found.insert(0, {"level": "FATAL", "headline": f"The game never reached its main menu, or closed before writing {RUN_FILE}",
+                         "count": 1, "line": 0, "id": "no-run-file", "mods": [], "marks": [], "why": "the run did not finish"})
+    if not closed:
+        found.insert(0, {"level": "FATAL", "headline": f"The game had not closed itself after {timeout} s, so the tools closed it",
+                         "count": 1, "line": 0, "id": "did-not-close", "mods": [], "marks": [], "why": "the run did not finish"})
+    result = {"kind": kind, "mods": mods, "started": started.isoformat(), "finished": _now().isoformat(),
+              "gameBuild": adapter.game_build() if hasattr(adapter, "game_build") else "",
+              "installed": installed_now(root, environ), "reachedMainMenu": run is not None, "closedItself": closed,
+              "loaded": len((run or {}).get("mods") or []) or plan["loads"], "leftOut": left_out,
+              "log": str(log_path) if log_path else "", "restored": guard.recovered, "findings": found, "otherErrors": others}
+    place.mkdir(parents=True, exist_ok=True)
+    (place / RESULT_FILE).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    with open(place.parent / HISTORY_FILE, "a", encoding="utf-8") as history:
+        history.write(json.dumps({k: v for k, v in result.items() if k != "findings"} | {"findingCount": len(found)}) + "\n")
+    return result
+
+
+def due_runs(root, config, adapter, environ=None, now=None):
+    """[(kind, mods, why)] for every run that is due: each kind with ours, and with all."""
+    found = []
+    for run_kind in config["kinds"]:
+        for mods in (OURS, ALL):
+            current, why = state(root, config, run_kind["name"], mods, adapter, environ, now)
+            if current != FRESH:
+                found.append((run_kind["name"], mods, why))
+    return found
+
+
+def listing(root, environ=None, adapter=None, now=None):
+    config = load(root)
+    if adapter is None:
+        adapter = _adapter(config["game"], environ)[0]
+    rows = []
+    for run_kind in config["kinds"]:
+        for mods in (OURS, ALL):
+            current, why = state(root, config, run_kind["name"], mods, adapter, environ, now)
+            result = last(root, run_kind["name"], mods, environ) or {}
+            rows.append({"kind": run_kind["name"], "mods": mods, "state": current, "why": why, "what": run_kind.get("what", ""),
+                         "finished": result.get("finished"), "findings": result.get("findings") or [],
+                         "otherErrors": result.get("otherErrors", 0), "loaded": result.get("loaded")})
+    return rows
+
+
+def gate_lines(rows):
+    lines = []
+    for r in rows:
+        for f in r["findings"]:
+            lines.append(f"Game run {r['kind']} ({r['mods']}, {r['finished']}): {f['level']} x{f['count']} {f['headline']}"
+                         + (f" [{', '.join(f['mods'])}]" if f["mods"] else ""))
+    return lines
+
+
+def release_blockers(root, folder, version, environ=None):
+    """Why a Workshop upload of the mod in `folder` at `version` is refused: the findings of each last run that loaded that version
+    of it (the owner's card, "a refused release"). A finding that names other mods only does not refuse this one."""
+    base = Path(cache_root(environ=environ)) / "game-runs" / Path(root).resolve().name
+    blockers = []
+    for result_file in sorted(base.glob(f"*/{RESULT_FILE}")) if base.is_dir() else []:
+        result = _read_json(result_file) or {}
+        if not str((result.get("installed") or {}).get(folder, "")).startswith(f"{version} "):
+            continue
+        mine = [f for f in result.get("findings") or [] if not f.get("mods") or folder in f["mods"]]
+        if mine:
+            blockers.append(f"the game run {result.get('kind')} ({result.get('mods')}) of {result.get('finished')} found "
+                            f"{len(mine)} problem(s) with {folder} {version} loaded, first: {mine[0]['headline'][:160]}; "
+                            "see game-runs list")
+    return blockers
+
+
+def report_rows(rows):
+    with_findings = [r for r in rows if r["findings"]]
+    out = Report(f"Game runs: {len(with_findings)} with findings, {sum(r['state'] != FRESH for r in rows)} due")
+    out.section("Runs", Table(["Run", "Mods", "State", "Last run", "Loaded", "Findings", "Others' errors"],
+                              [[r["kind"], r["mods"], f"{r['state']} ({r['why']})", r["finished"] or "", str(r["loaded"] or ""),
+                                str(len(r["findings"])), str(r["otherErrors"])] for r in rows]))
+    for r in with_findings:
+        out.section(f"{r['kind']} with {r['mods']}: findings",
+                    Table(["Level", "Times", "Line", "Message", "Mods", "Why"],
+                          [[f["level"], str(f["count"]), str(f["line"]), f["headline"], ", ".join(f["mods"]),
+                            "; ".join(f["marks"]) or f["why"]] for f in r["findings"]]))
+    out.section("What this means", Bullets([
+        "A finding never fails a gate; it refuses a Workshop upload of a mod whose installed version the run loaded.",
+        "A run due is taken by the night queue (game-runs take --stale --apply), never while the owner plays."]))
+    return out
+
+
+def _parser():
+    p = argparse.ArgumentParser(prog="game-runs", description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="report", required=True)
+    s = sub.add_parser("list", help="each run's last result: fresh or due, and what it found")
+    s.add_argument("--root", required=True, help="the repository whose config/game-runs.json lists the runs")
+    s.add_argument("--gate", action="store_true", help="for an advisory gate step: one line per finding, and exit 1 when there is one")
+    s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    t = sub.add_parser("take", help="starts the game for a run and reads its log")
+    t.add_argument("--root", required=True, help="the repository whose config/game-runs.json lists the runs")
+    t.add_argument("--kind", default="startup", help="the kind of run")
+    t.add_argument("--mods", choices=(OURS, ALL), default=OURS, help="our mods alone, or the player's whole list")
+    t.add_argument("--stale", action="store_true", help="only the runs of this kind that are due, with ours and with all")
+    t.add_argument("--apply", action="store_true", help="start the game; without it, what it would do")
+    t.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    t.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    return p
+
+
+def _refused(out, args, redact, refused):
+    out.write((envelope_text("game-runs", Report("Refused"), redact, {"ok": False, "refusal": str(refused)})
+               if args.json else f"Refused: {refused}") + "\n")
+    return EXIT_REFUSED
+
+
+def main(argv=None, out=None, environ=None):
+    out = out or sys.stdout
+    try:
+        args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
+    except SystemExit as stop:
+        return EXIT_USAGE if stop.code else EXIT_OK
+    redact = keep if args.no_redact else home_redactor()
+    try:
+        if args.report == "list":
+            rows = listing(args.root, environ)
+            if args.gate:
+                lines = gate_lines(rows)
+                out.write("".join(redact(line) + "\n" for line in lines))
+                return EXIT_FINDINGS if lines else EXIT_OK
+            shown = report_rows(rows)
+            out.write((envelope_text("game-runs", shown, redact, {"runs": rows}) if args.json else render_markdown(shown, redact)) + "\n")
+            return EXIT_OK
+        config = load(args.root)
+        kind_of(config, args.kind)
+        if args.stale:
+            adapter = _adapter(config["game"], environ)[0]
+            wanted = [(k, m, why) for k, m, why in due_runs(args.root, config, adapter, environ) if k == args.kind]
+        else:
+            wanted = [(args.kind, args.mods, "asked for")]
+        done = [(why, take(args.root, kind, mods, args.apply, environ)) for kind, mods, why in wanted]
+    except GameRunsError as refused:
+        return _refused(out, args, redact, refused)
+    shown = Report("Game runs: " + ("none due" if not done else ("taken" if args.apply else "would be taken")))
+    lines = []
+    for why, r in done:
+        if args.apply:
+            lines.append(f"{r['kind']} with {r['mods']} ({why}): " + ("reached the main menu" if r["reachedMainMenu"] else "did NOT reach the main menu")
+                         + f", {len(r['findings'])} finding(s), {r['otherErrors']} other error(s); {r['loaded']} mods loaded.")
+        else:
+            lines.append(f"{r['kind']} with {r['mods']} ({why}): runs {r['program']} " + " ".join(r["arguments"])
+                         + (f", loading {r['loads']} mods" if r["loads"] else ", loading the player's whole list") + ".")
+        if r.get("leftOut"):
+            lines.append("Left out, as they are not in the player's active list: " + ", ".join(r["leftOut"]) + ".")
+    if not args.apply and done:
+        lines.append("**Add --apply to start the game.** It uses the graphics card: the night queue, or the owner's word.")
+    shown.section("Runs", Bullets(lines or ["Every run of this kind is fresh."]))
+    data = {"runs": [r for _, r in done]}
+    out.write((envelope_text("game-runs", shown, redact, data) if args.json else render_markdown(shown, redact)) + "\n")
+    return EXIT_OK      # a finding is in the report and in list --gate; a night step that ran is never "failed" for one
+
+
+MANIFEST = {"game": None, "parser": _parser, "effect": READS,
+            "reports": {"list": {"question": "Did the game start cleanly with our mods, and which runs are due?"},
+                        "take": {"effect": RUNS, "when": "--apply",
+                                 "note": "starts the game on a data folder of its own in the kit's cache; the player's logs are put back"}}}

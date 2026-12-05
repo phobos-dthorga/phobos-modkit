@@ -39,6 +39,8 @@ _REST = {
     "decisions": (".decisions", "the questions waiting for the owner, with options and the agent's lean; records answers"),
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),
     "power-cut": (".power_cut", "after a power cut, which files came back empty or full of zero bytes, and how each comes back"),
+    "game-runs": (".game_runs", "the game started by the tools to check itself at start-up, and what its log said; "
+                  "refuses an upload while a finding stands"),
     "pictures": (".pictures", "whether the pictures a game takes of our own screens are older than the code that draws them; "
                              "starts the game to take them again"),
     "words": (".words_cli", "every text a repository shows its players: what asks for it, what looks wrong, and what was judged of it"),

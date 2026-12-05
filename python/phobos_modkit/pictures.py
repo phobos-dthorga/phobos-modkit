@@ -143,6 +143,16 @@ def _game(picture_set, environ=None):
     return adapter, Path(program)
 
 
+class _Unguarded:
+    """For a game whose adapter cannot say where its log is: nothing to guard."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *problem):
+        return False
+
+
 def take(root, picture_set, apply=False, environ=None, runner=subprocess.run, running=None, timeout=TAKE_TIMEOUT):
     """Starts the set's game with its argument so it takes the pictures into a staging folder, waits for it to close, and copies
     them into the set's folder. Without apply, says what it would do."""
@@ -153,16 +163,27 @@ def take(root, picture_set, apply=False, environ=None, runner=subprocess.run, ru
         raise PicturesError(f"{adapter.name} is running ({', '.join(sorted(found))}): close it first")
     stage = staging(root, picture_set, environ)
     argument = picture_set["argument"].replace("{folder}", str(stage))
-    plan = {"program": str(program), "argument": argument, "staging": str(stage), "folder": picture_set["folder"],
-            "applied": bool(apply), "copied": []}
+    # 1.194.0: on a data folder of its own, as game-runs' runs are, so a run never writes the player's saves, settings or mod list
+    own_data = hasattr(adapter, "prepare_run") and hasattr(adapter, "run_arguments")
+    before = adapter.run_arguments(stage / "data") if own_data else []
+    plan = {"program": str(program), "argument": argument, "arguments": [*before, argument], "staging": str(stage),
+            "folder": picture_set["folder"], "applied": bool(apply), "copied": []}
     if not apply:
         return plan
     stage.mkdir(parents=True, exist_ok=True)
+    if own_data:
+        adapter.prepare_run(stage / "data", None)
     for old in list(stage.glob("*.png")) + [stage / TAKEN_FILE]:
         old.unlink(missing_ok=True)       # only our own staging folder's pictures, so a failed run is never taken for a good one
+    from .game_runs import guard_folder
+    from .log_guard import LogGuard, LogGuardError
     try:
-        runner([str(program), argument], cwd=str(program.parent), timeout=timeout, check=False,
-               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # 1.194.0: the player's Player.log is put back afterwards; the run's own log is kept in the staging folder's logs
+        with LogGuard(adapter.log_folder(), guard_folder(adapter.game, environ), stage / "logs") if hasattr(adapter, "log_folder")                 else _Unguarded():
+            runner([str(program), *before, argument], cwd=str(program.parent), timeout=timeout, check=False,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except LogGuardError as refused:
+        raise PicturesError(str(refused)) from None
     except subprocess.TimeoutExpired:
         raise PicturesError(f"{adapter.name} had not closed itself after {timeout} s; close it, and read its log for why") from None
     written = _read_json(stage / TAKEN_FILE)
@@ -267,7 +288,7 @@ def main(argv=None, out=None, environ=None):
                        if args.json else f"Refused: {refused}") + "\n")
             return EXIT_REFUSED
         shown = Report(f"Pictures {listed[0]['name']}: " + ("taken" if args.apply else "would be taken"))
-        shown.section("The run", Bullets([f"Runs {done['program']} with: {done['argument']}",
+        shown.section("The run", Bullets([f"Runs {done['program']} with: {' '.join(done['arguments'])}",
                                           f"Then copies them into {done['folder']}"
                                           + (f": {', '.join(done['copied'])}." if done["copied"] else "."),
                                           "Done." if args.apply else "**Add --apply to start the game.** It uses the graphics card."]))
