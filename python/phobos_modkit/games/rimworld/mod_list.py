@@ -484,6 +484,13 @@ class RimWorld:
     def game_version(self):
         return self._version
 
+    def game_build(self):
+        """The whole build, as the game's Version.txt gives it ("1.7.5028 rev893"); "" where it is not found (1.189.1)."""
+        try:
+            return (self.game_folder / "Version.txt").read_text(encoding="utf-8", errors="replace").strip().splitlines()[0].strip()
+        except (OSError, IndexError):
+            return ""
+
     def version_misfit(self, mod, version):
         if mod.versions and version not in mod.versions:
             return f"{mod.name} says it works with {', '.join(mod.versions)}, not {version}."

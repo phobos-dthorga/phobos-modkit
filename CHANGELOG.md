@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.189.1] - 2026-12-06
+
+### Fixed
+
+- **doc-tables' game-version table gives the whole build** ("1.7.5028 rev893", from RimWorld's Version.txt through the adapter's new
+  `game_build()`), not the version ModsConfig.xml keeps ("1.7"), and names the game's own content by its folder (Core, Royalty)
+  where its name is only its package ID.
+- **`doc-tables --advisory` builds only the advisory tables**: it built all of them, about two minutes in phobos-rimworld, for a
+  gate note that needs one.
+
 ## [1.189.0] - 2026-12-06
 
 A reference page's game version filled in by doc-tables, so it cannot go stale unseen (the owner, 6 Dec 2026, of a row that still

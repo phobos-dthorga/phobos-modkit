@@ -509,11 +509,15 @@ class FakeGame:
         self.name, self.version = "RimWorld", version
 
     def game_version(self):
+        return self.version[:3]
+
+    def game_build(self):
         return self.version
 
     def installed(self):
         from phobos_modkit.mod_list import Mod
-        return [Mod("ludeon.rimworld", "Core", "game"), Mod("ludeon.rimworld.royalty", "Royalty", "game"),
+        return [Mod("ludeon.rimworld", "Core", "game"), Mod("Ludeon.RimWorld.Royalty", "Ludeon.RimWorld.Royalty", "game",
+                                                            folder="C:/RimWorld/Data/Royalty"),
                 Mod("some.author.thing", "Some Thing", "workshop")]
 
 
@@ -572,6 +576,24 @@ class GameVersion(unittest.TestCase):
         self.assertEqual(self.repo.run()[0], doc_tables.EXIT_OK)
         self.repo.run("--write")
         self.assertEqual(self.repo.text("docs/players.md"), written)
+
+    def test_the_advisory_check_builds_only_the_advisory_tables(self):
+        self.repo.run("--write")
+        built = []
+        real = doc_tables.BUILDERS["dotnet-projects"]
+        with mock.patch.dict(doc_tables.BUILDERS, {"dotnet-projects": lambda *a: built.append(1) or real(*a)}):
+            doc_tables.main(["--root", str(self.repo.root), "--advisory"], out=io.StringIO())
+        self.assertEqual(built, [])
+
+    def test_the_rimworld_adapter_reads_the_whole_build(self):
+        from phobos_modkit.games.rimworld.mod_list import adapter
+        game = Path(self.temp.name) / "game"
+        write(game / "Version.txt", "1.7.5028 rev893\n")
+        found = adapter({})
+        found.game_folder = game
+        self.assertEqual(found.game_build(), "1.7.5028 rev893")
+        found.game_folder = Path(self.temp.name) / "nowhere"
+        self.assertEqual(found.game_build(), "")
 
     def test_without_the_game_a_table_never_written_is_a_problem(self):
         self.game.version = ""

@@ -396,14 +396,22 @@ def game_reader(game, environ=None):
     return mod_list_adapter(row, environ) if row else None
 
 
+def content_name(mod):
+    """A piece of the game's own content by its name, or by its folder where its name is only its ID (RimWorld's Data folders)."""
+    if mod.name and mod.name.lower() != (mod.id or "").lower():
+        return mod.name
+    return Path(mod.folder).name if mod.folder else mod.id
+
+
 def version_table(root, options, config, adapter=None):
     """The game installed on this PC: its version and its own content. None as the body when the game is not found here, so the
     table already written is kept (a contributor without the game, or a machine in the cloud)."""
     game = options.get("game")
     try:
         adapter = adapter or game_reader(game)
-        version = adapter.game_version() if adapter else ""
-        own = sorted(m.name for m in adapter.installed() if m.source == "game") if version else []
+        build = getattr(adapter, "game_build", None)    # the whole build where the adapter knows it (1.189.1)
+        version = ((build() if build else "") or adapter.game_version()) if adapter else ""
+        own = sorted(content_name(m) for m in adapter.installed() if m.source == "game") if version else []
     except (OSError, ValueError):
         adapter, version, own = None, "", []
     found = {"game": game, "adapter": adapter is not None, "version": version, "content": own}
@@ -594,7 +602,10 @@ def main(argv=None, out=None):
     redact = keep if args.no_redact else home_redactor()
     root = Path(args.root).resolve() if args.root else Path.cwd()
     try:
-        docs, problems, data = plan(root)
+        config = load_config(root)
+        if args.advisory and not args.write:    # only the advisory tables, so the gate's note costs nothing (1.189.1)
+            config = dict(config, tables=[t for t in config.get("tables", []) if t.get("advisory")])
+        docs, problems, data = plan(root, config)
     except (OSError, ValueError) as failed:
         if args.advisory:
             out.write(f"Doc tables: cannot read the config: {failed}\n")
@@ -604,7 +615,7 @@ def main(argv=None, out=None):
                   + "\n")
         return EXIT_FAILED
     if args.advisory and not args.write:
-        lines = advisory_lines(docs, load_config(root))
+        lines = advisory_lines(docs, config)
         out.write("".join(redact(line) + "\n" for line in lines))
         return EXIT_FAILED if lines else EXIT_OK
     written = blocks.write_changed(root, docs) if args.write else []
