@@ -116,7 +116,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`test-pass`](docs/test-pass.md) | any | what a repository's in-game test list is waiting for, from the game's notes and the owner's verdicts |
 | [`windows-dumps`](docs/crash-dump.md) | any | whether Windows keeps full crash dumps of a program, and asking it to |
 | [`words`](docs/words.md) | any | every text a repository shows its players: what asks for it, what looks wrong, and what was judged of it |
-| [`zeroed`](docs/zeroed.md) | any | files a crash left filled with zero bytes, what each is, and putting tracked ones back from git |
+| [`zeroed`](docs/zeroed.md) | any | files a crash left empty or filled with zero bytes (power-cut's look), what each is, and putting tracked ones back from git |
 <!-- end generated -->
 
 ## Licence

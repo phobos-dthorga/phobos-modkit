@@ -113,12 +113,37 @@ def normal_empty(path):
     return name in NORMAL_EMPTY_NAMES or name.lower().endswith(NORMAL_EMPTY_SUFFIXES)
 
 
-def judge(path, size=None):
-    """(damage, worth a look): what is wrong with the file, each None when nothing is."""
+def _by_design(path, ext, size):
+    """A small all-zero file of a kind we do not know may be zeros on purpose (a game's 4-byte data file); git's own never is."""
+    return ext not in CONTENT and size < SMALL and ".git" not in path.parts
+
+
+def _judge_binary(path, ext, size):
+    """A file not read as text: its first bytes decide at once, as `zeroed` always did (1.193.0), so a look reaching back days
+    over builds and saves costs little. Only a file starting with zero bytes is read on."""
+    with open(path, "rb") as f:
+        head = f.read(len(NUL_RUN))
+        if head.count(0) != len(head):
+            return None
+        while True:
+            chunk = f.read(EDGE)
+            if not chunk:
+                break
+            if chunk.count(0) != len(chunk):
+                return "starts with zero bytes" if len(head) == len(NUL_RUN) else None
+    return None if _by_design(path, ext, size) else f"all zero bytes ({size:,} bytes)"
+
+
+def judge(path, size=None, looks=True):
+    """(damage, worth a look): what is wrong with the file, each None when nothing is. With `looks` false, JSON and XML are not
+    parsed for a worth-a-look line (zeroed's look over days of changes, 1.193.0: parsing every changed file was the slow part)."""
+    path = Path(path)
     ext = path.suffix.lower()
     size = path.stat().st_size if size is None else size
     if size == 0:
         return ("empty (0 bytes)" if ext in CONTENT and not normal_empty(path) else None), None
+    if ext not in TEXT and ext != ".png":
+        return _judge_binary(path, ext, size), None
     with open(path, "rb") as f:
         if size <= WHOLE:
             data = f.read()
@@ -128,8 +153,6 @@ def judge(path, size=None):
             f.seek(-EDGE, os.SEEK_END)
             tail = f.read(EDGE)
     if not head.strip(b"\0") and not tail.strip(b"\0") and (data is None or not data.strip(b"\0")):
-        if ext not in CONTENT and size < SMALL:    # a small file of a kind we do not know may be zeros by design
-            return None, None
         return f"all zero bytes ({size:,} bytes)", None
     if ext in TEXT and data is not None:
         at = data.find(NUL_RUN)
@@ -142,7 +165,7 @@ def judge(path, size=None):
             return "not a PNG any more (its first bytes are wrong)", None
         if data is not None and b"IEND" not in data[-64:]:
             return "a PNG cut short (no end)", None
-    if data is None:
+    if data is None or not looks:
         return None, None
     look = None
     try:
@@ -219,15 +242,45 @@ def game_places(game_ids, environ=None):
 
 
 def other_places(environ=None, home=None):
+    from . import native
     from .paths import cache_root, companion_data
     home = Path(home) if home else Path.home()
     found = [Place("companion", "D'thorga Companion's data (the claims board with it)", companion_data(environ)),
-             Place("cache", "the kit's cache", Path(cache_root(None, environ)))]
+             Place("cache", "the kit's cache", Path(cache_root(None, environ))),
+             Place("build", "the kit's build folder", Path(native.build_dir(environ)))]
     notes = home / ".claude"
     found += [Place("notes", f"notes: {folder.parent.name}", folder) for folder in sorted((notes / "projects").glob("*/memory"))]
     if (notes / "plans").is_dir():
         found.append(Place("notes", "notes: plans", notes / "plans"))
     return [p for p in found if p.folder.is_dir()]
+
+
+def root_places(roots):
+    """The places for folders named on the command line: a repository with its worktrees and submodules, else the folder alone."""
+    found = []
+    for root in map(Path, roots):
+        found += repository_places(root) if (root / ".git").exists() else [Place("folder", root.name, root)]
+    return found
+
+
+def default_places(environ=None, games=None, home=None, with_games=True):
+    """Every place a cut can damage: each repository on the games list (`games`, else the Companion's) with its worktrees and
+    submodules, the games' own places, D'thorga Companion's data, the kit's cache and build folder, and agents' notes."""
+    from .games_list import GamesListError, entries, games_file
+    try:
+        listed = entries(games_file(games, environ))
+    except GamesListError:
+        listed = []
+    folders = dict.fromkeys(e.folder.resolve() for e in listed if e.folder.is_dir())   # a repository may serve several games
+    places = [p for folder in folders for p in repository_places(folder)]
+    if with_games:
+        places += game_places(list(dict.fromkeys(e.game for e in listed if e.game)), environ)
+    return places + other_places(environ, home)
+
+
+def board_claims(environ=None):
+    from .claims import board_file, read_board
+    return read_board(board_file(environ))
 
 
 # ---- Scanning ----
@@ -249,42 +302,85 @@ def _changed_in_git(place):
 
 
 def _recent(folder, since):
-    for base, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for name in files:
-            path = Path(base) / name
+    """(path, size) of each file under the folder written at or after `since`. The dates come with the folder listing (on Windows
+    os.scandir's entries carry them), so no file is asked about one by one: zeroed's way since 1.81.0, and the difference between
+    minutes and seconds over the Workshop's copies (1.193.0)."""
+    waiting = [str(folder)]
+    while waiting:
+        try:
+            entries = list(os.scandir(waiting.pop()))
+        except OSError:
+            continue
+        for entry in entries:
             try:
-                st = path.stat()
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name not in SKIP_DIRS:
+                        waiting.append(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    st = entry.stat(follow_symlinks=False)
+                    if st.st_mtime >= since:
+                        yield Path(entry.path), st.st_size
             except OSError:
                 continue
-            if st.st_mtime >= since:
-                yield path, st.st_size
 
 
-def comes_back(place, path):
-    """Who writes a damaged file, and how it comes back."""
-    if place.kind in ("repository", "worktree", "submodule"):
-        relative = path.relative_to(place.folder).as_posix()
-        if relative.startswith(".git/") or relative == ".git":
-            return "git's own file: run `git fsck`; ask before repairing anything in .git"
-        ignored = _git(place.folder, "check-ignore", "-q", "--", relative)
-        if ignored is not None and ignored.returncode == 0:
-            if {p.lower() for p in Path(relative).parts} & BUILD_PARTS or path.suffix.lower() in (".dll", ".pdb", ".cache"):
-                return ("a build writes it: delete it, then build again (the next gate does); never restore it, or an incremental "
-                        "build copies the zeros on")
-            return "ignored by git, so git has no copy: whatever writes it makes it again, or a safe copy has it"
-        tracked = _git(place.folder, "ls-files", "--error-unmatch", "--", relative)
-        if tracked is not None and tracked.returncode == 0:
-            return ("git has the last committed copy: `git restore -- " + relative + "` if the change since is not wanted, else "
-                    "the session that was writing it redoes the change (see the claims board)")
-        return "new and never committed, so git has no copy: the session that was writing it writes it again"
-    return {"game": "the game's own file: a save or setting from the safe copies (`safe-copies`); an installed mod by installing it "
-                    "again (the Companion, or Steam's file check for the Workshop)",
-            "companion": "D'thorga Companion's own data: close the Companion, then bring it back from its records copy (`records`), "
-                         "or delete it so the Companion starts it afresh",
-            "cache": "the kit's derived data: delete it; the tool that made it makes it again",
-            "notes": "an agent's notes: a safe copy has them (the notes list of `safe-copies`); else written again"}.get(
-        place.kind, "look at it")
+REPOSITORY_KINDS = ("repository", "worktree", "submodule")
+# What a damaged file is, for D'thorga Companion's Home and `zeroed`'s rows (their names since zeroed 1.81.0).
+TRACKED, COMMITTED, UNTRACKED, GIT_STORE, BUILT, COMPANION, GAME, CACHE, NOTES, OTHER = (
+    "tracked", "committed", "untracked", "git's own store", "built", "Companion data", "the game's own", "the kit's cache",
+    "agents' notes", "other")
+BUILD_TEXT = ("a build writes it: delete it, then build again (the next gate does); never restore it, or an incremental build copies "
+              "the zeros on")
+PLACE_KINDS = {
+    "build": (BUILT, BUILD_TEXT),
+    "game": (GAME, "the game's own file: a save or setting from the safe copies (`safe-copies`); an installed mod by installing it "
+                   "again (the Companion, or Steam's file check for the Workshop)"),
+    "companion": (COMPANION, "D'thorga Companion's own data: close the Companion, then bring it back from its records copy "
+                             "(`records`), or delete it so the Companion starts it afresh"),
+    "cache": (CACHE, "the kit's derived data: delete it; the tool that made it makes it again"),
+    "notes": (NOTES, "an agent's notes: a safe copy has them (the notes list of `safe-copies`); else written again"),
+}
+
+
+def whose(place, path):
+    """What a damaged file is: {kind, comesBack (who writes it and how it comes back), repository, restorable}. `restorable` is
+    true when git tracks it and its last commit holds a whole copy, which `zeroed restore --apply` writes back."""
+    found = {"kind": OTHER, "comesBack": "look at what made it", "repository": "", "restorable": False}
+    try:
+        relative = Path(path).relative_to(place.folder).as_posix()
+    except ValueError:
+        relative = None
+    if ".git" in (Path(relative) if relative is not None else Path(path)).parts:
+        return dict(found, kind=GIT_STORE, comesBack="git's own file: run `git fsck` in that repository; ask before repairing "
+                                                    "anything in .git")
+    if place.kind not in REPOSITORY_KINDS or relative is None:
+        kind, text = PLACE_KINDS.get(place.kind, (OTHER, found["comesBack"]))
+        return dict(found, kind=kind, comesBack=text)
+    found["repository"] = str(place.folder)
+    ignored = _git(place.folder, "check-ignore", "-q", "--", relative)
+    if ignored is not None and ignored.returncode == 0:
+        if {p.lower() for p in Path(relative).parts} & BUILD_PARTS or Path(path).suffix.lower() in (".dll", ".pdb", ".cache"):
+            return dict(found, kind=BUILT, comesBack=BUILD_TEXT)
+        return dict(found, kind=UNTRACKED, comesBack="ignored by git, so git has no copy: whatever writes it makes it again, or "
+                                                     "a safe copy has it")
+    tracked = _git(place.folder, "ls-files", "--error-unmatch", "--", relative)
+    if tracked is None or tracked.returncode != 0:
+        return dict(found, kind=UNTRACKED, comesBack="new and never committed, so git has no copy: the session that was writing "
+                                                     "it writes it again")
+    copy = committed_copy(place.folder, relative)
+    if copy is None or copy.count(0) == len(copy):
+        return dict(found, kind=COMMITTED, comesBack="git's last commit holds the damage too: an older commit or a safe copy is "
+                                                     "needed")
+    return dict(found, kind=TRACKED, restorable=True,
+                comesBack=f"git has the last committed copy: Put back in D'thorga Companion, `zeroed restore --apply` or `git "
+                          f"restore -- {relative}`, if the change since is not wanted; else the session that was writing it redoes "
+                          "the change (see the claims board)")
+
+
+def committed_copy(repository, relative):
+    """The last commit's copy of a file, or None when git has none."""
+    done = _git(repository, "show", f"HEAD:{relative}")
+    return done.stdout if done is not None and done.returncode == 0 else None
 
 
 def claimed_paths(claims):
@@ -312,9 +408,13 @@ def _claimed_by(relative, paths):
     return None
 
 
-def scan(places, since, fsck=True, claims=()):
+def scan(places, since, fsck=True, claims=(), progress=None, looks=True):
+    """Reads each place's files changed since `since` (seconds since 1970), git's changed files and the claimed ones, and notes
+    on each place what is damaged and (with `looks`) what is worth a look. `progress(label, step, of)` hears each place begin."""
     paths = claimed_paths(claims)
-    for place in places:
+    for n, place in enumerate(places):
+        if progress:
+            progress(f"Looking through {place.label}", n, len(places))
         seen = set()
         if place.kind in ("repository", "worktree", "submodule"):     # the files sessions said they were writing
             seen.update(p for p in (place.folder / claimed for claimed, _ in paths) if p.is_file())
@@ -326,7 +426,7 @@ def scan(places, since, fsck=True, claims=()):
             seen.add(path)
         for path in sorted(seen):
             try:
-                damage, look = judge(path)
+                damage, look = judge(path, looks=looks)
             except FileNotFoundError:     # gone since it was listed: a lock or temporary file, not damage
                 continue
             except PermissionError:
@@ -340,15 +440,24 @@ def scan(places, since, fsck=True, claims=()):
                 relative = str(path)
             if damage:
                 by = _claimed_by(relative, paths)
-                back = comes_back(place, path)
-                place.damaged.append({"path": str(path), "file": relative, "what": damage, "claimedBy": by,
-                                      "comesBack": f"claimed by {by} on the claims board, who was writing it: {back}" if by else back})
+                found = whose(place, path)
+                if by:
+                    found["comesBack"] = f"claimed by {by} on the claims board, who was writing it: {found['comesBack']}"
+                try:
+                    stat = path.stat()
+                    size, changed = stat.st_size, stat.st_mtime
+                except OSError:
+                    size, changed = 0, 0
+                place.damaged.append({"path": str(path), "file": relative, "what": damage, "claimedBy": by, "size": size,
+                                      "changed": changed, **found})
             elif look:
                 place.looks.append({"path": str(path), "file": relative, "what": look})
         if fsck and place.kind in ("repository", "submodule"):
             done = _git(place.folder, "fsck", "--no-dangling", "--no-progress", timeout=1800)
             said = "" if done is None else (done.stdout + done.stderr).decode("utf-8", "replace").strip()
             place.fsck = "could not run" if done is None else ("ok" if done.returncode == 0 and not said else said[:600])
+    if progress:
+        progress("Done", len(places), len(places))
     return places
 
 
@@ -405,21 +514,12 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
     else:
         start = datetime.now(timezone.utc) - timedelta(hours=NO_CUT_HOURS)
         why = f"Windows recorded no cut here, so the last {NO_CUT_HOURS} hours"
-    roots, game_ids = [Path(r) for r in args.root], []
-    if not roots:
-        from .games_list import GamesListError, entries, games_file
-        try:
-            listed = entries(games_file(None, environ))
-        except GamesListError:
-            listed = []
-        roots = [e.folder for e in listed if e.folder.is_dir()]
-        game_ids = list(dict.fromkeys(e.game for e in listed if e.game))
-    places = [p for root in roots for p in repository_places(root)]
-    if not args.no_games:
-        places += game_places(game_ids, environ)
-    places += other_places(environ, home)
-    from .claims import board_file, read_board
-    scan(places, start.timestamp(), fsck=not args.no_fsck, claims=read_board(board_file(environ)))
+    places = (root_places(args.root) if args.root else
+              default_places(environ, home=home, with_games=not args.no_games))
+    scan(places, start.timestamp(), fsck=not args.no_fsck, claims=board_claims(environ))
+    if not args.root:
+        from .zeroed import remember_check
+        remember_check(environ)
     damaged = [dict(d, place=p.label) for p in places for d in p.damaged]
     looks = [dict(d, place=p.label) for p in places for d in p.looks]
     bad_fsck = [p for p in places if p.fsck and p.fsck != "ok"]

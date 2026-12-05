@@ -5,10 +5,14 @@ choice: a check to run after a crash, by hand or from D'thorga Companion.
 
 ## Read this first
 
+- **Since 1.193.0 its check is [power-cut](power-cut.md)'s look** (the owner, 6 Dec 2026: "Yes, have Companion auto-run it after
+  a cut"): empty files and PNGs cut short too, not only files wholly of zeros, in power-cut's places, each saying what is wrong and,
+  for a file claimed on the claims board, who was writing it. What counts as damage, and where it looks, are in power-cut's guide.
 - **Nothing says a file was zeroed until a program trips over it.** A file being written when a PC crashes or loses power can be
   left at its full size with every byte zero: on 23 Nov 2026 two of the kit's version files and a test assembly the kit builds
   were found that way, all written seconds before a crash, and only because the kit's gate failed on them.
-- **`check` only reads.** `restore` writes only with `--apply`, and only files git tracks whose last commit holds a real copy.
+- **`check` only reads.** `restore` writes only with `--apply`, and only files git tracks whose last commit holds a whole copy,
+  while they are still damaged.
 - **Only files written in the last three days are opened** (`--days N` for more, `--all` for every file, which is slow): a crash
   damages only what it interrupts. Their dates come with the folder listing, so the rest cost almost nothing.
 - **Right after a restart it takes about two minutes**, while Windows lists folders it has not cached; a few seconds after that.
@@ -42,8 +46,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 
 | Report | What it does | Effect |
 | --- | --- | --- |
-| `check` | Every zero-filled file, what it is and what puts it right. | reads only |
-| `restore` | Put zero-filled files git tracks back as the last commit has them; only with `--apply`. | writes, with `--apply` |
+| `check` | Every damaged file, what it is and what puts it right. | reads only |
+| `restore` | Put damaged files git keeps back as the last commit has them; only with `--apply`. | writes, with `--apply` |
 | `status` | When Windows last shut down unexpectedly, and whether a check has looked since. | reads only |
 
 | Option | Reports | What it does | Default |

@@ -49,7 +49,7 @@ _REST = {
     "game-tools": (".game_tools_cli", "a game's own tools as a package apart from the kit: make, check, sign, list and fetch one"),
     "programs": (".programs", "which other programs the tools use, whether each is on this PC, and where to get it"),
     "records": (".records", "a copy of D'thorga Companion's own records in a folder of your choosing, and how old the newest is"),
-    "zeroed": (".zeroed", "files a crash left filled with zero bytes, what each is, and putting tracked ones back from git"),
+    "zeroed": (".zeroed", "files a crash left empty or filled with zero bytes (power-cut's look), what each is, and putting tracked ones back from git"),
     "safe-copies": (".safe_copies", "copies of what cannot be made again, kept apart by kind; checks them and copies them back"),
     "products": (".products_cli", "each mod, tool and program under one fixed ID, with every name it goes by, and what is installed"),
     "rules": (".rules_cli", "the rules every repository shares, and whether a repository reads them"),

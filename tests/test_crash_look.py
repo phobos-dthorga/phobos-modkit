@@ -47,9 +47,10 @@ class StatusTests(unittest.TestCase):
     def test_a_check_of_the_usual_folders_is_remembered_and_one_of_named_folders_is_not(self):
         named = Path(self.tmp.name) / "named"
         named.mkdir()
-        zeroed.main(["check", "--root", str(named), "--json"], self.environ, io.StringIO())
+        home = Path(self.tmp.name) / "home"      # agents' notes are a usual place: none of the real ones are read
+        zeroed.main(["check", "--root", str(named), "--json"], self.environ, io.StringIO(), home=home)
         self.assertIsNone(zeroed.status(self.environ, NOW, "2026-11-22T15:24:15+00:00")["lastCheck"])
-        zeroed.main(["check", "--json"], self.environ, io.StringIO())
+        zeroed.main(["check", "--json"], self.environ, io.StringIO(), home=home)
         self.assertIsNotNone(zeroed.status(self.environ, NOW, "2026-11-22T15:24:15+00:00")["lastCheck"])
 
     def test_webview2s_cache_in_the_companions_folder_is_left_out(self):

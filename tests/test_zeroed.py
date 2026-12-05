@@ -1,4 +1,4 @@
-"""zeroed (1.81.0): files a crash left filled with zeros, on a made-up repository in a temporary folder. Nothing reads a real one."""
+"""zeroed (1.81.0; power-cut's look since 1.193.0): files a crash left empty or filled with zeros, on a made-up repository in a temporary folder. Nothing reads a real one."""
 import io
 import json
 import os
@@ -9,7 +9,7 @@ import time
 import unittest
 
 import support
-from phobos_modkit import zeroed
+from phobos_modkit import native, power_cut, zeroed
 
 
 def git(repository, *arguments):
@@ -30,7 +30,7 @@ class Zeroed(unittest.TestCase):
         git(self.repo, "config", "user.name", "Test")
         (self.repo / "good.txt").write_text("hello", encoding="utf-8")
         (self.repo / "Cargo.toml").write_text('[package]\nversion = "1.0.0"\n', encoding="utf-8")
-        (self.repo / "zeros.bin").write_bytes(bytes(32))
+        (self.repo / "zeros.png").write_bytes(bytes(32))     # committed already zero-filled
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "first")
         # What a crash leaves: the file at its full size, every byte zero.
@@ -46,6 +46,9 @@ class Zeroed(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def zero(self, path):
+        return path.read_bytes().count(0) == path.stat().st_size
+
     def kinds(self, rows):
         return {Path(r["path"]).name: r["kind"] for r in rows}
 
@@ -53,44 +56,50 @@ class Zeroed(unittest.TestCase):
         rows = zeroed.survey([self.repo, self.build], self.environ)
         found = self.kinds(rows)
         self.assertEqual(found["Cargo.toml"], zeroed.TRACKED)
-        self.assertEqual(found["zeros.bin"], zeroed.COMMITTED)
+        self.assertEqual(found["zeros.png"], zeroed.COMMITTED)
         self.assertEqual(found["notes.txt"], zeroed.UNTRACKED)
         self.assertNotIn("good.txt", found)
-        self.assertNotIn("empty.txt", found)
+        self.assertEqual(found["empty.txt"], zeroed.UNTRACKED)          # a text file can't be empty by design (power-cut's rule)
+        self.assertEqual(next(r for r in rows if r["kind"] == zeroed.TRACKED)["what"], "all zero bytes (28 bytes)")
         self.assertTrue(next(r for r in rows if r["kind"] == zeroed.TRACKED)["restorable"])
 
     def test_the_build_folder_and_gits_store_are_named_as_such(self):
-        rows = zeroed.survey([self.build], self.environ)
-        self.assertEqual(zeroed.native.build_dir(self.environ), self.build)
+        rows = zeroed.survey(power_cut.other_places(self.environ, home=self.build.parent / "home"), self.environ)
+        self.assertEqual(native.build_dir(self.environ), self.build)
         self.assertEqual(self.kinds(rows)["Tool.dll"], zeroed.BUILT)
         head = self.repo / ".git" / "HEAD"
         head.write_bytes(bytes(head.stat().st_size))
         self.assertEqual(self.kinds(zeroed.survey([self.repo], self.environ))["HEAD"], zeroed.GIT_STORE)
 
     def test_only_recent_files_are_opened_unless_all_are_asked_for(self):
+        # Outside git: a file git sees as changed is read whatever its age.
         old = time.time() - 10 * 86400
+        (self.build / "Old.dll").write_bytes(bytes(100))
+        os.utime(self.build / "Old.dll", (old, old))
+        recent = self.kinds(zeroed.survey([self.build], self.environ, since=time.time() - 3 * 86400))
+        self.assertNotIn("Old.dll", recent)
+        self.assertIn("Tool.dll", recent)
+        self.assertIn("Old.dll", self.kinds(zeroed.survey([self.build], self.environ, since=0)))
         os.utime(self.repo / "notes.txt", (old, old))
-        recent = self.kinds(zeroed.survey([self.repo], self.environ, since=time.time() - 3 * 86400))
-        self.assertNotIn("notes.txt", recent)
-        self.assertIn("Cargo.toml", recent)
-        self.assertIn("notes.txt", self.kinds(zeroed.survey([self.repo], self.environ, since=0)))
+        self.assertIn("notes.txt", self.kinds(zeroed.survey([self.repo], self.environ, since=time.time() - 86400)))
 
     def test_restore_writes_back_only_with_apply_and_only_tracked_files(self):
         out = io.StringIO()
         zeroed.main(["restore", "--root", str(self.repo), "--json"], self.environ, out)
         self.assertFalse(json.loads(out.getvalue())["data"]["applied"])
-        self.assertTrue(zeroed.all_zero(self.repo / "Cargo.toml"))
+        self.assertTrue(self.zero(self.repo / "Cargo.toml"))
         out = io.StringIO()
         zeroed.main(["restore", "--root", str(self.repo), "--apply", "--json"], self.environ, out)
         data = json.loads(out.getvalue())["data"]
         self.assertEqual([Path(p).name for p in data["restored"]], ["Cargo.toml"])
         self.assertIn("1.0.0", (self.repo / "Cargo.toml").read_text(encoding="utf-8"))
-        self.assertTrue(zeroed.all_zero(self.repo / "notes.txt"))
+        self.assertTrue(self.zero(self.repo / "notes.txt"))
+        self.assertTrue(self.zero(self.repo / "zeros.png"))
 
     def test_the_check_says_when_nothing_is_found(self):
         out = io.StringIO()
         zeroed.main(["check", "--root", str(self.repo / ".git"), "--days", "1"], self.environ, out)
-        self.assertIn("none in 1 folders", out.getvalue())
+        self.assertIn("none in 1 places", out.getvalue())
 
 
 if __name__ == "__main__":

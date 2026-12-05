@@ -82,6 +82,15 @@ class Judging(unittest.TestCase):
                            ("building.fire", b"\0\0\0\0"), ("fine.json", b'{"a": 1}'), ("whole.png", b"\x89PNG\r\n\x1a\n...IEND\xaeB`\x82")):
             self.assertEqual(self.judged(name, data), (None, None), name)
 
+    def test_gits_own_small_files_are_never_zeros_by_design(self):
+        (self.root / ".git").mkdir()
+        self.assertIn("all zero bytes", self.judged(".git/HEAD", b"\0" * 23)[0])
+        self.assertEqual(self.judged("HEAD", b"\0" * 23), (None, None))      # the same outside git: maybe zeros on purpose
+
+    def test_a_binary_file_is_judged_by_its_first_bytes(self):
+        self.assertEqual(self.judged("fine.dll", b"MZ" + b"\0" * 5000), (None, None))
+        self.assertEqual(self.judged("late.dll", b"\0" * 600 + b"MZ")[0], "starts with zero bytes")
+
     def test_a_file_that_no_longer_reads_is_worth_a_look_not_damage(self):
         damage, look = self.judged("half.json", b'{"a": [1, 2')
         self.assertIsNone(damage)
@@ -123,7 +132,10 @@ class OnARepository(unittest.TestCase):
         self.assertEqual(code, power_cut.EXIT_DAMAGED)
         found = {d["file"]: d["comesBack"] for d in data["damaged"]}
         self.assertEqual(set(found), {"Defs.xml", "obj/Mod.dll", "new.cs"})
-        self.assertIn("git has the last committed copy: `git restore -- Defs.xml`", found["Defs.xml"])
+        self.assertIn("git has the last committed copy", found["Defs.xml"])
+        self.assertIn("`git restore -- Defs.xml`", found["Defs.xml"])
+        kinds = {d["file"]: (d["kind"], d["restorable"]) for d in data["damaged"]}
+        self.assertEqual(kinds, {"Defs.xml": ("tracked", True), "obj/Mod.dll": ("built", False), "new.cs": ("untracked", False)})
         self.assertIn("a build writes it: delete it, then build again", found["obj/Mod.dll"])
         self.assertIn("never restore it", found["obj/Mod.dll"])
         self.assertIn("never committed", found["new.cs"])

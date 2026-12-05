@@ -4,6 +4,34 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.193.0] - 2026-12-06
+
+**D'thorga Companion's look after a cut is power-cut's look** (the owner, 6 Dec 2026: "Yes, have Companion auto-run it after a cut").
+The Companion already ran `zeroed check` by itself once after each unexpected shutdown (since 1.138.0), and did on 6 Dec, 40 minutes
+after the seventh cut; so rather than a second look beside it, `zeroed` now finds all that power-cut finds, and one judge serves both.
+
+### Changed
+
+- **`zeroed check` finds what power-cut finds**: empty files of kinds that hold something, files wholly or partly of zero bytes and
+  PNGs cut short (no longer only files wholly of zeros), in power-cut's places (each repository's worktrees and submodules, the games'
+  own places, the kit's cache and agents' notes, with the kit's build folder and the Companion's data as before), and every file git
+  sees as changed whatever its age. Each row says what is wrong (`what`) and, for a file claimed on the claims board, who was writing
+  it (`claimedBy`); its other fields keep their names, so the Companion reads them as before. Its own narrower finder is gone.
+- **`zeroed restore --apply` writes back any damaged file git keeps a whole copy of**, not only wholly zero ones; still only on
+  `--apply`, and only while the file is still damaged.
+- **power-cut's whole look counts as a check for `zeroed status`**, so the Companion does not look again after one.
+- **power-cut says what each damaged file is** (`kind`, `restorable`, `repository`, `size` and `changed` in its JSON, the kinds
+  `zeroed` always named) and reads the kit's build folder too.
+
+### Fixed
+
+- **power-cut is fast enough to run by itself**: the dates come with the folder listing, as `zeroed` always did, instead of one
+  question to Windows per file (the Workshop's copies took over eight minutes; now about four seconds); a binary file is judged by its
+  first bytes; and `zeroed`'s look does not parse JSON and XML for "worth a look" lines nobody is shown. A whole look over every place, after three days of work, took about four minutes on the owner's PC, three of them in the kit's shared build folder (33 GB of builds).
+- **git's own small files are judged**: a zeroed `.git/HEAD` was passed over as maybe zeros by design.
+- **A repository serving several games is read once**: the games list names phobos-modkit for five games, and 1.191.0 would have read
+  it five times.
+
 ## [1.192.0] - 2026-12-06
 
 ### Added

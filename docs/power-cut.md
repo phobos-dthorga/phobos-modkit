@@ -21,6 +21,9 @@ morning (phobos-rimworld-19's and phobos-rimworld-c8's); the owner chose it by c
   docs/development/x.md`) or a file name at a repository's top (`phobos-rimworld AGENTS.md`). It is read whatever its age, and when
   damaged the report names the session that claimed it, **which writes it again**: ask that session first. A bare file name matches
   only at the top, so a claimed `README.md` never names every README below it.
+- **D'thorga Companion runs this look by itself once after each cut**, through `zeroed check` (1.193.0): the same judge and
+  places, over the days back to the shutdown, without `git fsck` and without the worth-a-look parsing. A whole look by this
+  command counts as that check, so the Companion does not look again after one.
 - **`git fsck` reads every object of every repository and takes minutes**; `--no-fsck` leaves it out.
 - **Windows only, for finding the cut.** Elsewhere, or when the log has no cut, give `--since`; without it the last six hours are read.
 
@@ -68,7 +71,7 @@ Effect: reads only. Reads only and deletes nothing; exits 1 when a file is damag
 
 | Damage | Worth a look (never counted as damage) |
 | --- | --- |
-| A file of a kind with content (text, pictures, DLLs, archives) that is empty; any file wholly of zero bytes (below 4 KB only for those kinds: a game's own data file may be a few zero bytes by design); a run of 512 zero bytes in a text file; a PNG whose first bytes or end are missing | JSON, JSONL or XML that no longer reads (it may be the file's own format: JSON with comments is left out); a file in use that could not be read |
+| A file of a kind with content (text, pictures, DLLs, archives) that is empty; any file wholly of zero bytes (below 4 KB only for those kinds and git's own files: a game's own data file may be a few zero bytes by design); a file not read as text that starts with 512 zero bytes; a run of 512 zero bytes in a text file; a PNG whose first bytes or end are missing | JSON, JSONL or XML that no longer reads (it may be the file's own format: JSON with comments is left out); a file in use that could not be read |
 
 Empty by design, never flagged: build stamps (`*.Up2Date`, `*.lscache.stamp`, `*.stamp`), lock files (`*.lock`), `.gitkeep`,
 `__init__.py`, `py.typed`.
