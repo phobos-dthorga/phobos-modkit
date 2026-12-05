@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import command_docs, doc_tables, dotnet_projects, generated_blocks
@@ -498,6 +499,85 @@ class Command(unittest.TestCase):
         self.assertFalse(doc_tables.names_setting("Tox gas: burns the skin", page))
         self.assertFalse(doc_tables.names_setting("Sound", page))  # whole words only: "sounds" is not "sound"
         self.assertFalse(doc_tables.names_setting("Volume: ...", doc_tables._page_words("| Loudness |")))
+
+
+
+class FakeGame:
+    """A game's mod-list adapter as the game-version table reads it: a name, a version and the game's own content."""
+
+    def __init__(self, version):
+        self.name, self.version = "RimWorld", version
+
+    def game_version(self):
+        return self.version
+
+    def installed(self):
+        from phobos_modkit.mod_list import Mod
+        return [Mod("ludeon.rimworld", "Core", "game"), Mod("ludeon.rimworld.royalty", "Royalty", "game"),
+                Mod("some.author.thing", "Some Thing", "workshop")]
+
+
+class GameVersion(unittest.TestCase):
+    """1.189.0: the game installed on this PC, in a table marked advisory, which a game update makes stale without failing."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = Repo(self.temp.name)
+        config = json.loads(self.repo.text("config/doc-tables.json"))
+        config["tables"].append({"doc": "docs/players.md", "kind": "game-version", "advisory": True, "options": {"game": "rimworld"}})
+        self.repo.config(config)
+        self.game = FakeGame("1.7.5028 rev893")
+        self.reader = mock.patch.object(doc_tables, "game_reader", lambda game, environ=None: self.game)
+        self.reader.start()
+
+    def tearDown(self):
+        self.reader.stop()
+        self.temp.cleanup()
+
+    def test_writes_the_version_and_the_games_own_content(self):
+        self.assertEqual(self.repo.run("--write")[0], doc_tables.EXIT_OK)
+        text = self.repo.text("docs/players.md")
+        self.assertIn("## The game installed\n", text)
+        self.assertIn("| RimWorld | 1.7.5028 rev893 | Core, Royalty |", text)
+        self.assertNotIn("Some Thing |", text.split("table game-version")[1])
+
+    def test_a_game_update_is_noted_never_failed(self):
+        self.repo.run("--write")
+        self.game.version = "1.7.5100 rev900"
+        code, data = self.repo.run()
+        self.assertEqual(code, doc_tables.EXIT_OK)
+        self.assertEqual({d["path"]: d["state"] for d in data["data"]["docs"]}["docs/players.md"], "out of date (advisory)")
+        self.assertIn("Advisory tables out of date (never a failure)", [s["heading"] for s in data["report"]["sections"]])
+        out = io.StringIO()
+        self.assertEqual(doc_tables.main(["--root", str(self.repo.root), "--advisory"], out=out), doc_tables.EXIT_FAILED)
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+        self.assertIn("docs/players.md: game-version is out of date", out.getvalue())
+        self.repo.run("--write")
+        self.assertIn("| RimWorld | 1.7.5100 rev900 |", self.repo.text("docs/players.md"))
+        out = io.StringIO()
+        self.assertEqual(doc_tables.main(["--root", str(self.repo.root), "--advisory"], out=out), doc_tables.EXIT_OK)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_a_stale_table_not_advisory_still_fails_beside_an_advisory_one(self):
+        self.repo.run("--write")
+        self.game.version = "1.7.5100 rev900"
+        building = self.repo.text("docs/building.md").replace("| `Core` |", "| `Kore` |", 1)
+        (self.repo.root / "docs/building.md").write_bytes(building.encode("utf-8"))
+        self.assertEqual(self.repo.run()[0], doc_tables.EXIT_FAILED)
+
+    def test_without_the_game_the_table_is_kept_as_written(self):
+        self.repo.run("--write")
+        written = self.repo.text("docs/players.md")
+        self.game.version = ""
+        self.assertEqual(self.repo.run()[0], doc_tables.EXIT_OK)
+        self.repo.run("--write")
+        self.assertEqual(self.repo.text("docs/players.md"), written)
+
+    def test_without_the_game_a_table_never_written_is_a_problem(self):
+        self.game.version = ""
+        code, data = self.repo.run("--write")
+        self.assertEqual(code, doc_tables.EXIT_FAILED)
+        self.assertTrue(any("is not found on this PC" in p for p in data["data"]["problems"]))
 
 
 if __name__ == "__main__":

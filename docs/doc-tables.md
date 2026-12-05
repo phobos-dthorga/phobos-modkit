@@ -12,6 +12,11 @@ same for the kit's own commands.
 - **A repository's gate fails when a table is out of date**, once it runs `doc-tables` as a step (phobos-rimworld: `python
   scripts/doc-tables.py`). After changing a project file, a patch or a mod's About.xml, run it with `--write` and commit the docs
   with the change.
+- **A table marked `"advisory": true` never fails it** (1.187.0's advisory gate steps, for tables, 1.189.0): it follows something
+  outside the repository, such as the game installed on the PC, which a Steam update changes without any commit. The check lists
+  it as a note; `--advisory` reports only those tables, one line each, for a gate step marked advisory.
+- **A game-version table is kept as written where the game is not found** (a contributor without the game, a machine in the
+  cloud), so it fails nowhere; only a table never written yet, on a PC without the game, is a problem.
 - **It reads text, never a build.** Project files are read as XML without running MSBuild, so a value set only in
   `Directory.Build.props` or by a condition is not shown. Harmony patches are read from the C# source, so a patch whose target the
   game no longer has still shows; whether targets exist is `rimworld-targets`' and `rimworld-upstream`'s question.
@@ -35,6 +40,7 @@ same for the kit's own commands.
 ```text
 python -m phobos_modkit doc-tables --root REPO            check: which tables are missing or out of date (fails when any is)
 python -m phobos_modkit doc-tables --root REPO --write    write them
+python -m phobos_modkit doc-tables --root REPO --advisory   the advisory tables out of date, one line each (an advisory gate step)
 ```
 
 Without `--root` it reads the current folder. A consumer calls it through a thin script that passes its own root.
@@ -44,12 +50,13 @@ Without `--root` it reads the current folder. A consumer calls it through a thin
 <!-- generated: options doc-tables -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date, a filled table's row names nothing in the files, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
+Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
 
 | Option | What it does | Default |
 | --- | --- | --- |
 | `--root VALUE` | the repository (default: the current folder) |  |
 | `--write` | write the tables that are missing or out of date; without it, only check |  |
+| `--advisory` | only the tables marked advisory: one line each that is out of date, and exit 1 when one is (1.189.0) |  |
 
 - It also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -78,11 +85,11 @@ Effect: writes, with `--write`. Fails when a table or a filled cell is missing o
 | Field | What it holds |
 | --- | --- |
 | `run` | The command the tables' first line tells a reader to run (default `python -m phobos_modkit doc-tables --write`) |
-| `tables` | Each table: `doc` (relative to the repository), `kind`, `options`, and `name` when one doc holds two tables of a kind |
+| `tables` | Each table: `doc` (relative to the repository), `kind`, `options`, and `name` when one doc holds two tables of a kind; `"advisory": true` for a table that follows something outside the repository (1.189.0) |
 
 A table sits between `<!-- generated: table NAME -->` and `<!-- end generated -->`, NAME being its `name` or else its kind. A doc
 without the marks gains the table in a section of its own at its end (`## Projects`, `## Harmony patches`, `## What each mod
-needs`, `## Settings`); move it anywhere afterwards and `--write` keeps it there. The marks, reading and writing are the same code as
+needs`, `## Settings`, `## The game installed`); move it anywhere afterwards and `--write` keeps it there. The marks, reading and writing are the same code as
 command-docs' (`generated_blocks.py`), and a doc keeps its own line endings.
 
 ### The kinds
@@ -238,6 +245,24 @@ the files do not say it rather than guess. A patch inside a conditional is read 
 **What a next game needs**: a `def_facts(root, options)` in `games/<game>/def_facts.py` returning the core's `FactsRead`: each thing's
 type, label and file, and a function from (thing, fact) to `Amounts`, `Refs`, `Number` or `Text` (`fact_cells.py`). Project Zomboid's
 item and recipe scripts would be read there; until an adapter exists, the table says so and fills nothing.
+
+#### `game-version` (through the game's adapter; 1.189.0)
+
+The game installed on the PC that last wrote the table: its name, its version as the game gives it, and its own content (for
+RimWorld, Core and the expansions in its `Data` folder), read through the game's mod-list adapter (`game_version()` and the
+installed mods whose source is the game). Made for a reference page that says which build its facts were checked against (the
+owner, 6 Dec 2026: such a row went stale for weeks; "perhaps that previously stale row can be updated alongside our own version
+numbers"). Mark it advisory:
+
+```json
+{"doc": "docs/development/rimworld-modding-reference.md", "kind": "game-version", "advisory": true, "options": {"game": "rimworld"}}
+```
+
+and give the repository's gate an advisory step, `doc-tables --advisory`, so a game update shows as a note until `--write` is run.
+Where the game is not found, the table is kept as written.
+
+**What a next game needs**: nothing more than its mod-list adapter, which every game the kit reads has (`game_version()`,
+`installed()`); Project Zomboid's gives the version from its own files.
 
 ## Limits
 

@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.189.0] - 2026-12-06
+
+A reference page's game version filled in by doc-tables, so it cannot go stale unseen (the owner, 6 Dec 2026, of a row that still
+named RimWorld 1.6 weeks after 1.7: "perhaps that previously stale row can be updated alongside our own version numbers").
+Guide: [docs/doc-tables.md](docs/doc-tables.md).
+
+### Added
+
+- **doc-tables' `game-version` kind**: the game installed on this PC, its version and its own content (its expansions), through
+  the game's mod-list adapter, so any game the kit reads has it. Where the game is not found the table is kept as written, so a
+  PC without the game, or a machine in the cloud, never fails on it.
+- **Advisory tables**: a table marked `"advisory": true` in `config/doc-tables.json` is listed as a note when out of date, never a
+  failure, as a game update changes it without a commit; `doc-tables --advisory` reports only those tables, one line each, exit 1
+  when one is, for a gate step marked advisory (1.187.0). A doc's state reads "out of date (advisory)" when only such tables changed.
+
 ## [1.188.0] - 2026-12-06
 
 The pictures taken by one command (the owner's card of 6 Dec 2026 for the D'thorga UI kit: "the game takes them", and "we might even
