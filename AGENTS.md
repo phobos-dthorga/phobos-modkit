@@ -184,8 +184,9 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
 - **The commit guard** (owner's go-ahead, 18 November 2026): this repository's `.githooks/pre-commit` runs `gate --verify-staged`,
   which refuses a commit whose staged files no full passing gate run saw exactly so. **After cloning, run
   `git config core.hooksPath .githooks`.** Never pass `--no-verify`; run the gate and chain the commit on it.
-- **A version bump changes three files together**: `python/phobos_modkit/__init__.py`, the workspace version in
-  `Cargo.toml`, and `Cargo.lock` through `cargo update --offline --workspace`. A lock file left behind makes every
+- **A version bump changes five files together**: `python/phobos_modkit/__init__.py`, the workspace version in
+  `Cargo.toml`, `Cargo.lock` through `cargo update --offline --workspace`, and the VS Code add-on's `editors/vscode/package.json`
+  and `package-lock.json` (since 1.182.0; `tests/test_lsp.py` holds them to the kit's). A lock file left behind makes every
   `--locked` build refuse to start, as v0.2.1's did; `tests/test_versions.py` checks the three agree. Tag each
   release `vX.Y.Z` and push the tag; never move a pushed tag, release a fixed version instead.
 - Name the organisation or author behind a claim, with a link. Never invent a citation.

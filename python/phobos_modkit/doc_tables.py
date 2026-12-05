@@ -1,4 +1,4 @@
-"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0; 1.181.0).
+"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0; 1.181.0; 1.183.0).
 
     doc-tables --root REPO            check: name each table that is missing or out of date (fails when one is)
     doc-tables --root REPO --write    write every table that is missing or out of date
@@ -12,6 +12,8 @@ the doc is its own and never touched, as with command-docs. Kinds:
   mod-requirements   per mod folder, through the game's adapter: needs, load order, game versions, optional tie-ins
   mod-settings       one mod's settings, through the game's adapter: label, what it does, default, page and section; with
                      listedIn, the hand-written pages that must name every setting the window shows (fails when one does not)
+  fact-cells         chosen columns of a hand-written table, each row matched to the things it describes: facts from the
+                     game's data files through its adapter, or settings' defaults (1.183.0; fact_cells.py)
 
 It reads only the repository's files; it writes only the docs' generated blocks, and only with --write.
 """
@@ -26,6 +28,7 @@ import re
 import sys
 
 from . import dotnet_projects as projects_module
+from . import fact_cells
 from . import generated_blocks as blocks
 from .code import harmony
 from .manifest import READS, WRITES
@@ -37,7 +40,7 @@ CONFIG = "config/doc-tables.json"
 CONFIG_FORMAT = 1
 CELL = 10_000  # a doc's cells are never cut
 DEFAULT_RUN = "python -m phobos_modkit doc-tables --write"
-KINDS = ("dotnet-projects", "harmony-patches", "mod-requirements", "mod-settings")
+KINDS = ("dotnet-projects", "harmony-patches", "mod-requirements", "mod-settings", "fact-cells")
 HEADINGS = {"dotnet-projects": "## Projects", "harmony-patches": "## Harmony patches",
             "mod-requirements": "## What each mod needs", "mod-settings": "## Settings"}
 RULES = {"any": " or ", "all": " and "}
@@ -341,8 +344,45 @@ def unlisted_settings(root, options, shown):
     return missing
 
 
+# ---- fact-cells ----
+
+def facts_reader(game):
+    """The game adapter's def_facts(root, options) (games/<game>/def_facts.py), or None when no adapter reads its data files."""
+    from .games import mod_list_game
+    row = mod_list_game(game) if game else None
+    if row is None:
+        return None
+    name = f".{row[3].split('.')[1]}.def_facts"
+    try:
+        module = import_module(name, "phobos_modkit.games")
+    except ModuleNotFoundError as missing:
+        if missing.name != f"phobos_modkit.games{name}":
+            raise
+        return None
+    return getattr(module, "def_facts", None)
+
+
+def cells_table(root, options, config, body, cache=None):
+    """A hand-written table's bound cells, filled from the game's data files or from the mods' settings (fact_cells)."""
+    if options.get("source") == "settings":
+        settings, mods = [], options.get("mods")
+        for entry in config.get("tables", []):
+            given = entry.get("options") or {}
+            if entry.get("kind") != "mod-settings" or (mods and given.get("mod") not in mods):
+                continue
+            reader = settings_reader(given.get("game"))
+            if reader is not None:
+                settings += reader(Path(root), given).settings
+        source = fact_cells.settings_source(settings)
+    else:
+        reader = facts_reader(options.get("game"))
+        source = reader(Path(root), dict(options, _cache=cache if cache is not None else {})) if reader else None
+    names = options.get("names", config.get("factNames"))
+    return fact_cells.fill(root, dict(options, names=names), config, body, source, config.get("run") or DEFAULT_RUN)
+
+
 BUILDERS = {"dotnet-projects": projects_table, "harmony-patches": patches_table, "mod-requirements": requirements_table,
-            "mod-settings": settings_table}
+            "mod-settings": settings_table, "fact-cells": cells_table}
 
 
 # ---- Planning and writing ----
@@ -378,7 +418,7 @@ def plan(root, config=None):
     root = Path(root)
     config = load_config(root) if config is None else config
     problems, docs, data = [], {}, []
-    seen = set()
+    seen, cache = set(), {}
     for entry in config.get("tables", []):
         kind, doc = entry.get("kind"), entry.get("doc")
         if kind not in BUILDERS:
@@ -400,6 +440,20 @@ def plan(root, config=None):
         doc.before, doc.crlf = blocks.read(path)
         text, added = doc.before, []
         for entry in doc.tables:
+            if entry["kind"] == "fact-cells":
+                options = entry.get("options") or {}
+                if key_of(entry) not in blocks.keys(text):
+                    text, there = fact_cells.wrap(text, key_of(entry), options.get("find"))
+                    if not there:
+                        problems.append(f"{doc.path}: no table whose heading row starts `{options.get('find')}` for "
+                                        f"`{key_of(entry)}`; wrap it in the marks or give `find`")
+                        continue
+                body, found = cells_table(root, options, config, fact_cells.current_body(text, key_of(entry)), cache)
+                data.append({"doc": doc.path, "table": key_of(entry)[len("table "):], "kind": entry["kind"], "found": found})
+                problems += [f"{doc.path}, {key_of(entry)[len('table '):]}: {p}" for p in found["problems"]]
+                if body is not None:
+                    text, _ = blocks.replace_block(text, key_of(entry), body)
+                continue
             body, found = BUILDERS[entry["kind"]](root, entry.get("options") or {}, config)
             data.append({"doc": doc.path, "table": key_of(entry)[len("table "):], "kind": entry["kind"], "found": found})
             text, there = blocks.replace_block(text, key_of(entry), body)
@@ -491,8 +545,9 @@ def main(argv=None, out=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {None: {"effect": WRITES, "when": "--write"}},
-            "question": "Do the tables in my docs still match the repository's projects, patches, mods and settings?",
-            "note": "fails when a table is missing or out of date, or a page a settings table lists in listedIn misses a setting; "
+            "question": "Do the tables in my docs, and the filled columns of hand-written ones, still match the repository's files?",
+            "note": "fails when a table or a filled cell is missing or out of date, a filled table's row names nothing in the files, "
+                    "or a page a settings table lists in listedIn misses a setting; "
                     "with --write, writes only the generated tables in the docs config/doc-tables.json names"}
 
 

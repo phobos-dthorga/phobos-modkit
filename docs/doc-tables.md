@@ -1,8 +1,9 @@
 # doc-tables: tables in a repository's docs, filled from its own files
 
 Tables in a repository's own docs, filled from its own files, so they cannot drift from them: its .NET projects, the methods its
-C# patches with Harmony, what each of its mods needs, and each mod's settings. Beside [command-docs](command-docs.md), which does
-the same for the kit's own commands.
+C# patches with Harmony, what each of its mods needs, and each mod's settings; and, in a table written by hand, the columns of facts
+(a cost, a research project, a default) that a script can fill (1.183.0). Beside [command-docs](command-docs.md), which does the
+same for the kit's own commands.
 
 ## Read this first
 
@@ -18,6 +19,12 @@ the same for the kit's own commands.
   name, a call) is listed with its file and line, in the table and in the command's report.
 - **Mod requirements and mod settings need a game adapter.** RimWorld has both; a game without one gets a sentence in its table
   saying so, not an error.
+- **In a fact-cells table only the columns named in the config are the script's**; the rest of the table is the writer's. In a
+  filled cell, words after the first "; " are the writer's too and are kept ("30 steel; 60 for two"). Each row is matched to the
+  things it describes by its key column's words, or by the config's `rows`; a row that matches nothing fails the check until it is
+  named, or listed in `skip`.
+- **A fact-cells table reads a game with only its own mods active**, unless it names more in `with`: a tie-in folder, or a
+  `MayRequire` list item, that waits for another mod is left out, as the game leaves it out.
 - **A settings table reads the window's code by habit, not by format.** A setting drawn by code the reader cannot follow (a label
   built by joining strings, a row drawn in a loop) is named under the table as saved but not found drawn, and a label or default
   it could not resolve shows as its key in backticks and is listed in the command's report: change the code or the language file,
@@ -37,7 +44,7 @@ Without `--root` it reads the current folder. A consumer calls it through a thin
 <!-- generated: options doc-tables -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: writes, with `--write`. Fails when a table is missing or out of date, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
+Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date, a filled table's row names nothing in the files, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -162,6 +169,69 @@ DrawGeneral)`), a number among their arguments ordering them, and a drawing meth
 **What a next game needs**: a `mod_settings(root, options)` in `games/<game>/mod_settings.py` that returns a `SettingsRead` of
 `Setting`s (the core `mod_settings` module). A game whose mods declare their settings as data (Project Zomboid's sandbox options in
 `sandbox-options.txt`, for one) would read that file instead of code; until an adapter exists, the table says it cannot be made.
+
+#### `fact-cells` (through the game's adapter, or from settings)
+
+A table written by hand, whose named columns a script fills. Wrap it in the marks yourself, or give `find` and the first `--write`
+wraps the table whose heading row starts so. The block's first line is a comment saying which columns are filled, hidden on the
+rendered page.
+
+```json
+{"doc": "docs/player-guide/radio.md", "kind": "fact-cells", "name": "radio-build",
+ "options": {"game": "rimworld", "find": "Thing | Cost", "types": ["ThingDef"], "columns": {"Cost": "cost"},
+             "rows": {"Hand-held radio": ["Radio_HandheldVHF", "Radio_HandheldUHF"]}}}
+```
+
+| Option | What it does |
+| --- | --- |
+| `game` | The game whose adapter reads the data files (`rimworld`) |
+| `source` | `settings` to fill from the mods' settings windows instead: every `mod-settings` table's options in the config, or those whose `mod` is in `mods` |
+| `find` | The start of the table's heading row, to find and wrap it the first time |
+| `columns` | Heading -> the fact that fills it; or `{"fact": ..., "missing": "keep"}` to leave a cell alone where the files say nothing; or `{"facts": [...]}` for several, joined with ", " |
+| `key` | The column whose words name each row (default the first) |
+| `rows` | A row's key words -> the thing, or things, it describes, where its words are not a label |
+| `skip` | Rows that describe nothing in the files, left as written |
+| `types` | Match row words only against labels of these types |
+| `labels` | Templates a label may take around a row's words: `"synthesize a batch of {}"` |
+| `together` | Let one row describe every thing that has its label; their facts are combined |
+| `with` | Other mods counted as active, by package ID, for their tie-in folders and `MayRequire` items; `"*"` for every one |
+| `folders` | Where the mods are (default `mods`) |
+| `names` | The names of things the repository's files do not label: a dict, or a JSON file of `{"names": {...}}`; a label, or `[one, many]` for a thing counted in units. Defaults to the config's `factNames` |
+| `covers` | `{"types": [...], "match": "Prefix_*"}`: every such thing must have a row |
+| `empty` | What an empty list shows (default `none`) |
+
+**How several things in one row are worded**: one value when they agree; a range for one counted thing or a number (`5 to 30
+steel`, `1,000 to 3,000 W`); a list of names, without the row's own things (`after` for a group of research projects); otherwise each
+different value, joined with " / ". A key such as `A / B` or `A, B and C` names each thing when every part is a label. A setting's
+`(default)` mark is dropped from its default.
+
+**RimWorld** (`games/rimworld/def_facts.py`, `def_facts`): the Defs and patches in the load folders LoadFolders.xml lists for the
+newest version, with `ParentName` merged in, `MayRequire` and `MayRequireAnyOf` honoured, Defs added by a patch read like any other,
+and a patch's add or replace at `Defs/T[defName="X" or defName="Y"]/path` applied to X and Y in load order, so another mod's Def
+holds what our patches set in it and nothing else. Defs are keyed by type and name, as the game keys them; a name two types share
+is `Type/name` in `rows`. The facts:
+
+| Fact | What it reads |
+| --- | --- |
+| `label` | The Def's label |
+| `cost` | `costList` (a fitting's `materials`), then `costStuffCount` of a material |
+| `ingredients` | A ProcessDef's or RecipeDef's ingredients; a ThingDef's cost |
+| `products`, `count` | A ProcessDef's results or a RecipeDef's products; `count` is how many all together |
+| `time`, `work` | A ProcessDef's ticks, a RecipeDef's workAmount, a ThingDef's WorkToMake or WorkToBuild, an upgrade's work |
+| `research` | `researchPrerequisites`, `researchPrerequisite`, and a recipeMaker's |
+| `after` | A research project's prerequisites |
+| `skill` | A recipeMaker's skillRequirements, `constructionSkillPrerequisite`, an upgrade's `constructionSkill` |
+| `benches` | A recipeMaker's or RecipeDef's recipeUsers |
+| `power` | A power comp's `basePowerConsumption`, in W |
+| `mass` | `statBases/Mass`, in kg |
+| `field:PATH` | The text at PATH inside the Def |
+
+Read from the repository's files only: a value another mod's Def holds and our patches leave alone is not known, and the cell says
+the files do not say it rather than guess. A patch inside a conditional is read whether or not its condition would hold.
+
+**What a next game needs**: a `def_facts(root, options)` in `games/<game>/def_facts.py` returning the core's `FactsRead`: each thing's
+type, label and file, and a function from (thing, fact) to `Amounts`, `Refs`, `Number` or `Text` (`fact_cells.py`). Project Zomboid's
+item and recipe scripts would be read there; until an adapter exists, the table says so and fills nothing.
 
 ## Limits
 

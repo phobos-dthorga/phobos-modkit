@@ -72,7 +72,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `report.py` | The report model (`Report`, `Section`, `Fact`, `Table`, `Bullets`, `Code`, `Chart`, `Globe`), redaction, `render_markdown`, `render_json`, `envelope_text` |
 | `markdown.py`, `query.py` | Safe table cells; user wildcards and capped SQL for reports over SQLite indexes |
 | `progress.py` | Progress lines on standard error, only when `PHOBOS_MODKIT_PROGRESS=1`; `run_streaming` passes a child's lines on |
-| `command_docs.py`, `doc_tables.py`, `generated_blocks.py` | Generated blocks in docs: each command's reports and options, the README's index, and tables of a repository's projects, patches, mods and settings |
+| `command_docs.py`, `doc_tables.py`, `fact_cells.py`, `generated_blocks.py` | Generated blocks in docs: each command's reports and options, the README's index, and tables of a repository's projects, patches, mods and settings; `fact_cells.py`, the chosen columns of a hand-written table, filled from a game's data files through its adapter (`games/<game>/def_facts.py`) or from settings (1.183.0) |
 
 ### Shared services
 

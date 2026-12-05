@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.183.0] - 2026-12-06
+
+The fact columns of hand-written tables, filled by a script (the owner, 6 Dec 2026: "Go, implement all of it", of the plan to have
+a script fill the player guide's settings, recipes, research, costs, equipment and bomb tables). Guide:
+[docs/doc-tables.md](docs/doc-tables.md#fact-cells-through-the-games-adapter-or-from-settings).
+
+### Added
+
+- **doc-tables' `fact-cells` kind**: a table stays written by hand, and the columns the config names (a cost, a recipe's inputs, a
+  research project, a power draw, a weight, a setting's default) are filled from the files. Each row is matched to the things it
+  describes by its words, or by name in the config; words after "; " in a filled cell stay the writer's. The check fails when a
+  filled cell has drifted, a row names nothing, or a thing has no name to show.
+- **RimWorld's facts** (`games/rimworld/def_facts.py`): Defs with their parents merged, `MayRequire` honoured, Defs our patches add,
+  and what our patches set in other mods' Defs, read as a game with only the mods a table names would load them.
+
 ## [1.182.0] - 2026-12-05
 
 What the kit knows, inside VS Code and Visual Studio (the owner, 5 Dec 2026: "I really like how VS Code and I guess, by extension,
