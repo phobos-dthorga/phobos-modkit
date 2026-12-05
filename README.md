@@ -80,7 +80,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`mcp`](docs/mcp.md) | any | the kit's read-only reports offered to AI programs over the Model Context Protocol, and how to set one up |
 | [`mod-list`](docs/mod-list.md) | any | what is wrong with a game's list of active mods and why; safe changes, each after a backup |
 | [`picks`](docs/picks.md) | any | the pictures and sounds waiting for the owner to pick one, with their tries; records picks |
-| [`pictures`](docs/pictures.md) | any | whether the pictures a game takes of our own screens are older than the code that draws them |
+| [`pictures`](docs/pictures.md) | any | whether the pictures a game takes of our own screens are older than the code that draws them; starts the game to take them again |
 | [`pins`](docs/pins.md) | any | which version of this tool kit each repository pins, and what moving the pin would bring |
 | [`plugins`](docs/plugins.md) | any | plugins for D'thorga Companion: start, check, try, pack and sign one, and the public list of them |
 | [`products`](docs/products.md) | any | each mod, tool and program under one fixed ID, with every name it goes by, and what is installed |

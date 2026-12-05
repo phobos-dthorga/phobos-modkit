@@ -1,7 +1,8 @@
-"""pictures: whether the pictures a game takes of a repository's own screens are older than the code that draws them (1.186.0).
+"""pictures: whether the pictures a game takes of a repository's own screens are older than the code that draws them (1.186.0; take, 1.188.0).
 
     pictures list --root REPO [--set NAME]   each set of pictures: fresh, stale, never taken, or with pictures missing
     pictures list --root REPO --gate         one line per set that is not fresh, exit 1 when there is one (an advisory gate step)
+    pictures take --root REPO --set NAME [--apply]   starts the set's game so it takes them, then copies them in (1.188.0)
 
 A repository lists its sets in `config/pictures.json`: for each, the folder its pictures live in, the source paths whose changes
 make them stale, and how to take them again. The game takes the pictures itself (in phobos-rimworld, the UI kit's gallery, started
@@ -9,7 +10,12 @@ with an argument) and writes `pictures.json` beside them: when they were taken (
 KEY.png in the folder). This command compares that time with the last commit to the set's sources, and with uncommitted changes to
 them, and lists pictures named but not there.
 
-It only reads, and it never fails a gate: with --gate it exits 1 when a set is not fresh, for a gate step marked advisory, which
+`take` starts the game a set names with the argument it names, the folder being a staging folder in the kit's cache (no spaces
+to quote, nothing half-written in the repository), waits for the game to close itself, and copies the pictures it wrote into the
+set's folder. Only with --apply; refused while the game runs. It uses the graphics card: only on the owner's word, never while they
+play.
+
+`list` only reads, and it never fails a gate: with --gate it exits 1 when a set is not fresh, for a gate step marked advisory, which
 shows its lines as a note and never fails (1.187.0). A stale picture is a reason to take them again, not a fault (the owner's card of 6 Dec 2026,
 "the game takes them, the gate checks"). Pictures may lag behind the code for a while; the guides that show them say so.
 """
@@ -22,12 +28,14 @@ from pathlib import Path
 import subprocess
 import sys
 
-from .manifest import READS
+from .manifest import READS, RUNS
+from .paths import cache_root
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_NOT_FRESH, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 3
 CONFIG = Path("config") / "pictures.json"
 TAKEN_FILE = "pictures.json"
+TAKE_TIMEOUT = 1800      # seconds the game may take to load, take every picture and close itself
 FRESH, STALE, CHANGED, NEVER, MISSING = "fresh", "stale", "changed, not committed", "never taken", "pictures missing"
 
 
@@ -78,7 +86,9 @@ def sets(root):
             raise PicturesError(f"set {entry['name']}: sources must be a list of paths")
         found.append({"name": entry["name"], "folder": entry["folder"], "sources": sources,
                       "what": entry.get("what") if isinstance(entry.get("what"), str) else "",
-                      "take": entry.get("take") if isinstance(entry.get("take"), str) else ""})
+                      "take": entry.get("take") if isinstance(entry.get("take"), str) else "",
+                      "game": entry.get("game") if isinstance(entry.get("game"), str) else "",
+                      "argument": entry.get("argument") if isinstance(entry.get("argument"), str) else ""})
     return found
 
 
@@ -111,6 +121,63 @@ def check(root, picture_set):
             "pieces": pieces, "missing": missing, "uncommitted": uncommitted,
             "made_by": {k: v for k, v in (taken_file or {}).items() if k not in ("taken", "pieces") and isinstance(v, str)},
             "what": picture_set["what"], "take": picture_set["take"]}
+
+
+def staging(root, picture_set, environ=None):
+    """Where the game writes a set's pictures before they are copied in: the kit's cache, one folder per repository and set."""
+    return Path(cache_root(environ=environ)) / "pictures" / Path(root).resolve().name / picture_set["name"]
+
+
+def _game(picture_set, environ=None):
+    """The adapter of the game a set names, with its program, or a refusal saying what is missing."""
+    from .games import mod_list_adapter, mod_list_game
+    if not picture_set["game"] or "{folder}" not in picture_set["argument"]:
+        raise PicturesError(f"set {picture_set['name']} names no game, or no argument with {{folder}} in it, so it cannot be taken here")
+    row = mod_list_game(picture_set["game"])
+    if row is None:
+        raise PicturesError(f"the tools cannot start {picture_set['game']} yet")
+    adapter = mod_list_adapter(row, environ)
+    program = adapter.program() if hasattr(adapter, "program") else None
+    if program is None:
+        raise PicturesError(f"{adapter.name}'s own program was not found in its folder: check the game's folder in the settings")
+    return adapter, Path(program)
+
+
+def take(root, picture_set, apply=False, environ=None, runner=subprocess.run, running=None, timeout=TAKE_TIMEOUT):
+    """Starts the set's game with its argument so it takes the pictures into a staging folder, waits for it to close, and copies
+    them into the set's folder. Without apply, says what it would do."""
+    from .installs import game_running
+    adapter, program = _game(picture_set, environ)
+    found = (running or game_running)(list(getattr(adapter, "processes", ())))
+    if found:
+        raise PicturesError(f"{adapter.name} is running ({', '.join(sorted(found))}): close it first")
+    stage = staging(root, picture_set, environ)
+    argument = picture_set["argument"].replace("{folder}", str(stage))
+    plan = {"program": str(program), "argument": argument, "staging": str(stage), "folder": picture_set["folder"],
+            "applied": bool(apply), "copied": []}
+    if not apply:
+        return plan
+    stage.mkdir(parents=True, exist_ok=True)
+    for old in list(stage.glob("*.png")) + [stage / TAKEN_FILE]:
+        old.unlink(missing_ok=True)       # only our own staging folder's pictures, so a failed run is never taken for a good one
+    try:
+        runner([str(program), argument], cwd=str(program.parent), timeout=timeout, check=False,
+               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise PicturesError(f"{adapter.name} had not closed itself after {timeout} s; close it, and read its log for why") from None
+    written = _read_json(stage / TAKEN_FILE)
+    if written is None:
+        raise PicturesError(f"{adapter.name} closed without writing {TAKEN_FILE}: its log says why")
+    target = Path(root) / picture_set["folder"]
+    target.mkdir(parents=True, exist_ok=True)
+    for piece in [p for p in written.get("pieces") or [] if isinstance(p, str)]:
+        source = stage / f"{piece}.png"
+        if source.is_file():
+            (target / source.name).write_bytes(source.read_bytes())
+            plan["copied"].append(source.name)
+    (target / TAKEN_FILE).write_bytes((stage / TAKEN_FILE).read_bytes())
+    plan["copied"].append(TAKEN_FILE)
+    return plan
 
 
 def gate_lines(results):
@@ -166,6 +233,12 @@ def _parser():
                    help="for an advisory gate step: one line per set that is not fresh, and exit 1 when there is one")
     s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    t = sub.add_parser("take", help="starts the set's game so it takes its pictures, then copies them into the set's folder")
+    t.add_argument("--root", required=True, help="the repository whose config/pictures.json lists the sets")
+    t.add_argument("--set", required=True, help="the set to take")
+    t.add_argument("--apply", action="store_true", help="start the game and copy the pictures; without it, what it would do")
+    t.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    t.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
 
 
@@ -186,6 +259,20 @@ def main(argv=None, out=None, environ=None):
         out.write((envelope_text("pictures", Report("Refused"), redact, {"ok": False, "refusal": str(refused)})
                    if args.json else f"Refused: {refused}") + "\n")
         return EXIT_REFUSED
+    if args.report == "take":
+        try:
+            done = take(args.root, listed[0], args.apply, environ)
+        except PicturesError as refused:
+            out.write((envelope_text("pictures", Report("Refused"), redact, {"ok": False, "refusal": str(refused)})
+                       if args.json else f"Refused: {refused}") + "\n")
+            return EXIT_REFUSED
+        shown = Report(f"Pictures {listed[0]['name']}: " + ("taken" if args.apply else "would be taken"))
+        shown.section("The run", Bullets([f"Runs {done['program']} with: {done['argument']}",
+                                          f"Then copies them into {done['folder']}"
+                                          + (f": {', '.join(done['copied'])}." if done["copied"] else "."),
+                                          "Done." if args.apply else "**Add --apply to start the game.** It uses the graphics card."]))
+        out.write((envelope_text("pictures", shown, redact, done) if args.json else render_markdown(shown, redact)) + "\n")
+        return EXIT_OK
     results = [check(args.root, s) for s in listed]
     if args.gate:
         lines = gate_lines(results)
@@ -197,4 +284,6 @@ def main(argv=None, out=None, environ=None):
 
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
-            "reports": {"list": {"question": "Are the pictures of our screens older than the code that draws them?"}}}
+            "reports": {"list": {"question": "Are the pictures of our screens older than the code that draws them?"},
+                        "take": {"effect": RUNS, "when": "--apply",
+                                 "note": "starts the game, which writes into the kit's cache; then copies its pictures into the set's folder"}}}

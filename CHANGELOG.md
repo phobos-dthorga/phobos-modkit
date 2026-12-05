@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.188.0] - 2026-12-06
+
+The pictures taken by one command (the owner's card of 6 Dec 2026 for the D'thorga UI kit: "the game takes them", and "we might even
+be able to roll it in with the GPU queue at night"). Guide: [docs/pictures.md](docs/pictures.md).
+
+### Added
+
+- **`pictures take --root REPO --set NAME --apply`**: starts the game a set names (`game`) with the argument that starts its
+  picture run (`argument`, `{folder}` for a staging folder in the kit's cache), waits for the game to close itself, and copies the
+  pictures it wrote into the set's folder. Without `--apply` it says what it would start; refused while the game runs. It uses the
+  graphics card: only on the owner's word, or in the night queue.
+
 ## [1.187.0] - 2026-12-06
 
 A gate step that reports and never fails, so the gate can show pictures older than their code at every run (the owner's card of

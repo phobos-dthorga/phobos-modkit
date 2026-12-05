@@ -6,12 +6,19 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import pictures
 
 CONFIG = {"schemaVersion": 1, "sets": [{"name": "kit", "folder": "docs/images/kit", "sources": ["src/Kit"],
-                                        "what": "The kit's pieces.", "take": "start the game with -take-pictures=FOLDER"}]}
+                                        "what": "The kit's pieces.", "take": "start the game with -take-pictures=FOLDER",
+                                        "game": "somegame", "argument": "-take-pictures={folder}"}]}
+
+
+class FakeGame:
+    name = "Some Game"
+    processes = ("SomeGame.exe",)
 
 
 def git(root, *args, when=None):
@@ -102,6 +109,40 @@ class PicturesTests(unittest.TestCase):
         out = io.StringIO()
         self.assertEqual(pictures.main(["list", "--root", str(self.root), "--gate"], out), pictures.EXIT_OK)
         self.assertEqual(out.getvalue(), "")
+
+    def run_take(self, apply, runner=None, running=None):
+        environ = {"PHOBOS_MODKIT_CACHE": str(self.root / "cache")}
+        program = self.root / "game" / "SomeGame.exe"
+        with mock.patch.object(pictures, "_game", return_value=(FakeGame(), program)):
+            return pictures.take(self.root, pictures.sets(self.root)[0], apply, environ, runner=runner or self.fake_game,
+                                 running=running or (lambda names: set()))
+
+    def fake_game(self, command, **options):
+        """The game as the run expects it: writes two pictures and its list into the folder its argument names, then closes."""
+        self.started = command
+        folder = Path(command[1].split("=", 1)[1])
+        for piece in ("rows", "tiles"):
+            (folder / f"{piece}.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (folder / "pictures.json").write_text(json.dumps({"taken": "2026-12-09T10:00:00Z", "pieces": ["rows", "tiles"]}))
+
+    def test_take_without_apply_only_says_what_it_would_do(self):
+        plan = self.run_take(False)
+        self.assertFalse(plan["applied"])
+        self.assertTrue(plan["argument"].startswith("-take-pictures="))
+        self.assertFalse(self.folder.exists())
+
+    def test_take_starts_the_game_and_copies_what_it_wrote(self):
+        plan = self.run_take(True)
+        self.assertEqual(plan["copied"], ["rows.png", "tiles.png", "pictures.json"])
+        self.assertEqual(self.started[1], "-take-pictures=" + plan["staging"])
+        self.assertEqual(self.state()["pieces"], ["rows", "tiles"])
+
+    def test_take_refuses_while_the_game_runs_or_when_it_wrote_nothing(self):
+        with self.assertRaisesRegex(pictures.PicturesError, "is running"):
+            self.run_take(True, running=lambda names: {"SomeGame.exe"})
+        with self.assertRaisesRegex(pictures.PicturesError, "closed without writing"):
+            self.run_take(True, runner=lambda command, **options: None)
+        self.assertFalse(self.folder.exists())
 
     def test_json_and_a_set_by_name(self):
         out = io.StringIO()

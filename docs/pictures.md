@@ -10,10 +10,13 @@ a repository's gate report and the owner.
   "the game takes them, the gate checks"). Pictures may lag behind the code for a while; the guides that show them say so.
 - **In a gate, use `--gate` in a step marked `"advisory": true`** ([the gate](gate.md)): it prints one line per set that is not
   fresh and exits 1 when there is one, and the gate shows those lines as a note and still passes.
-- **The game takes the pictures; this command never does.** It reads the `pictures.json` the game writes beside them, and git.
+- **The game takes the pictures; `take --apply` only starts it.** The set names its game and the argument that starts its picture
+  run; the game writes into a staging folder in the kit's cache (no spaces to quote, nothing half-written in the repository) and
+  closes itself, and `take` then copies what it wrote into the set's folder. Refused while the game runs.
 - **A change still in the working tree counts too**: a set whose sources were changed and not committed shows as "changed, not
   committed", so a session sees it before its commit makes the set stale.
-- **Taking them uses the graphics card and starts the game**: ask the owner first, or leave it to the night queue they run.
+- **Taking them uses the graphics card and starts the game with the owner's mod list**: only on the owner's word, never while they
+  play; the night queue they run may do it.
 
 ## Examples
 
@@ -22,6 +25,8 @@ python -m phobos_modkit pictures list --root ../phobos-rimworld              # e
 python -m phobos_modkit pictures list --root ../phobos-rimworld --set ui-kit # one set
 python -m phobos_modkit pictures list --root ../phobos-rimworld --json       # for the Companion
 python -m phobos_modkit pictures list --root ../phobos-rimworld --gate       # one line per set not fresh, for an advisory gate step
+python -m phobos_modkit pictures take --root ../phobos-rimworld --set ui-kit          # what a run would start, and where it copies
+python -m phobos_modkit pictures take --root ../phobos-rimworld --set ui-kit --apply  # starts the game; it takes them and closes
 ```
 
 ## Reports and options
@@ -32,12 +37,15 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `list` | Each set of pictures: fresh, stale, never taken, or with pictures missing. | reads only |
+| `take` | Starts the set's game so it takes its pictures, then copies them into the set's folder. Starts the game, which writes into the kit's cache; then copies its pictures into the set's folder. | runs other programs, with `--apply` |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | all | the repository whose config/pictures.json lists the sets. Required. |  |
-| `--set VALUE` | all | only the set of this name |  |
-| `--gate` | all | for an advisory gate step: one line per set that is not fresh, and exit 1 when there is one |  |
+| `--set VALUE` | `list` | only the set of this name |  |
+| `--gate` | `list` | for an advisory gate step: one line per set that is not fresh, and exit 1 when there is one |  |
+| `--set VALUE` | `take` | the set to take. Required. |  |
+| `--apply` | `take` | start the game and copy the pictures; without it, what it would do |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -56,7 +64,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
       "folder": "docs/modding/images/kit",
       "sources": ["src/PhobosFramework/Kit"],
       "what": "The D'thorga UI kit's pieces, for the modders' guide.",
-      "take": "start RimWorld with -dthorga-kit-pictures=FOLDER"
+      "take": "pictures take --set ui-kit --apply",
+      "game": "rimworld",
+      "argument": "-dthorga-kit-pictures={folder}"
     }
   ]
 }
@@ -69,6 +79,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `sources` | The paths whose changes make the pictures stale; empty means only "never taken" and "missing" are reported |
 | `what` | Optional: a line saying what the pictures are for |
 | `take` | Optional: how to take them again, shown for every set that is not fresh |
+| `game` | Optional, for `take`: the game to start, as `mod-list games` names it; its own program is started |
+| `argument` | Optional, for `take`: the argument that starts the game's picture run, with `{folder}` where the staging folder goes |
 
 ### What the game writes: `FOLDER/pictures.json`
 
@@ -93,7 +105,12 @@ the missing pictures, the uncommitted changes and how to take them again. The JS
 
 ## Effects
 
-Reads the repository's list, the folders it names and git's log and status for the sources. Writes nothing; never starts a game.
+`list` reads the repository's list, the folders it names and git's log and status for the sources, and writes nothing.
+
+`take` without `--apply` only says what it would start. With `--apply` it empties its own staging folder's pictures (in the kit's
+cache, `pictures/REPOSITORY/SET`), starts the game's own program with the set's argument, waits up to 30 minutes for the game to
+close itself, then copies the pictures its `pictures.json` names, and that file, into the set's folder. It never writes to the
+game's folders.
 
 ## Failures and exit codes
 
@@ -102,7 +119,7 @@ Reads the repository's list, the folders it names and git's log and status for t
 | 0 | The report was printed, whatever the sets' states; with `--gate`, every set is fresh |
 | 1 | With `--gate` only: a set is not fresh, and its line was printed |
 | 2 | The command line was wrong |
-| 3 | Refused: `config/pictures.json` is missing or malformed, or `--set` names no set |
+| 3 | Refused: `config/pictures.json` is missing or malformed, or `--set` names no set; for `take`, the set names no game or argument, the game's program is not found, the game is running, it did not close within 30 minutes, or it closed without writing `pictures.json` (its log says why) |
 
 ## Limits
 
