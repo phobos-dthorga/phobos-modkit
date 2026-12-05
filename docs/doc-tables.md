@@ -37,7 +37,7 @@ Without `--root` it reads the current folder. A consumer calls it through a thin
 <!-- generated: options doc-tables -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: writes, with `--write`. Fails when a table is missing or out of date; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
+Effect: writes, with `--write`. Fails when a table is missing or out of date, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -143,6 +143,9 @@ many, and the saved settings the reader did not find drawn.
 | `mod` | The mod's folder, for its language files |
 | `language` | The language whose text the table shows (default `English`) |
 | `sectionCalls` | The names of the calls that draw a section heading (default `Section`) |
+| `listedIn` | Hand-written pages that must name every setting the window shows, by its label (a path or a list, relative to the repository; 1.181.0). The check fails for each one a page leaves out |
+
+**`listedIn` matches words, not rows.** A label is found when its words appear in the page in that order, whole words, case, Markdown marks and punctuation aside; a slider's label (`Take up to ... ms`) by any part of three words or more; and a cell such as `Tox gas: injures the eyes / burns the skin` names each setting it groups. So a short label passes wherever its words appear in the page, and the check is for a page that forgot a setting, not for where its row is.
 
 **RimWorld** (`games/rimworld/mod_settings.py`, `mod_settings`): the saved keys and their defaults from each `ModSettings`
 subclass's `ExposeData` (`Scribe_Values.Look(ref field, "key", default)`, the type's own default when none is named; a constant is

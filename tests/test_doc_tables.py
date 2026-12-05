@@ -460,6 +460,45 @@ class Command(unittest.TestCase):
         self.repo.config({"schemaVersion": 2, "tables": []})
         self.assertEqual(self.repo.run()[0], doc_tables.EXIT_FAILED)
 
+    def listed_in(self, page_text):
+        """The settings table with a hand-written guide in its listedIn, the guide holding the text given."""
+        config = json.loads(self.repo.text("config/doc-tables.json"))
+        config["tables"][3]["options"]["listedIn"] = "docs/guide.md"
+        self.repo.config(config)
+        write(self.repo.root / "docs/guide.md", page_text, "\r\n")
+        return self.repo.run("--write")
+
+    def test_listed_in_fails_for_a_setting_the_page_leaves_out(self):
+        guide = ("# Guide\n\n| Setting | Default |\n| --- | --- |\n| **Spread a blast \\| over moments** | On |\n"
+                 "| Time each moment | 12 ms |\n| What shelters | Any |\n| Metres per cell | 1 |\n")
+        code, data = self.listed_in(guide)
+        self.assertEqual(code, doc_tables.EXIT_FAILED)
+        found = [t for t in data["data"]["tables"] if t["kind"] == "mod-settings"][0]["found"]
+        self.assertEqual(found["unlisted"], [{"page": "docs/guide.md", "setting": "Coughing"}])
+        self.assertIn("Settings a page does not list", [s["heading"] for s in data["report"]["sections"]])
+        code, data = self.listed_in(guide + "| Coughing | On |\n")
+        self.assertEqual(code, doc_tables.EXIT_OK)
+
+    def test_listed_in_a_page_that_is_not_there(self):
+        config = json.loads(self.repo.text("config/doc-tables.json"))
+        config["tables"][3]["options"]["listedIn"] = ["docs/gone.md"]
+        self.repo.config(config)
+        code, data = self.repo.run("--write")
+        self.assertEqual(code, doc_tables.EXIT_FAILED)
+        found = [t for t in data["data"]["tables"] if t["kind"] == "mod-settings"][0]["found"]
+        self.assertEqual(found["unlisted"], [{"page": "docs/gone.md", "setting": None}])
+
+    def test_names_setting_by_its_words_its_parts_and_grouped_cells(self):
+        page = doc_tables._page_words("| D'thorga sounds volume | 100% |\n| Take up to 40 ms a moment while it is white | On |\n"
+                                      "| Tox gas: injures the eyes / can swell the throat | On |\n| Far means more than this many cells |")
+        self.assertTrue(doc_tables.names_setting("D'thorga sounds volume: ...%", page))
+        self.assertTrue(doc_tables.names_setting("Take up to ... ms a moment while it is white", page))
+        self.assertTrue(doc_tables.names_setting("Tox gas: can swell the throat", page))
+        self.assertTrue(doc_tables.names_setting("Far means more than ... cells away", page))
+        self.assertFalse(doc_tables.names_setting("Tox gas: burns the skin", page))
+        self.assertFalse(doc_tables.names_setting("Sound", page))  # whole words only: "sounds" is not "sound"
+        self.assertFalse(doc_tables.names_setting("Volume: ...", doc_tables._page_words("| Loudness |")))
+
 
 if __name__ == "__main__":
     unittest.main()

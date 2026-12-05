@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.181.0] - 2026-12-05
+
+A page that lists a mod's settings by hand is held to the settings window (the owner, 5 Dec 2026, after phobos-rimworld's Radio and
+Framework READMEs were found eighteen rows short: "build the settings-row gate check too, please").
+
+### Added
+
+- **`doc-tables` checks that a hand-written page names every setting the settings window shows**: a settings table's `listedIn`
+  names the pages ([mod-settings](docs/doc-tables.md#mod-settings-through-the-games-adapter)), and the check fails for each setting
+  one leaves out, by its label. A slider's label is found by its words around the number, and a cell such as "Tox gas: injures the
+  eyes / burns the skin" names each setting it groups. Any game whose adapter reads settings gets it.
+
 ## [1.180.1] - 2026-12-05
 
 ### Fixed

@@ -1,4 +1,4 @@
-"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0).
+"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0; 1.181.0).
 
     doc-tables --root REPO            check: name each table that is missing or out of date (fails when one is)
     doc-tables --root REPO --write    write every table that is missing or out of date
@@ -10,7 +10,8 @@ the doc is its own and never touched, as with command-docs. Kinds:
   dotnet-projects    every .csproj under the folders named: what it builds into, its references, Harmony, its test projects
   harmony-patches    per project, the methods its C# source patches with Harmony attributes, read from the text
   mod-requirements   per mod folder, through the game's adapter: needs, load order, game versions, optional tie-ins
-  mod-settings       one mod's settings, through the game's adapter: label, what it does, default, page and section
+  mod-settings       one mod's settings, through the game's adapter: label, what it does, default, page and section; with
+                     listedIn, the hand-written pages that must name every setting the window shows (fails when one does not)
 
 It reads only the repository's files; it writes only the docs' generated blocks, and only with --write.
 """
@@ -21,6 +22,7 @@ from dataclasses import asdict, dataclass, field
 from importlib import import_module
 import json
 from pathlib import Path, PurePosixPath
+import re
 import sys
 
 from . import dotnet_projects as projects_module
@@ -289,7 +291,54 @@ def settings_table(root, options, config):
     if hidden:
         lines += ["", "Saved, but not found drawn in the window by the reader (kept by the window itself, or drawn by code it cannot "
                   "follow): " + ", ".join(_code(s.key) for s in hidden) + "."]
-    return lines, {"game": game, "adapter": True, "settings": [asdict(s) for s in read.settings], "unresolved": read.unresolved}
+    return lines, {"game": game, "adapter": True, "settings": [asdict(s) for s in read.settings], "unresolved": read.unresolved,
+                   "unlisted": unlisted_settings(root, options, shown)}
+
+
+def _words(text):
+    """A label's or a page's words in lower case, Markdown marks and punctuation dropped, so a label is found however it is set."""
+    return " ".join(re.sub(r"[^\w%]+", " ", re.sub(r"[*_`\\]", "", text.lower())).split())
+
+
+def _page_words(text):
+    """A page's words, and each grouped cell spelt out: a cell "Tox gas: injures the eyes / burns the skin" names "Tox gas: injures
+    the eyes" and "Tox gas: burns the skin", as a short page lists several settings of one kind in one row."""
+    forms = [_words(text)]
+    for line in text.split("\n"):
+        for cell in line.split("|"):
+            head, colon, rest = cell.partition(":")
+            if colon and " / " in rest:
+                forms += [_words(f"{head} {part}") for part in rest.split(" / ")]
+    return "\n".join(forms)
+
+
+def names_setting(label, page_words):
+    """Whether a page names a setting: its whole label, word for word. A label with a number's place (`...`, a slider's) is named
+    by any part of three words or more, as a page words the number its own way ("Take up to 40 ms a moment" for "Take up to ... ms
+    a moment"); a label with no such part needs its longest part."""
+    def found(words):
+        return re.search(r"(?<![\w%])" + re.escape(words) + r"(?![\w%])", page_words) is not None
+    parts = [w for w in (_words(p) for p in label.split("...")) if w]
+    if not parts:
+        return True
+    long = [p for p in parts if len(p.split()) >= 3]
+    return any(found(p) for p in long) if long else found(max(parts, key=len))
+
+
+def unlisted_settings(root, options, shown):
+    """[{page, setting}] for each setting the window shows with a label that a page in `listedIn` does not name; a page that is
+    not there is one entry, its setting None."""
+    pages = options.get("listedIn") or []
+    pages = [pages] if isinstance(pages, str) else pages
+    missing = []
+    for page in pages:
+        path = Path(root) / page
+        if not path.is_file():
+            missing.append({"page": page, "setting": None})
+            continue
+        words = _page_words(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+        missing += [{"page": page, "setting": s.label} for s in shown if s.label and not names_setting(s.label, words)]
+    return missing
 
 
 BUILDERS = {"dotnet-projects": projects_table, "harmony-patches": patches_table, "mod-requirements": requirements_table,
@@ -379,11 +428,14 @@ def _parser():
 def report_of(docs, problems, data, written, wrote):
     out_of_date = [d for d in docs if d.before is not None and d.after != d.before]
     count = sum(len(d.tables) for d in docs)
+    unlisted = [(t["doc"], u) for t in data if t["kind"] == "mod-settings" for u in t["found"].get("unlisted", [])]
     if wrote:
         title = f"Doc tables: wrote {len(written)} file{'' if len(written) == 1 else 's'}" if written else "Doc tables: all current"
     else:
         title = ("Doc tables: all current" if not out_of_date
                  else f"Doc tables: {len(out_of_date)} file{'' if len(out_of_date) == 1 else 's'} out of date")
+    if unlisted:
+        title += f"; {len(unlisted)} setting{'' if len(unlisted) == 1 else 's'} a page does not list"
     report = Report(title)
     report.lines.append(f"{count} table{'' if count == 1 else 's'} in {len(docs)} doc{'' if len(docs) == 1 else 's'}.")
     if out_of_date and not wrote:
@@ -403,9 +455,15 @@ def report_of(docs, problems, data, written, wrote):
     partly = [f"{t['doc']}: {u}" for t in data if t["kind"] == "mod-settings" for u in t["found"]["unresolved"]]
     if partly:
         report.section("Settings not read in full", Bullets(partly))
+    if unlisted:
+        report.section("Settings a page does not list", Bullets(
+            [f"{u['page']}: no such page (listedIn of a table in {doc})" if u["setting"] is None else f"{u['page']}: {u['setting']}"
+             for doc, u in unlisted]))
+        report.lines.append("A page in a settings table's `listedIn` must name every setting the window shows, by its label: add a "
+                            "row for each one listed, worded as the window words it.")
     if problems:
         report.section("Cannot generate", Bullets(problems))
-    failed = bool(problems) or (bool(out_of_date) and not wrote)
+    failed = bool(problems) or bool(unlisted) or (bool(out_of_date) and not wrote)
     return report, {"written": written, "problems": problems, "tables": data,
                     "docs": [{"path": d.path, "state": d.state, "missing": d.missing, "stale": d.stale} for d in docs]}, failed
 
@@ -434,8 +492,8 @@ def main(argv=None, out=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {None: {"effect": WRITES, "when": "--write"}},
             "question": "Do the tables in my docs still match the repository's projects, patches, mods and settings?",
-            "note": "fails when a table is missing or out of date; with --write, writes only the generated tables in the docs "
-                    "config/doc-tables.json names"}
+            "note": "fails when a table is missing or out of date, or a page a settings table lists in listedIn misses a setting; "
+                    "with --write, writes only the generated tables in the docs config/doc-tables.json names"}
 
 
 if __name__ == "__main__":
