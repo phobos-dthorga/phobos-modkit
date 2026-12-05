@@ -1,7 +1,7 @@
 """fact-cells: chosen columns of a hand-written table in a doc, filled from the repository's own files (1.183.0).
 
-The table is written by hand, wrapped in doc-tables' marks; the config names the columns a script fills and where their facts
-come from: a game's data files, read through its adapter (`games/<game>/def_facts.py`, `def_facts(root, options)`), or the mods'
+The table is written by hand, wrapped in doc-tables' marks; the config names the columns a script fills, or single cells of a
+"Fact | Figure" table or one laid on its side (1.184.0), and where their facts come from: a game's data files, read through its adapter (`games/<game>/def_facts.py`, `def_facts(root, options)`), or the mods'
 settings windows, read as the `mod-settings` kind reads them. Each row is matched to the things it describes, by the text of its
 key column or by the config's `rows`; every other cell stays as written. In a filled cell, words after the first "; " are the
 writer's own and are kept, so a cost can carry "; 60 for two".
@@ -165,12 +165,19 @@ def find_table(lines):
 
 
 def wrap(text, key, find):
-    """text with the table whose heading row starts with find wrapped in key's marks, and whether it was found."""
+    """text with the table whose heading row starts with find wrapped in key's marks, and whether it was found. A table already
+    between another block's marks is never taken."""
     from .generated_blocks import END, start
     lines = text.split("\n")
     target = plain(find) if find else None
+    opening = start("\0").split("\0")[0]
+    inside = False
     for i in range(len(lines) - 1):
-        if not lines[i].lstrip().startswith("|"):
+        if lines[i].startswith(opening):
+            inside = True
+        elif lines[i].startswith(END):
+            inside = False
+        if inside or not lines[i].lstrip().startswith("|"):
             continue
         heading = " | ".join(split_row(lines[i]))
         if target is None or plain(heading).startswith(target):
@@ -216,7 +223,11 @@ def fill(root, options, config, body, source, run):
     """(the block's lines with the bound cells filled, what was found). source: FactsRead, or None when no adapter reads them."""
     found = {"problems": [], "cells": 0, "changed": 0, "rows": 0}
     problems = found["problems"]
-    note = NOTE.format(run=run, columns=", ".join(f"the {h} column" for h in options.get("columns", {})))
+    cells_given = options.get("cells") or {}
+    filled = [f"the {h} column" for h in options.get("columns", {})]
+    if cells_given:
+        filled.append("cells in the rows " + ", ".join(cells_given))
+    note = NOTE.format(run=run, columns=", ".join(filled))
     if body is None:
         problems.append("no table between the marks: write it by hand, or give `find` to wrap it")
         return None, found
@@ -233,11 +244,13 @@ def fill(root, options, config, body, source, run):
     headings = split_row(lines[first])
     columns = options.get("columns") or {}
     key_heading = options.get("key") or headings[0]
-    missing = [h for h in [key_heading, *columns] if h not in headings]
+    wanted_columns = [key_heading, *columns, *(c for row in cells_given.values() for c in row)]
+    missing = [h for h in dict.fromkeys(wanted_columns) if _heading(headings, h) is None]
     if missing:
         problems.append("no column " + ", ".join(f"`{h}`" for h in missing) + " (the table has " + ", ".join(headings) + ")")
         return [note] + lines, found
-    key_at = headings.index(key_heading)
+    key_at = _heading(headings, key_heading)
+    cells_given = {plain(k): v for k, v in cells_given.items()}
     labels = {}
     for name, (kind, label, _) in source.items.items():
         if label:
@@ -260,10 +273,26 @@ def fill(root, options, config, body, source, run):
         cells = split_row(line)
         cells += [""] * (len(headings) - len(cells))
         key = plain(cells[key_at])
-        if key in skip:
+        if key in skip or (not columns and key not in cells_given):
             out.append(line)
             continue
         found["rows"] += 1
+        if key in cells_given:
+            changed = False
+            for heading, spec in cells_given[key].items():
+                spec = dict(spec)
+                things = [_resolve(t, source.items) for t in ([spec["thing"]] if "thing" in spec else spec.get("things", []))]
+                unknown = [t for t in things if t not in source.items]
+                if unknown or not things:
+                    problems.append(f"row \"{cells[key_at]}\", column {heading}: " + (
+                        "nothing named " + ", ".join(f"`{t}`" for t in unknown) + " in the files read" if unknown
+                        else "no `thing` named for the cell"))
+                    continue
+                bound.update(things)
+                changed |= _fill_cell(cells, _heading(headings, heading), spec, source, things, names, empty, problems,
+                                      f"row \"{cells[key_at]}\", column {heading}", found)
+            out.append(join_row(cells) if changed else line)
+            continue
         if key in rows_given:
             things = [_resolve(t, source.items) for t in rows_given[key]]
             unknown = [t for t in things if t not in source.items]
@@ -292,26 +321,9 @@ def fill(root, options, config, body, source, run):
         bound.update(things)
         changed = False
         for heading, spec in columns.items():
-            at = headings.index(heading)
             spec = {"fact": spec} if isinstance(spec, str) else spec
-            wanted_all = spec.get("facts") or [spec.get("fact")]
-            try:
-                parts = [cell_text(source, things, wanted, names, empty) for wanted in wanted_all]
-            except KeyError as unknown:
-                problems.append(f"column {heading}: no fact `{unknown.args[0]}` (known: " + ", ".join(source.facts) + ")")
-                continue
-            found["cells"] += 1
-            if all(p is None for p in parts):
-                if spec.get("missing") != "keep":
-                    problems.append(f"row \"{cells[key_at]}\", column {heading}: the files do not say ("
-                                    + ", ".join(wanted_all) + " of " + ", ".join(things) + "); or give the column \"missing\": \"keep\"")
-                continue
-            text = ", ".join(p for p in parts if p)
-            tail = cells[at][cells[at].index(TAIL):] if TAIL in cells[at] else ""
-            new = text.replace("|", "\\|") + tail
-            if new != cells[at]:
-                cells[at], changed = new, True
-                found["changed"] += 1
+            changed |= _fill_cell(cells, _heading(headings, heading), spec, source, things, names, empty, problems,
+                                  f"row \"{cells[key_at]}\", column {heading}", found)
         out.append(join_row(cells) if changed else line)
     out += lines[end:]
     covers = options.get("covers")
@@ -327,11 +339,57 @@ def fill(root, options, config, body, source, run):
     return [note] + out, found
 
 
-def cell_text(source, things, wanted, names, empty):
+def _heading(headings, name):
+    """The column named: its heading as written, or the same plain words ("**Great dish**" for "Great dish")."""
+    if name in headings:
+        return headings.index(name)
+    plains = [plain(h) for h in headings]
+    return plains.index(plain(name)) if plain(name) in plains else None
+
+
+def _fill_cell(cells, at, spec, source, things, names, empty, problems, where, found):
+    """Fill cells[at] from spec's facts of things, keeping the writer's tail; whether the cell changed.
+
+    spec: `fact` or `facts`; `format` ("{} chemfuel tank, {} a day"), one {} for each fact, in order; `each`: each thing's
+    value in turn, joined with ", ", where several would otherwise be combined; `missing`: "keep" leaves a cell the files say
+    nothing for."""
+    wanted_all = spec.get("facts") or [spec.get("fact")]
+    try:
+        parts = [cell_text(source, things, wanted, names, empty, spec.get("each")) for wanted in wanted_all]
+    except KeyError as unknown:
+        problems.append(f"{where}: no fact `{unknown.args[0]}` (known: " + ", ".join(source.facts) + ")")
+        return False
+    found["cells"] += 1
+    shape = spec.get("format")
+    if all(p is None for p in parts) or (shape and any(p is None for p in parts)):
+        if spec.get("missing") != "keep":
+            problems.append(f"{where}: the files do not say (" + ", ".join(wanted_all) + " of " + ", ".join(things) +
+                            "); or give the column \"missing\": \"keep\"")
+        return False
+    if shape:
+        if shape.count("{}") != len(parts):
+            problems.append(f"{where}: the format `{shape}` has {shape.count('{}')} {{}}, for {len(parts)} facts")
+            return False
+        text = shape.replace("{}", "\0")
+        for part in parts:
+            text = text.replace("\0", part, 1)
+    else:
+        text = ", ".join(p for p in parts if p)
+    tail = cells[at][cells[at].index(TAIL):] if TAIL in cells[at] else ""
+    new = text.replace("|", "\\|") + tail
+    if new == cells[at]:
+        return False
+    cells[at] = new
+    found["changed"] += 1
+    return True
+
+
+def cell_text(source, things, wanted, names, empty, each=False):
     """One fact of a row's things as words; KeyError when the source has no such fact."""
     values = [source.fact(t, wanted) for t in things]
-    if wanted == "default" and len(things) > 1:
-        return " / ".join(words(v, names, empty) or "?" for v in values)
+    if (wanted == "default" or each) and len(things) > 1:
+        return ", ".join(words(v, names, empty) or "?" for v in values) if each else \
+            " / ".join(words(v, names, empty) or "?" for v in values)
     return combine(values, names, set(things), empty)
 
 

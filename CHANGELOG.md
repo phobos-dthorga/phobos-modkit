@@ -4,9 +4,30 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.184.0] - 2026-12-06
+
+The rest of the player guide's fact tables (the owner, 6 Dec 2026: "Script the rest of the hand-written tables too, please, if that
+is possible"): figures in "Fact | Figure" tables, tables laid on their side, upgrade-tree weights, sizes and ranges. Guide:
+[docs/doc-tables.md](docs/doc-tables.md#fact-cells-through-the-games-adapter-or-from-settings).
+
+### Added
+
+- **fact-cells' single cells** (`cells`): row, column, the thing and its fact, for a "Fact | Figure" table or one laid on its side.
+  A column or cell may give a `format` (`{} chemfuel tank, {} a day`) to place several facts, or `each` to show each thing's value
+  in turn (`52 kg, 64 kg`) where several would be combined into a range. A heading matches by its words, bold or not.
+- **RimWorld's new facts**: `size` (`3 x 7`); `field:PATH|UNIT`, a number in a unit, divided first where the unit says `km/1000`;
+  `refs:PATH`, names shown as their labels; and an ingredient given as a thing category.
+- **An upgrade tree's nodes as things** (`UpgradeNode`, `<tree>.<key>`), for a table whose `types` asks for them: a fitting kit's
+  weight or research read from Vehicle Framework's UpgradeTreeDef, with the tree's parents and our patches applied.
+
+### Fixed
+
+- **`find` never wraps a table already between another block's marks**: a second table whose heading starts the same way as a
+  filled one above it is found, rather than the filled one taken again.
+
 ## [1.183.0] - 2026-12-05
 
-The fact columns of hand-written tables, filled by a script (the owner, 6 Dec 2026: "Go, implement all of it", of the plan to have
+The fact columns of hand-written tables, filled by a script (the owner, 5 Dec 2026: "Go, implement all of it", of the plan to have
 a script fill the player guide's settings, recipes, research, costs, equipment and bomb tables). Guide:
 [docs/doc-tables.md](docs/doc-tables.md#fact-cells-through-the-games-adapter-or-from-settings).
 

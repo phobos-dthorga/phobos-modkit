@@ -39,7 +39,7 @@ THING, RESEARCH = "ThingDef", "ResearchProjectDef"     # the type a list of name
 FACTS = {
     "label": "the Def's label",
     "cost": "costList (or a fitting's materials), then costStuffCount of a material",
-    "ingredients": "a ProcessDef's or RecipeDef's ingredients; a ThingDef's costList",
+    "ingredients": "a ProcessDef's or RecipeDef's ingredients (a thing, a thing category or a filter of one thing); a ThingDef's costList",
     "products": "a ProcessDef's results or a RecipeDef's products",
     "count": "how many the products come to, all together",
     "time": "a ProcessDef's ticks, a RecipeDef's workAmount, a ThingDef's WorkToMake or WorkToBuild, an upgrade's work",
@@ -50,8 +50,12 @@ FACTS = {
     "benches": "a recipeMaker's or RecipeDef's recipeUsers",
     "power": "a power comp's basePowerConsumption, in W",
     "mass": "statBases/Mass, in kg",
-    "field:PATH": "the text at PATH inside the Def",
+    "size": "size, as \"3 x 7\"",
+    "field:PATH": "the text at PATH inside the Def (an ElementTree path: `comps/li[fuelCapacity]/fuelCapacity` works)",
+    "field:PATH|UNIT": "the number at PATH, in UNIT (\"kg\", \"W\"; \"\" for none; \"km/1000\" divides by 1,000 first)",
+    "refs:PATH": "the names at PATH (each `li` under it, or its own text), as their labels",
 }
+NODE = "UpgradeNode"    # an upgrade tree's node, read as an item of its own: "<tree defName>.<key>" (1.184.0)
 
 
 @dataclass
@@ -206,7 +210,23 @@ def read_defs(root, folders, with_mods=()):
                     else:
                         for op in _operations(top):
                             _take_patch(op, file, read)
+    _take_nodes(read)
     return read
+
+
+def _take_nodes(read):
+    """Each node of an upgrade tree (a Def whose `nodes` hold `li` with a `key`), as the tree stands after its parents and
+    our patches, as an item of type NODE named "<tree>.<key>"."""
+    for def_type, name in [k for k in read.defs if k[0] != NODE]:
+        element, file = read.defs[(def_type, name)]
+        if element.find("nodes/li/key") is None and not any((path or "").startswith("nodes") for t, path, _, _ in read.ops.get(name, [])
+                                                            if t == def_type):
+            continue
+        _, whole = merged(read, f"{def_type}/{name}")
+        for li in whole.findall("nodes/li"):
+            key = (li.findtext("key") or "").strip()
+            if key:
+                read.defs[(NODE, f"{name}.{key}")] = (li, file)
 
 
 def _key(read, item):
@@ -278,7 +298,7 @@ def _ingredients(d):
         if not isinstance(li.tag, str):
             continue
         count = _num(li.findtext("countNeeded")) if li.find("countNeeded") is not None else _num(li.findtext("count"))
-        thing = (li.findtext("thing") or "").strip()
+        thing = (li.findtext("thing") or li.findtext("thingCategory") or "").strip()
         if not thing:
             things = _items(li.find("filter/thingDefs"))
             thing = things[0] if len(things) == 1 else ("@" + "|".join(things) if things else "")
@@ -374,9 +394,24 @@ def fact(read, name, wanted):
     if wanted == "mass":
         value = _num(d.findtext("statBases/Mass"))
         return Number(value, "kg") if value is not None else None
+    if wanted == "size":
+        found = re.findall(r"-?\d+", d.findtext("size") or "")
+        return Text(" x ".join(found[:2])) if len(found) >= 2 else None
     if wanted.startswith("field:"):
-        value = (d.findtext(wanted[len("field:"):]) or "").strip()
+        path, bar, unit = wanted[len("field:"):].partition("|")
+        value = (d.findtext(path) or "").strip()
+        if bar:
+            unit, slash, divisor = unit.partition("/")
+            if _num(value) is None or (slash and not _num(divisor)):
+                return None
+            return Number(_num(value) / (_num(divisor) if slash else 1), unit)
         return Text(value) if value else None
+    if wanted.startswith("refs:"):
+        found = []
+        for at in d.findall(wanted[len("refs:"):]):
+            found += _items(at) if len(at) else [(at.text or "").strip()]
+        found = [f for f in found if f]
+        return Refs(list(dict.fromkeys(found))) if found else None
     raise KeyError(wanted)
 
 
@@ -387,10 +422,13 @@ def def_facts(root, options):
     if key not in cache:
         cache[key] = read_defs(root, list(key[1]), key[2])
     read = cache[key]
+    nodes = NODE in (options.get("types") or ())    # a tree's nodes are things only to a table that asks for them
     items, counts = {}, {}
-    for _, name in read.defs:
+    for def_type, name in read.defs:
         counts[name] = counts.get(name, 0) + 1
     for (def_type, name), (_, file) in read.defs.items():
+        if def_type == NODE and not nodes:
+            continue
         item = name if counts[name] == 1 else f"{def_type}/{name}"
         _, d = merged(read, item)
         items[item] = (def_type, (d.findtext("label") or "").strip(), file)

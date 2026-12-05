@@ -163,6 +163,136 @@ class FactCellsTests(unittest.TestCase):
         self.assertTrue(any("no table whose heading row starts `Nothing | Here`" in p for p in data["data"]["problems"]))
 
 
+ROUND_TWO_DEFS = """<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <ThingDef><defName>Example_Truck</defName><label>truck</label><size>(3, 7)</size>
+    <vehicleStats><CargoCapacity>5600</CargoCapacity><Range>6800</Range></vehicleStats>
+    <comps><li Class="Fuel"><fuelCapacity>1500</fuelCapacity><fuelConsumptionRate>200</fuelConsumptionRate></li></comps>
+    <statBases><Mass>30.6</Mass></statBases></ThingDef>
+  <ThingDef><defName>Example_Desk</defName><label>desk</label><statBases><Mass>52</Mass></statBases></ThingDef>
+  <WorldObjectDef><defName>Example_Dam</defName><label>dam</label>
+    <modExtensions><li Class="Place"><research>WatermillGenerator</research></li></modExtensions></WorldObjectDef>
+  <ProcessDef><defName>Example_Soup</defName><label>cook soup</label><ticks>6000</ticks>
+    <ingredients><li><thingCategory>MeatRaw</thingCategory><countNeeded>20</countNeeded></li></ingredients></ProcessDef>
+  <UpgradeTreeDef><defName>Example_Tree</defName>
+    <nodes>
+      <li><key>Plates</key><label>Cab plates</label>
+        <upgrades><li><vehicleStats><li><def>KitKilograms</def><value>850</value></li></vehicleStats></li></upgrades></li>
+    </nodes>
+  </UpgradeTreeDef>
+</Defs>
+"""
+ROUND_TWO_GUIDE = """# Guide
+
+| Fact | Figure |
+| --- | --- |
+| Cargo | 1 kg |
+| Fuel | 1 tank; then it walks |
+| Reach | 1 |
+| Paint | Grey |
+
+| Place | Research |
+| --- | --- |
+| Dam | |
+
+| | **Truck** | **Desk** |
+| --- | --- | --- |
+| **Size** | 1 x 1 | |
+| **Weighs** | 1 kg | 1 kg |
+
+| What | Weighs |
+| --- | --- |
+| Truck, desk | 1 kg |
+
+| Kit | Weight |
+| --- | --- |
+| Cab plates | 1 kg |
+
+| Bill | Raw food |
+| --- | --- |
+| Cook soup | 1 |
+"""
+
+
+class RoundTwoTests(unittest.TestCase):
+    """1.184.0: cells, format, each, plain headings, field units, refs, size, upgrade nodes, thing categories."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.root = root
+        write(root / "mods/Example/About/About.xml", ABOUT)
+        write(root / "mods/Example/Defs/Things.xml", ROUND_TWO_DEFS)
+        write(root / "docs/guide.md", ROUND_TWO_GUIDE)
+        names = {"WatermillGenerator": "watermill generator", "MeatRaw": "meat"}
+
+        def table(name, find, **options):
+            return {"doc": "docs/guide.md", "kind": "fact-cells", "name": name,
+                    "options": dict({"game": "rimworld", "find": find, "names": names}, **options)}
+        truck = "Example_Truck"
+        self.config = {"schemaVersion": 1, "run": "python scripts/doc-tables.py --write", "tables": [
+            table("figures", "Fact | Figure", cells={
+                "Cargo": {"Figure": {"thing": truck, "fact": "field:vehicleStats/CargoCapacity|kg"}},
+                "Fuel": {"Figure": {"thing": truck, "facts": ["field:comps/li/fuelCapacity|", "field:comps/li/fuelConsumptionRate|"],
+                                    "format": "{} chemfuel tank, {} a day"}},
+                "Reach": {"Figure": {"thing": truck, "fact": "field:.//Range|km/1000"}}}),
+            table("places", "Place | Research", types=["WorldObjectDef"], columns={"Research": "refs:modExtensions/li/research"}),
+            table("sideways", "**Truck** | **Desk**", cells={
+                "Size": {"Truck": {"thing": truck, "fact": "size"}},
+                "Weighs": {"Truck": {"thing": truck, "fact": "mass"}, "Desk": {"thing": "Example_Desk", "fact": "mass"}}}),
+            table("weights", "What | Weighs", types=["ThingDef"], columns={"Weighs": {"fact": "mass", "each": True}}),
+            table("kits", "Kit | Weight", types=["UpgradeNode"],
+                  columns={"Weight": "field:upgrades/li/vehicleStats/li[def='KitKilograms']/value|kg"}),
+            table("soup", "Bill | Raw food", types=["ProcessDef"], columns={"Raw food": "ingredients"})]}
+        write(root / "config/doc-tables.json", json.dumps(self.config))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_tables(self, *args):
+        out = io.StringIO()
+        code = doc_tables.main(["--root", str(self.root), "--json", *args], out=out)
+        return code, json.loads(out.getvalue())
+
+    def test_every_new_way_of_filling(self):
+        code, data = self.run_tables("--write")
+        self.assertEqual(code, doc_tables.EXIT_OK, data["data"]["problems"])
+        text = (self.root / "docs/guide.md").read_text(encoding="utf-8")
+        self.assertIn("| Cargo | 5,600 kg |", text)
+        self.assertIn("| Fuel | 1,500 chemfuel tank, 200 a day; then it walks |", text)    # format, then the writer's tail
+        self.assertIn("| Reach | 6.8 km |", text)
+        self.assertIn("| Paint | Grey |", text)                                             # a row with no cells stays
+        self.assertIn("| Dam | Watermill generator |", text)
+        self.assertIn("| **Size** | 3 x 7 | |", text)                                        # bold headings, by their words
+        self.assertIn("| **Weighs** | 30.6 kg | 52 kg |", text)
+        self.assertIn("| Truck, desk | 30.6 kg, 52 kg |", text)                              # each, not a range
+        self.assertIn("| Cab plates | 850 kg |", text)                                       # an upgrade tree's node
+        self.assertIn("| Cook soup | 20 meat |", text)                                       # a thing category
+        self.assertIn("cells in the rows Cargo, Fuel, Reach", text)
+        self.assertEqual(self.run_tables()[0], doc_tables.EXIT_OK)
+
+    def test_nodes_are_things_only_when_asked_for(self):
+        self.config["tables"][4]["options"]["types"] = ["ThingDef"]
+        write(self.root / "config/doc-tables.json", json.dumps(self.config))
+        code, data = self.run_tables("--write")
+        self.assertTrue(any('row "Cab plates": no thing of that name' in p for p in data["data"]["problems"]))
+
+    def test_a_format_must_have_a_place_for_each_fact(self):
+        self.config["tables"][0]["options"]["cells"]["Fuel"]["Figure"]["format"] = "{} tank"
+        write(self.root / "config/doc-tables.json", json.dumps(self.config))
+        code, data = self.run_tables("--write")
+        self.assertEqual(code, doc_tables.EXIT_FAILED)
+        self.assertTrue(any("has 1 {}, for 2 facts" in p for p in data["data"]["problems"]))
+
+    def test_a_table_already_marked_is_never_wrapped_again(self):
+        self.run_tables("--write")
+        self.config["tables"].append({"doc": "docs/guide.md", "kind": "fact-cells", "name": "again",
+                                      "options": {"game": "rimworld", "find": "Fact | Figure", "cells": {}}})
+        write(self.root / "config/doc-tables.json", json.dumps(self.config))
+        code, data = self.run_tables("--write")
+        self.assertTrue(any("no table whose heading row starts `Fact | Figure`" in p for p in data["data"]["problems"]))
+
+
 class WordsTests(unittest.TestCase):
     def test_plain_keys(self):
         self.assertEqual(fact_cells.plain("**Radio desk** (the desk)"), "radio desk")

@@ -173,7 +173,7 @@ DrawGeneral)`), a number among their arguments ordering them, and a drawing meth
 #### `fact-cells` (through the game's adapter, or from settings)
 
 A table written by hand, whose named columns a script fills. Wrap it in the marks yourself, or give `find` and the first `--write`
-wraps the table whose heading row starts so. The block's first line is a comment saying which columns are filled, hidden on the
+wraps the table whose heading row starts so (never one already between another block's marks). The block's first line is a comment saying which columns are filled, hidden on the
 rendered page.
 
 ```json
@@ -187,7 +187,8 @@ rendered page.
 | `game` | The game whose adapter reads the data files (`rimworld`) |
 | `source` | `settings` to fill from the mods' settings windows instead: every `mod-settings` table's options in the config, or those whose `mod` is in `mods` |
 | `find` | The start of the table's heading row, to find and wrap it the first time |
-| `columns` | Heading -> the fact that fills it; or `{"fact": ..., "missing": "keep"}` to leave a cell alone where the files say nothing; or `{"facts": [...]}` for several, joined with ", " |
+| `columns` | Heading -> the fact that fills it; or `{"fact": ..., "missing": "keep"}` to leave a cell alone where the files say nothing; or `{"facts": [...]}` for several, joined with ", "; `"format": "{} chemfuel tank, {} a day"` places each fact (1.184.0); `"each": true` shows each thing's value in turn, joined with ", ", where several would be combined (1.184.0). A heading matches by its words, so `Great dish` names a `**Great dish**` column |
+| `cells` | Row's key words -> column -> `{"thing": ...}` (or `"things"`) with the spec a column takes: single cells, for a "Fact \| Figure" table or one laid on its side (1.184.0). A row with cells is filled by them only; with no `columns`, rows without cells stay as written |
 | `key` | The column whose words name each row (default the first) |
 | `rows` | A row's key words -> the thing, or things, it describes, where its words are not a label |
 | `skip` | Rows that describe nothing in the files, left as written |
@@ -209,13 +210,15 @@ different value, joined with " / ". A key such as `A / B` or `A, B and C` names 
 newest version, with `ParentName` merged in, `MayRequire` and `MayRequireAnyOf` honoured, Defs added by a patch read like any other,
 and a patch's add or replace at `Defs/T[defName="X" or defName="Y"]/path` applied to X and Y in load order, so another mod's Def
 holds what our patches set in it and nothing else. Defs are keyed by type and name, as the game keys them; a name two types share
-is `Type/name` in `rows`. The facts:
+is `Type/name` in `rows`. **An upgrade tree's nodes** (a Def whose `nodes` hold `li` with a `key`: Vehicle Framework's
+UpgradeTreeDef) are things of type `UpgradeNode`, named `<tree>.<key>`, with the tree's parents and our patches applied, but only to a
+table whose `types` names `UpgradeNode` (1.184.0). The facts:
 
 | Fact | What it reads |
 | --- | --- |
 | `label` | The Def's label |
 | `cost` | `costList` (a fitting's `materials`), then `costStuffCount` of a material |
-| `ingredients` | A ProcessDef's or RecipeDef's ingredients; a ThingDef's cost |
+| `ingredients` | A ProcessDef's or RecipeDef's ingredients (a thing, a thing category, or a filter of one thing); a ThingDef's cost |
 | `products`, `count` | A ProcessDef's results or a RecipeDef's products; `count` is how many all together |
 | `time`, `work` | A ProcessDef's ticks, a RecipeDef's workAmount, a ThingDef's WorkToMake or WorkToBuild, an upgrade's work |
 | `research` | `researchPrerequisites`, `researchPrerequisite`, and a recipeMaker's |
@@ -224,7 +227,10 @@ is `Type/name` in `rows`. The facts:
 | `benches` | A recipeMaker's or RecipeDef's recipeUsers |
 | `power` | A power comp's `basePowerConsumption`, in W |
 | `mass` | `statBases/Mass`, in kg |
-| `field:PATH` | The text at PATH inside the Def |
+| `size` | `size`, as `3 x 7` (1.184.0) |
+| `field:PATH` | The text at PATH inside the Def: an ElementTree path, so `.//Range` and `li[def='X']/value` work |
+| `field:PATH\|UNIT` | The number at PATH, in UNIT (`kg`, `W`, or nothing); `km/1000` divides by 1,000 first (1.184.0) |
+| `refs:PATH` | The names at PATH (each `li` under it, or its own text), shown as their labels (1.184.0) |
 
 Read from the repository's files only: a value another mod's Def holds and our patches leave alone is not known, and the cell says
 the files do not say it rather than guess. A patch inside a conditional is read whether or not its condition would hold.
