@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.186.0] - 2026-12-06
+
+Whether the pictures a game takes of our own screens are older than their code (the owner, 6 Dec 2026, on the D'thorga UI kit's
+gallery: "the game takes them, the gate checks"). Guide: [docs/pictures.md](docs/pictures.md).
+
+### Added
+
+- **`pictures list --root REPO`**: each set of pictures a repository lists in `config/pictures.json` (its folder, the sources that
+  draw it, how to take it again), with its state: fresh, stale (its sources were committed after the pictures were taken), changed
+  but not committed, pictures missing, or never taken. It reads the `pictures.json` the game writes beside them; it only reads and
+  never fails a gate, since pictures may lag behind the code for a while.
+
 ## [1.185.0] - 2026-12-06
 
 What a save holds, counted for the right mod (the owner, 6 Dec 2026, after the save report listed D'thorga Patches' bomb parts as
