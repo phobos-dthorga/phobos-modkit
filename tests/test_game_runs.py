@@ -99,6 +99,13 @@ class FindingsTests(unittest.TestCase):
         found, _ = self.found([entry("ERROR", "From our code, its assembly unknown", "namespace Phobos")], game_runs.ALL)
         self.assertEqual(found[0]["mods"], [])
 
+    def test_a_package_id_of_ours_in_the_message_names_its_mod(self):
+        log = LogFile(name="Player.log", layout="fake", entries=[
+            entry("ERROR", "Mod PhobosDthorga.Framework has multiple ThoughtDefs named Phobos_X. Skipping.")])
+        self.marks["headline"] = ["*PhobosDthorga.*"]
+        found, _ = game_runs.findings(log, self.marks, {"PhobosFramework"}, set(), {}, {"PhobosDthorga.Framework": "PhobosFramework"})
+        self.assertEqual(found[0]["mods"], ["PhobosFramework"])
+
     def test_our_loggers_category_is_ours(self):
         mine = Entry(line=1, level="WARN", category="D'thorga Medical", headline="a part could not be found")
         found, _ = self.found([mine], game_runs.ALL)
@@ -219,6 +226,7 @@ class RimWorldRunTests(unittest.TestCase):
                                                  "example.library", "example.market"])
         about(self.fake.game / "Mods" / "Ours", "example.ours", "Ours", "<modDependencies>" + need("example.library") + "</modDependencies>")
         about(self.fake.game / "Mods" / "Loader", "example.loader", "Loader")
+        (self.fake.config / "Mod_1_SomeMod.xml").write_text("<SettingsBlock><thirst>True</thirst></SettingsBlock>", encoding="utf-8")
         (self.fake.config / "Prefs.xml").write_bytes(b"<PrefsData>\r\n  <volumeMaster>0.8</volumeMaster>\r\n"
                                                     b"  <resetModsConfigOnCrash>True</resetModsConfigOnCrash>\r\n</PrefsData>\r\n")
         self.adapter = RimWorld(self.fake.environ(self.tmp.name))
@@ -240,6 +248,7 @@ class RimWorldRunTests(unittest.TestCase):
         self.assertIn("<volumeMaster>0</volumeMaster>", prefs)
         self.assertIn("<resetModsConfigOnCrash>False</resetModsConfigOnCrash>", prefs)
         self.assertIn("example.market", (self.fake.config / "ModsConfig.xml").read_text(encoding="utf-8"))
+        self.assertIn("<thirst>True</thirst>", (data / "Config" / "Mod_1_SomeMod.xml").read_text(encoding="utf-8"))
 
     def test_the_data_folder_argument_refuses_what_the_game_cannot_read(self):
         self.assertEqual(self.adapter.run_arguments(Path("K:/cache/run")), [f"-savedatafolder={Path('K:/cache/run')}"])

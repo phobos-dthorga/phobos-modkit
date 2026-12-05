@@ -15,6 +15,8 @@ EVIDENCE_KINDS = (
     "caller",     # the mod's code is on the stack that wrote the message (no exception trace)
     "patch",      # the mod patches a method on the stack; involved, rarely the cause
     "finalizer",  # the mod's finalizer patch is on the stack; it can hide where an exception began
+    "match",      # the mod's file is listed among the possible matches for a name that could not be found (1.195.1): it mentions
+                  # the name, which says nothing of who wanted it
 )
 
 

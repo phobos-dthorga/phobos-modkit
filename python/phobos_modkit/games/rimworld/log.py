@@ -34,6 +34,8 @@ LOGGER_FRAME = re.compile(r"^    at (\S.*?)(?: \[0x[0-9A-Fa-f]+\])?$")
 EXCEPTION_FRAME = re.compile(r"^ {1,3}at (\S.*?)(?: in (\S+?\.dll):token \S+)?$")
 HARMONY_PATCH = re.compile(r"^\s+- (PREFIX|POSTFIX|TRANSPILER|FINALIZER|ILMANIPULATOR|REVERSEPATCH)\s+([^:\s]+):")
 SOURCE_LINE = re.compile(r"^\[Source: (.+)\]\s*$")
+POSSIBLE_MATCHES = "Possible Matches:"   # the game's heading before the files that mention a name it could not resolve
+UNRESOLVED = "Could not resolve cross-reference"
 STACK_HEADER = re.compile(r"^\[(.+?) - Start of stack trace\]")  # also matches the joined headline
 WORKSHOP_PATH = re.compile(r"[\\/]294100[\\/](\d{6,})(?=[\\/])")
 LOCAL_MOD_PATH = re.compile(r"[\\/]RimWorld[\\/]Mods[\\/]([^\\/\r\n\"']+)[\\/]", re.IGNORECASE)
@@ -113,15 +115,22 @@ def evidence_for(entry):
             found.append(clue)
 
     lines = [entry.headline] + entry.body
-    for line in lines:
+    # 1.195.1: for a name it could not resolve, RimWorld lists every file that mentions it under "Possible Matches:"; those mods
+    # are candidates, not the one that wanted it, so their clues are "match", never "source" or "file". For other messages (a Def
+    # that failed to load) the list names the file at fault, and stays "source" and "file".
+    split = len(lines)
+    if UNRESOLVED in entry.headline:
+        split = next((i for i, line in enumerate(lines) if line.strip() == POSSIBLE_MATCHES), len(lines))
+    for index, line in enumerate(lines):
         match = SOURCE_LINE.match(line) or STACK_HEADER.match(line)
         if match:
-            add("source", match.group(1).strip())
-    for line in lines:
+            add("source" if index < split else "match", match.group(1).strip())
+    for index, line in enumerate(lines):
+        kind = "file" if index < split else "match"
         for workshop_id in WORKSHOP_PATH.findall(line):
-            add("file", f"workshop:{workshop_id}")
+            add(kind, f"workshop:{workshop_id}")
         for folder in LOCAL_MOD_PATH.findall(line):
-            add("file", f"mods:{folder}")
+            add(kind, f"mods:{folder}")
     exception_frames = []
     for line in entry.body:
         if line.startswith("    at "):

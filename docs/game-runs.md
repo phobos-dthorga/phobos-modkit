@@ -10,7 +10,7 @@ gone.
 - **It starts the game, so it uses the graphics card**: `take --apply` only from the night queue or on the owner's word, never while
   they play. It is refused while the game runs.
 - **It never writes the player's saves, settings, mod list or log.** The game runs on a data folder of its own in the kit's cache
-  (the player's mod list and settings copied in, the sound off). RimWorld writes Player.log in the player's folder whatever it is
+  (the player's mod list and every settings file copied in, mods' own included, the sound off). RimWorld writes Player.log in the player's folder whatever it is
   started with, and moves the one before to Player-prev.log, so the **log guard** copies the player's logs aside first and puts them
   back exactly afterwards, keeping the run's own log with its result. If the tools stop half-way, the next guard puts them back
   first. `pictures take` uses the same guard.
@@ -100,8 +100,9 @@ wrote, `run.json` last), `logs` (the run's own logs, from the log guard) and `re
   fail 100% of the time otherwise", with a mod list as large as theirs).
 - **A run that never reached the main menu** (no `run.json`), and **one that did not close itself** within its timeout.
 
-**Which mod a finding is about**: the mod whose folder a file in the message lies in, or whose installed copy ships an assembly the
-message's stack names (`PhobosRadio.dll` is the Radio Framework's). An upload of a mod is refused by a finding that names it, and
+**Which mod a finding is about**: the mod whose folder a file in the message lies in, whose installed copy ships an assembly the
+message's stack names (`PhobosRadio.dll` is the Radio Framework's), or whose package ID the message names (1.195.1). A file the game
+lists under "Possible Matches" for a name it could not resolve only mentions the name, and never makes a message ours. An upload of a mod is refused by a finding that names it, and
 by one that names no mod at all (the owner's choice of 6 Dec 2026: work the mod out from the code first, and hold every upload only
 for what cannot be put on one).
 

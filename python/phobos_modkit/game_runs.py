@@ -193,13 +193,14 @@ def _assembly_stem(value):
     return (name[:-4] if name.lower().endswith(".dll") else name).lower()
 
 
-def findings(log, marks, folders, items, assemblies=None):
+def findings(log, marks, folders, items, assemblies=None, package_ids=None):
     """(findings, other errors): each finding a dict of level, headline, count, first line, the mods it names (by a file in a mod's
     folder, or by an assembly a mod ships) and the marks that made it ours; other errors are the error groups that were not findings.
     Only a message with one of our marks is a finding, in a run of ours too (the owner, 6 Dec 2026: with "all the errors from the
     enormous mod list", counting any error would fail every time)."""
     from .logs.triage import group
     assemblies = assemblies or {}
+    package_ids = {k.lower(): v for k, v in (package_ids or {}).items()}
     found, others = [], 0
     for g in group(log.entries):
         if g.level not in FINDING_LEVELS:
@@ -213,6 +214,7 @@ def findings(log, marks, folders, items, assemblies=None):
         named = {c.value.split(":", 1)[1] for c in clues if c.kind == "file" and c.value.startswith("mods:")}
         named |= {assemblies[_assembly_stem(c.value)] for c in g.evidence
                   if c.kind == "assembly" and _assembly_stem(c.value) in assemblies}
+        named |= {folder for package, folder in package_ids.items() if package in headline.lower()}   # "Mod PhobosDthorga.X has..."
         found.append({"level": g.level, "headline": headline[:300], "count": g.count, "line": g.first_line, "id": g.id,
                       "mods": sorted(named), "marks": [f"{c.kind} {c.value}" for c in clues[:3]], "why": "ours"})
     return found, others
@@ -289,7 +291,8 @@ def take(root, kind, mods=OURS, apply=False, environ=None, runner=subprocess.run
     if log_path is not None:
         log = adapter.parse_log(log_path.read_text(encoding="utf-8", errors="replace"))
         found, others = findings(log, config["marks"], {p.folder for p in products},
-                                 {p.workshop_item for p in products if p.workshop_item}, assemblies_of(root, environ))
+                                 {p.workshop_item for p in products if p.workshop_item}, assemblies_of(root, environ),
+                                 {i: p.folder for p in products for i in p.package_ids})
     if run is None:
         found.insert(0, {"level": "FATAL", "headline": f"The game never reached its main menu, or closed before writing {RUN_FILE}",
                          "count": 1, "line": 0, "id": "no-run-file", "mods": [], "marks": [], "why": "the run did not finish"})

@@ -587,10 +587,16 @@ class RimWorld:
         return picked, left_out
 
     def prepare_run(self, data, ids=None):
-        """Makes `data` the run's own data folder (saves, settings, caches), so a run never writes the player's: Config/ModsConfig.xml
-        is the player's, with `ids` as its active list when given, and Config/Prefs.xml the player's with the sound off."""
+        """Makes `data` the run's own data folder (saves, settings, caches), so a run never writes the player's: every settings file
+        of the player's Config folder copied in (1.195.1: each mod's settings too, so the run loads the game as the player plays it;
+        Dubs Bad Hygiene left at its defaults drops its water bottle), then Config/ModsConfig.xml with `ids` as its active list when
+        given, and Config/Prefs.xml with the sound off."""
         config = Path(data) / "Config"
         config.mkdir(parents=True, exist_ok=True)
+        for old in config.glob("*.xml"):
+            old.unlink()
+        for setting in sorted(self.config.parent.glob("*.xml")):
+            (config / setting.name).write_bytes(setting.read_bytes())
         text = self.config.read_bytes().decode("utf-8-sig")
         if ids is not None:
             text = self.render(text, ids)

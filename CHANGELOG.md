@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.195.1] - 2026-12-06
+
+**The first night's start-up check, read right** (night 27, 6 Dec 2026). Both runs reached the main menu; the whole-list run blamed
+D'thorga Water Tap for another mod's missing water bottle, and both missed a real fault of ours.
+
+### Fixed
+
+- **A file listed under "Possible Matches" no longer counts as the mod at fault** (`rimworld-log`, and so `game-runs`): for a name
+  the game could not resolve, it lists every file that mentions the name, so their clues are now "match", never "source" or "file".
+  A Def that failed to load still names its own file as before.
+- **A run loads the game with the player's own mod settings**: every settings file of the Config folder is copied into the run's
+  data folder. With Dubs Bad Hygiene at its defaults, its water bottle was gone, which no game the player plays has shown.
+- **A finding names its mod from a package ID of ours in its message** ("Mod PhobosDthorga.RadioFramework has multiple ..."), so an
+  upload is refused only for that mod.
+
 ## [1.195.0] - 2026-12-06
 
 **A start-up check's findings are only ours, each put on its mod** (the owner's answers of 6 Dec 2026 to the two choices GR1 left).

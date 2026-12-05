@@ -28,6 +28,24 @@ class LoadedVersions(unittest.TestCase):
         self.assertEqual(log.versions, {"D'thorga Framework": "0.449.0", "Rivers": "1.5.0.0"})
 
 
+class PossibleMatches(unittest.TestCase):
+    """A name the game could not resolve lists every file that mentions it: candidates, never the one that wanted it (1.195.1)."""
+
+    def test_the_files_listed_as_possible_matches_are_matches_only(self):
+        log = rimworld_log.parse("\n".join([
+            "=== Waylith log ===",
+            "2026-12-06 09:35:02.029 ERROR [Verse] Could not resolve cross-reference to Verse.ThingDef named Example_Bottle "
+            "(wanter=thingDefs)",
+            "",
+            "Possible Matches:",
+            "[Source: Example Hygiene]",
+            r"[File: C:\Steam\steamapps\workshop\content\294100\1111111111\1.7\Defs\Items.xml]",
+            "[Source: Example Tap]",
+            r"[File: C:\Steam\steamapps\common\RimWorld\Mods\ExampleTap\Common\Defs\Tap.xml]"]), "Player.log")
+        self.assertEqual(kinds(log.entries[0]), [("match", "Example Hygiene"), ("match", "Example Tap"),
+                                                 ("match", "workshop:1111111111"), ("match", "mods:ExampleTap")])
+
+
 class Layout17(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
