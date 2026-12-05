@@ -22,6 +22,8 @@ from .knowledge import Workspace, from_utf16, to_utf16
 NAME = "dthorga-editor-link"
 OPEN_COMMAND = "dthorga.openInCompanion"
 FOLLOWING = "dthorga/following"
+HERE = "dthorga/here"           # request: what the side panel shows for a place
+STATE = "dthorga/state"         # notification to the editor: a folder is being read, is ready, or could not be read
 LOOK_EVERY = 1.0            # seconds between the background thread's looks for saves to act on
 
 SYMBOL_KINDS = {"class": t.SymbolKind.Class, "struct": t.SymbolKind.Struct, "interface": t.SymbolKind.Interface,
@@ -95,16 +97,29 @@ class Link(LanguageServer):
 
     def _first_read(self, workspace):
         self.window_log_message(t.LogMessageParams(t.MessageType.Info, f"Reading how {workspace.repository} fits together…"))
+        self.tell_state(workspace, "reading", f"Reading how {workspace.repository} fits together…")
         started = time.monotonic()
         workspace.read_graph()
         if workspace.failed:
             self.window_log_message(t.LogMessageParams(t.MessageType.Warning, workspace.failed))
+            self.tell_state(workspace, "failed", workspace.failed)
         else:
-            self.window_log_message(t.LogMessageParams(t.MessageType.Info, f"Ready: {workspace.repository} read in "
-                                                                           f"{time.monotonic() - started:.0f} s."))
+            said = f"Ready: {workspace.repository} read in {time.monotonic() - started:.0f} s."
+            self.window_log_message(t.LogMessageParams(t.MessageType.Info, said))
+            self.tell_state(workspace, "ready", said)
         for limit in workspace.limits:
             self.window_log_message(t.LogMessageParams(t.MessageType.Info, limit))
         self._refresh(workspace)
+
+    def tell_state(self, workspace, state, words):
+        """`dthorga/state` to the editor, for a status it can show; an editor that does not know the message ignores it."""
+        if self._stop.is_set():
+            return
+        try:
+            self.protocol.notify(STATE, {"folder": str(workspace.root), "repository": workspace.repository, "state": state,
+                                         "words": words})
+        except Exception:               # noqa: BLE001 - the editor may be gone: the log has said it already
+            pass
 
     def _look(self):
         while not self._stop.wait(LOOK_EVERY):
@@ -198,6 +213,17 @@ def _location(workspace, place, cache):
         cache[file] = _lines(workspace.root / file)
     return t.Location(uri=(workspace.root / file).as_uri(),
                       range=_range(cache[file], place["line"], place.get("column", 0), place.get("length", 0) or 0))
+
+
+def _spot(workspace, place, cache):
+    """A place as plain editor positions, for a custom message: {uri, file, line, character, endCharacter, text}, line from 0;
+    `text` is the line itself, trimmed, so a list of places can show what each says."""
+    location = _location(workspace, place, cache)
+    lines = cache[place["file"]]
+    index = location.range.start.line
+    return {"uri": location.uri, "file": place["file"], "line": index, "character": location.range.start.character,
+            "endCharacter": location.range.end.character,
+            "text": (lines[index].strip() if index < len(lines) else "")[:160]}
 
 
 def build(workspace_factory=Workspace, environ=None):
@@ -303,6 +329,25 @@ def build(workspace_factory=Workspace, environ=None):
         item.command = t.Command(title=said["title"], command=OPEN_COMMAND if said["address"] else "",
                                  arguments=[{"root": data["root"], "node": data["node"]}] if said["address"] else None)
         return item
+
+    @server.feature(HERE)
+    @server.thread()
+    def here(ls, params):
+        """What the editor's side panel shows for a place: `knowledge.Workspace.here`, its places as editor positions
+        ({uri, line, character, endCharacter}, from 0), or {"outside": true} for a file in no open folder."""
+        uri = _get(params, "uri")
+        workspace, _relative = ls.workspace_for(uri) if uri else (None, None)
+        if workspace is None:
+            return {"outside": True}
+        position = t.Position(int(_get(params, "line", 0) or 0), int(_get(params, "character", 0) or 0))
+        _workspace, relative, text, line, column = ls.place(uri, position)
+        said = workspace.here(relative, text, line, column)
+        cache = {}
+        for key in ("declared", "named"):
+            said[key] = [_spot(workspace, place, cache) for place in said[key]]
+        if said["thing"] and said["thing"].get("file"):
+            said["thing"]["at"] = _spot(workspace, {"file": said["thing"]["file"], "line": said["thing"]["line"]}, cache)
+        return said
 
     @server.feature(t.WORKSPACE_SYMBOL)
     @server.thread()

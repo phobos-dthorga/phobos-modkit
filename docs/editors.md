@@ -103,6 +103,8 @@ Started by an editor, never by a person; it reads stdin and writes stdout (LSP's
 | `workspace/symbol` | Everywhere | `connections.find` |
 | `workspace/executeCommand` `dthorga.openInCompanion` | Everywhere | Writes `open.json` |
 | Notification `dthorga/following` (from the add-on) | Everywhere | Writes `following.json` |
+| Request `dthorga/here` (from the add-on, 1.190.0) | Everywhere | What the side panel shows for a place: the thing that holds the line, the name under the cursor, where it is declared, every other place that names it (up to 100, and how many more), the thing's history and connections, Companion's address. `{"outside": true}` for a file in no open folder |
+| Notification `dthorga/state` (to the add-on, 1.190.0) | Each open folder | `reading`, `ready` or `failed`, with the words the log says, for the add-on's status bar and panel. An editor that does not know it ignores it |
 
 ### The files Companion reads (the contract)
 
@@ -159,6 +161,63 @@ tried; the README gives the fallback. 17.14 rather than 17.9: the settings the a
 
 Details are in Companion's design record.
 
+## Buttons for everything, and two key sets (1.190.0)
+
+The owner, 6 Dec 2026, after **Shift+E** in Companion opened the right file in VS Code: "we need to make more of it accessible by
+just 'clicking things' or through the use of buttons ... I have trouble with shortcuts, especially ones that span the keyboard, and
+the keyboard I have now ... requires the use of an 'Fn' key just for *anything* involving F1 <-> F12", then: "we should have two
+types of shortcuts, available! The current for people who have no to little accessibility issues, and another available for those
+like me ... It'd be toggleable in settings."
+
+### The four questions
+
+| Question | Answer |
+| --- | --- |
+| What does it let the person do? | Everything the Editor Link offers, by clicking: go to where a name is declared, see every place that names it, go back, list what a file holds, find by name, open a thing in Companion, switch Follow along, choose the keys. And, if they like keys, use a set that never needs Fn, an F-key or three keys at once |
+| What does it stop them doing? | Nothing. The usual keys keep working in either set. The easier set takes Alt+D, W, B, X, S, Q and A in the editor, so VS Code's menu-bar letters for those (Alt+S, Selection) open through the mouse instead |
+| How does it change the way they do things? | The D'thorga panel at the side follows the cursor and is all buttons; hover cards end in three buttons; a D'thorga button at the top right of each file and the status bar open one labelled menu; every button names its key in the set in use |
+| What outside it notices? | D'thorga Companion: "Open in Companion" from any of them, and Follow along switched from the panel. Companion has the same choice of keys (0.148.0, its own record) |
+
+### The owner's cards (6 Dec 2026)
+
+| Question | Options offered | Chosen |
+| --- | --- | --- |
+| For the easier key set, what kind of key press is easiest on your hands? | **Alt + a near letter** (the thumb on Alt, a finger on a letter on the left); One key, then another (a lead press, then a letter); Buttons only, keys off | **Alt + a near letter** |
+| Where should the "Easier keys" switch be? | **D'thorga Companion**; **VS Code add-on**; Visual Studio add-on | **Companion and the VS Code add-on** |
+
+### What was built
+
+| Where | What |
+| --- | --- |
+| **The D'thorga panel** (the dragon's eye in the side bar, "Here") | The thing at the cursor (click: go to where it starts), the name under the cursor, **Open it in D'thorga Companion**, *Where it's declared*, *Named in N other places* (each a button), its connections, *Changed in N commits* (each opens Companion), the kit's findings in the file (each goes to its line), and *Things to do*: every action below, labelled, with its key. Buttons along its top: Follow along on/off, Keys, the D'thorga menu |
+| **Hover cards** | Three buttons under our cards: **Go to it**, **Where it's named**, **Open in Companion**. Added by the add-on, never by the server, which serves every editor |
+| **The line above each method and Def** | As before, pressing it opens Companion; now it says so when the mouse is over it |
+| **A D'thorga button** at the top right of each XML, C#, Lua and JSON file, the **status bar** ("D'thorga", with reading, ready or not running), and **right-click** | One labelled menu: go to where it's declared, show every place that names it, go back, open in Companion, list what this file holds, find a Def or method by name, show the panel, Follow along, keys, the log, start again |
+| **The `D'thorga Editor Link: Keys` setting** | **Usual keys** (default) or **Easier keys**, also from the panel's keyboard button. The easier set is bound under `config.dthorgaEditorLink.keys == 'easier'` |
+
+| Action | Usual keys (VS Code's own) | Easier keys |
+| --- | --- | --- |
+| Go to where it's declared | F12 | **Alt+D** |
+| Show every place that names it | Shift+F12 | **Alt+W** |
+| Go back to where I was | Alt+Left | **Alt+B** |
+| List what this file holds | Ctrl+Shift+O | **Alt+X** |
+| Find a Def or method by name | Ctrl+T | **Alt+S** |
+| Open it in D'thorga Companion | (none) | **Alt+Q** |
+| The D'thorga menu | (none) | **Alt+A** |
+
+`tests/test_lsp.py` holds the easier set to the owner's card: every key is Alt and one letter the left hand reaches (Q W E R T A S
+D F G Z X C V B, 1 to 5), never bound twice, and the keys the buttons show are the keys bound.
+
+### Agent choices (for the owner to revise)
+
+- **Alt+B for back, not Alt+Z**: Alt+Z is VS Code's own word-wrap key, which the owner may use.
+- **The usual set adds no keys of ours**: Open in Companion and the menu have none there, so nothing clashes for someone else.
+- **The panel asks the server again half a second after the cursor rests**, the same wait as Follow along; an older answer that
+  arrives late is dropped. The first answer in a session takes a few seconds (the references index is built once).
+- **Visual Studio gets no new buttons this round**: its right-click menu already has Go To Definition and Find All References, and
+  Open in D'thorga Companion stays on its Tools menu. Placing ours in its right-click menu needs Visual Studio's own menu ids, which
+  were not checked; that, and a panel of its own, are for later.
+
 ## Editors for later
 
 The server is the same for every editor; only the starting differs. **Not built, not tried**; each is a settings snippet or a small
@@ -191,10 +250,18 @@ add-on once the owner picks it up.
 - **Both add-ons build**: VS Code's `.vsix` (119 KB) with its TypeScript checked; Visual Studio's with no warnings, its DLL the same
   bytes at two commits, and its message passing tried against a stand-in server.
 
+## What was checked, 6 Dec 2026 (1.190.0)
+
+- **`dthorga/here` and `dthorga/state`** from a stand-in editor on phobos-rimworld: `reading`, then `ready` after 16 s; at
+  `"PhobosFarming_GizmoHarvest".Translate()` the property that holds it, the Keyed line that declares it and the other places that
+  name it (the first answer in 5.7 s, while the references index was built); at a Def's name the Def and the code that names it;
+  `{"outside": true}` for a file in no open folder.
+- **The VS Code add-on's TypeScript checks and packs** (128 KB). The panel, buttons, menu and keys have not been seen in VS Code.
+
 ## Limits
 
-- **Not verified on screen**: no editor has shown an answer to the owner yet, and the Visual Studio add-on has never run inside
-  Visual Studio.
+- **Seen on screen by the owner (6 Dec 2026)**: Shift+E in Companion opening the right file in VS Code. Nothing else yet: no
+  editor has shown one of the server's answers to the owner, and the Visual Studio add-on has never run inside Visual Studio.
 - **The owner's VS Code is 1.89** (May 2024, the copy in Program Files): the add-on is built to work there; nothing needs a newer
   one.
 - **The first reading of a large repository takes time** (about 20 seconds for phobos-rimworld); until then answers are empty, and

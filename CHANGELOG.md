@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.190.0] - 2026-12-06
+
+Every action of the Editor Link has a button, and its keys come in two sets (the owner, 6 Dec 2026: shortcuts that span the
+keyboard are hard, and their keyboard needs Fn for every F-key; "two types of shortcuts ... toggleable in settings"). Record:
+[docs/editors.md](docs/editors.md#buttons-for-everything-and-two-key-sets-1190).
+
+### Added
+
+- **The D'thorga panel in VS Code**: what the cursor is in, where it is declared, every place that names it, its history and the
+  file's findings, each a button, with every action labelled under Things to do. The server answers it through `dthorga/here`, and
+  says when a folder is read through `dthorga/state`, shown in the status bar.
+- **Buttons on hover cards, a D'thorga button at the top right of each file, and one labelled menu** from there, the status bar
+  and the right-click menu.
+- **The Editor Link's Keys setting**: Usual keys (VS Code's own, the default) or Easier keys, Alt and a letter on the left of the
+  keyboard, never Fn or an F-key (the owner's choice by card); a test holds the easier set to that.
+
 ## [1.189.1] - 2026-12-06
 
 ### Fixed

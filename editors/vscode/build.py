@@ -19,6 +19,7 @@ sys.path.insert(0, str(KIT / "python"))
 from phobos_modkit.native import build_dir  # noqa: E402
 
 FILES = ("package.json", "tsconfig.json", ".vscodeignore", "README.md")
+FOLDERS = ("src", "media")
 
 
 def run(*command, cwd):
@@ -48,8 +49,9 @@ def main():
     for name in FILES:
         shutil.copy2(HERE / name, stage / name)
     shutil.copy2(KIT / "LICENSE", stage / "LICENSE")
-    shutil.rmtree(stage / "src", ignore_errors=True)
-    shutil.copytree(HERE / "src", stage / "src")
+    for folder in FOLDERS:
+        shutil.rmtree(stage / folder, ignore_errors=True)
+        shutil.copytree(HERE / folder, stage / folder)
     lock = HERE / "package-lock.json"
     if lock.is_file():
         shutil.copy2(lock, stage / "package-lock.json")

@@ -118,6 +118,31 @@ class AnswerTests(unittest.TestCase):
             line, column = place(lamps.DEFS, "Graphic_Single")
             self.assertIn("Nothing of this repository has that name", found.hover("Defs/Lamps.xml", lamps.DEFS, line, column))
 
+    def test_the_side_panel_says_what_is_here(self):
+        def history(root, node, limit):
+            return {"commits": [{"hash": "b" * 40, "time": "2026-12-06T09:00:00+00:00", "subject": "Lamps: a subject",
+                                 "entries": []}], "more": False}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = lamps.rimworld(tmp)
+            found = workspace(tmp, root, history=history)
+            line, column = place(lamps.CSHARP, '"Lamps_Lit".Translate', inside=2)
+            said = found.here("Source/Lamps.cs", lamps.CSHARP, line, column)
+            self.assertTrue(said["ready"])
+            self.assertEqual(said["name"]["text"], "Lamps_Lit")
+            self.assertEqual(said["declared"], [{"file": "Languages/English/Keyed/Lamps.xml", "line": 3, "end": 3,
+                                                 "column": 0, "length": 0}])
+            places = {(p["file"], p["line"]) for p in said["named"]}
+            self.assertNotIn(("Source/Lamps.cs", line), places, "never the cursor's own line")
+            self.assertNotIn(("Languages/English/Keyed/Lamps.xml", 3), places, "nor where it is declared, listed already")
+            self.assertIn("Defs/Lamps.xml", {p["file"] for p in said["named"]}, "the Def that names the key too")
+            self.assertTrue(said["thing"] and said["thing"]["file"] == "Source/Lamps.cs", said["thing"])
+            self.assertEqual(said["history"], [{"hash": "b" * 10, "date": "2026-12-06", "why": "Lamps: a subject",
+                                                "entry": False}])
+            self.assertIsNone(said["address"], "a folder the games list does not have")
+            empty = found.here("Source/Lamps.cs", lamps.CSHARP, 1, 0)
+            self.assertIsNone(empty["name"])
+            self.assertEqual((empty["declared"], empty["named"]), ([], []))
+
     def test_a_picture_a_def_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = lamps.rimworld(tmp)
@@ -234,13 +259,40 @@ class AddOnTests(unittest.TestCase):
         package = json.loads((KIT / "editors" / "vscode" / "package.json").read_text(encoding="utf-8"))
         code = (KIT / "editors" / "vscode" / "src" / "extension.ts").read_text(encoding="utf-8")
         server = self.server_text()
-        for name in ("FOLLOWING", "OPEN_COMMAND"):
+        for name in ("FOLLOWING", "OPEN_COMMAND", "HERE", "STATE"):
             ours = re.search(rf'^{name} = "([^"]+)"', server, re.M).group(1)
             self.assertIn(f'const {name} = "{ours}"', code)
         settings = {key.split(".", 1)[1] for key in package["contributes"]["configuration"]["properties"]}
-        self.assertEqual(settings, {"python", "kitFolder", "game", "followAlong"})
+        self.assertEqual(settings, {"keys", "python", "kitFolder", "game", "followAlong"})
+        commands = {c["command"] for c in package["contributes"]["commands"]}
+        panel = (KIT / "editors" / "vscode" / "src" / "here.ts").read_text(encoding="utf-8")
+        for command in re.findall(r'"(dthorgaEditorLink\.\w+)"', panel):
+            self.assertIn(command, commands, "every button's command is declared")
+        for menu, items in package["contributes"]["menus"].items():
+            for item in items:
+                self.assertIn(item["command"], commands, menu)
         self.assertEqual(package["version"], __import__("phobos_modkit").__version__, "the add-on carries the kit's version")
         self.assertIn("dthorga", package["description"], "found by either spelling")
+
+    def test_the_easier_keys_never_need_fn_or_a_stretch(self):
+        """The owner's choice by card, 6 Dec 2026: Alt and a letter the left hand reaches; never an F-key, never three keys."""
+        package = json.loads((KIT / "editors" / "vscode" / "package.json").read_text(encoding="utf-8"))
+        code = (KIT / "editors" / "vscode" / "src" / "extension.ts").read_text(encoding="utf-8")
+        easier = re.search(r"easier: \{(.*?)\}", code, re.S).group(1)
+        shown = {action: key.lower() for action, key in re.findall(r'(\w+): "([^"]*)"', easier)}
+        left = set("qwertasdfgzxcvb12345")
+        bound = {}
+        for binding in package["contributes"]["keybindings"]:
+            self.assertIn("config.dthorgaEditorLink.keys == 'easier'", binding["when"], "only the easier set adds keys")
+            key = binding["key"]
+            parts = key.split("+")
+            self.assertEqual(len(parts), 2, f"{key}: two keys at most")
+            self.assertEqual(parts[0], "alt", key)
+            self.assertIn(parts[1], left, f"{key}: a letter the left hand reaches")
+            self.assertNotIn(key, bound, f"{key} is bound twice")
+            bound[key] = binding["command"]
+        self.assertEqual(set(shown.values()), set(bound), "the keys the buttons show are the keys bound")
+        self.assertEqual(package["contributes"]["configuration"]["properties"]["dthorgaEditorLink.keys"]["default"], "usual")
 
     def test_visual_studio_add_on_agrees_with_the_server(self):
         folder = KIT / "editors" / "visualstudio"
@@ -259,7 +311,7 @@ class ServerTests(unittest.TestCase):
         built = server.build()
         features = set(built.protocol.fm.features)
         for wanted in ("textDocument/documentSymbol", "textDocument/definition", "textDocument/references", "textDocument/hover",
-                       "textDocument/codeLens", "codeLens/resolve", "workspace/symbol", server.FOLLOWING):
+                       "textDocument/codeLens", "codeLens/resolve", "workspace/symbol", server.FOLLOWING, server.HERE):
             self.assertIn(wanted, features)
         self.assertIn(server.OPEN_COMMAND, built.protocol.fm.commands)
 

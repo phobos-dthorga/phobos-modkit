@@ -33,6 +33,7 @@ LENS_KINDS = {"class", "struct", "interface", "enum", "record", "method", "const
 MAX_LENSES = 200
 HISTORY_LIMIT = 5
 SNIPPET_LINES = 12
+HERE_PLACES = 100          # the most places the side panel lists for a name; it says how many more
 GRAPH_WAIT = 2.0            # seconds a request waits for the first reading of the graph before answering what it can
 REBUILD_DELAY = 3.0         # seconds after the last save before the graph is looked at again
 WORDS_INFORMATION_FROM = 3  # a words finding this heavy (words.FINDINGS) or heavier is information; lighter ones are hints
@@ -468,23 +469,62 @@ class Workspace:
         if not found or not found.get("file") or not found.get("line"):
             return {"title": "Not in this repository's connections now", "address": None}
         parts = []
-        try:
-            history = self._history(self.root, found, HISTORY_LIMIT)
-        except Exception:               # noqa: BLE001 - git may be missing or the file new: the lens says what it can
-            history = {"commits": [], "more": False}
-        commits = history.get("commits", [])
+        commits, more = self._changes(found)
         if commits:
-            count = f"{len(commits)}{'+' if history.get('more') else ''}"
+            count = f"{len(commits)}{'+' if more else ''}"
             newest = commits[0]
-            entry = next((e["text"] for c in commits for e in c.get("entries", [])), None)
-            why = _short(_opening(entry) if entry else newest["subject"], 70)
-            parts.append(f"Changed in {count} commit{'s' if count != '1' else ''}, last {newest['time'][:10]}: {why}")
+            why = _short(next((c["why"] for c in commits if c["entry"]), newest["why"]), 70)
+            parts.append(f"Changed in {count} commit{'s' if count != '1' else ''}, last {newest['date']}: {why}")
         else:
             parts.append("No commit has changed it yet")
         counted = self.connections_counted(node_id)
         if counted:
             parts.append(counted)
         return {"title": " · ".join(parts), "address": self.address(node_id)}
+
+    def _changes(self, found):
+        """([{hash, date, why, entry}], more) of the commits that changed a thing's lines, newest first; `why` is the opening of
+        the changelog entry the commit wrote, else its subject. Empty when git is missing or the file is new."""
+        try:
+            history = self._history(self.root, found, HISTORY_LIMIT)
+        except Exception:               # noqa: BLE001 - git may be missing or the file new: say what can be said
+            return [], False
+        commits = []
+        for commit in history.get("commits", []):
+            entry = next((e["text"] for e in commit.get("entries", [])), None)
+            commits.append({"hash": commit.get("hash", "")[:10], "date": commit.get("time", "")[:10],
+                            "why": _short(_opening(entry) if entry else commit.get("subject", ""), 120),
+                            "entry": bool(entry)})
+        return commits, bool(history.get("more"))
+
+    def here(self, relative, text, line, column):
+        """What the editor's side panel shows for a place (line from 1, column from 0): the thing that holds the line, the name
+        under the cursor with where it is declared and every other place that names it (at most `HERE_PLACES`), the thing's
+        history and connections, and Companion's address for it. Places are {file, line, column, length}."""
+        thing = self.thing_at(relative, line)
+        if thing:
+            with self.graph(wait=0) as conn:
+                found = connections.node(conn, thing["id"]) if conn is not None else None
+            if found and found.get("file") and found.get("line"):
+                thing = {**thing, "file": found["file"], "line": found["line"]}
+        name = self.name_at(relative, text, line, column)
+        declared, named, more = [], [], 0
+        if name:
+            declared = [{**place, "column": 0, "length": 0} for place in self.definition(relative, text, line, column)]
+            shown = {(p["file"], p["line"]) for p in declared} | {(relative, line)}     # listed already, or the cursor's own
+            others = [p for p in self.references(relative, text, line, column, include_declaration=False)
+                      if (p["file"], p["line"]) not in shown]
+            named, more = others[:HERE_PLACES], max(0, len(others) - HERE_PLACES)
+        commits, more_commits = self._changes(thing) if thing and thing.get("file") else ([], False)
+        candidates = (name or {}).get("candidates") or []
+        return {"repository": self.repository, "ready": self._ready.is_set(),
+                "thing": thing,
+                "name": ({"text": name["text"], "kind": candidates[0]["kind"] if candidates else name.get("kind"),
+                          "words": name.get("ruleWords")} if name else None),
+                "declared": declared, "named": named, "namedMore": more,
+                "history": commits, "historyMore": more_commits,
+                "counted": self.connections_counted(thing["id"]) if thing else "",
+                "address": self.address(thing["id"] if thing else None)}
 
     def address(self, node_id=None):
         """Companion's address for a thing here, or the repository's changes; None for a folder the games list does not have, since
