@@ -4,6 +4,11 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+### Fixed
+
+- **doc-tables' line in the README's command index** names what it fills now: settings, and the fact columns and cells of
+  hand-written tables, as well as projects, Harmony patches and mod requirements.
+
 ## [1.184.0] - 2026-12-06
 
 The rest of the player guide's fact tables (the owner, 6 Dec 2026: "Script the rest of the hand-written tables too, please, if that
