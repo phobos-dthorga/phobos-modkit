@@ -73,7 +73,7 @@ class FindingsTests(unittest.TestCase):
 
     def found(self, entries, mods):
         log = LogFile(name="Player.log", layout="fake", entries=entries)
-        return game_runs.findings(log, self.marks, {"PhobosFramework"}, {"3500000000"}, mods)
+        return game_runs.findings(log, self.marks, {"PhobosFramework"}, {"3500000000"}, {"phobosradio": "PhobosRadioFramework"})
 
     def test_only_messages_with_our_marks_are_findings_with_the_whole_list(self):
         found, others = self.found([
@@ -87,11 +87,17 @@ class FindingsTests(unittest.TestCase):
         self.assertEqual(found[0]["mods"], ["PhobosFramework"])
         self.assertEqual(others, 2)
 
-    def test_with_ours_alone_any_error_is_a_finding_but_not_a_warning(self):
+    def test_with_ours_alone_an_unmarked_error_is_still_not_ours(self):
         found, others = self.found([entry("ERROR", "Someone else's fault", "namespace SomeoneElse"),
                                     entry("WARN", "A warning of someone else's", "namespace SomeoneElse")], game_runs.OURS)
-        self.assertEqual([f["why"] for f in found], ["an error while only our mods and what they need were loaded"])
-        self.assertEqual(others, 0)
+        self.assertEqual(found, [])
+        self.assertEqual(others, 1)
+
+    def test_the_mod_is_worked_out_from_the_assembly_that_failed(self):
+        found, _ = self.found([entry("ERROR", "Exception in a radio job", "assembly PhobosRadio.dll", "namespace Phobos")], game_runs.ALL)
+        self.assertEqual(found[0]["mods"], ["PhobosRadioFramework"])
+        found, _ = self.found([entry("ERROR", "From our code, its assembly unknown", "namespace Phobos")], game_runs.ALL)
+        self.assertEqual(found[0]["mods"], [])
 
     def test_our_loggers_category_is_ours(self):
         mine = Entry(line=1, level="WARN", category="D'thorga Medical", headline="a part could not be found")

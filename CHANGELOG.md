@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.195.0] - 2026-12-06
+
+**A start-up check's findings are only ours, each put on its mod** (the owner's answers of 6 Dec 2026 to the two choices GR1 left).
+
+### Changed
+
+- **Only a message with one of our marks is a finding, in a run of our mods alone too** (the owner: counting any error "is going
+  to fail 100% of the time otherwise"). An error without a mark is counted among others' errors.
+- **A finding's mod is worked out from the code that failed** (the owner agreed with the lean): an assembly on its stack that an
+  installed mod of ours ships (`PhobosRadio.dll`) names that mod, besides a file in its folder. So a Workshop upload is refused only
+  for the mod at fault; a finding that names no mod still refuses every mod the run loaded.
+
 ## [1.194.0] - 2026-12-06
 
 **The game can be started by the tools to check itself at start-up** (GR1, the owner's go of 6 Dec 2026: "Yes, start building GR1").

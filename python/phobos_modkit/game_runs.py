@@ -19,9 +19,10 @@ folder whatever it is started with, is kept safe by the log guard (`log_guard`):
 run's own copy kept with its result.
 
 **A finding never fails a gate** (the owner's card: "a note and a refused release"): `list --gate` exits 1 for an advisory gate step's
-note, and a Workshop upload of a mod is refused while the last run that loaded that version of it has findings (`release_blockers`).
-A finding is an error, or a warning, with one of our marks; in a run of `ours`, any error is one too, as only our mods and what
-they need are loaded. A run that never reached the main menu, or did not close itself, is a finding of its own.
+note, and a Workshop upload of a mod is refused while the last run that loaded that version of it has findings that name it, or
+name no mod at all (`release_blockers`). A finding is an error, or a warning, with one of our marks, in either run (1.195.0); its
+mod is the one whose folder it names or whose assembly failed. A run that never reached the main menu, or did not close itself,
+is a finding of its own.
 
 `take` exits 0 once its runs are done, whatever they found (a night queue reads a non-zero exit as a step that failed); the
 findings are in its report and in `list`. `take` with --apply starts the game: it uses the graphics card, so only from the night queue or on the owner's word, never while
@@ -170,10 +171,35 @@ def ours_in(evidence, marks, folders, items):
     return found
 
 
-def findings(log, marks, folders, items, mods):
-    """(findings, other errors): each finding a dict of level, headline, count, first line, the mods its files name and the marks
-    that made it ours; other errors are the error groups that were not findings."""
+def assemblies_of(root, environ=None):
+    """{assembly name without .dll, lower case: mod folder} for each of the repository's installed mods (1.195.0), so a finding
+    that names only the code that failed (PhobosRadio.dll) is put on the mod that ships it."""
+    from . import installs
+    try:
+        place = installs.place(root, None, environ)
+    except (installs.InstallsError, OSError, ValueError):
+        return {}
+    found = {}
+    for product in _products(root):
+        copy = place.installed(product.folder)
+        if copy.is_dir():
+            for dll in sorted(copy.rglob("*.dll")):
+                found.setdefault(dll.stem.lower(), product.folder)
+    return found
+
+
+def _assembly_stem(value):
+    name = value.replace("\\", "/").rsplit("/", 1)[-1]
+    return (name[:-4] if name.lower().endswith(".dll") else name).lower()
+
+
+def findings(log, marks, folders, items, assemblies=None):
+    """(findings, other errors): each finding a dict of level, headline, count, first line, the mods it names (by a file in a mod's
+    folder, or by an assembly a mod ships) and the marks that made it ours; other errors are the error groups that were not findings.
+    Only a message with one of our marks is a finding, in a run of ours too (the owner, 6 Dec 2026: with "all the errors from the
+    enormous mod list", counting any error would fail every time)."""
     from .logs.triage import group
+    assemblies = assemblies or {}
     found, others = [], 0
     for g in group(log.entries):
         if g.level not in FINDING_LEVELS:
@@ -181,13 +207,14 @@ def findings(log, marks, folders, items, mods):
         clues = ours_in(list(g.evidence), marks, folders, items)
         headline = g.example.headline if g.example is not None else g.signature
         marked = bool(clues) or _matches(headline, marks.get("headline") or []) or _matches(g.category, marks.get("category") or [])
-        if not marked and not (mods == OURS and g.level in ERROR_LEVELS):
+        if not marked:
             others += g.level in ERROR_LEVELS
             continue
-        named = sorted({c.value.split(":", 1)[1] for c in clues if c.kind == "file" and c.value.startswith("mods:")})
+        named = {c.value.split(":", 1)[1] for c in clues if c.kind == "file" and c.value.startswith("mods:")}
+        named |= {assemblies[_assembly_stem(c.value)] for c in g.evidence
+                  if c.kind == "assembly" and _assembly_stem(c.value) in assemblies}
         found.append({"level": g.level, "headline": headline[:300], "count": g.count, "line": g.first_line, "id": g.id,
-                      "mods": named, "marks": [f"{c.kind} {c.value}" for c in clues[:3]],
-                      "why": "ours" if marked else "an error while only our mods and what they need were loaded"})
+                      "mods": sorted(named), "marks": [f"{c.kind} {c.value}" for c in clues[:3]], "why": "ours"})
     return found, others
 
 
@@ -261,7 +288,8 @@ def take(root, kind, mods=OURS, apply=False, environ=None, runner=subprocess.run
     found, others = [], 0
     if log_path is not None:
         log = adapter.parse_log(log_path.read_text(encoding="utf-8", errors="replace"))
-        found, others = findings(log, config["marks"], {p.folder for p in products}, {p.workshop_item for p in products if p.workshop_item}, mods)
+        found, others = findings(log, config["marks"], {p.folder for p in products},
+                                 {p.workshop_item for p in products if p.workshop_item}, assemblies_of(root, environ))
     if run is None:
         found.insert(0, {"level": "FATAL", "headline": f"The game never reached its main menu, or closed before writing {RUN_FILE}",
                          "count": 1, "line": 0, "id": "no-run-file", "mods": [], "marks": [], "why": "the run did not finish"})
@@ -317,7 +345,8 @@ def gate_lines(rows):
 
 def release_blockers(root, folder, version, environ=None):
     """Why a Workshop upload of the mod in `folder` at `version` is refused: the findings of each last run that loaded that version
-    of it (the owner's card, "a refused release"). A finding that names other mods only does not refuse this one."""
+    of it (the owner's card, "a refused release"). A finding that names other mods only does not refuse this one; one that names
+    no mod at all, by its files or its assemblies, refuses every mod that run loaded (the owner's choice of 6 Dec 2026)."""
     base = Path(cache_root(environ=environ)) / "game-runs" / Path(root).resolve().name
     blockers = []
     for result_file in sorted(base.glob(f"*/{RESULT_FILE}")) if base.is_dir() else []:

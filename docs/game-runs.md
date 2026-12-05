@@ -16,7 +16,7 @@ gone.
   first. `pictures take` uses the same guard.
 - **A finding never fails a gate** (the owner's card: "a note and a refused release"). `list --gate` is for a step marked
   `"advisory": true`, and a Workshop upload (`steam-publish`) of a mod is refused while the last run that loaded that version of it
-  has findings; a Private upload with `--acknowledge-hold` still may not pass it, as with every blocker that is not a hold.
+  has findings naming that mod, or naming none; a Private upload with `--acknowledge-hold` still may not pass it, as with every blocker that is not a hold.
 - **Our mods alone each time, the full list weekly** (the owner's card). A run of `ours` is due when the game's build or an
   installed mod of ours changed since its last run (each install's record); a run of `all` when its last run is older than
   `fullEveryDays` (7) or the game's build changed. `take --stale` takes only what is due.
@@ -96,9 +96,14 @@ wrote, `run.json` last), `logs` (the run's own logs, from the log guard) and `re
 
 ## What counts as a finding
 
-- An **error or a warning with one of our marks**.
-- In a run of `ours`, **any error**: only our mods and what they need are loaded. Warnings without a mark are not counted.
+- An **error or a warning with one of our marks**, in either run (1.195.0; the owner, 6 Dec 2026: counting any error "is going to
+  fail 100% of the time otherwise", with a mod list as large as theirs).
 - **A run that never reached the main menu** (no `run.json`), and **one that did not close itself** within its timeout.
+
+**Which mod a finding is about**: the mod whose folder a file in the message lies in, or whose installed copy ships an assembly the
+message's stack names (`PhobosRadio.dll` is the Radio Framework's). An upload of a mod is refused by a finding that names it, and
+by one that names no mod at all (the owner's choice of 6 Dec 2026: work the mod out from the code first, and hold every upload only
+for what cannot be put on one).
 
 Errors that are not findings are counted as "others' errors", for a glance, never listed.
 
