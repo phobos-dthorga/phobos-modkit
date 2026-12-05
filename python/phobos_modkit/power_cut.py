@@ -287,9 +287,37 @@ def comes_back(place, path):
         place.kind, "look at it")
 
 
-def scan(places, since, fsck=True):
+def claimed_paths(claims):
+    """(path, session) of each claim on the board that names a file (1.192.0, phobos-rimworld-a9's idea of 6 Dec 2026): its last word
+    when that holds a / ("phobos-rimworld docs/development/x.md") or ends in a letter extension ("phobos-rimworld AGENTS.md"), as a
+    path within a repository. Versions ("PhobosFramework 0.477.0") and test rows are not files."""
+    found = []
+    for claim in claims:
+        words = str(claim.get("what", "")).split()
+        last = words[-1].replace("\\", "/").strip("/") if words else ""
+        if claim.get("by") and ("/" in last or _FILE_NAME.search(last)):
+            found.append((last, str(claim["by"])))
+    return found
+
+
+_FILE_NAME = re.compile(r"[^.]\.[A-Za-z][A-Za-z0-9]*$")
+
+
+def _claimed_by(relative, paths):
+    """Who claimed this file. A claimed path with a folder may sit below the repository's top (a submodule's own path); a bare file
+    name matches only at the top, so a claimed README.md does not name every README below it."""
+    for claimed, by in paths:
+        if relative == claimed or ("/" in claimed and relative.endswith("/" + claimed)):
+            return by
+    return None
+
+
+def scan(places, since, fsck=True, claims=()):
+    paths = claimed_paths(claims)
     for place in places:
         seen = set()
+        if place.kind in ("repository", "worktree", "submodule"):     # the files sessions said they were writing
+            seen.update(p for p in (place.folder / claimed for claimed, _ in paths) if p.is_file())
         if place.kind in ("repository", "worktree"):
             for path in _changed_in_git(place):
                 if path.is_file():
@@ -311,7 +339,10 @@ def scan(places, since, fsck=True):
             except ValueError:
                 relative = str(path)
             if damage:
-                place.damaged.append({"path": str(path), "file": relative, "what": damage, "comesBack": comes_back(place, path)})
+                by = _claimed_by(relative, paths)
+                back = comes_back(place, path)
+                place.damaged.append({"path": str(path), "file": relative, "what": damage, "claimedBy": by,
+                                      "comesBack": f"claimed by {by} on the claims board, who was writing it: {back}" if by else back})
             elif look:
                 place.looks.append({"path": str(path), "file": relative, "what": look})
         if fsck and place.kind in ("repository", "submodule"):
@@ -387,7 +418,8 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
     if not args.no_games:
         places += game_places(game_ids, environ)
     places += other_places(environ, home)
-    scan(places, start.timestamp(), fsck=not args.no_fsck)
+    from .claims import board_file, read_board
+    scan(places, start.timestamp(), fsck=not args.no_fsck, claims=read_board(board_file(environ)))
     damaged = [dict(d, place=p.label) for p in places for d in p.damaged]
     looks = [dict(d, place=p.label) for p in places for d in p.looks]
     bad_fsck = [p for p in places if p.fsck and p.fsck != "ok"]

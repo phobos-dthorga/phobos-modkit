@@ -17,6 +17,10 @@ morning (phobos-rimworld-19's and phobos-rimworld-c8's); the owner chose it by c
   (`--before`) and reads everything changed since, up to now.
 - **Every file git sees as changed is read too, whatever its age**, so work not yet committed is checked even when it was written
   long before the cut.
+- **A file claimed on the claims board is one a session was writing**: a claim whose last word is a path (`phobos-rimworld
+  docs/development/x.md`) or a file name at a repository's top (`phobos-rimworld AGENTS.md`). It is read whatever its age, and when
+  damaged the report names the session that claimed it, **which writes it again**: ask that session first. A bare file name matches
+  only at the top, so a claimed `README.md` never names every README below it.
 - **`git fsck` reads every object of every repository and takes minutes**; `--no-fsck` leaves it out.
 - **Windows only, for finding the cut.** Elsewhere, or when the log has no cut, give `--since`; without it the last six hours are read.
 

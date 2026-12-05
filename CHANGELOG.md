@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.192.0] - 2026-12-06
+
+### Added
+
+- **`power-cut` reads the claims board** (phobos-rimworld-a9's idea, 6 Dec 2026): a claim that names a file
+  (`phobos-rimworld docs/development/x.md`, or a top-level `AGENTS.md`) marks that file as one a session was writing at the cut. It
+  is read whatever its age, and when damaged the report names the session that claimed it, which has the work to write it again.
+  Versions and test rows on the board are left alone.
+
 ## [1.191.0] - 2026-12-06
 
 After the seventh power cut in six weeks, a tool that finds what a cut damaged (the owner's card, 6 Dec 2026: "Yes, you build it"),

@@ -128,6 +128,35 @@ class OnARepository(unittest.TestCase):
         self.assertIn("never restore it", found["obj/Mod.dll"])
         self.assertIn("never committed", found["new.cs"])
 
+    def test_a_damaged_file_on_the_claims_board_names_who_was_writing_it(self):
+        board = self.base / "env" / "claims.json"
+        board.parent.mkdir(parents=True, exist_ok=True)
+        board.write_text(json.dumps({"format": 1, "claims": [
+            {"what": "repo new.cs", "by": "research-round", "taken": "2026-12-06T06:00:00+00:00"},
+            {"what": "PhobosFramework 0.477.0", "by": "lm3", "taken": "2026-12-06T06:00:00+00:00"}]}), encoding="utf-8")
+        out = io.StringIO()
+        power_cut.main(["--root", str(self.repo), "--no-games", "--no-fsck", "--json"], out=out,
+                       environ=isolated_environ(self.base / "env", PHOBOS_CLAIMS=str(board)), runner=lambda *a, **k: Ran(""),
+                       home=self.base / "home")
+        found = {d["file"]: d for d in json.loads(out.getvalue())["data"]["damaged"]}
+        self.assertEqual(found["new.cs"]["claimedBy"], "research-round")
+        self.assertTrue(found["new.cs"]["comesBack"].startswith("claimed by research-round on the claims board"))
+        self.assertIsNone(found["Defs.xml"]["claimedBy"])
+
+    def test_only_claims_that_name_a_file_count(self):
+        self.assertEqual(power_cut.claimed_paths([{"what": "phobos-rimworld docs/development/x.md", "by": "a"},
+                                                  {"what": "phobos-rimworld test row 1948", "by": "b"},
+                                                  {"what": "PhobosFramework 0.477.0", "by": "c"},
+                                                  {"what": "phobos-rimworld AGENTS.md", "by": "d"},
+                                                  {"what": "research-round", "by": "e"}]),
+                         [("docs/development/x.md", "a"), ("AGENTS.md", "d")])
+
+    def test_a_bare_file_name_matches_only_at_the_top(self):
+        paths = [("README.md", "a"), ("Defs/Things.xml", "b")]
+        self.assertEqual(power_cut._claimed_by("README.md", paths), "a")
+        self.assertIsNone(power_cut._claimed_by("docs/README.md", paths))
+        self.assertEqual(power_cut._claimed_by("mods/X/Defs/Things.xml", paths), "b")
+
     def test_it_reads_only(self):
         before = (self.repo / "obj" / "Mod.dll").read_bytes()
         self.run_it("--no-fsck")
