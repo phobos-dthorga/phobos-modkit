@@ -38,6 +38,7 @@ _REST = {
     "claims": (".claims", "who is working on what: agent sessions take and release version numbers, test rows and files"),
     "decisions": (".decisions", "the questions waiting for the owner, with options and the agent's lean; records answers"),
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),
+    "power-cut": (".power_cut", "after a power cut, which files came back empty or full of zero bytes, and how each comes back"),
     "pictures": (".pictures", "whether the pictures a game takes of our own screens are older than the code that draws them; "
                              "starts the game to take them again"),
     "words": (".words_cli", "every text a repository shows its players: what asks for it, what looks wrong, and what was judged of it"),

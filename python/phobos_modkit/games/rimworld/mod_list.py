@@ -484,6 +484,12 @@ class RimWorld:
     def game_version(self):
         return self._version
 
+    def places(self):
+        """The game's own folders a power cut could damage, by label (1.191.0, power-cut): installed mods, the Workshop's copies,
+        saves and settings. The game's own program files are Steam's, and left out."""
+        return {"installed mods": self.game_folder / "Mods", "Workshop copies": self.workshop,
+                "saves": Path(saves_path(None, self.environ, self.settings)), "settings": self.config.parent}
+
     def game_build(self):
         """The whole build, as the game's Version.txt gives it ("1.7.5028 rev893"); "" where it is not found (1.189.1)."""
         try:

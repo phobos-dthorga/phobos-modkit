@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.191.0] - 2026-12-06
+
+After the seventh power cut in six weeks, a tool that finds what a cut damaged (the owner's card, 6 Dec 2026: "Yes, you build it"),
+from two sessions' scanners proven against that morning's cut. Guide: [docs/power-cut.md](docs/power-cut.md).
+
+### Added
+
+- **`power-cut`**: the cuts Windows recorded (`--cuts`, from event 6008's own binary time, so any date format reads), and every file
+  changed since a little before the last one that came back empty, wholly of zero bytes, with a long run of them, or as a broken
+  PNG, across every repository on the games list with its worktrees, submodules and ignored build outputs, the games' own places,
+  the Companion's data and claims board, the kit's cache and the agents' notes; `git fsck` on each repository. Reads only, and says
+  for each damaged file how it comes back: a build output is deleted and built again, never restored.
+- **RimWorld's adapter names its own places** (`places()`: installed mods, Workshop copies, saves, settings), for any tool that must
+  look at a game's own folders.
+
+### Fixed
+
+- **`editors/vscode/package-lock.json` agrees with the version again**: 1.190.0 left it at 1.189.1.
+
 ## [1.190.0] - 2026-12-06
 
 Every action of the Editor Link has a button, and its keys come in two sets (the owner, 6 Dec 2026: shortcuts that span the
