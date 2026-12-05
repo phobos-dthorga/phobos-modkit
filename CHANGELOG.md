@@ -4,7 +4,7 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
-## [1.183.0] - 2026-12-06
+## [1.183.0] - 2026-12-05
 
 The fact columns of hand-written tables, filled by a script (the owner, 6 Dec 2026: "Go, implement all of it", of the plan to have
 a script fill the player guide's settings, recipes, research, costs, equipment and bomb tables). Guide:
