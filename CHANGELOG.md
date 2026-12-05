@@ -4,10 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.185.0] - 2026-12-06
+
+What a save holds, counted for the right mod (the owner, 6 Dec 2026, after the save report listed D'thorga Patches' bomb parts as
+left behind by a removed mod: "Yes, fix the report in phobos-modkit"). Guide: [docs/rimworld-defs.md](docs/rimworld-defs.md#what-the-index-holds).
+
+### Added
+
+- **Defs a patch adds whole** (`patch_def` in the Def index): an Add at the `Defs` root or an Insert beside a top-level Def, with
+  the FindMod and Conditional around it. `rimworld-defs who` lists them under "Added whole by a patch". The index rebuilds once.
+
 ### Fixed
 
 - **doc-tables' line in the README's command index** names what it fills now: settings, and the fact columns and cells of
   hand-written tables, as well as projects, Harmony patches and mod requirements.
+- **`rimworld-save mods` no longer calls kinds a patch or the game makes "left behind"**: a kind a patch adds counts for that
+  patch's mod, and techprints, psytrainers and neurotrainers for their research project's, psycast's or skill's mod. On the
+  owner's newest save, "not in your mods now" fell from 51 kinds to 1. `thing` names a patch-made kind's mod too.
 
 ## [1.184.0] - 2026-12-06
 

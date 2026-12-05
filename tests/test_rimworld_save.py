@@ -381,6 +381,10 @@ class Command(Folders):
         self.assertNotIn("Corpse_Human", [g[1] for g in gone])
         self.assertEqual("Human", save_mods.base_of("Corpse_Human"))
         self.assertIsNone(save_mods.base_of("Human"))
+        # Techprints, psytrainers and neurotrainers are made from a research project, a psycast and a skill.
+        self.assertEqual(("RefuseSuperconductor", "VPE_Bliss", "Animals"),
+                         tuple(save_mods.base_of(n) for n in ("Techprint_RefuseSuperconductor", "Psytrainer_VPE_Bliss",
+                                                              "Neurotrainer_Animals")))
         self.assertIn(("Factions", "OutlanderCivil", 1), gone)
         role, words = save_mods.verdict(example)
         self.assertEqual("risk", role)
@@ -406,6 +410,28 @@ class Command(Folders):
         code, text = self.run_main("mods", "--no-defs", "--json")
         self.assertEqual(code, EXIT_OK, text)
         self.assertIn("could not be read", json.loads(text)["report"]["lines"][0])
+
+    def test_a_kind_a_patch_adds_whole_counts_for_that_mod_not_as_left_behind(self):
+        self.run_main()
+        index = self.cache / saves.CACHE_FOLDER / "Example.sqlite"
+        defs = sqlite3.connect(":memory:")
+        defs.executescript("""CREATE TABLE mod (position INTEGER, name TEXT, package_id TEXT, listed_id TEXT);
+            CREATE TABLE def (mod_position INTEGER, def_type TEXT, def_name TEXT, label TEXT, wins INTEGER, abstract INTEGER);
+            CREATE TABLE patch_def (id INTEGER, mod_position INTEGER, def_type TEXT, def_name TEXT, label TEXT);
+            INSERT INTO mod VALUES (0, 'Core', 'ludeon.rimworld', 'ludeon.rimworld'), (6, 'Patcher', 'pa.tcher', 'pa.tcher');
+            INSERT INTO def VALUES (0, 'ThingDef', 'Human', 'human', 1, 0);
+            INSERT INTO patch_def VALUES (1, 6, 'ThingDef', 'Apparel_Parka', 'patched parka');""")
+        with closing(saves.open_read_only(index)) as conn:
+            found, gone = save_mods.footprint(conn, defs)
+            one = save_mods.mods_report(conn, defs, mod="Patcher")
+        self.assertNotIn("Apparel_Parka", [g[1] for g in gone])
+        self.assertEqual(1, found["Patcher"]["things"])
+        self.assertIn(("Things", "patched parka", "Apparel_Parka", "1"), one.sections[0].blocks[0].rows)
+        self.assertEqual(("patched parka", "Patcher", "pa.tcher"), save_thing.kind_of(defs, "Apparel_Parka"))
+        defs.close()
+        # An index without the table (before 1.185.0) still reads.
+        with closing(sqlite3.connect(":memory:")) as old:
+            self.assertEqual([], save_mods.patch_added_rows(old, "SELECT * FROM patch_def"))
 
     def test_one_things_kind_is_named_with_the_mod_that_defines_it(self):
         defs = sqlite3.connect(":memory:")

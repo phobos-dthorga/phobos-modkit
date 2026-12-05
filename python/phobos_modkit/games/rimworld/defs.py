@@ -5,7 +5,9 @@ applied) and every patch operation with an xpath. For each Def type and name it 
 in the 1.7 DefDatabase a later mod's Def replaces an earlier mod's with the same type and name, and a second Def of
 that name inside one mod is skipped (summarised from the game code, November 2026). Abstract Defs and Defs whose
 MayRequire is not met never load. Defs the game makes in code from other Defs (stone floors, carpets) are added as
-rows marked `implied` (phobos_modkit.games.rimworld.implied). For ParentName, a child takes the same-Named parent from the latest mod at or
+rows marked `implied` (phobos_modkit.games.rimworld.implied). Defs a patch adds whole (an Add at the Defs root, an Insert
+beside a top-level Def) go in their own table, `patch_def`, with the patch's conditions, since whether they load is decided
+as the game applies patches (1.185.0). For ParentName, a child takes the same-Named parent from the latest mod at or
 before its own in load order (the game's XmlInheritance); `registers` marks the nodes that can be parents.
 
 Provenance (phobos_modkit.cache): ModsConfig.xml, Steam's Workshop manifest and the game's Version.txt by size and
@@ -32,10 +34,12 @@ from .mods import ModIndex, default_roots
 
 CACHE_FOLDER = "rimworld-defs"
 INDEX_NAME = "defs.sqlite"
-INDEX_FORMAT = "3"   # raise when the tables change
+INDEX_FORMAT = "4"   # raise when the tables change (4: patch_def, 1.185.0)
 MANIFEST_NAME = "appworkshop_294100.acf"
 DEF_NAME_IN_XPATH = re.compile(r"""defName\s*=\s*["']([^"']+)["']""")
 DEF_TYPE_IN_XPATH = re.compile(r"^/?Defs/([A-Za-z_*][\w.]*)")
+DEFS_ROOT_XPATH = re.compile(r"^/?Defs/?$")                       # an Add here adds whole Defs
+TOP_DEF_XPATH = re.compile(r"^/?Defs/[A-Za-z_*][\w.]*(\[[^/]*\])?$")  # an Insert here puts whole Defs beside one
 
 TABLES = """
 CREATE TABLE mod (position INTEGER PRIMARY KEY, listed_id TEXT NOT NULL, package_id TEXT, name TEXT, source TEXT,
@@ -50,6 +54,9 @@ CREATE TABLE def (id INTEGER PRIMARY KEY, mod_position INTEGER NOT NULL, def_typ
 CREATE TABLE patch (id INTEGER PRIMARY KEY, mod_position INTEGER NOT NULL, operation TEXT, xpath TEXT NOT NULL,
                     def_type TEXT, find_mods TEXT, may_require TEXT, load_folder TEXT NOT NULL, file TEXT NOT NULL);
 CREATE TABLE patch_target (patch_id INTEGER NOT NULL, def_name TEXT NOT NULL);
+CREATE TABLE patch_def (id INTEGER PRIMARY KEY, patch_id INTEGER NOT NULL, mod_position INTEGER NOT NULL,
+                        def_type TEXT NOT NULL, def_name TEXT NOT NULL, label TEXT, find_mods TEXT,
+                        conditional INTEGER NOT NULL, load_folder TEXT NOT NULL, file TEXT NOT NULL);
 CREATE TABLE problem (mod_position INTEGER, kind TEXT NOT NULL, file TEXT, message TEXT NOT NULL);
 CREATE VIEW def_view AS
     SELECT d.*, m.name AS mod_name, m.package_id FROM def d JOIN mod m ON m.position = d.mod_position;
@@ -61,6 +68,7 @@ CREATE INDEX def__def_name ON def (def_name);
 CREATE INDEX def__name ON def (name);
 CREATE INDEX def__type_name ON def (def_type, def_name);
 CREATE INDEX patch_target__def_name ON patch_target (def_name);
+CREATE INDEX patch_def__def_name ON patch_def (def_name);
 """
 WINNERS = """
 UPDATE def SET wins = 1 WHERE id IN (
@@ -160,27 +168,45 @@ def _parse(path):
         return None, str(problem)
 
 
-def patch_operations(root):
-    """(operation class, xpath, enclosing FindMod mods, MayRequire) for every element with an <xpath> in a patch."""
+def _operations(root):
+    """(element, its class, its xpath, enclosing FindMod mods, inside a Conditional) for every element with an <xpath> in a
+    patch, in document order. A Conditional's own xpath is its test; what it runs inside match or nomatch is conditional."""
     found = []
 
-    def walk(element, find_mods):
+    def walk(element, find_mods, conditional):
         cls = element.get("Class") or ""
         if cls.endswith("PatchOperationFindMod"):
             find_mods = find_mods + [li.text.strip() for li in element.findall("mods/li") if li.text]
         xpath = element.find("xpath")
         if xpath is not None and (xpath.text or "").strip():
-            found.append((cls or element.tag, xpath.text.strip(), ", ".join(find_mods),
-                          element.get("MayRequire") or ""))
+            found.append((element, cls or element.tag, xpath.text.strip(), find_mods, conditional))
+        inner = conditional or cls.endswith("PatchOperationConditional")
         for child in element:
-            if isinstance(child.tag, str) and child.tag != "xpath":
-                walk(child, find_mods)
+            if isinstance(child.tag, str) and child.tag not in ("xpath", "value"):
+                walk(child, find_mods, inner)
 
     for operation in root:
         if isinstance(operation.tag, str):
-            walk(operation, [])
+            walk(operation, [], False)
     return found
 
+
+def patch_operations(root):
+    """(operation class, xpath, enclosing FindMod mods, MayRequire) for every element with an <xpath> in a patch."""
+    return [(cls, xpath, ", ".join(find_mods), element.get("MayRequire") or "")
+            for element, cls, xpath, find_mods, _ in _operations(root)]
+
+
+def added_defs(element, cls, xpath):
+    """(Def type, defName, label) for every Def one patch operation adds whole: an Add whose xpath is the Defs root, or an
+    Insert beside a top-level Def (1.185.0). Abstract parents and Defs with no defName are left out."""
+    adds = cls.endswith("PatchOperationAdd") and DEFS_ROOT_XPATH.match(xpath)
+    inserts = cls.endswith("PatchOperationInsert") and TOP_DEF_XPATH.match(xpath)
+    value = element.find("value")
+    if not (adds or inserts) or value is None:
+        return []
+    return [(child.tag, _text(child, "defName"), _text(child, "label")) for child in value
+            if isinstance(child.tag, str) and _text(child, "defName") and (child.get("Abstract") or "").lower() != "true"]
 
 def build(install, cache, scan=None):
     """Index every active mod's Defs and patches into cache/defs.sqlite. Returns Built; raises DefsError."""
@@ -246,14 +272,20 @@ def build(install, cache, scan=None):
                 if root is None:
                     problem(a.position, "unreadable", f"{rel(folder)}/{path}".lstrip("/"), error)
                     continue
-                for operation, xpath, find_mods, may_require in patch_operations(root):
+                for element, operation, xpath, find_mods, conditional in _operations(root):
                     type_match = DEF_TYPE_IN_XPATH.match(xpath)
                     cursor = conn.execute("INSERT INTO patch (mod_position, operation, xpath, def_type, find_mods, "
                                           "may_require, load_folder, file) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                           (a.position, operation, xpath, type_match.group(1) if type_match else None,
-                                           find_mods or None, may_require or None, rel(folder), path))
+                                           ", ".join(find_mods) or None, element.get("MayRequire") or None,
+                                           rel(folder), path))
                     conn.executemany("INSERT INTO patch_target VALUES (?, ?)",
                                      [(cursor.lastrowid, n) for n in dict.fromkeys(DEF_NAME_IN_XPATH.findall(xpath))])
+                    conn.executemany("INSERT INTO patch_def (patch_id, mod_position, def_type, def_name, label, find_mods, "
+                                     "conditional, load_folder, file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                     [(cursor.lastrowid, a.position, def_type, name, label, ", ".join(find_mods) or None,
+                                       int(conditional), rel(folder), path)
+                                      for def_type, name, label in added_defs(element, operation, xpath)])
                     patches += 1
             conn.execute("INSERT INTO mod VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
                          (a.position, a.listed_id, mod.package_id, mod.name, mod.source, mod.workshop_id or None,

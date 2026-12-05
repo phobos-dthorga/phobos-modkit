@@ -97,6 +97,19 @@ def who(conn, name, top=30):
     p = Filters()
     p.raw(PATCHES_NAMING, like(name))
     report.section("Patches whose xpath names it", _patches_naming(conn, p, top))
+    a = Filters()
+    a.text("a.def_name", name)
+    added = f"""SELECT a.def_type, a.def_name, COALESCE(m.name, m.listed_id), a.mod_position, a.label,
+                       CASE WHEN a.conditional AND a.find_mods IS NOT NULL THEN 'with ' || a.find_mods || ', and a condition'
+                            WHEN a.conditional THEN 'when a condition in the patch holds'
+                            WHEN a.find_mods IS NOT NULL THEN 'with ' || a.find_mods ELSE 'always' END,
+                       a.load_folder, a.file
+                FROM patch_def a JOIN mod m ON m.position = a.mod_position{a.where} ORDER BY a.def_type, a.mod_position, a.id"""
+    if _count(conn, added, a.params):
+        report.section("Added whole by a patch",
+                       "These Defs come from a patch, not a Def file: they exist only when the game applies the patch.",
+                       Table(["Type", "Name", "Mod", "Load order", "Label", "Added", "Load folder", "File"],
+                             _rows(conn, added, a.params, top), _count(conn, added, a.params)))
     report.lines.append("Patches are found by the defName in their xpath; a patch that selects Defs another way "
                         "(by class, by parent or with *) is not listed here.")
     report.lines.append(AS_WRITTEN)

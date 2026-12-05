@@ -3,7 +3,9 @@ mod in a save", for D'thorga Companion; its `docs/save-explorer.md`, "What each 
 
 A save holds kinds by the name the game saved them as (a Def's name). Each is put down to the mod that first defines it, from the
 installed mods' Def index: the original definition, not a later mod that changes it, since removing the changer leaves the kind.
-What no installed mod defines is "not in your mods now": what a removed mod left behind. The game's and the world's saved state
+A kind no Def file defines counts for the first mod whose patch adds it whole (1.185.0: before, such kinds were wrongly
+listed as left behind). What no installed mod defines either way is "not in your mods now": what a removed mod left behind.
+The game's and the world's saved state
 (components) is put down to a mod by its class's namespace against the mods' assemblies, a match by name, said as such.
 
 Whether removing a mod is safe is read from what it has in the save, as far as the save shows: a mod that only adds code or
@@ -12,6 +14,7 @@ changes others' Defs has nothing here and loses the save nothing, though removin
 from __future__ import annotations
 
 from collections import defaultdict
+import sqlite3
 
 from ...report import Fact, Ref, Report, Section, Table
 
@@ -39,7 +42,10 @@ def _counted(key, count):
 GONE = "not in your mods now"
 STATE = "state"                                 # the game's and the world's components: a mod's saved state
 # Kinds the game makes itself from another as it loads (a corpse, a blueprint, a frame): each counts for its base kind's mod.
-IMPLIED_PREFIXES = ("Corpse_", "Blueprint_Install_", "Blueprint_", "Frame_", "Meat_")
+# Techprints are made from research projects, psytrainers from psycasts and neurotrainers from skills (1.185.0: the game's
+# own Def generators, read November 2026; before, they were listed as left behind).
+IMPLIED_PREFIXES = ("Corpse_", "Blueprint_Install_", "Blueprint_", "Frame_", "Meat_", "Techprint_", "Psytrainer_",
+                    "Neurotrainer_")
 # The game and its expansions, which the Def index knows by package ID only.
 GAME_NAMES = {"ludeon.rimworld": "RimWorld", "ludeon.rimworld.royalty": "Royalty", "ludeon.rimworld.ideology": "Ideology",
               "ludeon.rimworld.biotech": "Biotech", "ludeon.rimworld.anomaly": "Anomaly", "ludeon.rimworld.odyssey": "Odyssey"}
@@ -54,8 +60,21 @@ def base_of(name):
 TOP_DEFS = 40                                   # kinds listed for one mod
 
 
+def patch_added_rows(defs, sql, params=()):
+    """Rows of the Def index's patch_def (Defs a patch adds whole, 1.185.0), or none from an index without it."""
+    try:
+        return defs.execute(sql, params).fetchall()
+    except sqlite3.OperationalError:
+        return []
+
+
+def _mod_named(mod, package):
+    return GAME_NAMES.get((package or "").lower()) or mod or package, package or ""
+
+
 def owners_of(defs, def_types):
-    """{(Def type, def name): (mod name, package ID)}: the mod that first defines each, its original definition."""
+    """{(Def type, def name): (mod name, package ID)}: the mod that first defines each, its original definition. A Def no
+    file defines counts for the first mod whose patch adds it whole (our bombs' cases, added only under Combat Extended)."""
     if defs is None:
         return {}
     marks = ",".join("?" * len(def_types))
@@ -64,7 +83,11 @@ def owners_of(defs, def_types):
             f"""SELECT d.def_type, d.def_name, m.name, m.package_id FROM def d JOIN mod m ON m.position = d.mod_position
                 WHERE d.def_type IN ({marks}) AND d.def_name IS NOT NULL AND d.abstract = 0
                 ORDER BY d.mod_position""", tuple(def_types)):
-        found.setdefault((def_type, name), (GAME_NAMES.get((package or "").lower()) or mod or package, package or ""))
+        found.setdefault((def_type, name), _mod_named(mod, package))
+    for def_type, name, mod, package in patch_added_rows(defs, f"""
+            SELECT p.def_type, p.def_name, m.name, m.package_id FROM patch_def p JOIN mod m ON m.position = p.mod_position
+            WHERE p.def_type IN ({marks}) ORDER BY p.mod_position, p.id""", tuple(def_types)):
+        found.setdefault((def_type, name), _mod_named(mod, package))
     return found
 
 
@@ -77,18 +100,26 @@ def owners_by_name(defs):
     for name, mod, package in defs.execute(
             """SELECT d.def_name, m.name, m.package_id FROM def d JOIN mod m ON m.position = d.mod_position
                WHERE d.def_name IS NOT NULL AND d.abstract = 0 ORDER BY d.mod_position"""):
-        found.setdefault(name, (GAME_NAMES.get((package or "").lower()) or mod or package, package or ""))
+        found.setdefault(name, _mod_named(mod, package))
+    for name, mod, package in patch_added_rows(defs, """
+            SELECT p.def_name, m.name, m.package_id FROM patch_def p JOIN mod m ON m.position = p.mod_position
+            ORDER BY p.mod_position, p.id"""):
+        found.setdefault(name, _mod_named(mod, package))
     return found
 
 
 def labels_of(defs, def_types):
-    """{(Def type, def name): its label as the winning definition gives it}."""
+    """{(Def type, def name): its label as the winning definition gives it, or as a patch that adds it gives it}."""
     if defs is None:
         return {}
     marks = ",".join("?" * len(def_types))
-    return {(t, n): label for t, n, label in defs.execute(
+    labels = {(t, n): label for t, n, label in patch_added_rows(defs, f"""
+        SELECT def_type, def_name, label FROM patch_def WHERE def_type IN ({marks}) AND label IS NOT NULL
+        ORDER BY mod_position DESC, id DESC""", tuple(def_types))}
+    labels.update({(t, n): label for t, n, label in defs.execute(
         f"SELECT def_type, def_name, label FROM def WHERE def_type IN ({marks}) AND wins = 1 AND label IS NOT NULL",
-        tuple(def_types))}
+        tuple(def_types))})
+    return labels
 
 
 def state_owner(cls, assemblies):
@@ -196,8 +227,9 @@ def mods_report(conn, defs, assemblies=None, mod=None, top=60, active=None):
                 refs=[{2: Ref("def", name)} for (key, name), _ in rows[:TOP_DEFS]])]))
     else:
         report.lines.append("Each mod with what it has in this save, most first, and what removing it would lose, as far as the "
-                            "save shows. A kind counts for the mod that first defines it; kept state is matched to a mod by "
-                            "name. A mod with nothing here loses the save nothing.")
+                            "save shows. A kind counts for the mod that first defines it, in a Def file or through a patch "
+                            "that adds it whole; kept state is matched to a mod by name. A mod with nothing here loses the "
+                            "save nothing.")
         if gone:
             report.sections.append(Section(f"Not in your mods now: what a removed mod left behind", [Table(
                 ["What", "Saved as", "How many"], [(w, n, f"{c:,}") for w, n, c in sorted(gone, key=lambda g: (-g[2], g[1]))[:top]],

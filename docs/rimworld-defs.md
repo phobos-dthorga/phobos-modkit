@@ -148,7 +148,8 @@ at this report when the file exists.
 | --- | --- |
 | `mod` | Each active mod in load order, installed or not, with its folders and counts |
 | `def` | Every top-level Def element in the loaded files: type, defName, Name, ParentName, abstract, class, label, MayRequire, whether it loads (`loads`), whether the game keeps it (`wins`), and its file |
-| `patch`, `patch_target` | Every patch element with an xpath, and each defName its xpath names |
+| `patch`, `patch_target` | Every patch element with an xpath, and each defName its xpath names. A patch's `<value>` is never read as further operations (1.185.0) |
+| `patch_def` (1.185.0) | Every Def a patch adds whole: an Add at the `Defs` root, or an Insert beside a top-level Def, with its type, defName, label, the mods any FindMod around it names, and whether it sits inside a Conditional. Whether it loads is decided as the game applies patches, so these stay out of `def`. `who` lists them under "Added whole by a patch", and the save reports count them for the patch's mod |
 | `def` rows with `implied` | Defs the game makes in code: stone floors and carpets (333 on the owner's install). Other generators (blueprints, frames, meat, corpses, techprints, mods' own) are not covered |
 | `problem` | Active mods not installed, files no load folder loads because another shadows them, and unreadable XML |
 | `def_view`, `patch_view` | The same with the mod's name |

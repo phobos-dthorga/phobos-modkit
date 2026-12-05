@@ -78,6 +78,19 @@ def fake_install(root):
               '<ThingDef Name="GatedBase" Abstract="True" MayRequire="not.active"><label>gated</label></ThingDef>',
               '<ThingDef ParentName="GatedBase"><defName>GatedChild</defName></ThingDef>')
     defs_file(widgets / "1.8" / "Defs" / "Future.xml", "<ThingDef><defName>FromTheFuture</defName></ThingDef>")
+    # Defs a patch adds whole (1.185.0): at the Defs root, under a Conditional, and beside a top-level Def.
+    write(widgets / "Patches" / "Adds.xml", """<Patch>
+        <Operation Class="PatchOperationAdd"><xpath>Defs</xpath><value>
+            <ThingDef ParentName="BaseGun"><defName>PatchCase</defName><label>patch case</label></ThingDef>
+            <ThingDef Name="PatchBase" Abstract="True"><label>never counted</label></ThingDef>
+        </value></Operation>
+        <Operation Class="PatchOperationConditional"><xpath>Defs/ThingDef[defName="Steel"]</xpath>
+            <match Class="PatchOperationAdd"><xpath>/Defs</xpath>
+                <value><HediffDef><defName>PatchAche</defName></HediffDef></value></match>
+        </Operation>
+        <Operation Class="PatchOperationInsert"><xpath>Defs/ThingDef[defName="Steel"]</xpath>
+            <value><ThingDef><defName>PatchSibling</defName></ThingDef></value></Operation>
+    </Patch>""")
 
     workshop_copy = workshop / "3333333333"
     about(workshop_copy, "example.local", "Example Local (Workshop copy)")
@@ -187,7 +200,7 @@ class Building(Install):
 
     def test_counts_and_mods(self):
         _, built = self.built()
-        self.assertEqual((built.mods, built.patches), (4, 2))
+        self.assertEqual((built.mods, built.patches), (4, 6))
         mods = self.query("SELECT position, name, source, installed FROM mod ORDER BY position")
         self.assertEqual(mods, [(0, "Core", "Ludeon", 1), (1, "Example Widgets", "Workshop", 1),
                                 (2, "Example Local", "Local", 1), (3, None, None, 0)])
@@ -213,10 +226,23 @@ class Building(Install):
 
     def test_patches_with_their_targets_and_find_mod_conditions(self):
         rows = self.query("SELECT operation, def_type, find_mods FROM patch ORDER BY id")
-        self.assertEqual(rows, [("PatchOperationReplace", "ThingDef", None),
+        self.assertEqual(rows, [("PatchOperationAdd", None, None), ("PatchOperationConditional", "ThingDef", None),
+                                ("PatchOperationAdd", None, None), ("PatchOperationInsert", "ThingDef", None),
+                                ("PatchOperationReplace", "ThingDef", None),
                                 ("PatchOperationAdd", "ThingDef", "Example Widgets")])
         targets = self.query("SELECT def_name FROM patch_target ORDER BY patch_id, def_name")
-        self.assertEqual(targets, [("Steel",), ("Gun_A",), ("Steel",)])
+        self.assertEqual(targets, [("Steel",), ("Steel",), ("Steel",), ("Gun_A",), ("Steel",)])
+
+    def test_defs_a_patch_adds_whole(self):
+        added = self.query("SELECT def_type, def_name, label, conditional, file FROM patch_def ORDER BY id")
+        self.assertEqual(added, [("ThingDef", "PatchCase", "patch case", 0, "Patches/Adds.xml"),
+                                 ("HediffDef", "PatchAche", None, 1, "Patches/Adds.xml"),
+                                 ("ThingDef", "PatchSibling", None, 0, "Patches/Adds.xml")])
+        # A patch's own value is never read as further operations, and an Add inside a Def adds no Def.
+        self.assertEqual([], defs.added_defs(defs.ET.fromstring(
+            '<li><value><comps/></value></li>'), "PatchOperationAdd", 'Defs/ThingDef[defName="Steel"]'))
+        # They stay out of the Def table: whether they load is decided as the game applies patches.
+        self.assertEqual([], self.query("SELECT 1 FROM def WHERE def_name LIKE 'Patch%'"))
 
 
 class GameMadeDefs(Install):
@@ -272,6 +298,12 @@ class Reports(Install):
         fates = [(r[2], r[4]) for r in report.sections[0].table.rows]
         self.assertEqual(fates, [("Core", "replaced by a later mod"), ("Example Local", "kept")])
         self.assertEqual(report.sections[1].table.rows[0][1], "PatchOperationAdd")
+        self.assertEqual(2, len(report.sections))       # nothing a patch adds is named Gun_A
+        added = reports.who(self.conn, "PatchAche")
+        self.assertEqual([], added.sections[0].table.rows)
+        row = added.sections[2].table.rows[0]
+        self.assertEqual(("HediffDef", "PatchAche", "Example Widgets", "when a condition in the patch holds"),
+                         (row[0], row[1], row[2], row[5]))
 
     def test_show_gives_the_xml_and_the_parent_chain(self):
         text = render_markdown(reports.show(self.conn, "Gun_A"))
@@ -304,7 +336,7 @@ class Reports(Install):
         self.assertEqual(len(kept), 1)
         everything = reports.list_defs(self.conn, name="Gun_A", include_all=True).sections[0].table.rows
         self.assertEqual(len(everything), 2)
-        self.assertEqual(len(reports.patches(self.conn, target="Steel").sections[0].table.rows), 2)
+        self.assertEqual(len(reports.patches(self.conn, target="Steel").sections[0].table.rows), 4)
         self.assertEqual(len(reports.patches(self.conn, mod="Example Local", operation="*Replace").sections[0]
                              .table.rows), 1)
         self.assertEqual(reports.mods(self.conn).sections[0].table.rows[3][1], "(not installed)")

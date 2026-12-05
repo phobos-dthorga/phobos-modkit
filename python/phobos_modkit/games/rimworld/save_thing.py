@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 
 from ... import cache as derived
 from ...report import Fact, Ref, Report, Section, Table
+from .save_mods import patch_added_rows
 
 HELD = "phobos-held"  # an attribute no save writes: marks the stand-in for a held thing cut out before parsing
 
@@ -145,12 +146,19 @@ def values_of(conn, save, meta, row_id, start, end):
 
 def kind_of(defs, def_name):
     """(its label, the mod that defines it, that mod's package ID) for a ThingDef in the installed mods' Def index, or None
-    when no installed mod defines it (1.154.0)."""
+    when no installed mod defines it (1.154.0). A ThingDef no file defines is looked for among the Defs a patch adds whole
+    (1.185.0)."""
     if defs is None or not def_name:
         return None
     row = defs.execute("""SELECT d.label, m.name, m.package_id FROM def d JOIN mod m ON m.position = d.mod_position
                           WHERE d.def_type = 'ThingDef' AND d.def_name = ? ORDER BY d.wins DESC, d.mod_position DESC
                           LIMIT 1""", (def_name,)).fetchone()
+    if row is None:
+        rows = patch_added_rows(defs, """SELECT p.label, m.name, m.package_id FROM patch_def p
+                                         JOIN mod m ON m.position = p.mod_position
+                                         WHERE p.def_type = 'ThingDef' AND p.def_name = ? ORDER BY p.mod_position, p.id
+                                         LIMIT 1""", (def_name,))
+        row = rows[0] if rows else None
     return tuple(row) if row else None
 
 
