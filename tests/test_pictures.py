@@ -92,6 +92,17 @@ class PicturesTests(unittest.TestCase):
         self.assertIn("0 of 1 sets fresh", text)
         self.assertIn("start the game with -take-pictures=FOLDER", text)
 
+    def test_gate_mode_is_one_line_per_set_and_exits_one(self):
+        out = io.StringIO()
+        self.assertEqual(pictures.main(["list", "--root", str(self.root), "--gate"], out), pictures.EXIT_NOT_FRESH)
+        self.assertEqual(out.getvalue().splitlines(), [
+            "Pictures kit: never taken (no pictures.json in docs/images/kit). To take them again: start the game with "
+            "-take-pictures=FOLDER."])
+        self.take("2026-12-03T10:00:00Z")
+        out = io.StringIO()
+        self.assertEqual(pictures.main(["list", "--root", str(self.root), "--gate"], out), pictures.EXIT_OK)
+        self.assertEqual(out.getvalue(), "")
+
     def test_json_and_a_set_by_name(self):
         out = io.StringIO()
         self.assertEqual(pictures.main(["list", "--root", str(self.root), "--set", "kit", "--json"], out), pictures.EXIT_OK)

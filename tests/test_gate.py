@@ -177,6 +177,21 @@ class Runner(unittest.TestCase):
         self.assertIn("not on the PATH", results[0].reason)
         self.assertEqual(Path(results[1].log).read_text(encoding="utf-8").strip(), "x" * 10)
 
+    def test_an_advisory_step_is_a_note_never_a_failure(self):
+        self.write([{"name": "One", "steps": [
+            {"name": "pictures", "advisory": True, "run": script("import sys; print('Pictures kit: stale'); sys.exit(1)")}]},
+            {"name": "Two", "steps": [{"name": "later", "run": script("pass")}]}])
+        env = dict(self.env, PHOBOS_MODKIT_CACHE=str(self.root / "cache"))
+        results = run(load(self.root, environ=env), self.root, env)
+        self.assertEqual([r.state for r in results], ["noted", "passed"])
+        out = io.StringIO()
+        self.assertEqual(main(["--root", str(self.root), "--no-redact"], out=out, environ=env), EXIT_OK)
+        text = out.getvalue()
+        self.assertIn("# Gate: passed", text)
+        self.assertIn("1 of 2 steps passed, 1 with a note", text)
+        self.assertIn("## Note: pictures (never fails the gate)", text)
+        self.assertIn("Pictures kit: stale", text)
+
     def test_select_by_wildcard(self):
         self.write([{"name": "One", "steps": [{"name": "build a", "run": ["x"]}, {"name": "build b", "run": ["x"]},
                                               {"name": "docs", "run": ["x"]}]}])

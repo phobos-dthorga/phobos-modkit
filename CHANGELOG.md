@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.187.0] - 2026-12-06
+
+A gate step that reports and never fails, so the gate can show pictures older than their code at every run (the owner's card of
+6 Dec 2026 for the D'thorga UI kit: "the gate reports stale pictures but never fails"). Guide: [docs/gate.md](docs/gate.md#the-step-list-configgatejson).
+
+### Added
+
+- **Advisory gate steps** (`"advisory": true` in `config/gate.json`): an error exit shows the step's last lines under "Note" in the
+  report and counts as noted, never failed; the gate still passes, and its count line says how many steps have a note.
+- **`pictures list --gate`**: one line per set that is not fresh (what is wrong and how to take them again), and exit 1 when there
+  is one, for an advisory step.
+
 ## [1.186.0] - 2026-12-06
 
 Whether the pictures a game takes of our own screens are older than their code (the owner, 6 Dec 2026, on the D'thorga UI kit's

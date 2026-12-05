@@ -1,6 +1,7 @@
 """pictures: whether the pictures a game takes of a repository's own screens are older than the code that draws them (1.186.0).
 
     pictures list --root REPO [--set NAME]   each set of pictures: fresh, stale, never taken, or with pictures missing
+    pictures list --root REPO --gate         one line per set that is not fresh, exit 1 when there is one (an advisory gate step)
 
 A repository lists its sets in `config/pictures.json`: for each, the folder its pictures live in, the source paths whose changes
 make them stale, and how to take them again. The game takes the pictures itself (in phobos-rimworld, the UI kit's gallery, started
@@ -8,7 +9,8 @@ with an argument) and writes `pictures.json` beside them: when they were taken (
 KEY.png in the folder). This command compares that time with the last commit to the set's sources, and with uncommitted changes to
 them, and lists pictures named but not there.
 
-It only reads, and it never fails a gate: a stale picture is a reason to take them again, not a fault (the owner's card of 6 Dec 2026,
+It only reads, and it never fails a gate: with --gate it exits 1 when a set is not fresh, for a gate step marked advisory, which
+shows its lines as a note and never fails (1.187.0). A stale picture is a reason to take them again, not a fault (the owner's card of 6 Dec 2026,
 "the game takes them, the gate checks"). Pictures may lag behind the code for a while; the guides that show them say so.
 """
 from __future__ import annotations
@@ -23,7 +25,7 @@ import sys
 from .manifest import READS
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
-EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
+EXIT_OK, EXIT_NOT_FRESH, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 3
 CONFIG = Path("config") / "pictures.json"
 TAKEN_FILE = "pictures.json"
 FRESH, STALE, CHANGED, NEVER, MISSING = "fresh", "stale", "changed, not committed", "never taken", "pictures missing"
@@ -111,6 +113,21 @@ def check(root, picture_set):
             "what": picture_set["what"], "take": picture_set["take"]}
 
 
+def gate_lines(results):
+    """One line per set that is not fresh, for an advisory gate step's note."""
+    lines = []
+    for r in results:
+        if r["state"] == FRESH:
+            continue
+        detail = {STALE: f"its code changed {r['changed']}, after the pictures of {r['taken']}",
+                  CHANGED: f"{len(r['uncommitted'])} of its sources changed since the last commit",
+                  MISSING: "missing " + ", ".join(f"{p}.png" for p in r["missing"]),
+                  NEVER: "no pictures.json in " + r["folder"]}[r["state"]]
+        lines.append(f"Pictures {r['name']}: {r['state']} ({detail}). To take them again: "
+                     + (r["take"] or "see the repository's guide") + ".")
+    return lines
+
+
 def report(results):
     waiting = [r for r in results if r["state"] != FRESH]
     title = f"Pictures: {len(results) - len(waiting)} of {len(results)} sets fresh"
@@ -145,6 +162,8 @@ def _parser():
     s = sub.add_parser("list", help="each set of pictures: fresh, stale, never taken, or with pictures missing")
     s.add_argument("--root", required=True, help="the repository whose config/pictures.json lists the sets")
     s.add_argument("--set", help="only the set of this name")
+    s.add_argument("--gate", action="store_true",
+                   help="for an advisory gate step: one line per set that is not fresh, and exit 1 when there is one")
     s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -168,6 +187,10 @@ def main(argv=None, out=None, environ=None):
                    if args.json else f"Refused: {refused}") + "\n")
         return EXIT_REFUSED
     results = [check(args.root, s) for s in listed]
+    if args.gate:
+        lines = gate_lines(results)
+        out.write("".join(redact(line) + "\n" for line in lines))
+        return EXIT_NOT_FRESH if lines else EXIT_OK
     shown = report(results)
     out.write((envelope_text("pictures", shown, redact, {"sets": results}) if args.json else render_markdown(shown, redact)) + "\n")
     return EXIT_OK

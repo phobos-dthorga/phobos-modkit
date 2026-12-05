@@ -60,12 +60,13 @@ class Step:
     requires: str = ""
     timeout: int = DEFAULT_TIMEOUT
     holds: str = ""                   # a lock the step's lane holds while it runs (build_lock; 1.103.0)
+    advisory: bool = False            # an error exit is a note in the report, never a failure (1.187.0)
 
 
 @dataclass
 class Result:
     step: Step
-    state: str                        # passed, failed, skipped
+    state: str                        # passed, failed, noted (an advisory step's error exit), skipped
     seconds: float = 0.0
     parsed: Parsed = field(default_factory=Parsed)
     reason: str = ""                  # why a step was skipped
@@ -126,7 +127,8 @@ def load(root, config=CONFIG, environ=None):
                     env={k: substitute(v, values, environ) for k, v in spec.get("env", {}).items()},
                     requires=spec.get("requires", ""),
                     timeout=int(spec.get("timeout", DEFAULT_TIMEOUT)),
-                    holds=str(spec.get("holds", ""))))
+                    holds=str(spec.get("holds", "")),
+                    advisory=bool(spec.get("advisory", False))))
         stages.append((stage_name, steps))
     return stages
 
@@ -168,7 +170,7 @@ def run_step(step, root, environ, logs=None, which=shutil.which, runner=subproce
     parsed = PARSERS[step.parser](output, ok, root)
     if not ok and not parsed.problems:
         parsed.problems = ["exited with an error and printed nothing the gate recognises"]
-    result = Result(step, "passed" if ok else "failed", seconds, parsed)
+    result = Result(step, "passed" if ok else "noted" if step.advisory else "failed", seconds, parsed)
     if not ok and logs is not None:
         logs.mkdir(parents=True, exist_ok=True)
         target = logs / _log_name(step)

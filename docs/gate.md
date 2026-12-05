@@ -81,6 +81,7 @@ Effect: runs other programs. Builds the repository and runs its tests.
 | `requires` | A program that must be on the PATH, else the step is skipped |
 | `cwd`, `env` | A folder relative to the root; extra environment variables |
 | `timeout` | Seconds before the step is stopped (default 1800) |
+| `advisory` | `true` for a step that reports and never fails (1.187.0): an error exit shows its last lines under "Note" in the report, the step counts as "noted", and the gate still passes. For a report the owner wants to see at every run, such as [pictures](pictures.md) older than their code |
 | `holds` | A lock the step's lane holds while it runs, by name, such as `build` (1.103.0): the lane waits while another tool builds the same repository (an install script, another session's gate) and fails, naming the holder, after 15 minutes. Give every step that builds into the repository's own output folders `"holds": "build"`; see [the build lock](#the-build-lock) |
 
 Placeholders work in `name`, `run`, `cwd` and `env`: `{python}` (the interpreter running the gate), `{root}`,

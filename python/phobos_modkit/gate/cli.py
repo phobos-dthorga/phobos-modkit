@@ -64,9 +64,11 @@ def result_report(results, seconds, verbose=False):
     failed = [r for r in results if r.state == "failed"]
     skipped = [r for r in results if r.state == "skipped"]
     passed = [r for r in results if r.state == "passed"]
+    noted = [r for r in results if r.state == "noted"]
     title = "Gate: passed" if not failed else f"Gate: failed ({len(failed)} of {len(results)} steps)"
     report = Report(title)
-    line = f"{len(passed)} of {len(results)} steps passed in {seconds:.0f} s"
+    line = (f"{len(passed)} of {len(results)} steps passed" + (f", {len(noted)} with a note" if noted else "")
+            + f" in {seconds:.0f} s")
     tests = totals_line(results)
     report.lines.append(line + (f"; tests run: {tests}." if tests else "."))
     for r in failed:
@@ -77,6 +79,9 @@ def result_report(results, seconds, verbose=False):
         if r.log:
             blocks.append(f"Full output: {r.log}")
         report.section(f"Failed: {r.step.name} ({r.parsed.summary})", *blocks, level=2)
+    for r in noted:
+        problems = r.parsed.problems[:PROBLEMS_PER_STEP]
+        report.section(f"Note: {r.step.name} (never fails the gate)", Code(problems), level=2)
     warnings = [(r.step.name, w) for r in results for w in r.parsed.warnings]
     if warnings:
         unique = list(dict.fromkeys(w for _, w in warnings))
