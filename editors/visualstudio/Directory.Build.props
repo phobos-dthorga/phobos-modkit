@@ -1,0 +1,7 @@
+<Project>
+
+  <!-- The kit's own .NET settings, kept in one place: obj/ and bin/ go to the build folder outside the repository, and the
+       build is deterministic (rules/builds.md). -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\dotnet\Directory.Build.props" />
+
+</Project>

@@ -66,6 +66,7 @@
     "doc-tables": "docs/doc-tables.md",
     "gate": "docs/gate.md",
     "mcp": "docs/mcp.md",
+    "lsp": "docs/editors.md",
     "manifest": "docs/manifest.md"
   }
 }

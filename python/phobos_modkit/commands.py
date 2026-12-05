@@ -59,6 +59,8 @@ _REST = {
     "doc-tables": (".doc_tables", "tables in a repository's own docs filled from its files: projects, Harmony patches, mod requirements"),
     "gate": (".gate.cli", "run a repository's checks before a commit and report only what failed"),
     "mcp": (".mcp", "the kit's read-only reports offered to AI programs over the Model Context Protocol, and how to set one up"),
+    "lsp": (".lsp_cli", "the kit's knowledge inside an editor (VS Code, Visual Studio) through the Language Server Protocol, "
+                        "and whether it has what it needs"),
     "manifest": (".manifest", "every command, its reports and options, and what each one reads or changes"),
 }
 

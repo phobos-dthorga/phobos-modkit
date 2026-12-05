@@ -1,0 +1,100 @@
+{
+  "name": "dthorga-editor-link",
+  "displayName": "D'thorga Editor Link",
+  "description": "D'thorga (dthorga) tool kit knowledge in the editor: game data and code linked both ways, history above each method, the kit's findings as you write, and D'thorga Companion following along.",
+  "version": "1.182.0",
+  "publisher": "phobosdthorga",
+  "author": "Phobos A. D'thorga",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/phobos-dthorga/phobos-modkit"
+  },
+  "engines": {
+    "vscode": "^1.89.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "dthorga",
+    "modding",
+    "rimworld",
+    "language server"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:external/phobos-modkit/python/phobos_modkit/lsp_cli.py",
+    "workspaceContains:python/phobos_modkit/lsp_cli.py",
+    "onLanguage:xml",
+    "onLanguage:lua"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "dthorgaEditorLink.openInCompanion",
+        "title": "Open in D'thorga Companion",
+        "category": "D'thorga"
+      },
+      {
+        "command": "dthorgaEditorLink.showLog",
+        "title": "Show the Editor Link's log",
+        "category": "D'thorga"
+      },
+      {
+        "command": "dthorgaEditorLink.restart",
+        "title": "Start the Editor Link again",
+        "category": "D'thorga"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "dthorgaEditorLink.openInCompanion",
+          "group": "navigation@90"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "D'thorga Editor Link",
+      "properties": {
+        "dthorgaEditorLink.python": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The Python that runs the kit's language server. It needs pygls: `python -m pip install pygls==3.0.0`. Empty: `python` (`python3` outside Windows)."
+        },
+        "dthorgaEditorLink.kitFolder": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The folder holding `phobos_modkit`. Empty: the open folder's `external/phobos-modkit/python`, else a `phobos-modkit/python` beside it."
+        },
+        "dthorgaEditorLink.game": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The game this folder's mods are for (such as `rimworld`), when D'thorga Companion's games list has no entry for it."
+        },
+        "dthorgaEditorLink.followAlong": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Tell D'thorga Companion which file and line you are at, so its Follow along panel can show what it knows of them."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "tsc --noEmit -p .",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --outfile=dist/extension.js --legal-comments=none",
+    "package": "vsce package --no-dependencies --allow-missing-repository --out"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "18.19.130",
+    "@types/vscode": "1.89.0",
+    "@vscode/vsce": "3.6.2",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  }
+}

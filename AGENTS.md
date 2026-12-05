@@ -126,6 +126,14 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
 - **Python** (`python/phobos_modkit/`): standard library only, **Python 3.14 or newer** (the owner's choice by card, 28 Nov 2026:
   "Raise the floor to 3.14", so zstd compression is always there; it had been 3.10), `unittest`. The default. A file `bundle`
   makes keeps its own older promise (`--python`, 3.10 by default) for modders, so the modules it carries keep to it.
+  **One exception, pygls** (the owner's choice by card, 5 Dec 2026, for the editors' language server, `docs/editors.md`): only
+  `python/phobos_modkit/lsp/server.py` imports it, and only `lsp serve` imports that module, which says in words how to install it
+  when it is missing. Every answer is worked out in `lsp/knowledge.py` with the standard library, so the tests and CI run without it.
+- **Programs the server starts never inherit the editor's pipes**: `lsp serve` keeps standard input and output for itself and points
+  them at nothing first (on Windows a git that shared the input pipe waited for ever, 5 Dec 2026).
+- **The editor add-ons** (`editors/`) build outside the repository, as Rust and C# do: `python editors/vscode/build.py`, and
+  `dotnet build -c Release` in `editors/visualstudio`. The gate does not build them; `tests/test_lsp.py` holds their message and
+  setting names to the server's. Agents never install them in the owner's editors or publish them: the owner does.
 - **Rust** (`crates/`): for large inputs where speed changes how the tool is used. Pinned toolchain, edition
   2024, as Phobos Scope does.
 - **C#** (`dotnet/`): for .NET assembly metadata, the heap reader and the names reader. .NET 10, no assembly loading, no package

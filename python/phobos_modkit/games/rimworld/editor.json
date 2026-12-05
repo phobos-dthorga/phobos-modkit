@@ -1,0 +1,15 @@
+{
+  "ids": ["rimworld"],
+  "about": "What the language server (lsp serve) shows for RimWorld beyond the names its data-names table reads: the picture a Def names, on hover. A picture's path in a Def is relative to a Textures folder; a thing that faces several ways has one picture a side (_south first, as the game draws it in lists), a mask beside it ends in _m. Agent-authored from the game's file layout, 5 Dec 2026.",
+  "pictures": [
+    {
+      "id": "texture-path",
+      "words": "a picture a Def names",
+      "in": [".xml"],
+      "match": "<(?P<tag>\\w*(?:texPath|TexPath|iconPath|IconPath)\\w*)>\\s*(?P<name>[\\w/\\-. ]+?)\\s*</",
+      "folder": "Textures",
+      "endings": ["", "_south", "_east", "_north", "_a", "_m"],
+      "extensions": [".png", ".jpg", ".jpeg"]
+    }
+  ]
+}

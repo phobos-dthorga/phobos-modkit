@@ -74,6 +74,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`history`](docs/history.md) | any | what happened to a game's products over time, and any changelog as it stood at any moment |
 | [`installs`](docs/installs.md) | any | what each installed mod would gain or lose by updating or going back to a backup; backs up, goes back, installs |
 | [`issue-links`](docs/issue-links.md) | any | where a fault in a mod is reported, and GitHub's new-issue form filled in for a person to send |
+| [`lsp`](docs/editors.md) | any | the kit's knowledge inside an editor (VS Code, Visual Studio) through the Language Server Protocol, and whether it has what it needs |
 | [`makeup`](docs/makeup.md) | any | what a repository is made of, how it grew, where the work goes, and what each product holds |
 | [`manifest`](docs/manifest.md) | any | every command, its reports and options, and what each one reads or changes |
 | [`mcp`](docs/mcp.md) | any | the kit's read-only reports offered to AI programs over the Model Context Protocol, and how to set one up |

@@ -1,0 +1,14 @@
+{
+  "DThorgaEditorLink.Server.DisplayName": "D'thorga language server",
+  "DThorgaEditorLink.OpenInCompanion.DisplayName": "Open in D'thorga Companion",
+  "DThorgaEditorLink.Settings.Category.DisplayName": "D'thorga Editor Link",
+  "DThorgaEditorLink.Settings.Category.Description": "How Visual Studio starts the D'thorga language server (python -m phobos_modkit lsp serve).",
+  "DThorgaEditorLink.Settings.Python.DisplayName": "Python",
+  "DThorgaEditorLink.Settings.Python.Description": "The Python that runs the server: a full path, or a name found on PATH. Empty means python.",
+  "DThorgaEditorLink.Settings.KitFolder.DisplayName": "Kit folder",
+  "DThorgaEditorLink.Settings.KitFolder.Description": "The folder holding phobos_modkit (phobos-modkit's python folder). Empty means: the open folder's external/phobos-modkit/python, else a phobos-modkit folder beside it.",
+  "DThorgaEditorLink.Settings.Game.DisplayName": "Game",
+  "DThorgaEditorLink.Settings.Game.Description": "The game's id (for example rimworld), for a folder D'thorga Companion's games list does not hold. Empty means the games list decides.",
+  "DThorgaEditorLink.Settings.FollowAlong.DisplayName": "Follow along",
+  "DThorgaEditorLink.Settings.FollowAlong.Description": "Tell D'thorga Companion where the caret is, so its Follow along panel shows that place."
+}

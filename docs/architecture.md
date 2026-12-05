@@ -116,6 +116,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `reviews.py` | What the owner marked as read, per repository and build, kept in the Companion's folder; a check reads its own kind ([reviews](reviews.md)) |
 | `safe_copies.py`, `safe_copies_daily.py`, `records.py`, `cleanup.py`, `programs.py`, `feeds.py`, `issue_links.py`, `game_files.py`, `rules.py`, `source_clones.py` | Copies of what cannot be made again; leftovers; other programs; published feeds; where a fault is reported; what a game writes; the shared rules; lean clones of other authors' source |
 | `games_list.py`, `mcp.py` | The owner's games list as D'thorga Companion keeps it; the reports that read, offered to AI programs over the Model Context Protocol |
+| `lsp_cli.py`, `lsp/` | The kit's knowledge in an editor ([editors](editors.md)): `knowledge` works out every answer with the standard library; `server`, the only module that needs pygls, speaks the Language Server Protocol; `companion` writes the two files D'thorga Companion reads. The add-ons that start it are in `editors/` |
 
 A command's own module is usually `<name>_cli.py` (or `cli.py` in a folder) beside the module that does the work, so the work can
 be tested and reused without the parser.

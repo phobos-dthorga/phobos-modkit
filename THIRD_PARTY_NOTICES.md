@@ -26,6 +26,37 @@ System.ClientModel, System.Memory.Data, System.Security.Cryptography.ProtectedDa
 (`dotnet list package --include-transitive`, 20 November 2026). Their NuGet pages give the MIT licence; each was not checked
 one by one.
 
+## The language server's Python library (lsp serve)
+
+The kit's one Python library from outside the standard library (the owner's choice by card, 5 December 2026), installed by the person
+into the Python an editor runs (`python -m pip install pygls==3.0.0`); nothing of it is in this repository, and no other command needs
+it.
+
+| Package | Licence | Why it is used |
+| --- | --- | --- |
+| [pygls](https://pypi.org/project/pygls/) 3.0.0 ([openlawlibrary/pygls](https://github.com/openlawlibrary/pygls)) | Apache-2.0 | Speaks the Language Server Protocol for `lsp serve` |
+| [lsprotocol](https://pypi.org/project/lsprotocol/) 2025.0.0 ([microsoft/lsprotocol](https://github.com/microsoft/lsprotocol)) | MIT | The protocol's message types, which pygls uses |
+| [cattrs](https://pypi.org/project/cattrs/) 26.2.1 and [attrs](https://pypi.org/project/attrs/) 26.1.0 | MIT | What lsprotocol builds its types with (the versions pip chose on 5 December 2026) |
+
+## The editor add-ons (editors/)
+
+Built into files the person installs (a `.vsix` each), never into this repository; the build fetches these.
+
+**VS Code** (`editors/vscode`, `package-lock.json` pins every version): [vscode-languageclient](https://www.npmjs.com/package/vscode-languageclient)
+9.0.1 with vscode-jsonrpc, vscode-languageserver-protocol and vscode-languageserver-types (MIT, Microsoft,
+[microsoft/vscode-languageserver-node](https://github.com/microsoft/vscode-languageserver-node)), with minimatch and semver (ISC)
+and brace-expansion and balanced-match (MIT) as it needs them, bundled into the add-on's one file; `build.py` puts each one's own
+licence text in the add-on's `THIRD_PARTY_NOTICES.txt`. Only to build: esbuild (MIT), TypeScript
+(Apache-2.0), @vscode/vsce (MIT), @types/vscode and @types/node (MIT).
+
+**Visual Studio** (`editors/visualstudio`): [Microsoft.VisualStudio.Extensibility.Sdk](https://www.nuget.org/packages/Microsoft.VisualStudio.Extensibility.Sdk)
+and [.Build](https://www.nuget.org/packages/Microsoft.VisualStudio.Extensibility.Build) 17.14.40608. **Not MIT**: they and the
+assemblies they put in the `.vsix` (Microsoft.VisualStudio.Extensibility, .Contracts and .Framework, ProjectSystem.Query, CoreUtility,
+Utilities, RemoteControl, ServiceHub.Resources, Imaging.Interop) come under Microsoft's "Visual Studio Add-ons and Extensions" terms
+(the packages' `LICENSE.txt`), which every extension of this kind ships with; read them before any Marketplace upload. The rest of
+what it carries is MIT (Microsoft.VisualStudio.Composition and Validation, Microsoft.Extensions.DependencyInjection, System.*
+packages). Nerdbank.Streams, StreamJsonRpc and Newtonsoft.Json are used but not carried: Visual Studio supplies them.
+
 ## Direct dependencies of xml-index
 
 | Crate | Licence | Why it is used |

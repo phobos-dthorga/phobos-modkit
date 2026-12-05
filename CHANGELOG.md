@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.182.0] - 2026-12-05
+
+What the kit knows, inside VS Code and Visual Studio (the owner, 5 Dec 2026: "I really like how VS Code and I guess, by extension,
+Visual Studio, outlines your code and symbollically ties-in its informational services with everything else"; by card: all four
+parts, all three slices at once, pygls, VS Code and Visual Studio built tonight and the other editors written down for later).
+Record: [docs/editors.md](docs/editors.md). **Nothing here is tested in an editor on screen.**
+
+### Added
+
+- **`lsp serve`, a language server any editor can start**: an outline of Defs and keys, Go to Definition and Find References
+  between data and code, hover cards (pictures a Def names too), a CodeLens of each thing's history, and the kit's findings as
+  underlines that never block. It needs pygls, the kit's one Python library from outside the standard library.
+- **`lsp check`**: whether the server has what it needs for a folder, and where an editor was last.
+- **Follow along and Open in D'thorga Companion**: the server writes two small files in Companion's folder, where the cursor is and
+  a place to open, for Companion 0.147.0.
+- **D'thorga Editor Link for VS Code and for Visual Studio** (`editors/`): each starts the server and follows the cursor; Visual
+  Studio 2022 17.14 or newer and 2026, VS Code 1.89 or newer.
+
 ## [1.181.0] - 2026-12-05
 
 A page that lists a mod's settings by hand is held to the settings window (the owner, 5 Dec 2026, after phobos-rimworld's Radio and
