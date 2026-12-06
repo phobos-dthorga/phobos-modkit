@@ -161,6 +161,24 @@ class CommandTests(unittest.TestCase):
         self.assertIn("no dump read, only .NET's crash report", text)
         self.assertIn("MissingMethodException", text)
 
+    def test_windows_copy_of_the_same_crash_gives_way_to_the_archive(self):
+        archive = self.archive()
+        os.utime(archive, (1_800_000_000, 1_800_000_000))
+        windows = self.dumps / "Game.exe.2.dmp"
+        windows.write_bytes(minidump(looping()))
+        os.utime(windows, (1_800_000_011, 1_800_000_011))
+        text = self.run_it("--program", "Game", "--also", str(self.crashes))[1]
+        self.assertIn("Read from the crash archive", text)
+
+    def test_a_later_crash_without_a_report_is_still_the_newest(self):
+        archive = self.archive()
+        os.utime(archive, (1_800_000_000, 1_800_000_000))
+        later = self.dumps / "Game.exe.3.dmp"
+        later.write_bytes(minidump(looping()))
+        os.utime(later, (1_800_003_600, 1_800_003_600))
+        text = self.run_it("--program", "Game", "--also", str(self.crashes))[1]
+        self.assertIn("Game.exe.3.dmp", text)
+
     def test_also_finds_the_newest_archive(self):
         older = self.dumps / "Game.exe.1.dmp"
         older.write_bytes(minidump(looping()))

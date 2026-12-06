@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.203.1] - 2026-12-06
+
+### Fixed
+
+- **crash-dump takes the copy of a crash that has a crash report**: RimWorld 1.7's crash zip came 11 s before Windows' own dump
+  of the same crash, and "newest" picked Windows' dump, which has none. A copy with a report written up to two minutes before
+  the newest is now taken as the same crash and read instead.
+
 ## [1.203.0] - 2026-12-06
 
 **crash-dump reads .NET's crash report, which names every thread's methods** (the owner, 6 Dec 2026, after a RimWorld crash read

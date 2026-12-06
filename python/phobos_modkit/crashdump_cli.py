@@ -261,10 +261,26 @@ def _stat(path):
         return None
 
 
+# A program's own crash handler and Windows may each write a copy of one crash, seconds apart (RimWorld 1.7's zip came 11 s before
+# Windows' dump, 6 Dec 2026): within this time of the newest, a copy with a crash report is taken as the same crash, and preferred.
+SAME_CRASH_NS = 120 * 10**9
+
+
+def _has_report(path):
+    return path.suffix.lower() == ".zip" or cr.beside(path) is not None
+
+
 def newest(folder, program=None, also=()):
-    """The newest dump or crash archive among the candidates; None if there are none."""
+    """The newest crash among the candidates, preferring a copy with a crash report written moments before; None if none."""
     stamped = [(stat.st_mtime_ns, path.name, path) for path, _ in candidates(folder, program, also) if (stat := _stat(path))]
-    return max(stamped)[2] if stamped else None
+    if not stamped:
+        return None
+    best = max(stamped)
+    if not _has_report(best[2]):
+        close = [s for s in stamped if best[0] - s[0] <= SAME_CRASH_NS and _has_report(s[2])]
+        if close:
+            return max(close)[2]
+    return best[2]
 
 
 def listed(folder, program=None, top=None, also=()):

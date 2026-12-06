@@ -120,7 +120,9 @@ the damage, and earlier code on any thread may have done it. `data.crash_report`
 frames, the working threads, the counts of waiting and native-only threads, and the exceptions.
 
 `--also FOLDER` (repeatable) adds a program's own crash folder to the search for the newest crash, and to `--list`: its `.dmp`
-files and `.zip` archives all count as `--program`'s, since a crash zip's name is only a date. phobos-rimworld's
+files and `.zip` archives all count as `--program`'s, since a crash zip's name is only a date. **When Windows also dumps the same
+crash**, seconds after the program's own handler, the copy with a crash report wins: one written up to two minutes before the
+newest counts as the same crash (1.203.1). phobos-rimworld's
 `scripts/crash-dump.py` passes RimWorld's `Crashes` folder (`games.rimworld.paths.crashes_path`, setting `rimworldCrashesPath`).
 
 The field names follow what createdump wrote in December 2026 (`payload.threads[].stack_frames[]`, `crashed`, `method_name`,
