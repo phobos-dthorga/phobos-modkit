@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+from datetime import datetime, timezone
 import unittest
 
 import support
@@ -85,20 +86,45 @@ class Zeroed(unittest.TestCase):
 
     def test_restore_writes_back_only_with_apply_and_only_tracked_files(self):
         out = io.StringIO()
-        zeroed.main(["restore", "--root", str(self.repo), "--json"], self.environ, out)
+        zeroed.main(["restore", "--root", str(self.repo), "--json"], self.environ, out, recorded=[])
         self.assertFalse(json.loads(out.getvalue())["data"]["applied"])
         self.assertTrue(self.zero(self.repo / "Cargo.toml"))
         out = io.StringIO()
-        zeroed.main(["restore", "--root", str(self.repo), "--apply", "--json"], self.environ, out)
+        zeroed.main(["restore", "--root", str(self.repo), "--apply", "--json"], self.environ, out, recorded=[])
         data = json.loads(out.getvalue())["data"]
         self.assertEqual([Path(p).name for p in data["restored"]], ["Cargo.toml"])
         self.assertIn("1.0.0", (self.repo / "Cargo.toml").read_text(encoding="utf-8"))
         self.assertTrue(self.zero(self.repo / "notes.txt"))
         self.assertTrue(self.zero(self.repo / "zeros.png"))
 
+    def test_with_a_cut_recorded_only_files_written_near_it_are_opened(self):
+        # 1.212.0: a cut damages what was being written when the power went, so a file written long before it, or after the PC
+        # came back, is not opened; git's changed files still are, whatever their time.
+        now = time.time()
+        cut = {"lastRunning": datetime.fromtimestamp(now - 86400, timezone.utc),
+               "cameBack": datetime.fromtimestamp(now - 86400 + 120, timezone.utc)}
+        for name, when in (("Near.dll", now - 86400 - 60), ("Before.dll", now - 86400 - 3 * 3600), ("After.dll", now - 3600)):
+            (self.build / name).write_bytes(bytes(100))
+            os.utime(self.build / name, (when, when))
+        windows = power_cut.cut_windows([cut], now - 3 * 86400)
+        self.assertEqual(windows, [(cut["lastRunning"].timestamp() - power_cut.BEFORE_MINUTES * 60, cut["cameBack"].timestamp())])
+        self.assertEqual(power_cut.cut_windows([cut], now - 3600), [])        # came back before the look reaches
+        found = self.kinds(zeroed.survey([self.build], self.environ, since=now - 3 * 86400, windows=windows))
+        self.assertEqual(set(found), {"Near.dll"})
+        out = io.StringIO()
+        zeroed.main(["check", "--root", str(self.repo), "--root", str(self.build), "--json"], self.environ, out, recorded=[cut])
+        data = json.loads(out.getvalue())["data"]
+        self.assertEqual({Path(r["path"]).name for r in data["files"]}, {"Near.dll", "Cargo.toml", "notes.txt", "empty.txt"})
+        self.assertEqual(len(data["windows"]), 1)
+        out = io.StringIO()
+        zeroed.main(["check", "--root", str(self.build), "--whole-days", "--json"], self.environ, out, recorded=[cut])
+        data = json.loads(out.getvalue())["data"]
+        self.assertEqual({Path(r["path"]).name for r in data["files"]}, {"Near.dll", "Before.dll", "After.dll", "Tool.dll"})
+        self.assertIsNone(data["windows"])
+
     def test_the_check_says_when_nothing_is_found(self):
         out = io.StringIO()
-        zeroed.main(["check", "--root", str(self.repo / ".git"), "--days", "1"], self.environ, out)
+        zeroed.main(["check", "--root", str(self.repo / ".git"), "--days", "1"], self.environ, out, recorded=[])
         self.assertIn("none in 1 places", out.getvalue())
 
 

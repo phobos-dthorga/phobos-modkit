@@ -4,6 +4,26 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.212.0] - 2026-12-07
+
+**The look after a power cut opens only files written near the cut** (the owner's choice by card, 7 Dec 2026).
+
+### Changed
+
+- **`zeroed check` and `restore` open only files whose time falls near a cut Windows recorded** in the days they reach back:
+  from 30 minutes before Windows last noted it was running to when it came back, for each cut (`power_cut.cut_windows`; power-cut's
+  own `--before` default, an agent default). A file a cut damaged was being written when the power went, so its time is at or
+  before the cut; the margin is wide because a folder listing's time can lag a write while a program holds the file open. With no
+  cut recorded in those days, every file written in them is opened, as before; files git sees as changed are opened whatever their
+  time. `data.windows` lists the windows. Every folder is still listed: a folder's time cannot say nothing below it was written
+  over. On the owner's PC, `check --days 4` took 778 s before and 18 s after; the old look's 565 findings were all empty files
+  written away from either cut, and neither look found any near the 3 Dec or 6 Dec cuts
+  ([Near the cut](docs/zeroed.md#near-the-cut-12120)).
+
+### Added
+
+- **`zeroed check --whole-days`** (and `restore`) opens every file written in those days, not only those near a cut.
+
 ## [1.211.0] - 2026-12-07
 
 **The Mods page remembers by commit: `installs status` keeps its slow answers by what they depend on** (the owner's choice by

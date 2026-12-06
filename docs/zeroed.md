@@ -13,8 +13,12 @@ choice: a check to run after a crash, by hand or from D'thorga Companion.
   were found that way, all written seconds before a crash, and only because the kit's gate failed on them.
 - **`check` only reads.** `restore` writes only with `--apply`, and only files git tracks whose last commit holds a whole copy,
   while they are still damaged.
-- **Only files written in the last three days are opened** (`--days N` for more, `--all` for every file, which is slow): a crash
-  damages only what it interrupts. Their dates come with the folder listing, so the rest cost almost nothing.
+- **Only files written near a power cut Windows recorded in the last three days are opened** (1.212.0, the owner's choice by card
+  of 7 Dec 2026): for each cut, from 30 minutes before Windows last noted it was running to when it came back. `--days N` reaches
+  further back, `--whole-days` opens every file written in those days, `--all` every file, which is slow. With no cut recorded in
+  those days (or no event log to read), every file written in them is opened, as before. Every file git sees as changed is opened
+  whatever its time. A crash damages only what it interrupts. Their dates come with the folder listing, so the rest cost almost
+  nothing; every folder is still listed (see [Near the cut](#near-the-cut-12120)).
 - **Right after a restart it takes about two minutes**, while Windows lists folders it has not cached; a few seconds after that.
 - **Some files are all zeros by design** (a placeholder, an empty image). Each found file says where it is, so one can be told
   apart; nothing is changed unless `restore --apply` is asked for, and then only tracked files.
@@ -55,6 +59,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root PATH` | `check`, `restore` | look only here (again for several). Repeatable. |  |
 | `--days N` | `check`, `restore` | open files written in the last N days (default 3) | `3` |
 | `--all` | `check`, `restore` | open every file, however old (slow on large folders) |  |
+| `--whole-days` | `check`, `restore` | open every file written in those days, not only those written near a power cut |  |
 | `--games FILE` | `check`, `restore` | the games list naming the repositories (else the Companion's) |  |
 | `--apply` | `restore` | write them back; without it, only say which |  |
 
@@ -62,6 +67,32 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
 - Only one of `--days`, `--all` at a time (`check`, `restore`).
 <!-- end generated -->
+
+## Near the cut (1.212.0)
+
+**A cut can only damage a file that was being written when the power went**, so `check` and `restore` open only files whose
+time falls in a window around each cut Windows recorded (event 6008, as `power-cut --cuts` lists them) since `--days` ago (the
+owner's choice by card, 7 Dec 2026). The window runs **from 30 minutes before Windows last noted it was running to when it came
+back** (power-cut's own `--before` default, an agent default):
+
+- the cut came after Windows' last note and before it came back, and nothing is written while the PC is off, so the end is safe;
+- a file the cut zeroed keeps a time at or before the cut. NTFS usually writes a file's contents within seconds, but the time a
+  folder listing shows can lag a file's last write while a program holds it open, and Windows notes it is running only now and
+  then, so the margin before is wide. It costs little: opening files is what is slow, and few are written in any half hour.
+
+`data.windows` lists them (UTC). With no cut recorded in those days, or no event log to read (any system but Windows), every file
+written in them is opened, as before; `--whole-days` asks for that, `--all` for every file. Files git sees as changed, and files
+on the claims board, are opened whatever their time.
+
+**Every folder is still listed.** A folder's own time changes only when an entry in it is added, removed or renamed, never when a
+file in it, or anything below it, is written over, so it cannot say that nothing below it is new, and no folder is skipped by it.
+Listing is not the slow part: on the owner's PC the 518,000 files of the usual places list in about 8 s; opening the 148,000
+written in four days was what took minutes.
+
+Measured on the owner's PC, `check --days 4` (both the 3 Dec and 6 Dec cuts): **778 s before, 18 s after**. The old look found
+565 files, every one an empty file a program wrote hours or days away from either cut (decompiled stubs and texture-cache entries in
+the kit's cache, one in the build folder, one in a worktree), none near a cut; the new look found none near a cut either, so the findings for the two
+cuts are the same.
 
 ## Inputs
 

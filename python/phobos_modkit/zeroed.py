@@ -15,8 +15,11 @@ Companion.
 cut"): empty files of kinds that hold something, files wholly or partly of zero bytes, PNGs cut short; in every repository on the
 games list with its worktrees and submodules, the games' own places (installed mods, saves, settings), the Companion's data, the
 kit's cache and build folder, and agents' notes. Files sessions claimed on the claims board name who was writing them. See
-docs/power-cut.md. **Only files written in the last three days are opened** (`--days N` for more, `--all` for every file), and
-every file git sees as changed; most are judged by their first bytes. Each file found is one of these kinds, each with what to do:
+docs/power-cut.md. **Only files written near a power cut Windows recorded in the last three days are opened** (1.212.0, the
+owner's choice by card of 7 Dec 2026): from 30 minutes before Windows last noted it was running to when it came back, for each
+cut. `--days N` reaches further back, `--whole-days` opens every file written in those days, `--all` every file; with no cut
+recorded in those days, every file written in them is opened. Every file git sees as changed is opened too, whatever its time;
+most are judged by their first bytes. Each file found is one of these kinds, each with what to do:
 
 - **tracked**: git has it, and the last commit holds a whole copy: `restore --apply` writes that copy back (any change made since
   the last commit was lost to the crash already);
@@ -59,11 +62,13 @@ TRACKED, COMMITTED, UNTRACKED, GIT_STORE, BUILT, COMPANION = (
     power_cut.TRACKED, power_cut.COMMITTED, power_cut.UNTRACKED, power_cut.GIT_STORE, power_cut.BUILT, power_cut.COMPANION)
 
 
-def survey(places, environ=None, progress=None, since=0):
-    """Every damaged file in the places (power-cut's Places, or folders) written at or after `since`, or that git sees as changed,
-    newest first: power-cut's look without git fsck. Each row is power-cut's, with `advice` (how it comes back) as zeroed named it."""
+def survey(places, environ=None, progress=None, since=0, windows=None):
+    """Every damaged file in the places (power-cut's Places, or folders) written at or after `since` (and within `windows`, when
+    given: power_cut.cut_windows), or that git sees as changed, newest first: power-cut's look without git fsck. Each row is
+    power-cut's, with `advice` (how it comes back) as zeroed named it."""
     places = [q for p in places or [] for q in ([p] if isinstance(p, power_cut.Place) else power_cut.root_places([p]))]
-    power_cut.scan(places, since, fsck=False, claims=power_cut.board_claims(environ), progress=progress, looks=False)
+    power_cut.scan(places, since, fsck=False, claims=power_cut.board_claims(environ), progress=progress, looks=False,
+                   windows=windows)
     rows = [dict(d, advice=d["comesBack"], place=p.label) for p in places for d in p.damaged]
     rows.sort(key=lambda r: -r["changed"])
     return rows
@@ -118,6 +123,19 @@ def _iso(text):
         return None
 
 
+def _utc(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds")
+
+
+def _when(days, windows):
+    """Which files were opened, in words."""
+    if not windows:
+        return f"in the last {days:g} days"
+    spans = ", ".join(f"{datetime.fromtimestamp(a).strftime('%d %b %H:%M')} to {datetime.fromtimestamp(b).strftime('%H:%M')}"
+                      for a, b in windows)
+    return f"near the power cut{'' if len(windows) == 1 else 's'} of the last {days:g} days ({spans}, local time)"
+
+
 def _last_check_file(environ=None):
     return derived.folder("zeroed", None, environ) / "last-check.json"
 
@@ -160,6 +178,8 @@ def _parser():
         when.add_argument("--days", type=float, default=DAYS, metavar="N",
                           help=f"open files written in the last N days (default {DAYS})")
         when.add_argument("--all", action="store_true", help="open every file, however old (slow on large folders)")
+        each.add_argument("--whole-days", action="store_true",
+                          help="open every file written in those days, not only those written near a power cut")
         each.add_argument("--games", metavar="FILE", help="the games list naming the repositories (else the Companion's)")
         each.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         each.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
@@ -171,7 +191,7 @@ def _parser():
     return p
 
 
-def main(argv=None, environ=None, out=None, home=None):
+def main(argv=None, environ=None, out=None, home=None, recorded=None):
     out = out or sys.stdout
     environ = os.environ if environ is None else environ
     try:
@@ -191,17 +211,21 @@ def main(argv=None, environ=None, out=None, home=None):
         return EXIT_OK
     places = places_for(args.root, environ, args.games, home)
     since = 0 if args.all else time.time() - max(args.days, 0) * 86400
-    rows = survey(places, environ, Progress(environ), since)
+    windows = None
+    if not args.all and not args.whole_days:
+        windows = power_cut.cut_windows(power_cut.cuts() if recorded is None else recorded, since) or None
+    rows = survey(places, environ, Progress(environ), since, windows)
     if not args.root:
         remember_check(environ)
     data = {"roots": [str(p.folder) for p in places], "files": rows, "restored": [], "applied": False,
-            "days": None if args.all else args.days}
+            "days": None if args.all else args.days,
+            "windows": [{"from": _utc(a), "to": _utc(b)} for a, b in windows] if windows else None}
     if args.report == "restore" and args.apply:
         data.update(restored=restore(rows), applied=True)
     if not rows:
         report = Report(f"Damaged files: none in {len(places)} places")
         report.lines.append("Nothing a crash left empty or filled with zeros was found"
-                            + ("." if args.all else f" among files written in the last {args.days:g} days."))
+                            + ("." if args.all else f" among files written {_when(args.days, windows)}."))
     else:
         report = Report(f"Damaged files: {len(rows)} found")
         report.section("Found, newest first", Table(["File", "What is wrong", "Kind", "What puts it right"],
@@ -211,6 +235,8 @@ def main(argv=None, environ=None, out=None, home=None):
                 report.section("Put back from the last commit", Bullets(data["restored"] or ["None could be."]))
             else:
                 report.lines.append("**Preview only. Add --apply to write the tracked ones back.**")
+    if rows and not args.all:
+        report.lines.append(f"Opened: files written {_when(args.days, windows)}, and every file git sees as changed.")
     report.section("Looked through", Bullets([p.label for p in places] or ["No folder: name one with --root."]))
     out.write((envelope_text("zeroed", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_OK

@@ -301,10 +301,31 @@ def _changed_in_git(place):
     return found
 
 
-def _recent(folder, since):
-    """(path, size) of each file under the folder written at or after `since`. The dates come with the folder listing (on Windows
-    os.scandir's entries carry them), so no file is asked about one by one: zeroed's way since 1.81.0, and the difference between
-    minutes and seconds over the Workshop's copies (1.193.0)."""
+def cut_windows(recorded, since, before_minutes=BEFORE_MINUTES):
+    """[(start, end)] in seconds since 1970, oldest first: for each recorded cut the PC came back from at or after `since`, from
+    before_minutes before Windows last noted it running to when it came back (1.212.0, the owner's choice by card of 7 Dec 2026:
+    only files written near a cut can have been damaged by it). A file a cut left zero-filled or cut short was being written when
+    the power went, so its time is at or before the cut, which came between Windows' last note and its return; nothing is written
+    while the PC is off. The margin before (power-cut's own 30 minutes, an agent default) is wide because the time a folder listing
+    shows can lag a file's last write while a program holds it open, and because Windows notes it is running only now and then."""
+    found = []
+    for cut in recorded:
+        back = cut["cameBack"].timestamp()
+        if back >= since:
+            found.append((max(since, cut["lastRunning"].timestamp() - before_minutes * 60), back))
+    return sorted(found)
+
+
+def _within(mtime, windows):
+    return windows is None or any(start <= mtime <= end for start, end in windows)
+
+
+def _recent(folder, since, windows=None):
+    """(path, size) of each file under the folder written at or after `since`, and with `windows` ([(start, end)], cut_windows)
+    only in one of them. The dates come with the folder listing (on Windows os.scandir's entries carry them), so no file is asked
+    about one by one: zeroed's way since 1.81.0, and the difference between minutes and seconds over the Workshop's copies
+    (1.193.0). Every folder is still listed: a folder's own time changes only when an entry is added, removed or renamed in it,
+    never when a file in it, or anything below it, is written over, so it cannot say that nothing below it is new."""
     waiting = [str(folder)]
     while waiting:
         try:
@@ -318,7 +339,7 @@ def _recent(folder, since):
                         waiting.append(entry.path)
                 elif entry.is_file(follow_symlinks=False):
                     st = entry.stat(follow_symlinks=False)
-                    if st.st_mtime >= since:
+                    if st.st_mtime >= since and _within(st.st_mtime, windows):
                         yield Path(entry.path), st.st_size
             except OSError:
                 continue
@@ -408,9 +429,10 @@ def _claimed_by(relative, paths):
     return None
 
 
-def scan(places, since, fsck=True, claims=(), progress=None, looks=True):
-    """Reads each place's files changed since `since` (seconds since 1970), git's changed files and the claimed ones, and notes
-    on each place what is damaged and (with `looks`) what is worth a look. `progress(label, step, of)` hears each place begin."""
+def scan(places, since, fsck=True, claims=(), progress=None, looks=True, windows=None):
+    """Reads each place's files changed since `since` (seconds since 1970), only those within `windows` when given (cut_windows),
+    git's changed files and the claimed ones, and notes on each place what is damaged and (with `looks`) what is worth a look.
+    `progress(label, step, of)` hears each place begin."""
     paths = claimed_paths(claims)
     for n, place in enumerate(places):
         if progress:
@@ -422,7 +444,7 @@ def scan(places, since, fsck=True, claims=(), progress=None, looks=True):
             for path in _changed_in_git(place):
                 if path.is_file():
                     seen.add(path)
-        for path, _ in _recent(place.folder, since):
+        for path, _ in _recent(place.folder, since, windows):
             seen.add(path)
         for path in sorted(seen):
             try:
