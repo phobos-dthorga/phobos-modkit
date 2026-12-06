@@ -33,6 +33,8 @@ DOC_STEMS = ("readme", "changelog", "license", "licence")
 MAX_PATHS = 60
 CHUNK = 1024 * 1024
 BUILD_SLACK_SECONDS = 1.0       # file systems round times; a source this much newer than its build counts
+# What a project builds from in its own folder (1.209.0): a note beside the code (AGENTS.md, a README) never needs a build.
+BUILD_SUFFIXES = (".cs", ".csproj", ".props", ".targets", ".resx", ".json")
 WAITING = ("open", "partial", "seen")
 
 
@@ -122,12 +124,13 @@ def _newest(paths):
 
 
 def project_inputs(csproj, text):
-    """The files a project compiles from: its own folder (without obj and bin) and its Compile Include paths outside it."""
+    """The files a project compiles from: its own folder's build inputs (BUILD_SUFFIXES, without obj and bin) and its Compile
+    Include paths outside it."""
     folder = Path(csproj).parent
     found = []
     for current, dirnames, filenames in os.walk(folder):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        found += [Path(current) / n for n in filenames]
+        found += [Path(current) / n for n in filenames if n.lower().endswith(BUILD_SUFFIXES)]
     for include in re.findall(r'<Compile\s+Include="([^"]+)"', text):
         if ".." in include:
             pattern = str(folder / include.replace("\\", "/"))

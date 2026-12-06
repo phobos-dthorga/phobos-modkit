@@ -78,6 +78,7 @@ class Freshness:
     missing: list = field(default_factory=list)     # relative paths of .png files with no .dds
     left_over: list = field(default_factory=list)   # relative paths of .dds files with no .png
     unpacked: list = field(default_factory=list)    # relative paths of .dds files Waylith unpacks and encode would shorten
+    shipped: list = field(default_factory=list)     # relative paths of .dds files Waylith unpacks that the Workshop item ships itself
 
     @property
     def needs_encoding(self):
@@ -109,17 +110,19 @@ def texture_files(folder):
             continue
 
 
-def check_folder(folder, slack=SLACK_SECONDS, headers=None):
+def check_folder(folder, slack=SLACK_SECONDS, headers=None, shipped=None):
     """How a mod folder's encoded textures stand against its pictures. Reads file names and dates only, and with headers (a
-    HeaderCache) each .dds file's first 148 bytes, once per size and date, for the textures Waylith would unpack."""
-    pictures, encoded, unpacked = {}, {}, []
+    HeaderCache) each .dds file's first 148 bytes, once per size and date, for the textures Waylith would unpack. shipped (lowercased
+    relative paths, steam_manifests.shipped_files) names the files the Workshop item ships itself: one Waylith unpacks is listed as
+    shipped, never unpacked, since Steam puts its own copy back after encode shortens it (1.209.0)."""
+    pictures, encoded, unpacked, author = {}, {}, [], []
     for path, relative, info in texture_files(folder):
         lower = path.lower()
         (pictures if lower.endswith(SOURCE_SUFFIX) else encoded)[path[:-4].lower()] = (info.st_mtime, relative)
         if headers is not None and lower.endswith(DDS_SUFFIX) and \
                 headers.verdict(path, info.st_size, info.st_mtime_ns) == FIXABLE:
-            unpacked.append(relative)
-    found = Freshness(pictures=len(pictures), unpacked=sorted(unpacked))
+            (author if shipped and relative.lower() in shipped else unpacked).append(relative)
+    found = Freshness(pictures=len(pictures), unpacked=sorted(unpacked), shipped=sorted(author))
     for stem, (mtime, relative) in sorted(pictures.items(), key=lambda item: item[1][1]):
         if stem not in encoded:
             found.missing.append(relative)
@@ -269,15 +272,18 @@ class MipTrim:
     failed: list = field(default_factory=list)       # relative paths that could not be read or written
 
 
-def trim_folder(folder, min_kept=MIN_KEPT_MIPS):
+def trim_folder(folder, min_kept=MIN_KEPT_MIPS, shipped=None):
     """Shortens the mip chain of every encoded texture in a mod folder that Waylith would unpack; only paths containing "Textures",
-    as todds' preset encodes them. Files already in step are only read (their first 148 bytes), so a second run changes nothing."""
+    as todds' preset encodes them. Files already in step are only read (their first 148 bytes), so a second run changes nothing.
+    Files in shipped (lowercased relative paths the Workshop item ships itself) are left alone: Steam would put its own back."""
     folder = Path(folder)
     found = MipTrim()
     for path in sorted(folder.rglob("*")):
         if not path.name.lower().endswith(DDS_SUFFIX) or PATH_SEGMENT not in str(path) or not path.is_file():
             continue
         relative = path.relative_to(folder).as_posix()
+        if shipped and relative.lower() in shipped:
+            continue
         found.checked += 1
         try:
             outcome = trim_mips(path, min_kept)

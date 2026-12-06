@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.209.0] - 2026-12-07
+
+**Steam's own textures are left alone, and notes beside the code need no build** (the owner's cards of 7 Dec 2026 on needless
+compiling and encoding).
+
+### Added
+
+- **steam_manifests.shipped_files**: the files a Workshop item ships, read from Steam's manifest of it (appworkshop_<app>.acf, then
+  depotcache). Game-free.
+
+### Fixed
+
+- **rimworld-textures never shortens a .dds the Workshop item ships**, and status lists such a file as shippedUnpacked, not unpacked.
+  Steam put its own copy back each time, so Adaptive Ideology Storage and Warehouse Storage, which ship their encoded textures, were
+  flagged and encoded again after 40 of the owner's 63 encodes since 20 Nov.
+- **installs status: a project needs a build only when a build input changed** (.cs, .csproj, .props, .targets, .resx, .json in its
+  folder), not a note beside the code such as its AGENTS.md.
+
 ## [1.207.0] - 2026-12-07
 
 **Screen checks judge by shapes where scikit-image is installed** (the owner's card of 6 Dec 2026, "SSIM for screen checks", and

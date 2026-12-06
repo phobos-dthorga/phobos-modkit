@@ -97,6 +97,15 @@ class BuildTests(unittest.TestCase):
             os.utime(root / "lib" / "Log.cs", (time.time() - 10, time.time() - 10))
             self.assertTrue(checks.build_states(root, config)["Thing"][0]["needsBuild"])
 
+    def test_a_note_beside_the_code_needs_no_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, config = self.repository(tmp, source_age=600, dll_age=300)
+            write(root / "src" / "Thing" / "AGENTS.md", "# rules", time.time() - 10)
+            write(root / "src" / "Thing" / "CLAUDE.md", "@AGENTS.md", time.time() - 10)
+            self.assertFalse(checks.build_states(root, config)["Thing"][0]["needsBuild"])
+            write(root / "src" / "Thing" / "Thing.props", "<Project />", time.time() - 10)
+            self.assertTrue(checks.build_states(root, config)["Thing"][0]["needsBuild"])
+
     def test_no_assembly_yet_needs_a_build(self):
         with tempfile.TemporaryDirectory() as tmp:
             root, config = self.repository(tmp, source_age=600, dll_age=None)

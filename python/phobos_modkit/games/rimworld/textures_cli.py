@@ -69,10 +69,20 @@ def active_mods(settings=None, environ=None, game=None):
     return [entry.mod for entry in active if entry.mod is not None and entry.mod.source in OWN_SOURCES]
 
 
+def shipped_by(mod, environ=None):
+    """The files a Workshop mod's item ships, from Steam's manifest (steam_manifests, 1.209.0); None for a local mod or one whose
+    manifest cannot be read."""
+    if mod.source != "Workshop":
+        return None
+    from ...steam_manifests import shipped_files
+    return shipped_files(mod.folder, environ)
+
+
 def _mod_data(mod, fresh):
     return {"name": mod.name, "packageId": mod.package_id, "folder": str(mod.folder), "folderName": mod.folder.name,
             "source": mod.source, "pictures": fresh.pictures, "stale": len(fresh.stale), "missing": len(fresh.missing),
-            "leftOver": len(fresh.left_over), "unpacked": len(fresh.unpacked), "stalePaths": fresh.stale[:textures.SAMPLE_PATHS],
+            "leftOver": len(fresh.left_over), "unpacked": len(fresh.unpacked), "shippedUnpacked": len(fresh.shipped),
+            "stalePaths": fresh.stale[:textures.SAMPLE_PATHS],
             "missingPaths": fresh.missing[:textures.SAMPLE_PATHS], "leftOverPaths": fresh.left_over[:textures.SAMPLE_PATHS],
             "unpackedPaths": fresh.unpacked[:textures.SAMPLE_PATHS]}
 
@@ -81,7 +91,8 @@ def status(mods, running, todds, everything=False, top=40, now=None, progress=No
     headers = headers if headers is not None else textures.HeaderCache()
     rows = []
     with ThreadPoolExecutor(max_workers=CHECK_THREADS) as pool:     # the disk does the waiting, so folders are read side by side
-        for row in pool.map(lambda mod: _mod_data(mod, textures.check_folder(mod.folder, headers=headers)), mods):
+        for row in pool.map(lambda mod: _mod_data(mod, textures.check_folder(mod.folder, headers=headers,
+                                                                             shipped=shipped_by(mod))), mods):
             rows.append(row)
             if progress and (len(rows) % PROGRESS_EVERY == 0 or len(rows) == len(mods)):
                 progress("Checking each active mod's textures against its pictures", len(rows), len(mods))
@@ -193,7 +204,8 @@ def main(argv=None, environ=None, out=None, running=None, run=None, mods=None, n
             for position, mod in enumerate(picked, 1):
                 progress(f"Encoding the textures of {mod.name}", position, len(picked))
                 exit_code, line = textures.encode(mod.folder, todds, **({"run": run} if run else {}))
-                trim = textures.trim_folder(mod.folder)      # every .dds of the mod, those todds left alone included
+                # every .dds of the mod, those todds left alone included, but never those the Workshop item ships (1.209.0)
+                trim = textures.trim_folder(mod.folder, shipped=shipped_by(mod, environ))
                 after = textures.check_folder(mod.folder)
                 results.append({"name": mod.name, "packageId": mod.package_id, "exitCode": exit_code, "line": line,
                                 "staleAfter": len(after.stale), "missingAfter": len(after.missing),

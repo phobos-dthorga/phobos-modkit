@@ -16,6 +16,11 @@ here.
 - **status reads file names and dates, and each `.dds` header once**: what it found is remembered in the kit's cache
   (`rimworld-textures/dds-headers.sqlite`) by path, size and date, so only new or changed files are read again. On the owner's PC,
   358 active mods and 36,447 encoded textures: about 9 seconds the first time, then about 0.3 seconds more than names and dates alone.
+- **A `.dds` a Workshop item ships itself is left as it is** (1.209.0): status lists one Waylith unpacks as `shippedUnpacked`, never as
+  unpacked, and encode never shortens it. Which files an item ships is read from Steam's own manifest of it (`steam_manifests`: the
+  item's `manifest` in `appworkshop_<app>.acf`, then `depotcache/<app>_<manifest>.manifest`). Steam puts back a file it ships when the
+  copy on disk differs, so a shortened one came back whole and was flagged again: Adaptive Ideology Storage and Warehouse Storage,
+  which ship all their 186 and 410 encoded textures, were re-encoded after 40 of 63 encodes from 20 Nov to 7 Dec 2026.
 - **encode writes `.dds` files into the mods' own folders, Workshop ones included** (owner, 18 Nov 2026), with RimSort's own todds
   preset, only for the mods it is named, and never while the game runs. It never deletes anything.
 - **Steam dates files when it downloads them**, so a changed picture is newer than its old `.dds`: checked on 18 Nov 2026, the oldest
