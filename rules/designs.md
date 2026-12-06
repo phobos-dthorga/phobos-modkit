@@ -41,6 +41,18 @@ riskier one has, and an upgrade that agrees with the picture of what it is fitte
 - **An upgrade already in a game follows the rule when next touched**, not in a sweep (the agent's default, after the rule above); one
   found not to match is written down where that repository keeps its open work.
 
+## What is possible stays in view
+
+- **A button, order or option the player could use stays in view, greyed out with its reason, when it cannot be used right now**
+  (owner, 6 Dec 2026, for every game, after a caravan's "Fit data relay" button vanished once its relay was fitted and read as a
+  fault: "That should be the default option everywhere as the bare minimum. Never hide what is possible unless there's a strong
+  reason for doing otherwise"). Research not done, goods not carried, a part already fitted: each greys it out and says so. A
+  button that disappears looks like a fault, and teaches the player nothing about what the game holds.
+- **Hiding needs a strong reason, written beside the code that hides it**: the thing cannot exist in this game at all (no mod or
+  content gives it), the button belongs to someone else (another faction's caravan), or it would crowd out what matters on a bar
+  where many show at once. That list is the agent's default; the owner may add to it.
+- **Existing buttons follow the rule when next touched**, not in a sweep (the agent's default, as for the rules above).
+
 ## Why
 
 Unplanned stories come from rules meeting each other. A behaviour that reaches nothing beyond itself can be as detailed as it

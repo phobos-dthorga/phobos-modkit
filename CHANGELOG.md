@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.200.0] - 2026-12-06
+
+**What is possible stays in view** (owner, 6 Dec 2026, after a caravan button in phobos-rimworld vanished once its part was fitted
+and read as a fault: "Never hide what is possible unless there's a strong reason for doing otherwise").
+
+### Changed
+
+- **A new shared rule in rules/designs.md**: a button, order or option the player could use stays in view, greyed out with its
+  reason, when it cannot be used right now. Hiding one needs a strong reason, written beside the code. Existing buttons follow it
+  when next touched.
+
 ## [1.199.0] - 2026-12-06
 
 **Questions the owner raises in the Companion** (the owner's answer on the Decisions page, 6 Dec 2026: "The Companion keeps the
