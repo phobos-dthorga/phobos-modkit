@@ -3,7 +3,7 @@ namespace DThorga.EditorLink;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.Extensibility;
 
-/// <summary>D'thorga Editor Link: starts the kit's language server and tells D'thorga Companion where the editor is.</summary>
+/// <summary>D'thorga Editor Link: starts the kit's language server, tells D'thorga Companion where the editor is, and gives every action a button.</summary>
 [VisualStudioContribution]
 internal sealed class EditorLinkExtension : Extension
 {
@@ -15,7 +15,8 @@ internal sealed class EditorLinkExtension : Extension
             publisherName: "Phobos A. D'thorga",
             displayName: "D'thorga Editor Link",
             description: "D'thorga Editor Link (dthorga): starts the D'thorga language server from phobos-modkit for game data files, "
-                + "and links Visual Studio with D'thorga Companion: Follow along, and Open in D'thorga Companion.")
+                + "and links Visual Studio with D'thorga Companion: Follow along, Open in D'thorga Companion, a D'thorga toolbar, "
+                + "menus and the D'thorga: Here window, so every action is a button.")
         {
             License = "LICENSE.txt",
             MoreInfo = "https://github.com/phobos-dthorga/phobos-modkit/blob/main/docs/editors.md",
@@ -27,7 +28,10 @@ internal sealed class EditorLinkExtension : Extension
     {
         base.InitializeServices(serviceCollection);
 
-        // One link to the running server, shared by the provider, the caret listener and the command.
+        // One link to the running server, shared by the provider, the caret listener and the commands.
         serviceCollection.AddSingleton<ServerLink>();
+
+        // Every button's action, and the caret's last place for the D'thorga: Here window and Go back.
+        serviceCollection.AddSingleton<Navigator>();
     }
 }

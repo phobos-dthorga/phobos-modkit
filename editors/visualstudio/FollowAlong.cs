@@ -9,7 +9,8 @@ using Microsoft.VisualStudio.Extensibility.Editor;
 
 /// <summary>
 /// Follow along: when the caret has stayed still for half a second, sends <c>dthorga/following</c> with the place, so
-/// D'thorga Companion can show it. Listens in every text file, C# included, though the server starts only for its own files.
+/// D'thorga Companion can show it, and tells the D'thorga: Here window (through <see cref="Navigator"/>). Listens in every text
+/// file, C# included, though the server starts only for its own files.
 /// </summary>
 [VisualStudioContribution]
 internal sealed class FollowAlong : ExtensionPart, ITextViewOpenClosedListener, ITextViewChangedListener
@@ -17,12 +18,14 @@ internal sealed class FollowAlong : ExtensionPart, ITextViewOpenClosedListener, 
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(500);
 
     private readonly ServerLink link;
+    private readonly Navigator navigator;
     private CancellationTokenSource? waiting;
 
-    public FollowAlong(Extension extension, VisualStudioExtensibility extensibility, ServerLink link)
+    public FollowAlong(Extension extension, VisualStudioExtensibility extensibility, ServerLink link, Navigator navigator)
         : base(extension, extensibility)
     {
         this.link = link;
+        this.navigator = navigator;
     }
 
     public TextViewExtensionConfiguration TextViewExtensionConfiguration => new()
@@ -31,13 +34,7 @@ internal sealed class FollowAlong : ExtensionPart, ITextViewOpenClosedListener, 
     };
 
     /// <summary>The place of a view's caret, as LSP counts it (0-based line and character).</summary>
-    internal static JsonObject Place(ITextViewSnapshot view)
-    {
-        TextPosition caret = view.Selection.InsertionPosition;
-        int line = view.Document.GetLineNumberFromPosition(caret.Offset);
-        int character = caret.Offset - view.Document.Lines[line].Text.Start.Offset;
-        return new JsonObject { ["uri"] = view.Uri.AbsoluteUri, ["line"] = line, ["character"] = character };
-    }
+    internal static JsonObject Place(ITextViewSnapshot view) => Navigator.PlaceOf(view).ToJson();
 
     public Task TextViewOpenedAsync(ITextViewSnapshot textView, CancellationToken cancellationToken)
     {
@@ -61,12 +58,8 @@ internal sealed class FollowAlong : ExtensionPart, ITextViewOpenClosedListener, 
 
     private async Task FollowAsync(ITextViewSnapshot view)
     {
-        if (!this.link.IsReady)
-        {
-            return;
-        }
-
-        JsonObject place = Place(view);
+        Spot place = Navigator.PlaceOf(view);
+        this.navigator.LastPlace = place;
         var mine = new CancellationTokenSource();
         CancellationTokenSource? before = Interlocked.Exchange(ref this.waiting, mine);
         if (before is not null)
@@ -77,15 +70,21 @@ internal sealed class FollowAlong : ExtensionPart, ITextViewOpenClosedListener, 
         _ = this.SendWhenSettledAsync(place, mine.Token);
     }
 
-    private async Task SendWhenSettledAsync(JsonObject place, CancellationToken cancellationToken)
+    private async Task SendWhenSettledAsync(Spot place, CancellationToken cancellationToken)
     {
         try
         {
             await Task.Delay(Settle, cancellationToken);
+            this.navigator.RaiseSettled(place);
+            if (!this.link.IsReady)
+            {
+                return;
+            }
+
             var followAlong = await this.Extensibility.Settings().ReadEffectiveValueAsync(SettingDefinitions.FollowAlong, cancellationToken);
             if (followAlong.ValueOrDefault(true))
             {
-                await this.link.NotifyAsync("dthorga/following", place);
+                await this.link.NotifyAsync("dthorga/following", place.ToJson());
             }
         }
         catch (OperationCanceledException)

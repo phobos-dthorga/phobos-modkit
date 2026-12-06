@@ -4,6 +4,28 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.198.0] - 2026-12-06
+
+**The editor link ready to install, and buttons in Visual Studio** (the owner, 6 Dec 2026: "Let's put pygls into the installer. We
+can also follow along on every page and put buttons into Visual Studio. If possible, we package it as a ready-to-go, installable
+thingy"; `docs/editors.md`). Not yet tested on screen.
+
+### Added
+
+- **lsp runtime** fills an installer's runtime folder: the wheels the language server needs, pinned by file and sha256
+  (`lsp/wheels.json`: pygls 3.0.0 and the four it asks for), unpacked into `site/`; and both editor add-ons built into `editors/`
+  with a list of what each file must be. D'thorga Companion's installer runs it.
+- **The Visual Studio add-on (0.2.0) has a button for every action**: a D'thorga toolbar, the five most used in the editor's
+  right-click menu, an Extensions, D'thorga menu, a What to do here dialog of big buttons, and a D'thorga: Here window like VS
+  Code's panel. Go to where it's declared, Show every place, List what this file holds and Find by name ask the language server,
+  so they work in C# files too. No keys were added.
+
+### Changed
+
+- **Both add-ons find a Python by themselves**: the Python setting; else a Python with pygls when the open folder has the kit; else
+  D'thorga Companion's own Python and kit, from `editors/runtime.json` in Companion's folder; else as before, saying to install
+  Companion. The log says which and why. `lsp check` names Companion's Python.
+
 ## [1.197.0] - 2026-12-06
 
 **Pictures of each screen, taken by the game on a copy of a save, and compared with the accepted ones** (phobos-rimworld's GR3 and

@@ -25,10 +25,12 @@ internal sealed record ServerStart(ProcessStartInfo? Info, JsonObject Initializa
 internal sealed class ServerLink : IDisposable
 {
     private const string OwnIdPrefix = "dthorga-";
+    private const int LogKept = 300;
 
     private readonly SemaphoreSlim toServerLock = new(1, 1);
     private readonly SemaphoreSlim toEditorLock = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> pending = new();
+    private readonly ConcurrentQueue<string> logLines = new();
     private Process? process;
     private Stream? toServer;
     private Stream? toEditor;
@@ -43,6 +45,12 @@ internal sealed class ServerLink : IDisposable
 
     /// <summary>Gets a value indicating whether the server has been started and told <c>initialized</c>.</summary>
     public bool IsReady => this.ready;
+
+    /// <summary>Gets or sets how to start the server again: set by the provider, run by Start the Editor Link again.</summary>
+    public Func<Task<string>>? Restart { get; set; }
+
+    /// <summary>Gets the last lines of the log, oldest first, for the log button (the Output pane cannot be brought forward).</summary>
+    public string[] RecentLog => this.logLines.ToArray();
 
     /// <summary>Makes the pipe Visual Studio talks through. The server starts when Visual Studio's <c>initialize</c> arrives.</summary>
     public IDuplexPipe Connect(Func<JsonObject, Task<ServerStart>> prepare)
@@ -87,6 +95,11 @@ internal sealed class ServerLink : IDisposable
 
     public async Task LogAsync(string line)
     {
+        this.logLines.Enqueue(DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "  " + line);
+        while (this.logLines.Count > LogKept && this.logLines.TryDequeue(out _))
+        {
+        }
+
         if (this.Output is not null)
         {
             await this.Output.WriteLineAsync(line);

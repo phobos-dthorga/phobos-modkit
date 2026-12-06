@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DThorga.EditorLink</RootNamespace>
     <NeutralLanguage>en-US</NeutralLanguage>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Phobos A. D'thorga</Authors>
     <Copyright>Phobos A. D'thorga</Copyright>
     <!-- Microsoft still marks three of the APIs used as previews: the language server provider, settings and the Output
@@ -20,6 +20,13 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.Extensibility.Sdk" Version="17.14.40608" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.Extensibility.Build" Version="17.14.40608" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Remote UI: the windows' XAML travels inside the assembly, named after the control that uses it. -->
+  <ItemGroup>
+    <EmbeddedResource Include="HereControl.xaml" />
+    <EmbeddedResource Include="PickDialog.xaml" />
+    <Page Remove="*.xaml" />
   </ItemGroup>
 
   <ItemGroup>

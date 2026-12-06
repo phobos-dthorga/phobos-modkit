@@ -138,7 +138,7 @@ the repository.
 | Editor | Where | How it starts the server |
 | --- | --- | --- |
 | VS Code 1.89 or newer (and Cursor, VSCodium, Insiders) | `editors/vscode/` (TypeScript, Microsoft's `vscode-languageclient` 9.0.1) | For XML, C#, Lua and JSON files; sends `dthorga/following` half a second after the cursor settles; **Open in D'thorga Companion** in the editor's right-click menu and the command palette. [Its README](../editors/vscode/README.md) |
-| Visual Studio 2022 17.14 or newer, and 2026 | `editors/visualstudio/` (C#, Microsoft's VisualStudio.Extensibility, its `LanguageServerProvider`) | For XML, JSON and Lua (C# left out: Microsoft says the route is not for languages Visual Studio already has); **Open in D'thorga Companion** on the Tools menu. [Its README](../editors/visualstudio/README.md) says what Visual Studio's language client shows |
+| Visual Studio 2022 17.14 or newer, and 2026 | `editors/visualstudio/` (C#, Microsoft's VisualStudio.Extensibility, its `LanguageServerProvider`) | For XML, JSON and Lua (C# left out: Microsoft says the route is not for languages Visual Studio already has); since add-on 0.2.0 a button for every action: a D'thorga toolbar, the editor's right-click menu, Extensions, D'thorga, and the D'thorga: Here window ([below](#buttons-in-visual-studio-add-on-020)). [Its README](../editors/visualstudio/README.md) says what Visual Studio's language client shows |
 
 Each add-on's settings: `python` (the Python to run), `kitFolder` (the folder holding `phobos_modkit`), `game` (when the games list
 has no entry for the folder), `followAlong` (on: sends the place to Companion). In VS Code they are under **D'thorga Editor Link**.
@@ -216,7 +216,75 @@ D F G Z X C V B, 1 to 5), never bound twice, and the keys the buttons show are t
   arrives late is dropped. The first answer in a session takes a few seconds (the references index is built once).
 - **Visual Studio gets no new buttons this round**: its right-click menu already has Go To Definition and Find All References, and
   Open in D'thorga Companion stays on its Tools menu. Placing ours in its right-click menu needs Visual Studio's own menu ids, which
-  were not checked; that, and a panel of its own, are for later.
+  were not checked; that, and a panel of its own, are for later. **Done in add-on 0.2.0** (next section).
+
+## Buttons in Visual Studio (add-on 0.2.0)
+
+The owner, 6 Dec 2026, asked for the same buttons in the Visual Studio add-on as in VS Code. **Not yet tested in Visual Studio**:
+it builds without warnings and its generated menus were read; nothing has been seen on screen.
+
+### What was built
+
+| Where | What |
+| --- | --- |
+| **The D'thorga toolbar** (View, Toolbars, D'thorga: Visual Studio hides a new toolbar until ticked) | What to do here, D'thorga: Here, Go to where it's declared, Show every place that names it, Go back to where I was, Open in D'thorga Companion, List what this file holds, Find a Def or method by name, Turn Follow along on or off. Each has an icon and its words |
+| **The editor's right-click menu** | What to do here, Go to where it's declared, Show every place that names it, Go back to where I was, Open in D'thorga Companion, in the group that holds Go To Definition (`guidSHLMainMenu`, `IDG_VS_CODEWIN_NAVIGATETOLOCATION` = 0x02B1, from the VS SDK's `vsshlids.h`) |
+| **Extensions, D'thorga** | Every action, then Show the Editor Link's log and Start the Editor Link again |
+| **The D'thorga: Here window** (View, Other Windows; or the toolbar) | A Remote UI tool window drawing the server's `dthorga/here` answer as VS Code's panel does: the thing at the caret (go to where it starts), the name at the caret, Open it in Companion, Where it's declared, Named in N other places (with "and N more: show them all"), Connections, Changed in N commits (each opens Companion), and Things to do. It asks again 500 ms after the caret rests (the same wait as Follow along); a late older answer is dropped |
+| **What to do here, and every list** | A dialog of big labelled buttons (Remote UI), Visual Studio's stand-in for VS Code's quick pick: pressing one closes it and does it |
+| **Which Python runs the server** | Below |
+
+### Agent choices (for the owner to revise)
+
+- **The buttons ask the language server, not Visual Studio's own commands.** VisualStudio.Extensibility 17.14 offers an
+  out-of-process extension no way to run a built-in command (its SDK's documentation lists `ExecuteCommandAsync` only for an
+  extension's own commands; nothing like the old `DTE.ExecuteCommand`). So Go to where it's declared, Show every place, List what
+  this file holds and Find by name send `textDocument/definition`, `textDocument/references`, `textDocument/documentSymbol` and
+  `workspace/symbol` through the add-on's own link, and open the place with `OpenTextDocumentAsync`. They also work in C# files,
+  which Visual Studio's own LSP client never sends to our server. Visual Studio's own Go To Definition and Find All References stay.
+- **Go back keeps its own list** of the places our buttons jumped from (50 at most), for the same reason: Navigate Backward cannot
+  be run. Visual Studio's own jumps go back with Visual Studio's own command.
+- **The log button shows the log's last 300 lines in a dialog**: the SDK can write to an Output pane but not bring it forward.
+- **Start the Editor Link again turns the provider off and on** (`LanguageServerProvider.Enabled`, whose setter tells Visual Studio
+  at once; the SDK's own start-stop method is private).
+- **The toolbar shows icon and words**, longer but readable; the right-click menu carries the five actions used most, not a
+  submenu, so no hovering is needed to reach them.
+- **No keyboard shortcuts** (the owner's card: easier keys in Companion and VS Code only).
+- **The kit's findings are not in the window**: Visual Studio already lists them in its Error List.
+
+### Which Python runs the server (Visual Studio add-on 0.2.0)
+
+D'thorga Companion's installer carries pygls in its own portable Python, and Companion writes `editors/runtime.json` in its data
+folder: `{"version": 1, "python": "<Companion's python.exe>", "kit": "<Companion's kit folder>", "companion": "<version>"}`. The
+add-on chooses, in this order (the VS Code add-on does the same), and logs which and why:
+
+1. The **Python setting**, when set, with the kit from Kit folder or the open folder.
+2. **`python` from PATH**, when a kit is found and `python -c "import pygls"` exits 0 within 5 seconds.
+3. **Companion's own Python and kit**, when `runtime.json` is there, is version 1 and its Python file exists: "Using D'thorga
+   Companion's own Python (Companion version)". That Python ignores `PYTHONPATH` (it has a `._pth` file), so its kit is always its own.
+4. **As before**, and the failure words add: install D'thorga Companion, which carries everything the server needs, or set the
+   Python setting.
+
+## Ready to install (1.198.0)
+
+The owner, 6 Dec 2026: "Let's put pygls into the installer", and "package it as a ready-to-go, installable thingy, maybe even as a
+plugin". **Not yet tested on screen or in a real install.**
+
+- **`lsp runtime --into FOLDER`** fills an installer's runtime folder: the five wheels in `python/phobos_modkit/lsp/wheels.json`
+  (pygls 3.0.0, lsprotocol 2025.0.0, cattrs 26.2.1, attrs 26.1.0, typing-extensions 4.16.0: all pure Python, Apache-2.0, MIT and
+  PSF-2.0) fetched from PyPI's file host, each checked by the sha256 PyPI publishes, unpacked into `FOLDER/site`; and both add-ons
+  built into `FOLDER/editors`, with `editors.json` naming each file's editor kind, version, sha256 and size. D'thorga Companion's
+  installer runs it (Companion 0.151.0), puts `..\site` in its portable Python's `._pth`, and installs an add-on into an editor on
+  the person's press, the file checked against that list first.
+- **Both add-ons choose their Python in one order** (the VS Code add-on 1.198.0, Visual Studio's 0.2.0; below), the third step
+  being Companion's own Python, from the `editors/runtime.json` Companion writes. `lsp check` names Companion's Python when it has
+  said one.
+- **Agent choices:** the wheels are pinned by file, not resolved by pip at build time, so an installer carries the same bytes each
+  time; the add-ons are built at install-building time rather than kept as files in a repository; and in Companion the editor
+  features became one plugin group, **Code editors**, starting on (Companion's design record).
+
+Checked: the five wheels fetched and checked against their sha256, unpacked, and pygls imported from that folder alone with an
+isolated Python; the VS Code add-on's TypeScript checks and packs; the kit's tests.
 
 ## Editors for later
 
@@ -260,14 +328,17 @@ add-on once the owner picks it up.
 
 ## Limits
 
+- **The Visual Studio add-on's buttons, menus, toolbar, window and Python choice (0.2.0)** have never run in Visual Studio. Unchecked:
+  where the right-click entries land, the window's look in a dark theme, whether turning the provider off and on starts the server
+  again at once, and whether a caret move alone refreshes the window (Follow along's open question).
 - **Seen on screen by the owner (6 Dec 2026)**: Shift+E in Companion opening the right file in VS Code. Nothing else yet: no
   editor has shown one of the server's answers to the owner, and the Visual Studio add-on has never run inside Visual Studio.
 - **The owner's VS Code is 1.89** (May 2024, the copy in Program Files): the add-on is built to work there; nothing needs a newer
   one.
 - **The first reading of a large repository takes time** (about 20 seconds for phobos-rimworld); until then answers are empty, and
   the log says "Ready" when they come. After a save the graph is looked at again in the background, three seconds after saves stop.
-- **pygls must be installed** in the Python the add-on runs (`python -m pip install pygls==3.0.0`). Companion's own runtime does not
-  carry it yet: adding it to the installer, pinned by hash, is the next step for players of Companion.
+- **pygls must be in the Python the add-on runs**: an installed D'thorga Companion (0.151.0 or newer) carries it, and both add-ons
+  use Companion's Python when theirs has none. Otherwise `python -m pip install pygls==3.0.0`.
 - **The .vsix files are not built to the same bytes twice**: a .vsix is a zip, and its tools stamp the time into it (the build rule
   asks for it where a toolchain allows; neither packer offers it). What is inside is the same.
 - The add-ons are not on the VS Code Marketplace or Visual Studio Marketplace: publishing is the owner's to decide. Until then they
@@ -285,6 +356,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `serve` | Answers an editor on standard input and output; the editor's add-on starts it itself. Started by an editor's add-on, never by a person's press; writes only editors/following.json and editors/open.json in D'thorga Companion's folder. | writes |
 | `check` | Whether the language server has what it needs, for a folder: pygls, the games list, the game's tables, the kit's checks and D'thorga Companion's folder. | reads only |
+| `runtime` | For an installer: the pinned wheels pygls needs, unpacked into FOLDER/site, and both editor add-ons built into FOLDER/editors with their list (needs npm and the .NET SDK). For an installer: fetches the pinned wheels from PyPI's file host, keyless, checks each by its sha256, and builds both add-ons into the folder named. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -292,6 +364,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--game VALUE` | `check` | the game, when the games list has no entry for the folder |  |
 | `--json` | `check` | print JSON instead of Markdown |  |
 | `--no-redact` | `check` | show the home folder instead of ~ |  |
+| `--into VALUE` | `runtime` | the installer's runtime folder. Required. |  |
+| `--cache VALUE` | `runtime` | where downloaded wheels are kept (default: the kit's build folder) |  |
 
-[Common options](common-options.md) explains `--root`, `--game`, `--json` and `--no-redact`, which many commands share.
+[Common options](common-options.md) explains `--root`, `--game`, `--cache`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->

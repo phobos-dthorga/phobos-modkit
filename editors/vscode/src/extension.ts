@@ -2,7 +2,9 @@
 // the cursor is so D'thorga Companion can follow along, and gives every action a button: the D'thorga side panel, a button at
 // the top right of each file, the status bar, buttons on each hover card, and the right-click menu. Keys are an extra, in two
 // sets (usual or easier, the `keys` setting). Everything the editor shows comes from the server (docs/editors.md).
+import { spawnSync } from "child_process";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, Middleware, ServerOptions } from "vscode-languageclient/node";
@@ -66,6 +68,66 @@ export function findKit(folders: string[], configured: string): string | undefin
     candidates.push(path.join(path.dirname(folder), "phobos-modkit", "python"));
   }
   return candidates.find((c) => fs.existsSync(path.join(c, "phobos_modkit", "lsp_cli.py")));
+}
+
+/** D'thorga Companion's own folder, as the kit's `paths.companion_data` names it. */
+export function companionFolder(env = process.env, platform = process.platform, home = os.homedir()): string {
+  const id = "org.phobosdthorga.companion";
+  if (platform === "win32" && env.LOCALAPPDATA) {
+    return path.join(env.LOCALAPPDATA, id);
+  }
+  if (platform === "darwin") {
+    return path.join(home, "Library", "Application Support", id);
+  }
+  return path.join(env.XDG_DATA_HOME || path.join(home, ".local", "share"), id);
+}
+
+/** What Companion said of its own Python and kit (`editors/runtime.json`, kit 1.198.0), when its Python is still there. */
+export type CompanionRuntime = { python: string; kit: string; companion?: string };
+
+export function companionRuntime(folder: string): CompanionRuntime | undefined {
+  try {
+    const said = JSON.parse(fs.readFileSync(path.join(folder, "editors", "runtime.json"), "utf8"));
+    if (said?.version === 1 && typeof said.python === "string" && typeof said.kit === "string" && fs.existsSync(said.python)) {
+      return said;
+    }
+  } catch {
+    // No file, or one this add-on can't read: Companion has said nothing.
+  }
+  return undefined;
+}
+
+/** Which Python runs the server, with which kit, and why. */
+export type ServerChoice = { python: string; kit: string | undefined; why: string; companion: boolean };
+
+/**
+ * The order both add-ons follow (docs/editors.md, "Ready to install"): the Python setting; else a kit in the open folder with a
+ * Python that has pygls; else D'thorga Companion's own Python and kit (that Python ignores PYTHONPATH, so its own kit is the one it
+ * runs); else the plain Python, whose failure says what to install.
+ */
+export function chooseServer(
+  configured: string,
+  kit: string | undefined,
+  plain: string,
+  hasPygls: (python: string) => boolean,
+  companion: CompanionRuntime | undefined,
+): ServerChoice {
+  if (configured) {
+    return { python: configured, kit, why: "the Python setting names it", companion: false };
+  }
+  if (kit && hasPygls(plain)) {
+    return { python: plain, kit, why: "it has pygls, and the open folder has the kit", companion: false };
+  }
+  if (companion) {
+    const version = companion.companion ? ` (Companion ${companion.companion})` : "";
+    return { python: companion.python, kit: companion.kit, why: `D'thorga Companion's own Python${version}`, companion: true };
+  }
+  return { python: plain, kit, why: "no other Python with pygls was found", companion: false };
+}
+
+function hasPygls(python: string): boolean {
+  const done = spawnSync(python, ["-c", "import pygls"], { timeout: 5000, stdio: "ignore", windowsHide: true });
+  return done.status === 0;
 }
 
 function settings() {
@@ -162,18 +224,27 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   state.state = "starting";
   state.words = "";
   showStatus();
-  const kit = findKit(folders(), settings().get<string>("kitFolder", ""));
+  const chosen = chooseServer(
+    settings().get<string>("python", ""),
+    findKit(folders(), settings().get<string>("kitFolder", "")),
+    process.platform === "win32" ? "python" : "python3",
+    hasPygls,
+    companionRuntime(companionFolder()),
+  );
+  const kit = chosen.kit;
   if (!kit) {
     state.state = "stopped";
     state.words = "The tool kit was not found.";
     log.appendLine(
-      "The tool kit was not found: no external/phobos-modkit/python in the open folder, and no phobos-modkit beside it. " +
-        "Set D'thorga Editor Link: Kit Folder to the folder holding phobos_modkit.",
+      "The tool kit was not found: no external/phobos-modkit/python in the open folder, no phobos-modkit beside it, and no " +
+        "D'thorga Companion on this computer. Install D'thorga Companion, which carries everything the server needs, or set " +
+        "D'thorga Editor Link: Kit Folder to the folder holding phobos_modkit.",
     );
     showStatus();
     return;
   }
-  const python = settings().get<string>("python", "") || (process.platform === "win32" ? "python" : "python3");
+  const python = chosen.python;
+  log.appendLine(`Using ${python}: ${chosen.why}.`);
   const pythonPath = [kit, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
   const server: ServerOptions = {
     command: python,
@@ -207,7 +278,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   try {
     await started.start();
   } catch (error) {
-    log.appendLine(`The language server did not start: ${error}. If it says pygls is missing: python -m pip install pygls==3.0.0`);
+    log.appendLine(
+      `The language server did not start: ${error}. If it says pygls is missing: install D'thorga Companion, which carries ` +
+        "it, or run python -m pip install pygls==3.0.0",
+    );
     void vscode.window.showWarningMessage("D'thorga Editor Link did not start: its log says why.", "Show the log").then((p) => {
       if (p) {
         log.show();

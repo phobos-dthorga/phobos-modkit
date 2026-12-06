@@ -14,6 +14,7 @@ import test_connections as sample
 import test_data_names as lamps
 from phobos_modkit import lsp_cli
 from phobos_modkit.lsp import companion, knowledge
+from phobos_modkit.lsp import runtime as carried
 
 KIT = Path(__file__).resolve().parent.parent
 HAS_PYGLS = importlib.util.find_spec("pygls") is not None and importlib.util.find_spec("lsprotocol") is not None
@@ -302,6 +303,82 @@ class AddOnTests(unittest.TestCase):
             ours = re.search(rf'^{name} = "([^"]+)"', server, re.M).group(1)
             self.assertIn(f'"{ours}"', code)
         self.assertIn('"-m phobos_modkit lsp serve"', code, "it starts the same server")
+
+    def test_both_add_ons_fall_back_to_companions_own_python(self):
+        """1.198.0: with no Python of their own that has pygls, both start the server with the one D'thorga Companion carries."""
+        vscode = (KIT / "editors" / "vscode" / "src" / "extension.ts").read_text(encoding="utf-8")
+        studio = "\n".join(p.read_text(encoding="utf-8") for p in (KIT / "editors" / "visualstudio").glob("*.cs"))
+        self.assertIn(f'"editors", "{carried.RUNTIME}"', vscode)
+        self.assertIn(carried.RUNTIME, studio)
+        self.assertIn('"org.phobosdthorga.companion"', vscode, "the folder the kit's paths.companion_data names")
+
+
+class RuntimeTests(unittest.TestCase):
+    """1.198.0: what D'thorga Companion's installer carries for the server, made without the network or a build."""
+
+    def wheel(self, folder, name, files):
+        path = Path(folder) / name
+        import zipfile
+        with zipfile.ZipFile(path, "w") as made:
+            for inside, text in files.items():
+                made.writestr(inside, text)
+        return path.read_bytes()
+
+    def test_the_pinned_wheels_are_pypi_files_with_checksums(self):
+        rows = carried.wheels()
+        names = [row["name"] for row in rows]
+        self.assertEqual(names[0], "pygls")
+        self.assertEqual(rows[0]["version"], lsp_cli.PYGLS, "the wheel is the pygls the server was built against")
+        self.assertEqual(set(names), {"pygls", "lsprotocol", "cattrs", "attrs", "typing-extensions"})
+        for row in rows:
+            self.assertTrue(row["url"].endswith(".whl") and row["licence"], row["name"])
+
+    def test_a_wheel_is_fetched_once_and_refused_when_its_checksum_differs(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            body = self.wheel(tmp, "made.whl", {"made/__init__.py": "X = 1\n"})
+            row = {"name": "made", "version": "1", "url": "https://files.pythonhosted.org/x/made-1-py3-none-any.whl",
+                   "sha256": hashlib.sha256(body).hexdigest()}
+            asked = []
+            get = lambda url: asked.append(url) or body  # noqa: E731
+            first = carried.fetch([row], Path(tmp) / "cache", get=get)
+            carried.fetch([row], Path(tmp) / "cache", get=get)
+            self.assertEqual(len(asked), 1, "the kept copy is used the second time")
+            site = carried.unpack(first, Path(tmp) / "site")
+            self.assertEqual((site / "made" / "__init__.py").read_text(), "X = 1\n")
+            wrong = dict(row, sha256="0" * 64, url=row["url"].replace("made-1", "other-1"))
+            with self.assertRaises(carried.RuntimeProblem):
+                carried.fetch([wrong], Path(tmp) / "cache", get=get)
+            self.assertFalse((Path(tmp) / "cache" / "other-1-py3-none-any.whl").exists(), "nothing refused is kept")
+
+    def test_a_wheel_that_would_leave_the_site_folder_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.wheel(tmp, "bad.whl", {"../outside.py": "X = 1\n"})
+            with self.assertRaises(carried.RuntimeProblem):
+                carried.unpack([Path(tmp) / "bad.whl"], Path(tmp) / "site")
+            self.assertFalse((Path(tmp) / "outside.py").exists())
+
+    def test_the_add_ons_are_listed_with_what_each_file_must_be(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            made = Path(tmp) / "made.vsix"
+            made.write_bytes(b"not really a vsix")
+            builders = (("vscode", "Visual Studio Code", lambda: (made, "1.2.3")),
+                        ("visualstudio", "Visual Studio", lambda: (made, "0.2.0")))
+            listed = carried.addons(Path(tmp) / "editors", builders)
+            said = json.loads((Path(tmp) / "editors" / carried.LIST).read_text(encoding="utf-8"))
+            self.assertEqual(said["addons"], listed)
+            self.assertEqual([a["file"] for a in listed], ["made.vsix", "dthorga-editor-link-vs-0.2.0.vsix"])
+            for addon in listed:
+                self.assertEqual(addon["bytes"], len(b"not really a vsix"))
+                self.assertTrue((Path(tmp) / "editors" / addon["file"]).is_file())
+
+    def test_companions_word_is_read_only_in_the_shape_this_kit_knows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(carried.companion_runtime(tmp))
+            (Path(tmp) / carried.RUNTIME).write_text(json.dumps({"version": 2, "python": "p", "kit": "k"}), encoding="utf-8")
+            self.assertIsNone(carried.companion_runtime(tmp), "a newer shape is not guessed at")
+            (Path(tmp) / carried.RUNTIME).write_text(json.dumps({"version": 1, "python": "p", "kit": "k"}), encoding="utf-8")
+            self.assertEqual(carried.companion_runtime(tmp)["python"], "p")
 
 
 @unittest.skipUnless(HAS_PYGLS, "pygls is not installed")

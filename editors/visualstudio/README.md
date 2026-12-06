@@ -1,23 +1,67 @@
 # D'thorga Editor Link for Visual Studio
 
-**D'thorga Editor Link** (dthorga) is a small Visual Studio extension. It starts the D'thorga language server from phobos-modkit
-(`python -m phobos_modkit lsp serve`) when a game's data file is open, so Visual Studio can show what the kit knows about it, and it
-links Visual Studio with D'thorga Companion: Companion follows the place you are at, and **Open in D'thorga Companion** takes
-Companion to it. The design and the server are in [docs/editors.md](../../docs/editors.md).
+**D'thorga Editor Link** (dthorga) is a small Visual Studio extension. **Every action it offers is a button**: no key needs an F-key,
+Fn or a chord across the keyboard. It starts the D'thorga language server from phobos-modkit (`python -m phobos_modkit lsp serve`)
+when a game's data file is open, and links Visual Studio with D'thorga Companion. The design and the server are in
+[docs/editors.md](../../docs/editors.md).
 
-**Not yet tested in Visual Studio.** It builds, and its link to the server was run against a stand-in server outside Visual Studio;
-nothing here has been seen on screen.
+**Not yet tested in Visual Studio.** It builds; its link to the server was run against a stand-in server outside Visual Studio.
+Nothing here has been seen on screen, the buttons and the window included.
+
+## The buttons
+
+**Turn the toolbar on once: View, Toolbars, D'thorga.** Visual Studio hides a new toolbar until you tick it.
+
+| Where | What is there |
+| --- | --- |
+| **The D'thorga toolbar** | What to do here, D'thorga: Here, Go to where it's declared, Show every place that names it, Go back to where I was, Open in D'thorga Companion, List what this file holds, Find a Def or method by name, Turn Follow along on or off |
+| **Right-click in the editor** | What to do here, Go to where it's declared, Show every place that names it, Go back to where I was, Open in D'thorga Companion. They sit beside Visual Studio's own Go To Definition |
+| **Extensions, D'thorga** | Every action, the log and Start the Editor Link again |
+| **The D'thorga: Here window** (View, Other Windows, or the toolbar) | What the kit knows of the place the caret rests on, every row a button. Its own small toolbar: What to do here, Open in Companion, Follow along, the log |
+| **Tools** | Open in D'thorga Companion, where it has always been |
+
+What each one does:
+
+| Button | What it does |
+| --- | --- |
+| **What to do here** | A list of every action below, each a big labelled button. Press one: the list closes and it runs |
+| **Go to where it's declared** | Jumps to the Def, key or class the name at the caret stands for. Several places: a list to pick from |
+| **Show every place that names it** | A list of every file and line that names it; each line is a button that goes there |
+| **Go back to where I was** | Back from the last jump a D'thorga button made (up to 50 jumps). Visual Studio's own jumps go back with its View, Navigate Backward |
+| **Open in D'thorga Companion** | Companion opens its page for the thing at the caret |
+| **List what this file holds** | The Defs and keys in a Def or data file, each a button. For C#, Visual Studio's own Edit, Go To, Go To Member |
+| **Find a Def or method by name** | Type part of a name; then a list of what matches, each a button |
+| **Turn Follow along on or off** | Switches the Follow along setting, and says which it is now |
+| **Show the Editor Link's log** | Its last 300 lines, newest first, as text you can select and copy |
+| **Start the Editor Link again** | Stops the server and lets Visual Studio start it afresh |
+| **D'thorga: Here** | Opens the window below |
+
+**The D'thorga: Here window** asks the server again half a second after the caret rests, as VS Code's side panel does:
+
+- **At the file, line**: the thing that holds the line (press: go to where it starts), the name at the caret, and **Open it in
+  D'thorga Companion**.
+- **Where it's declared**: each place a button.
+- **Named in N other places**: each a button, the line's own text under it; past 100, a button for the whole list.
+- **Connections**: how many, in words.
+- **Changed in N commits**: date and why; press one to open its history in Companion.
+- **Things to do**: every action, as buttons.
+
+The first answer in a session takes a few seconds (the server reads the repository once). The kit's findings are not in the window:
+Visual Studio shows them in its Error List.
+
+**No keyboard shortcuts are added** (the owner chose easier keys for Companion and VS Code only).
 
 ## Before you start
 
 - **Visual Studio 2022 version 17.14 or newer, or Visual Studio 2026.** Not 17.9 to 17.13: 17.14's packages are the first with
   settings an extension can offer, and 17.14 is the last feature release of Visual Studio 2022, so an updated Visual Studio 2022 has it.
-- **pygls must be installed in the Python it runs**: `python -m pip install pygls==3.0.0`. Without it the server says so and stops;
-  the reason is in the Output window.
+- **The easiest way: install D'thorga Companion.** It carries its own Python with everything the server needs (pygls included), and
+  the extension finds it by itself (see [Which Python runs the server](#which-python-runs-the-server)). Otherwise **pygls must be
+  installed in the Python it runs**: `python -m pip install pygls==3.0.0`.
 - **The server starts when an XML, JSON or Lua file is opened.** Not for C# (see [Files it starts for](#files-it-starts-for)).
-- **Change a setting, then restart Visual Studio**: settings are read when the server starts. After a failed start the extension
-  stays off until Visual Studio restarts.
-- **What it says goes to the Output window**, pane **D'thorga Editor Link** (View, Output, "Show output from").
+- **Change a setting, then press Start the Editor Link again** (or restart Visual Studio): settings are read when the server starts.
+- **What it says goes to the Output window**, pane **D'thorga Editor Link** (View, Output, "Show output from"), and its last lines
+  to the **Show the Editor Link's log** button.
 
 ## Install
 
@@ -52,7 +96,7 @@ Tools, Options; search for **D'thorga**. Read when the server starts.
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| **Python** | The Python that runs the server: a full path, or a name found on PATH | Empty: `python` |
+| **Python** | The Python that runs the server: a full path, or a name found on PATH | Empty: chosen (below) |
 | **Kit folder** | The folder holding `phobos_modkit` (phobos-modkit's `python` folder) | Empty: found (below) |
 | **Game** | The game's id (for example `rimworld`), for a folder D'thorga Companion's games list does not hold | Empty: the games list decides |
 | **Follow along** | Tells D'thorga Companion where the caret is | On |
@@ -61,6 +105,18 @@ Tools, Options; search for **D'thorga**. Read when the server starts.
 the file being edited, and each folder above them, the first of: its own `external/phobos-modkit/python`, a `phobos-modkit/python`
 beside it, or its own `python` (phobos-modkit itself). It must hold `phobos_modkit/lsp`. When none is found, the Output window says so
 and how to set it.
+
+### Which Python runs the server
+
+The extension tries these in order, and the log says which it chose and why:
+
+1. **The Python setting**, when set: that Python, with the kit from Kit folder or the open folder.
+2. **`python` from PATH**, when a kit is found and `python -c "import pygls"` succeeds within 5 seconds.
+3. **D'thorga Companion's own Python and kit**, when Companion has written `editors\runtime.json` in its folder
+   (`%LOCALAPPDATA%\org.phobosdthorga.companion`): version 1, and its Python file exists. The log says "Using D'thorga Companion's own
+   Python (Companion version)". That Python ignores `PYTHONPATH`, so its own kit is always the one used.
+4. **Otherwise as before**: `python` from PATH with the kit found, and the server says what it lacks; or, with no kit, the problem in
+   words. Both say: install D'thorga Companion, which carries everything the server needs, or set the Python setting.
 
 The server is started with `PYTHONPATH` set to the kit folder (ahead of any `PYTHONPATH` already set), `PYTHONIOENCODING=utf-8`,
 and the kit folder as its working folder. Visual Studio's `initialize` gets `initializationOptions` `{"editor": "visualstudio"}`,
@@ -72,8 +128,14 @@ plus `"game"` when the Game setting is set.
   from it with nothing more from us.
 - **Follow along**: when the caret has stayed still for half a second, it sends the notification `dthorga/following` with
   `{"uri", "line", "character"}` (0-based), in every text file, C# included, once the server is running.
-- **Open in D'thorga Companion** (Tools menu, when a file is open): sends `workspace/executeCommand` `dthorga.openInCompanion`
-  with `[{"uri", "line", "character"}]` for the caret. If the server is not running it says why.
+- **Open in D'thorga Companion**: sends `workspace/executeCommand` `dthorga.openInCompanion` with `[{"uri", "line", "character"}]`
+  for the caret. If the server is not running it says why.
+- **The buttons ask the server themselves.** VisualStudio.Extensibility (17.14) has no way for an out-of-process extension to run
+  one of Visual Studio's own commands (Go To Definition, Find All References, Navigate Backward, Go To Member, Go To All). So the
+  buttons send the server's own requests (`textDocument/definition`, `textDocument/references`, `textDocument/documentSymbol`,
+  `workspace/symbol`, and `dthorga/here` for the window) and open the place with Visual Studio's document API. They work in C# files
+  too, once the server is running, because the server reads a file it was not given from disk. Visual Studio's own commands still
+  work as ever for what its language client shows.
 
 **How the two messages reach the server.** VisualStudio.Extensibility (17.14 and 18.12 alike) has no way for an extension to send
 a message of its own to its language server: `LanguageServerProvider` only hands Visual Studio a pipe. So the extension keeps the
@@ -125,19 +187,27 @@ From Microsoft's table, [Adding an LSP extension: supported features](https://le
 | `client/registerCapability` | | **No** |
 | `window/showMessage`, `window/logMessage` | | Yes |
 
-So in Visual Studio a thing's history is reached through **Open in D'thorga Companion**, not a lens. Hover pictures (texture
+So in Visual Studio a thing's history is reached through the **D'thorga: Here** window and **Open in D'thorga Companion**, not a
+lens. Hover pictures (texture
 previews) are unknown until tried. The table is Microsoft's; it does not say which Visual Studio version it describes, and newer
 versions may support more: the capabilities line in the Output window is the true answer for the version you run.
 
 ## Limits
 
 - **Not yet tested in Visual Studio**, in either version.
+- **The buttons, menus, toolbar and window have never been seen.** Where Visual Studio puts the right-click entries (group
+  `IDG_VS_CODEWIN_NAVIGATETOLOCATION`, beside Go To Definition) and how the window's dark theme looks are unchecked.
+- **The buttons need the server running**, which starts with the first XML, JSON or Lua file opened. Before that they say so.
+- **Go back knows only our own jumps.** Visual Studio's View, Navigate Backward knows its own.
+- **Start the Editor Link again** turns the provider off and on (its `Enabled`, which tells Visual Studio at once). That Visual
+  Studio starts it again at once for the open files is expected, not seen.
 - **Microsoft marks three of the APIs it uses as previews** (language server provider, settings, Output window: `VSEXTPREVIEW_*`,
   suppressed in the project file). They may change in a later Visual Studio. The installer shows the extension as a preview.
 - **Follow along on a caret move alone is unconfirmed.** Microsoft documents the text view listener as reacting "when the user or
-  another extension modifies the document". If moving the caret does not count, Companion follows when a file is opened or edited.
+  another extension modifies the document". If moving the caret does not count, Companion and the D'thorga: Here window follow when a file is opened or edited.
   Switching between open tabs without moving the caret sends nothing.
-- **Settings are read when the server starts.** A change takes effect after Visual Studio restarts. Where Tools, Options shows
+- **Settings are read when the server starts.** A change takes effect after Start the Editor Link again, or a restart of Visual
+  Studio. Follow along is read each time. Where Tools, Options shows
   them in Visual Studio 2022 (its newer Options pages) is unchecked.
 - **The `.vsix` is not the same bytes twice**: Visual Studio's packer stamps a time-based `cacheTag` and random ids into
   `extension.json`, `catalog.json` and `manifest.json`, and zip times. `DThorgaEditorLink.dll` itself is built to the same bytes
