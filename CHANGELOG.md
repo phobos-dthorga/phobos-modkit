@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.211.0] - 2026-12-07
+
+**The Mods page remembers by commit: `installs status` keeps its slow answers by what they depend on** (the owner's choice by
+card, 7 Dec 2026).
+
+### Changed
+
+- **`installs status` keeps the settings changes and each changelog's entry commits in the kit's cache**, each with a digest of
+  what it depends on (the settings: the command, the installed commit, HEAD and every changed or new file with its size and time;
+  a changelog's commits: the newest commit that touched it and its size and time), so a commit or an uncommitted edit works the
+  answer out afresh. **It asks git once a run where it asked per mod or per project**: one `git diff` per installed commit for
+  every project's `rebuilt` check, one `git status` and one `git log` per installed commit for `uncommitted` and `commitsSince`, one
+  walk of the history for the changelogs. Each shared answer is the one the per-mod question gives, which is asked instead where
+  they could differ. On phobos-rimworld: about 14 s before, 3.3 s with nothing changed, 12 s with nothing kept yet; git and the
+  settings command ran 116 times before and 25 after; the whole `--json` output was the same before and after
+  ([Answers kept by what they depend on](docs/installs.md#answers-kept-by-what-they-depend-on-12110)).
+
+### Added
+
+- **`remembered.Answers`**: answers kept in the kit's cache, one SQLite file per repository, each with what it depends on.
+
 ## [1.210.0] - 2026-12-07
 
 **Several mods at once: `steam-publish batch-plan` and `batch-run`** (the owner, 7 Dec 2026: "some method of publishing and

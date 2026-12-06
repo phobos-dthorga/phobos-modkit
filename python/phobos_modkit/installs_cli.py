@@ -132,10 +132,13 @@ def _iso(stamp):
     return datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds") if stamp else None
 
 
-def mod_data(state, root=None):
+def mod_data(state, root=None, entry_commits=None):
     installed = state.installed
     # Every entry the mod's changelog ever held, with the commit that wrote it: lost entries too, since the history keeps them.
-    commits = changes.entry_commits(root, state.changelog) if root and state.changelog else None
+    # entry_commits (a changes.KeptEntryCommits) answers from the kit's cache where nothing it depends on changed (1.211.0).
+    commits = None
+    if root and state.changelog:
+        commits = entry_commits(state.changelog) if entry_commits else changes.entry_commits(root, state.changelog)
     update = installs.compare(installed.changelog, state.repository.changelog) if installed else installs.Delta()
     if installed:
         installs.set_aside(update, installed.changelog, state.repository.changelog, installed.record)
@@ -179,10 +182,11 @@ def _size(size):
 
 def status_report(where, states, running, top, progress=None):
     datas = []
+    kept = changes.KeptEntryCommits(where.root, [s.changelog for s in states if s.changelog], installs.answers_of(where))
     for position, state in enumerate(states, 1):
         if progress:
             progress(f"Matching {state.repository.name or state.mod}'s changelog entries to their commits", position, len(states))
-        datas.append(mod_data(state, where.root))
+        datas.append(mod_data(state, where.root, kept))
     behind = sum(d["state"] in ("behind", "differs") for d in datas)
     report = Report(f"Installs: {len(datas):,} mod{'' if len(datas) == 1 else 's'}, {behind:,} with changes in the repository "
                     "not yet installed")

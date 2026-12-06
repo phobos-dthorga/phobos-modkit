@@ -81,6 +81,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `paths.py` | The one path resolver (`resolve`, `where`), the central settings file, the cache root |
 | `kit_settings.py`, `settings_cli.py` | Every setting the tools read, its value and which layer set it (the `settings` command) |
 | `cache.py` | Derived data: the cache folder, provenance stamps, staleness, `frozen_copy`, removing read-only files |
+| `remembered.py` | Answers kept in the cache with a digest of what each depends on (a commit, a file's size and time); `installs status` uses it |
 | `files.py`, `textfile.py` | Link refusal, whole-tree reads, hashes, atomic writes; reading a file a program may still be writing |
 | `file_lock.py`, `build_lock.py` | A lock shared between runs of the kit; one build at a time per repository |
 | `game_folders.py`, `github.py` | Where games keep the player's files; GitHub read keyless, paced and cached |

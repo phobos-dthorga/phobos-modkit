@@ -314,6 +314,59 @@ def commits_since(root, commit, path):
         return None
 
 
+class AskedOnce:
+    """uncommitted and commits_since for many mods, from one `git status` a run and one `git log` per installed commit (1.211.0;
+    each had been asked per mod). Each answer is the one the per-mod question gives; where the shared answer could differ (a
+    renamed file, a name git quotes, a merge in the range, a path git reads as a pattern), it asks the per-mod question instead."""
+
+    def __init__(self, root, folders):
+        self.root, self.folders = root, sorted(set(folders))
+        self._status, self._logs = False, {}
+
+    @staticmethod
+    def _inside(name, paths):
+        return any(name == p or name.startswith(p.rstrip("/") + "/") for p in paths)
+
+    def uncommitted(self, paths):
+        if self._status is False:
+            out = _git(self.root, "status", "--porcelain", "--untracked-files=all")
+            lines = None if out is None else [line for line in out.splitlines() if len(line) > 3]
+            if lines is not None and any(" -> " in line or line[3:].startswith('"') for line in lines):
+                lines = None
+            self._status = lines
+        if self._status is None or any(checks.PATHSPEC_MAGIC.search(p) for p in paths):
+            return uncommitted(self.root, paths)
+        return sorted(line[3:].strip() for line in self._status if self._inside(line[3:].strip(), paths))
+
+    def commits_since(self, commit, path):
+        if not commit:
+            return None
+        if commit not in self._logs:
+            self._logs[commit] = self._log(commit)
+        log = self._logs[commit]
+        if log is None or path not in self.folders or checks.PATHSPEC_MAGIC.search(path):
+            return commits_since(self.root, commit, path)
+        return sum(1 for names in log if any(self._inside(n, [path]) for n in names))
+
+    def _log(self, commit):
+        """[{names}] of each commit in commit..HEAD that touched the folders; None where a merge is in the range or git cannot say."""
+        if not self.folders or any(checks.PATHSPEC_MAGIC.search(f) for f in self.folders):
+            return None
+        out = _git(self.root, "-c", "core.quotepath=false", "log", "--format=%x00%P", "--name-only", "--no-renames",
+                   f"{commit}..HEAD", "--", *self.folders)
+        if out is None:
+            return None
+        found = []
+        for line in out.splitlines():
+            if line.startswith(chr(0)):
+                if len(line[1:].split()) > 1:
+                    return None
+                found.append(set())
+            elif line.strip() and found:
+                found[-1].add(line.strip())
+        return found
+
+
 def record_for(root, config, mod, version, now=None):
     """What an install record says: where the copy came from and when. Written into the installed copy by the install itself."""
     mods = config["mods"]
@@ -803,6 +856,8 @@ def survey(where, mods=None, measure=True, run=subprocess.run, progress=None):
     builds = checks.build_states(where.root, where.config)
     install_only = [RECORD, *where.config.get("installOnly", [])]
     names = list(mods or mods_of(where.root, where.config))
+    asked = checks.SourceChanges(where.root)     # git asked once per installed commit, not once per project (1.211.0)
+    once = AskedOnce(where.root, [f"{where.config['mods']}/{mod}" for mod in names])
     for position, mod in enumerate(names, 1):
         repository = read_copy("repository", where.source(mod), where.game)
         progress(f"Comparing {repository.name or mod} with its installed copy and backups", position, len(names) + 1)
@@ -814,14 +869,14 @@ def survey(where, mods=None, measure=True, run=subprocess.run, progress=None):
         present = backups_of(where.backups, mod)
         forget_gone_peeks(where, mod, set(present))
         backups = [read_backup(where, name, measure, changed_paths) for name in present]
-        changed = uncommitted(where.root, [f"{where.config['mods']}/{mod}", *where.config.get("sharedSources", [])])
+        changed = once.uncommitted([f"{where.config['mods']}/{mod}", *where.config.get("sharedSources", [])])
         commit, exact = installed_commit(where, installed)
-        since = commits_since(where.root, commit, f"{where.config['mods']}/{mod}")
+        since = once.commits_since(commit, f"{where.config['mods']}/{mod}")
         state = ModState(mod, repository, installed, backups, changed, since, builds=builds.get(mod, []), commit=commit,
                          commit_exact=exact, changelog=f"{where.config['mods']}/{mod}/{CHANGELOG}")
         if installed is not None:
             state.files = files
-            checks.mark_rebuilt(state.files, state.builds, where.root, commit)
+            checks.mark_rebuilt(state.files, state.builds, where.root, commit, asked)
             state.look_out = checks.look_out(where.root, repository.name, installed.version, repository.version)
         states.append(state)
     every = [b for s in states for b in s.backups]
@@ -835,15 +890,24 @@ def survey(where, mods=None, measure=True, run=subprocess.run, progress=None):
     return states
 
 
+def answers_of(where):
+    """The answers installs status keeps for this repository in the kit's cache (remembered.Answers, 1.211.0)."""
+    from .remembered import Answers
+    return Answers(checks.ANSWERS, where.root, where.environ, where.settings)
+
+
 def _add_settings(where, states, run):
-    """Settings changes since each installed commit, read once per commit, for mods not already in step."""
+    """Settings changes since each installed commit, read once per commit, for mods not already in step. Each answer is kept by
+    the commit and the working tree's state, so the repository's command runs again only when either changed (1.211.0)."""
     by_commit = {}
     for state in states:
         in_step = state.files is not None and state.files["total"] == 0 and not state.needs_build and not state.uncommitted
         if state.commit and not in_step:
             by_commit.setdefault(state.commit, []).append(state)
+    state_now = checks.tree_state(where.root) if by_commit else None
+    answers = answers_of(where) if by_commit else None
     for commit, group in by_commit.items():
-        found, note = checks.settings_changes(where.root, where.config, commit, run)
+        found, note = checks.remembered_settings_changes(where.root, where.config, commit, state_now, answers, run)
         for state in group:
             state.settings_note = note
             if found is not None:

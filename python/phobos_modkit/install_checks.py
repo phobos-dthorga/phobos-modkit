@@ -188,16 +188,86 @@ def input_paths(root, csproj, text, shared):
 MAX_CHANGED_SOURCES = 5
 
 
-def changed_sources(root, commit, paths):
+def changed_sources(root, commit, paths, asked=None):
     """The files among paths that changed since commit, committed or not, and new ones git has not been told of, sorted; [] when
-    none did. None when git cannot say (no commit, an unknown one), so a doubt never hides a change."""
+    none did. None when git cannot say (no commit, an unknown one), so a doubt never hides a change. With asked (a SourceChanges),
+    git is asked once per commit for the whole repository and each set of paths answered from that."""
     if not commit or not paths:
         return None
+    if asked is not None:
+        found = asked.changed(commit, paths)
+        if found is not NOT_ANSWERED:
+            return found
     diff = _git(root, "diff", "--name-only", commit, "--", *paths)
     if diff is None:
         return None
     untracked = _git(root, "ls-files", "--others", "--exclude-standard", "--", *paths) or ""
     return sorted({line.strip() for line in (diff + "\n" + untracked).splitlines() if line.strip()})
+
+
+NOT_ANSWERED = object()
+PATHSPEC_MAGIC = re.compile(r"[*?\[\]\\:!^]")
+
+
+class SourceChanges:
+    """What changed in a repository since a commit, asked of git once per commit for the whole repository (1.211.0; it had been
+    asked per project, 37 times over two calls each on the owner's repository): `git diff --name-status` with git's own rename
+    finding, and the files git has not been told of, once a run. changed(commit, paths) answers as `git diff --name-only commit --
+    paths` would: a file renamed within the paths by its new name, out of them by its old one, into them by its new one. It says
+    NOT_ANSWERED for paths git would read as patterns, or for a name git had to quote, and changed_sources then asks git itself."""
+
+    def __init__(self, root):
+        self.root = root
+        self._diffs = {}
+        self._untracked = None
+
+    def _diff(self, commit):
+        if commit not in self._diffs:
+            out = _git(self.root, "-c", "core.quotepath=false", "diff", "--name-status", "-z", commit)
+            pairs = None
+            if out is not None:
+                fields, pairs, at = out.split(NUL), [], 0
+                while at < len(fields) and fields[at]:
+                    status = fields[at]
+                    if status[:1] in ("R", "C"):
+                        pairs.append((status[:1], fields[at + 1], fields[at + 2]))
+                        at += 3
+                    else:
+                        pairs.append((status[:1], fields[at + 1], None))
+                        at += 2
+            self._diffs[commit] = pairs
+        return self._diffs[commit]
+
+    def _new_files(self):
+        if self._untracked is None:
+            out = _git(self.root, "-c", "core.quotepath=false", "ls-files", "-z", "--others", "--exclude-standard")
+            self._untracked = [] if out is None else [name for name in out.split(NUL) if name]
+        return self._untracked
+
+    def changed(self, commit, paths):
+        if any(PATHSPEC_MAGIC.search(p) for p in paths):
+            return NOT_ANSWERED
+        pairs = self._diff(commit)
+        if pairs is None:
+            return None
+        prefixes = [p.rstrip("/") for p in paths]
+
+        def inside(name):
+            return any(name == p or name.startswith(p + "/") or p in ("", ".") for p in prefixes)
+
+        found = set()
+        for status, first, second in pairs:
+            if second is None:
+                if inside(first):
+                    found.add(first)
+            elif inside(second):
+                found.add(second)
+            elif status == "R" and inside(first):
+                found.add(first)
+        found.update(name for name in self._new_files() if inside(name))
+        if any(not name.isascii() for name in found):
+            return NOT_ANSWERED      # git quotes such names without core.quotepath=false: let it answer as it always has
+        return sorted(found)
 
 
 def sources_changed(root, commit, paths):
@@ -206,7 +276,7 @@ def sources_changed(root, commit, paths):
     return found is None or bool(found)
 
 
-def mark_rebuilt(files, builds, root, commit):
+def mark_rebuilt(files, builds, root, commit, asked=None):
     """Marks each changed assembly whose project's own sources are unchanged since commit as only rebuilt: it differs because it was
     built against newer code it uses (another mod's assembly, a new version of it), not because its own code changed. Returns how
     many it marked. Such a file still counts as a change: an assembly built against older code it uses can fail against the new."""
@@ -216,7 +286,7 @@ def mark_rebuilt(files, builds, root, commit):
         build = by_assembly.get(change["path"].rsplit("/", 1)[-1].lower())
         if change["change"] != "changed" or not build:
             continue
-        found = changed_sources(root, commit, build["inputs"])
+        found = changed_sources(root, commit, build["inputs"], asked)
         if found == []:
             change["rebuilt"] = True
             marked += 1
@@ -263,6 +333,57 @@ def settings_changes(root, config, commit, run=subprocess.run):
     if result.returncode != 0 or not isinstance(found, list):
         return None, (result.stderr or "the settings command failed").strip()[:300]
     return found, None
+
+
+def tree_state(root):
+    """What a repository's working tree holds, as git sees it: its HEAD commit, and every file changed or new beside it, each with
+    its size and time, so an uncommitted edit changes the state. None when git cannot say. Files git ignores are not in it."""
+    head = _git(root, "rev-parse", "HEAD")
+    status = _git(root, "-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if not head or status is None:
+        return None
+    names, fields = set(), status.split(NUL)
+    at = 0
+    while at < len(fields):
+        field = fields[at]
+        if len(field) > 3:
+            names.add(field[3:])
+            if field[0] in "RC":         # a rename or copy: the next field is the name it came from
+                at += 1
+                if at < len(fields) and fields[at]:
+                    names.add(fields[at])
+        at += 1
+    files = []
+    for name in sorted(names):
+        try:
+            info = (Path(root) / name).stat()
+            files.append([name, info.st_size, info.st_mtime_ns])
+        except OSError:
+            files.append([name, None, None])
+    return {"head": head.strip(), "files": files}
+
+
+NUL = chr(0)
+
+
+ANSWERS = "installs"      # the kit cache's folder for the answers installs status keeps (remembered.Answers)
+
+
+def remembered_settings_changes(root, config, commit, state, answers, run=subprocess.run):
+    """settings_changes, kept by what it depends on (1.211.0): the command, the commit, and the tree's state (tree_state). The
+    repository's command reads its working tree, so any commit or uncommitted change works it out afresh. Only an answer that
+    could be read is kept. Without a state (git could not say) it always asks the command."""
+    if not config.get("settingsChanges") or not commit or state is None or answers is None:
+        return settings_changes(root, config, commit, run)
+    from .remembered import digest
+    question, depends = f"settings-changes {commit}", digest(config.get("settingsChanges"), commit, state)
+    kept = answers.get(question, depends)
+    if isinstance(kept, list):
+        return kept, None
+    found, note = settings_changes(root, config, commit, run)
+    if found is not None:
+        answers.put(question, depends, found)
+    return found, note
 
 
 def settings_history(root, config, run=subprocess.run):

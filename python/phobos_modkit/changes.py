@@ -217,6 +217,67 @@ def entry_commits(root, changelog, at=None):
     return found
 
 
+def last_commits(root, paths):
+    """{path: the newest commit from HEAD back that touched it} for paths, relative to root, from one walk of git's history that
+    stops once every path is found; a path no commit touched is left out. None when git could not answer."""
+    wanted, found, commit, stopped = set(paths), {}, None, False
+    if not wanted:
+        return {}
+    command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", str(root), "log",
+               "--format=%x00%H", "--name-only", "--relative", "HEAD", "--", *sorted(wanted)]
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    except OSError:
+        return None
+    try:
+        for raw in process.stdout:
+            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+            if line.startswith(chr(0)):
+                commit = line[1:].strip()
+            elif commit and line in wanted and line not in found:
+                found[line] = commit
+                if len(found) == len(wanted):
+                    stopped = True
+                    break
+    finally:
+        if stopped:
+            process.kill()
+        process.stdout.close()
+        code = process.wait()
+    return found if stopped or code == 0 else None
+
+
+class KeptEntryCommits:
+    """entry_commits for a repository's changelogs, kept in the kit's cache (remembered.Answers, 1.211.0) by what each answer
+    depends on: the newest commit that touched the changelog (one walk of git's history for them all) and the changelog's size and
+    time in the working tree, so a commit or an uncommitted edit to it reads git again. Blame took most of the time: about 0.3 s a
+    changelog on the owner's repository."""
+
+    def __init__(self, root, changelogs, answers):
+        self.root, self.answers = root, answers
+        self.lasts = last_commits(root, changelogs) if answers is not None else None
+
+    def __call__(self, changelog):
+        depends = None
+        if self.lasts is not None:
+            from .remembered import digest
+            try:
+                info = (Path(self.root) / changelog).stat()
+                stamp = [info.st_size, info.st_mtime_ns]
+            except OSError:
+                stamp = None
+            depends = digest("entry-commits", changelog, self.lasts.get(changelog), stamp)
+            kept = self.answers.get(f"entry-commits {changelog}", depends)
+            if isinstance(kept, dict):
+                return {**{(v, k): c for v, k, c in kept.get("placed", [])}, **{k: c for k, c in kept.get("added", [])}}
+        found = entry_commits(self.root, changelog)
+        if depends is not None:
+            self.answers.put(f"entry-commits {changelog}", depends,
+                             {"placed": [[k[0], k[1], c] for k, c in found.items() if isinstance(k, tuple)],
+                              "added": [[k, c] for k, c in found.items() if not isinstance(k, tuple)]})
+        return found
+
+
 def commit_of(entry, commits):
     """The commit that wrote an entry, from entry_commits: where it stands in the changelog now, else the oldest that ever added
     it; None when no commit holds it yet."""

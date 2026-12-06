@@ -117,6 +117,26 @@ backup made from that install carries it too. A copy installed before records be
 | `state` | `up-to-date`, `behind`, `ahead` or `differs` by the changelogs, or `unlisted` when the only difference is entries set aside (1.53.0); when they agree but files differ, `rebuilt` (every changed file only rebuilt) or `unlogged` (1.26.0) |
 | `lookOut` | Test-list rows still waiting whose named version of the mod lies after the installed version and no later than the repository's (its product's `inRows`, or test-pass's `versionNames`) |
 
+### Answers kept by what they depend on (1.211.0)
+
+**`status` keeps its slow answers in the kit's cache, each with what it depends on, and asks git once a run where it had asked
+per mod** (the owner's choice by card, 7 Dec 2026, "remember by commit"). On phobos-rimworld (10 mods, 35 backups) a run took
+about 14 s with the disk's own cache already warm; with nothing it depends on changed it takes about 3.3 s, and with nothing
+kept yet about 12 s. The answers are in `installs/answers-<repository>-<tag>.sqlite` (`remembered.Answers`), started again
+empty by a newer kit.
+
+| Answer | Kept by | Asked of git |
+| --- | --- | --- |
+| `settings` (the repository's `settingsChanges` command, about 5.6 s) | the command, the installed commit, HEAD, and every file `git status` names with its size and time | the command runs again after any commit or uncommitted change; files git ignores are not in the key |
+| The commits behind each changelog entry (`changes.entry_commits`, git blame, about 0.3 s a changelog) | the newest commit that touched the changelog, and the changelog's size and time | one walk of the history for every changelog, stopped once each is found |
+| `files`' `rebuilt` and `sources` | not kept: always read | one `git diff --name-status` per installed commit and one list of new files a run, for every project (it had been two calls per project, 74 in all) |
+| `uncommitted`, `commitsSince` | not kept: always read | one `git status` a run, and one `git log` per installed commit |
+
+Each shared answer is the one the per-mod question gives. Where it could differ, the per-mod question is asked instead: a path
+git reads as a pattern, a name git quotes, a renamed file in the working tree, a merge in the range. On phobos-rimworld, 593
+answers to the shared and the per-mod questions, over eight commits from 1 to 1,500 back, were the same, and so was the whole of
+`status --json` (the free space left out) before and after.
+
 ## Effects
 
 `build` runs the repository's build command; it writes only inside the repository, so it does not wait for the game to close.
