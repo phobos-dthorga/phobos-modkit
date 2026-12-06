@@ -13,7 +13,10 @@ are never opened by the game, and an autosave lands in the run's folder. Its `sc
 `select`, `tab`, `mainTab` and `open` are passed to the game in the run's `request.txt` (what each means is the game's own: in
 phobos-rimworld, D'thorga Framework's `GameRunRule.ReadRequest`); the rest are the tools'. **Compared with the accepted set at a small
 tolerance** (the owner's card 5): `tolerance` is the share of pixels that may differ (default 0.5%), each by more than `threshold` in
-a colour (default 24 of 255), so font smoothing and a blinking caret pass. A screen that changed while its `code` changed since it
+a colour (default 24 of 255), so font smoothing and a blinking caret pass. **Where scikit-image is installed, its SSIM decides instead**
+(1.207.0; the owner's card of 6 Dec 2026, "SSIM for screen checks", and their go of 7 Dec): a screen is the same while `png.likeness`
+is at least `likeness` (default 0.99). It forgives smoothing and brightness that the pixel count calls 9% changed, and catches a
+panel gone that the pixel count passes at 0.35% (`png.likeness` gives the measurements). The share of pixels is still shown. A screen that changed while its `code` changed since it
 was accepted is **expected**; one whose code did not change is **unexplained**, the one to look at. Accept and Flag are the owner's
 (the Companion's Game runs page, or `accept` and `flag` here).
 
@@ -31,7 +34,7 @@ import shutil
 import subprocess
 
 from .paths import cache_root
-from .png import PngError, files_differ
+from .png import PngError, files_differ, likeness
 
 REQUEST_FILE = "request.txt"
 SCREENS_FILE = "screens.json"
@@ -40,6 +43,7 @@ ACCEPTED_FILE = "accepted.json"
 PICTURES = "pictures"
 TOLERANCE = 0.005
 THRESHOLD = 24
+LIKENESS = 0.99
 KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 GAME_FIELDS = ("select", "tab", "mainTab", "open")
 NEW, SAME, EXPECTED, UNEXPLAINED, PASSED, NOT_TAKEN = "new", "same", "changed, code changed", "changed, code did not", "passed over", "not taken"
@@ -221,6 +225,7 @@ def compare(root, run_kind, place, result=None, environ=None):
     kind = run_kind["name"]
     tolerance = float(run_kind.get("tolerance") or TOLERANCE)
     threshold = int(run_kind.get("threshold") or THRESHOLD)
+    bar = float(run_kind.get("likeness") or LIKENESS)
     kept = accepted(root, kind, environ)
     screens = (result or {}).get("screens") or {}
     passed = {p["key"]: p["why"] for p in screens.get("passed") or []}
@@ -231,7 +236,7 @@ def compare(root, run_kind, place, result=None, environ=None):
         before = accepted_folder(root, kind, environ) / f"{key}.png"
         record = kept["screens"].get(key) or {}
         row = {"key": key, "picture": str(picture) if picture.is_file() else "", "accepted": str(before) if before.is_file() else "",
-               "acceptedAt": record.get("accepted"), "difference": None, "codeChanged": None, "why": "",
+               "acceptedAt": record.get("accepted"), "difference": None, "likeness": None, "codeChanged": None, "why": "",
                "flag": kept["flags"].get(key), "docs": screen.get("docs") or "", "workshop": screen.get("workshop") or ""}
         if not picture.is_file():
             row["state"] = PASSED if key in passed else NOT_TAKEN
@@ -241,9 +246,21 @@ def compare(root, run_kind, place, result=None, environ=None):
         else:
             try:
                 row["difference"] = round(files_differ(before, picture, threshold), 5)
+                alike = likeness(before, picture)
+                row["likeness"] = None if alike is None else round(alike, 4)
             except PngError as refused:
                 row["difference"], row["why"] = 1.0, str(refused)
-            if row["difference"] <= tolerance:
+            if row["likeness"] is not None:
+                same = row["likeness"] >= bar
+                if same and row["difference"] > tolerance:
+                    row["why"] = (f"{row['difference']:.1%} of its pixels differ, but its shapes are alike (SSIM {row['likeness']:.3f}): "
+                                  "smoothing or brightness")
+                elif not same and row["difference"] <= tolerance:
+                    row["why"] = (f"only {row['difference']:.2%} of its pixels differ, but its shapes do not match "
+                                  f"(SSIM {row['likeness']:.3f}, under {bar}): something small was added, moved or taken away")
+            else:
+                same = row["difference"] <= tolerance
+            if same:
                 row["state"] = SAME
             else:
                 row["codeChanged"] = code_changed(root, record.get("commit"), screen.get("code") or [])

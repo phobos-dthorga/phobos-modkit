@@ -117,6 +117,31 @@ class PngTests(unittest.TestCase):
         with self.assertRaisesRegex(png.PngError, "not a PNG"):
             png.read(self.write("a.png", b"GIF89a"))
 
+    def test_likeness_forgives_smoothing_and_catches_a_panel_gone(self):
+        if not png.shapes():
+            self.skipTest("scikit-image, Pillow and numpy are not all installed")
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+        font = ImageFont.load_default(size=14)       # the size of screen png.likeness's measurements used
+        screen = Image.new("RGB", (1280, 720), (30, 32, 36))
+        draw = ImageDraw.Draw(screen)
+        for row in range(40):
+            draw.text((20, 10 + row * 17), f"Radio mail {row}: QSL card from a station, 14.074 MHz FT8, signal -12 dB, row {row * 37}",
+                      fill=(220, 220, 220), font=font)
+        draw.rectangle((900, 100, 1200, 600), outline=(200, 150, 50), width=2)
+        gone = screen.copy()
+        ImageDraw.Draw(gone).rectangle((900, 100, 1200, 600), fill=(30, 32, 36))
+        paths = {}
+        for name, picture in {"base": screen, "smooth": screen.filter(ImageFilter.GaussianBlur(0.6)), "gone": gone}.items():
+            paths[name] = self.folder / f"{name}.png"
+            picture.save(paths[name])
+        self.assertEqual(png.likeness(paths["base"], paths["base"]), 1.0)
+        self.assertGreater(png.files_differ(paths["base"], paths["smooth"]), 0.005)
+        self.assertGreaterEqual(png.likeness(paths["base"], paths["smooth"]), game_screens.LIKENESS)
+        self.assertLess(png.likeness(paths["base"], paths["gone"]), game_screens.LIKENESS)
+        tiny = self.write("tiny.png", encode(5, 5, gradient))
+        self.assertIsNone(png.likeness(tiny, self.write("tiny2.png", encode(5, 5, lambda x, y: (0, 0, 0)))))
+        self.assertIsNone(png.likeness(paths["base"], self.write("other.png", encode(9, 9, gradient))))
+
 
 SCREENS = [{"key": "radio-mail", "select": "PhobosRadio_Station*", "open": "Phobos.Radio.UI.Window_RadioMail:Open",
             "code": ["src/Mail*.cs"], "docs": "docs/images/radio-mail.png", "workshop": "assets/workshop/radio-mail.png"},
@@ -239,6 +264,26 @@ class ScreensTests(unittest.TestCase):
         self.assertEqual(rows["radio-mail"]["state"], game_screens.EXPECTED)
         self.assertEqual(rows["qsl-album"]["state"], game_screens.UNEXPLAINED)
         self.assertEqual(rows["qsl-album"]["difference"], 1.0)
+
+    def test_where_ssim_measures_it_decides_and_the_pixel_share_is_still_shown(self):
+        game_screens.choose_standard(self.root, self.game, None, True, self.environ)
+        self.take()
+        run_kind, _, _, place = game_runs.screen_rows(self.root, "screens", self.environ)
+        game_screens.accept(self.root, run_kind, place, None, self.environ)
+        self.game.colour = {"radio-mail": (250, 250, 250), "qsl-album": (200, 100, 50)}
+        self.take()
+        with mock.patch.object(game_screens, "likeness", return_value=0.995):
+            smoothed = self.rows()["radio-mail"]
+        self.assertEqual((smoothed["state"], smoothed["difference"], smoothed["likeness"]), (game_screens.SAME, 1.0, 0.995))
+        self.assertIn("shapes are alike", smoothed["why"])
+        self.game.colour = {"radio-mail": (10, 20, 30), "qsl-album": (200, 100, 51)}
+        self.take()
+        with mock.patch.object(game_screens, "likeness", return_value=0.95):
+            moved = self.rows()["qsl-album"]
+        self.assertEqual((moved["state"], moved["difference"]), (game_screens.UNEXPLAINED, 0.0))
+        self.assertIn("shapes do not match", moved["why"])
+        with mock.patch.object(game_screens, "likeness", return_value=None):
+            self.assertEqual(self.rows()["qsl-album"]["state"], game_screens.SAME)
 
     def test_a_flag_stays_until_the_screen_is_accepted_again(self):
         game_screens.choose_standard(self.root, self.game, None, True, self.environ)

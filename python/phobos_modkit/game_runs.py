@@ -406,8 +406,9 @@ def screens_report(run_kind, result, rows):
         out.section("Last run", Bullets([f"Finished {result.get('finished')}; save {told.get('save') or 'none'}, "
                                          + ("loaded" if told.get("loaded") else "NOT loaded")
                                          + f"; {len(told.get('taken') or [])} taken, {len(told.get('passed') or [])} passed over."]))
-    out.section("Screens", Table(["Screen", "State", "Differs", "Why", "Flag", "Picture"],
-                                 [[r["key"], r["state"], "" if r["difference"] is None else f"{r['difference']:.2%}", r["why"],
+    out.section("Screens", Table(["Screen", "State", "Differs", "Alike", "Why", "Flag", "Picture"],
+                                 [[r["key"], r["state"], "" if r["difference"] is None else f"{r['difference']:.2%}",
+                                   "" if r.get("likeness") is None else f"{r['likeness']:.3f}", r["why"],
                                    (r["flag"] or {}).get("words", "flagged") if r["flag"] else "", r["picture"]] for r in rows]))
     out.section("What this means", Bullets([
         "A screen that changed while its code did not is the one to look at; one whose code changed is expected.",

@@ -138,7 +138,11 @@ screen a list names, and saves a picture of each; the tools compare each with th
   `screens.json`. A screen passed over (nothing on the save to select, no such tab) is listed, never a finding; a save that did not
   load is.
 - **`screens`** compares each picture with the accepted one: the share of pixels that differ by more than `threshold` (default 24 of
-  255) in any colour, against `tolerance` (default 0.5%), so font smoothing and a blinking caret pass (the owner's card 5). A changed
+  255) in any colour, against `tolerance` (default 0.5%), so font smoothing and a blinking caret pass (the owner's card 5). **Where
+  scikit-image is installed (1.207.0), its SSIM decides instead**, shown in the Alike column: a screen is the same while its likeness
+  (SSIM on grey copies a quarter the size) is at least `likeness` (default 0.99). It forgives smoothing and brightness the pixel
+  count calls 9% changed, and catches a panel gone that the pixel count passes at 0.35%; a one-pixel shift of a whole screen still
+  counts as changed. The measurements are in `png.likeness`. A changed
   screen is **"changed, code changed"** when a file its `code` names changed since it was accepted (committed or not), and **"changed,
   code did not"** when none did: the one to look at. The kit reads PNG pictures itself (`png`), so nothing need be installed;
   with both Pillow and numpy installed (1.202.0) it uses them, by the same measure, about twenty times faster (0.19 s against

@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.207.0] - 2026-12-07
+
+**Screen checks judge by shapes where scikit-image is installed** (the owner's card of 6 Dec 2026, "SSIM for screen checks", and
+their go of 7 Dec: "You may go ahead with the SSIM picture check too").
+
+### Added
+
+- **`game-runs screens` decides by SSIM when it can**: `png.likeness` (scikit-image's structural similarity, on grey copies a quarter
+  the size) beside the share of pixels, in a new Alike column. A screen is the same while its likeness is at least the run kind's
+  `likeness` (default 0.99, an agent default from measurements). Measured on a 1280x720 screen of text: smoothing 0.997 and a
+  brighter picture 0.996 pass, where the pixel count called the smoothing 9.4% changed; five reworded lines (0.967), a panel gone
+  (0.955) and a one-pixel shift of the whole screen (0.944) are changes. The panel gone was 0.35% of pixels, which the pixel rule
+  passed. At full size SSIM ranked smoothing (0.953) below the reworded lines (0.961), so the shrinking is what makes it work. A row
+  where the two measures disagree says why. Without scikit-image the pixel rule stands, unchanged.
+
 ## [1.206.0] - 2026-12-07
 
 **No "untested" labels, in any repository** (the owner, 7 Dec 2026: "I do test things, I'm just really bad at reporting it").

@@ -145,6 +145,47 @@ def _fast_difference(first, second, threshold):
     return float((numpy.abs(x - y) > threshold).any(axis=2).mean())
 
 
+def shapes():
+    """Whether scikit-image is there beside Pillow and numpy, so `likeness` can measure (1.207.0, the owner installed it, 7 Dec 2026)."""
+    if not fast():
+        return False
+    try:
+        from skimage.metrics import structural_similarity  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+SHRINK = 4      # likeness compares copies this many times smaller on each side
+
+
+def likeness(first, second):
+    """How alike two pictures' shapes and edges are, by SSIM (structural similarity, scikit-image's), on grey copies `SHRINK` times
+    smaller: 1.0 for the same picture, lower as layout, lines and text change. Measured on a 1280x720 screen of text (7 Dec 2026):
+    smoothing and a brighter picture stay at 0.996 or above, a blinking caret or one changed number at 0.9998 or above; five reworded
+    lines 0.967, a panel gone 0.955, everything shifted by one pixel 0.944. At full size SSIM gave smoothing (0.953) less than reworded
+    lines (0.961), so the copies are shrunk. None when scikit-image, Pillow or numpy is missing, the sizes differ, or a picture is
+    smaller than SSIM's 7-pixel window."""
+    if not shapes():
+        return None
+    if Path(first).read_bytes() == Path(second).read_bytes():
+        return 1.0
+    import numpy
+    from PIL import Image, UnidentifiedImageError
+    from skimage.metrics import structural_similarity
+    try:
+        with Image.open(first) as a, Image.open(second) as b:
+            if a.size != b.size or min(a.size) < 7:
+                return None
+            shrink = SHRINK if min(a.size) >= 7 * SHRINK else 1
+            size = (a.size[0] // shrink, a.size[1] // shrink)
+            x = numpy.asarray(a.convert("L").resize(size, Image.BOX), dtype=numpy.float32)
+            y = numpy.asarray(b.convert("L").resize(size, Image.BOX), dtype=numpy.float32)
+    except (UnidentifiedImageError, OSError) as problem:
+        raise PngError(f"{Path(first).name} or {Path(second).name} can't be read: {problem}") from problem
+    return float(structural_similarity(x, y, data_range=255.0))
+
+
 def files_differ(first, second, threshold=24, quick=None):
     """The share of pixels that differ between two PNG files: 0.0 at once when their bytes are the same. With Pillow and numpy
     there (`quick` None asks fast()), they read and count; without, this module's own reader does, the same measure, only slower."""
