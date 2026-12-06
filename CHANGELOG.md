@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.201.0] - 2026-12-06
+
+**What counts as a strong reason to hide a button** (the owner's answers by card, 6 Dec 2026, in phobos-rimworld's sweep of every
+button).
+
+### Changed
+
+- **rules/designs.md names the strong reasons**: gear the thing lacks, a state it is not in where the partner button shows, and a
+  feature switched off in the settings stay hidden, beside a thing that cannot exist in the game and a thing not the player's.
+  Existing buttons were swept on the owner's word, so the rule no longer waits for each to be touched.
+
 ## [1.200.0] - 2026-12-06
 
 **What is possible stays in view** (owner, 6 Dec 2026, after a caravan button in phobos-rimworld vanished once its part was fitted

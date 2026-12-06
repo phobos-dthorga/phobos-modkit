@@ -48,10 +48,18 @@ riskier one has, and an upgrade that agrees with the picture of what it is fitte
   fault: "That should be the default option everywhere as the bare minimum. Never hide what is possible unless there's a strong
   reason for doing otherwise"). Research not done, goods not carried, a part already fitted: each greys it out and says so. A
   button that disappears looks like a fault, and teaches the player nothing about what the game holds.
-- **Hiding needs a strong reason, written beside the code that hides it**: the thing cannot exist in this game at all (no mod or
-  content gives it), the button belongs to someone else (another faction's caravan), or it would crowd out what matters on a bar
-  where many show at once. That list is the agent's default; the owner may add to it.
-- **Existing buttons follow the rule when next touched**, not in a sweep (the agent's default, as for the rules above).
+- **Hiding needs a strong reason, written beside the code that hides it.** These are strong reasons (the owner's answers by card,
+  6 Dec 2026, in the first sweep of phobos-rimworld):
+  - **It cannot exist in this game**: no mod or content gives it (the agent's default).
+  - **It belongs to someone else**: another faction's caravan, a thing not the player's (the agent's default).
+  - **Gear the thing lacks**: a button for a piece of gear the vehicle or building does not have stays hidden, since every bar would
+    fill with them; the fittings and upgrades windows show what each piece would give (the owner: "Keep hidden").
+  - **A state the thing is not in, where its partner shows**: Stop only while running (Start shows otherwise), Take down only when
+    something is up, Fight fire only while burning (the owner: "Keep hidden").
+  - **A feature the player switched off in the settings**: text in play never names a setting, and the player chose it (the owner:
+    "Keep hidden").
+- **Existing buttons were swept on the owner's word** (6 Dec 2026: "sweep every button now and list them first"); a button added
+  later follows the rule as it is written.
 
 ## Why
 
