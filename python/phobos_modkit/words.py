@@ -335,7 +335,10 @@ FINDINGS = {
     "promise": (2, "It promises something (will, never, always, only): check that it holds"),
     "long": (2, f"It is long, over {LONG} characters: is all of it worth reading?"),
     "twice": (1, "The same words stand under another key"),
+    "bracket-hole": (6, "A placeholder stands alone in brackets, and no text has the words without it: an empty value shows as \"()\""),
 }
+#: A placeholder alone in brackets, such as " ({TRADER})", with the space before it.
+_BRACKETED = re.compile(r" ?\(\{[^{}]+\}\)")
 
 
 def _bare(words):
@@ -370,6 +373,8 @@ def look(texts, notes):
             one.findings.append(("promise", "It says " + ", ".join(dict.fromkeys(word.lower() for word in promises[:6]))))
         if len(one.text) > LONG:
             one.findings.append(("long", f"{len(one.text)} characters"))
+        if (hole := _BRACKETED.search(one.text)) and _BRACKETED.sub("", one.text) not in same:
+            one.findings.append(("bracket-hole", f"\"{hole.group(0).strip()}\" shows as \"()\" when its value is empty, and no text has the words without it"))
         others = [other for other in same[one.text] if other != one.id]
         if others and len(one.text) >= TWICE_FROM:
             one.findings.append(("twice", "The same words are " + ", ".join(others[:3])))

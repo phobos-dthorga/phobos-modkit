@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.205.0] - 2026-12-07
+
+### Added
+
+- **words points at a placeholder alone in brackets** (`bracket-hole`; phobos-rimworld's radio-mail-answers.md, MA5): a text such as
+  "Our trader ({TRADER}) has most of this" with no other text holding the same words without the brackets. When the value is empty
+  for some things, as the game's settlement traders' labels are, players read "Our trader ()". A report, never a gate failure.
+
 ## [1.204.0] - 2026-12-06
 
 **Flame graphs of a recording's time** (the owner's card of 6 Dec 2026, "Both": a whole recording per thread, and Callers drawn

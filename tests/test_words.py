@@ -109,6 +109,19 @@ class WordsTests(unittest.TestCase):
         self.assertNotIn("figure", self.findings("ThingDef/Mod_Lamp.description"))
         self.assertEqual(["It states 45, which nothing shown beside it has"], [said for kind, said in self.texts()["Mod_Wear"].findings if kind == "figure"])
 
+    def test_a_placeholder_alone_in_brackets_needs_a_twin_without_it(self):
+        self.write("mods/Mod/Languages/English/Keyed/Trade.xml", """<LanguageData>
+  <Mod_Trader>Our trader ({TRADER}) has steel.</Mod_Trader>
+  <Mod_Town>{TOWN} ({KIND})</Mod_Town>
+  <Mod_TownPlain>{TOWN}</Mod_TownPlain>
+  <Mod_Where>{TOWN} ({KM} km {BEARING})</Mod_Where>
+</LanguageData>
+""")
+        self.assertEqual(["\"({TRADER})\" shows as \"()\" when its value is empty, and no text has the words without it"],
+                         [said for kind, said in self.texts()["Mod_Trader"].findings if kind == "bracket-hole"])
+        self.assertNotIn("bracket-hole", self.findings("Mod_Town"))
+        self.assertNotIn("bracket-hole", self.findings("Mod_Where"))
+
     def test_an_answer_holds_until_the_words_or_the_proof_change(self):
         one = self.texts()["Mod_Refuse"]
         words.judge(self.root, one, "agent:reader", {"true": "yes"}, against="src/Thing.cs:6", environ=self.environ)

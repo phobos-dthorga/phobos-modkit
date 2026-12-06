@@ -38,6 +38,7 @@ Each is answered `yes`, `no` or `unsure`, and any of them can be left out.
 | `promise` | It says will, never, always, only, every, cannot | Often right, and where a wrong text hurts most |
 | `long` | It is over 600 characters | Perhaps two texts, or a page of the guide |
 | `twice` | The same 40 letters or more stand under another text | One of them may be put right and the other forgotten |
+| `bracket-hole` | A placeholder stands alone in brackets, `({TRADER})`, and no text has the same words without it | A value the game leaves empty for some things, which then shows as "()". Give the text a twin without the brackets, for the code to choose when the value is empty, or drop them |
 
 **A finding is a reason to look, never a verdict.** `list` puts first what somebody doubted, then what changed since it was judged, then
 the texts in which the most was seen.
@@ -135,7 +136,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--game VALUE` | all | whose table says where the texts are (rimworld, ostranauts); without it, the repository's config/words.json says |  |
 | `--in FOLDER` | `summary`, `list` | only texts in files whose path begins so; may be repeated |  |
 | `--state VALUE` | `list` | only texts that stand so; may be repeated. One of `changed`, `doubted`, `new`, `read`, `settled`, `wrong`. |  |
-| `--finding VALUE` | `list` | only texts in which this was seen; may be repeated. One of `avoided`, `figure`, `long`, `names-nothing`, `nobody-asks`, `promise`, `twice`. |  |
+| `--finding VALUE` | `list` | only texts in which this was seen; may be repeated. One of `avoided`, `bracket-hole`, `figure`, `long`, `names-nothing`, `nobody-asks`, `promise`, `twice`. |  |
 | `--shown-by PATH` | `list` | only texts that this file or folder holds, or shows to be true or not; may be repeated. Ask with the files you changed |  |
 | `--find VALUE` | `list` | only texts whose words or id hold this |  |
 | `--top N` | `list` | how many to show (20) | `20` |
