@@ -1,14 +1,18 @@
 # crash-dump: what a Windows crash dump says
 
 When a program dies too suddenly to log anything, Windows may leave a minidump (`.dmp`) in `%LOCALAPPDATA%\CrashDumps`. This reads
-one without a debugger or symbols; `windows-dumps` asks Windows to keep full dumps of one program.
+one without a debugger or symbols; `windows-dumps` asks Windows to keep full dumps of one program. **When .NET's crash report lies
+beside the dump, or in a program's crash zip with it, crash-dump reads that first**: it already names every thread's methods (1.203.0).
 
 ## Examples
 
 ```text
 python -m phobos_modkit crash-dump                     the newest dump
 python -m phobos_modkit crash-dump --program RimWorld  the newest dump of one program
-python -m phobos_modkit crash-dump FILE.dmp            one dump
+python -m phobos_modkit crash-dump FILE.dmp            one dump, with the crash report beside it if there is one
+python -m phobos_modkit crash-dump FILE.zip            a program's crash archive: its dump and crash report
+python -m phobos_modkit crash-dump FILE.crashreport.json   the crash report alone
+python -m phobos_modkit crash-dump --program RimWorld --also FOLDER   the newest of RimWorld's dumps and of the crash zips in FOLDER
 python -m phobos_modkit crash-dump --list              every dump kept, newest first, by program, without opening one
 python -m phobos_modkit windows-dumps --program RimWorld          what Windows does now, and the lines that change it
 python -m phobos_modkit windows-dumps --program RimWorld --apply  full dumps of that program only (administrator window)
@@ -26,9 +30,10 @@ Effect: reads only.
 
 | Option | What it does | Default |
 | --- | --- | --- |
-| `DUMP` | (optional) the .dmp file (default: the newest in the crash dumps folder) |  |
+| `DUMP` | (optional) the .dmp file, a .zip crash archive holding one, or a .crashreport.json (default: the newest in the crash dumps folder) |  |
 | `--program VALUE` | with no file named, only this program's dumps, by the start of the file name |  |
 | `--folder VALUE` | the crash dumps folder (else PHOBOS_CRASH_DUMPS, else %LOCALAPPDATA%\CrashDumps) |  |
+| `--also FOLDER` | a program's own crash folder to look in too, for .dmp files and .zip crash archives; everything in it counts as `--program`'s (repeatable) |  |
 | `--no-names` | do not ask dotnet-dump to name methods, even in a full dump |  |
 | `--list` | list the dumps kept, newest first, without opening any |  |
 | `--top N` | rows per table (default 15) | `15` |
@@ -88,6 +93,39 @@ as .NET's own error output, in about 3 seconds.
 - **A dump .NET writes itself** (createdump, from `DOTNET_DbgEnableMiniDump`) names no failing thread and keeps the stack only in
   the full memory list; crash-dump reads the first thread, where that writer put the failing one.
 
+### .NET's crash report (1.203.0)
+
+A .NET program's crash handler can ask the runtime's dump writer, createdump, for a crash report as well as a dump: a JSON file
+named `DUMP.crashreport.json`, beside `DUMP`. It lists every thread with its frames, **managed ones with their method and
+assembly already named**, native ones with their module, marks the thread that crashed, and keeps the last .NET exception each
+thread held. A small dump cannot name a compiled method; this report has, so crash-dump reads it whenever it is there:
+
+- **beside a dump** (`FILE.dmp.crashreport.json`);
+- **inside a zip** a program packs a crash into (RimWorld 1.7 writes one per crash to its `Crashes` folder, holding `crash.dmp`,
+  its crash report, the log and a system summary). The dump is copied out to a temporary folder under its own file name and
+  removed afterwards; nothing else in the zip is read;
+- **on its own**, named as the file, when the dump is gone.
+
+It adds three sections:
+
+- **The failing thread, named by the crash report**, innermost first, with native frames the report does not name gathered by
+  module (`(native code, 5 frames)`).
+- **Other threads at work**: threads running .NET code that were not waiting. A thread counts as waiting when a wait (the
+  runtime's waits, .NET's `Monitor`, `SemaphoreSlim`, `BlockingCollection`, thread pool pollers) lies inside its first frame of the
+  program's own code. "None" means no other thread was caught in the act, which matters for a crash a race might explain.
+- **.NET exceptions the threads held**: the last one each thread held, which it may have caught and handled long before.
+
+**Heap corruption** (0xC0000374) also gets a warning: Windows finds it when memory is freed or taken, so the failing thread found
+the damage, and earlier code on any thread may have done it. `data.crash_report` in `--json` holds the same: the crashed thread's
+frames, the working threads, the counts of waiting and native-only threads, and the exceptions.
+
+`--also FOLDER` (repeatable) adds a program's own crash folder to the search for the newest crash, and to `--list`: its `.dmp`
+files and `.zip` archives all count as `--program`'s, since a crash zip's name is only a date. phobos-rimworld's
+`scripts/crash-dump.py` passes RimWorld's `Crashes` folder (`games.rimworld.paths.crashes_path`, setting `rimworldCrashesPath`).
+
+The field names follow what createdump wrote in December 2026 (`payload.threads[].stack_frames[]`, `crashed`, `method_name`,
+`filename`, `native_module`, `unmanaged_name`, `managed_exception_type`), with string values throughout.
+
 ### The list (1.138.0)
 
 `--list` names every `.dmp` in the folder, newest first, with its program (from Windows' `PROGRAM.exe.PID.dmp` name), its time
@@ -113,7 +151,8 @@ window: without one it changes nothing and prints the PowerShell lines instead.
 
 The report repeats these.
 
-- **A small dump of a .NET program cannot name the methods.** Their names live in memory the dump left out, and `dotnet-dump` needs that memory too. The addresses prove the shape of the failure, not who caused it.
+- **A small dump of a .NET program cannot name the methods.** Their names live in memory the dump left out, and `dotnet-dump` needs that memory too. The addresses prove the shape of the failure, not who caused it. **A crash report beside it names them** (1.203.0).
+- The crash report names methods but holds no memory: no values, no objects, no call loop's arguments.
 - **To get the names of a stack overflow, run the program again with its error output sent to a file** (`program.exe 2> errors.txt`): .NET writes the repeating methods there when a stack overflows.
 - Addresses are good only for one run. Compare the shape between crashes, never the numbers.
 - The format facts follow Microsoft's published minidump structures. It reads 64-bit Windows dumps, and treats addresses from `0x7FF000000000` to `0x7FFF00000000` as code, which is where 64-bit Windows places images and nearby compiled code.

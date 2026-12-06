@@ -25,12 +25,13 @@ LOOP_MIN_REPEATS = 50
 LOOP_MIN_SHARE = 0.9
 LEVELS_COMPARED = 40
 STACK_OVERFLOW = 0xC00000FD
+HEAP_CORRUPTION = 0xC0000374
 
 EXCEPTION_NAMES = {
     STACK_OVERFLOW: "stack overflow",
     0xC0000005: "access violation",
     0xC0000409: "stack buffer overrun or fail-fast",
-    0xC0000374: "heap corruption",
+    HEAP_CORRUPTION: "heap corruption",
     0xC000001D: "illegal instruction",
     0xC0000094: "integer divide by zero",
     0xC0000602: "fail-fast",

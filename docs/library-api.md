@@ -6,7 +6,7 @@ phobos-ostranauts (`scripts/`). Which names are a promise is an **agent choice, 
 when a consumer's own work (an install, an art tool) depends on it and no command gives the same answer; it is internal when a
 command already does, or when only a consumer's test reaches in.
 
-**Answer first.** 66 names are a promise: the `main` of 31 command modules, and 35 library functions, classes and constants. 20 more names
+**Answer first.** 67 names are a promise: the `main` of 31 command modules, and 36 library functions, classes and constants. 20 more names
 are imported today but are internal: they may change in any release, and each has a way out below. **Changing or removing a stable
 name, or a keyword argument a consumer passes to it, raises the major version** (`AGENTS.md`: "An incompatible change raises the
 major version and says what consumers must change"). `tests/test_library_api.py` fails when a stable name disappears.
@@ -84,6 +84,7 @@ Every other command's `main` follows the same pattern, but is not listed until a
 | `installs.tidy_lines` | `(done, problem)` | A person's lines for what `tidy` did | rimworld `scripts/deploy.py` |
 | `games.rimworld.installs.identity` | `(folder)` | `(name, version)` from a mod's `About/About.xml`; empty strings for what it does not say | rimworld `scripts/deploy.py` |
 | `games.rimworld.paths.config_path` | `(explicit=None, environ=None, settings_file=None)` | The folder holding `ModsConfig.xml` (setting `rimworldConfigPath`) | rimworld `scripts/query-defs.py`, `scripts/vehicle-bindings.py` |
+| `games.rimworld.paths.crashes_path` | `(explicit=None, environ=None, settings_file=None)` | The folder 1.7's crash handler fills with crash zips (setting `rimworldCrashesPath`; 1.203.0) | rimworld `scripts/crash-dump.py` |
 | `games.rimworld.textures.DEFAULT_TODDS` | constant, a `Path` | RimSort's todds encoder where RimSort installs it on Windows | rimworld `scripts/deploy.py` |
 | `games.rimworld.textures.default_todds(environ=None)` | function, a `Path` | Where todds is with no setting naming it (1.145.0): the PATH, then on its own, then RimSort's copy | rimworld `scripts/deploy.py` |
 | `games.rimworld.textures.RIMSORT_OPTIMIZED` | constant, a tuple of arguments | RimSort's own todds preset, so our encoding matches RimSort's | rimworld `scripts/deploy.py` |

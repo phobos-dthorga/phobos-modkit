@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.203.0] - 2026-12-06
+
+**crash-dump reads .NET's crash report, which names every thread's methods** (the owner, 6 Dec 2026, after a RimWorld crash read
+by hand: "yes, teach the crash tool to read that report").
+
+### Added
+
+- **crash-dump reads createdump's crash report** (`DUMP.crashreport.json`) beside a dump, inside a crash zip (`crash-dump
+  FILE.zip`), or on its own: the failing thread's methods, innermost first; whether any other thread was running .NET code
+  rather than waiting; and the .NET exceptions the threads held. A small dump alone named none of these. New module
+  `crash_report`.
+- **`--also FOLDER`** looks in a program's own crash folder too, for the newest crash and for `--list`; its dumps and zips count
+  as `--program`'s.
+- **Heap corruption gets its warning**: found where memory is freed, not where it was damaged.
+- `games.rimworld.paths.crashes_path` (setting `rimworldCrashesPath`, `RIMWORLD_CRASHES_PATH`): 1.7's `Crashes` folder, for
+  phobos-rimworld's `scripts/crash-dump.py`.
+
 ## [1.202.0] - 2026-12-06
 
 **Screens are compared about twenty times faster with Pillow and numpy** (the owner, 6 Dec 2026, of the offer to install them:

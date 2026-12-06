@@ -17,6 +17,7 @@ WORKSHOP = ("workshopPath", "RIMWORLD_WORKSHOP_PATH")
 LOGS = ("rimworldLogsPath", "RIMWORLD_LOGS_PATH")
 SAVES = ("rimworldSavesPath", "RIMWORLD_SAVES_PATH")
 CONFIG = ("rimworldConfigPath", "RIMWORLD_CONFIG_PATH")
+CRASHES = ("rimworldCrashesPath", "RIMWORLD_CRASHES_PATH")
 LOG_NAME = "Player.log"
 PREVIOUS_LOG_NAME = "Player-prev.log"
 
@@ -63,6 +64,11 @@ def logs_path(explicit=None, environ=None, settings_file=None):
 
 def saves_path(explicit=None, environ=None, settings_file=None):
     return resolve(*SAVES, default_user_data() / "Saves", explicit, environ, settings_file)
+
+
+def crashes_path(explicit=None, environ=None, settings_file=None):
+    """The folder 1.7's crash handler fills with one zip per crash (its dump and .NET's crash report), seen December 2026."""
+    return resolve(*CRASHES, default_user_data() / "Crashes", explicit, environ, settings_file)
 
 
 def config_path(explicit=None, environ=None, settings_file=None):
