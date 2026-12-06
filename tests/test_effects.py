@@ -175,3 +175,51 @@ class Command(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DEPTH = {
+    "levels": [{"name": "full", "means": "its own model"}, {"name": "flat", "means": "a factor"}],
+    "entries": {"Fitting_Read": {"depth": "flat", "note": "a factor"}, "Tree/Plain": {"depth": "full"}, "Fitting_Gone": {"depth": "flat"}},
+}
+
+
+class Depths(unittest.TestCase):
+    """1.196.0: how deeply each thing is modelled, from a second table."""
+
+    def stand_in_depth(self, tmp, depth_table):
+        table = dict(TABLE)
+        table["depth"] = "config/depth.json"
+        table["kinds"] = [dict(TABLE["kinds"][0]), dict(TABLE["kinds"][1], subjects="nodes/li/key")]
+        root = stand_in(tmp, table=table)
+        (root / "config" / "depth.json").write_text(json.dumps(depth_table), encoding="utf-8")
+        return root
+
+    def test_entries_and_a_trees_nodes_are_judged_found_new_or_gone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.stand_in_depth(tmp, DEPTH)
+            config = effects.load_config(root)
+            found = effects.depth(effects.audit(root, config), effects.load_depth(root, config))
+            self.assertEqual({"Fitting_Read", "Tree/Plain"}, {s.name for s, _ in found.judged})
+            self.assertIn("Fitting_Unread", {s.name for s in found.unjudged})
+            self.assertIn("Tree/WithUpgrades", {s.name for s in found.unjudged})
+            self.assertNotIn("Tree", {s.name for s in found.unjudged})
+            self.assertEqual(["Fitting_Gone"], found.gone)
+            self.assertEqual(1, found.count("full"))
+
+    def test_a_depth_not_among_the_levels_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.stand_in_depth(tmp, {"levels": DEPTH["levels"], "entries": {"Fitting_Read": {"depth": "deep"}}})
+            with self.assertRaises(effects.EffectsError):
+                effects.load_depth(root, effects.load_config(root))
+
+    def test_the_command_lists_and_never_fails_on_a_judgement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.stand_in_depth(tmp, DEPTH)
+            out = io.StringIO()
+            code = effects_cli.main(["depth", "--root", str(root), "--json"], environ={}, out=out)
+            self.assertEqual(effects_cli.EXIT_OK, code)
+            data = json.loads(out.getvalue())["data"]
+            self.assertEqual(len(data["unjudged"]) + 1, data["waiting"])
+            self.assertEqual(1, len(data["gone"]))
+            self.assertTrue(any(row["thing"] == "Tree/Plain" and row["depth"] == "full" for row in data["judged"]))
+

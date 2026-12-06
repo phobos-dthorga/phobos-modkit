@@ -18,6 +18,10 @@ Which things, which effects and which readers count is the repository's own tabl
   upgrades of its own declares its effect there), and may need `definedBy`: `tagNamed`, an element named after it somewhere (a
   system's figure is declared as `<batteryAmpHours>`).
 - `accepted`: entries whose unread name is known and why (`entry`, `value`, `why`), so the check passes while saying so.
+- `depth` (1.196.0): the path of a second table, saying **how deeply** each thing is modelled, for `effects depth`: its `levels`
+  (each a `name` and what it `means`, deepest first) and its `entries`, keyed by subject, each a `depth` among the levels and
+  optionally a `note`, the `code` that reads it and a deeper `twin` it could share. A kind's subjects are its entries, or, with
+  `subjects` (a path like an effect's), the names found there, as `entry/name` (an upgrade tree's nodes, `Tree/Plain`).
 
 A declaring element never counts as its own reader, nor as another's: two fittings that both grant the same name do not read it.
 It only reads; comments are never read.
@@ -58,6 +62,67 @@ class Audit:
     accepted: list[Finding] = field(default_factory=list)
     stale: list[dict] = field(default_factory=list)      # accepted entries that no longer find anything
     unreadable: list[str] = field(default_factory=list)  # data files that would not parse
+    subjects: list["Subject"] = field(default_factory=list)  # every thing the depth table may judge, in the order found
+
+
+@dataclass
+class Subject:
+    kind: str   # the kind's label: "upgrade node"
+    name: str   # the entry's id, or entry/name for a kind with subjects: "Tree_Truck/ArmourKit"
+    file: str   # where it is declared, relative to the root
+
+
+@dataclass
+class Depth:
+    levels: list[dict]                                          # each a name and what it means, deepest first
+    judged: list[tuple[Subject, dict]] = field(default_factory=list)
+    unjudged: list[Subject] = field(default_factory=list)       # found, not in the table
+    gone: list[str] = field(default_factory=list)               # in the table, found nowhere
+    description: str | None = None
+
+    def count(self, level: str) -> int:
+        return sum(1 for _, entry in self.judged if entry.get("depth") == level)
+
+
+def load_depth(root: Path, config: dict) -> dict | None:
+    """The depth table the effects table names, or None when it names none; EffectsError when it is missing or malformed."""
+    if not config.get("depth"):
+        return None
+    path = Path(root) / config["depth"]
+    try:
+        table = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise EffectsError(f"{config['depth']} is named as the depth table and does not exist") from None
+    except json.JSONDecodeError as fault:
+        raise EffectsError(f"{config['depth']} is not JSON: {fault}") from None
+    levels = table.get("levels")
+    if not isinstance(levels, list) or not levels or not all(isinstance(l, dict) and l.get("name") for l in levels):
+        raise EffectsError("the depth table names no levels, each with a name")
+    names = {l["name"] for l in levels}
+    entries = table.get("entries")
+    if not isinstance(entries, dict):
+        raise EffectsError("the depth table has no entries")
+    for subject, entry in entries.items():
+        if not isinstance(entry, dict) or entry.get("depth") not in names:
+            raise EffectsError(f"the depth table's {subject} has no depth among its levels ({', '.join(sorted(names))})")
+    return table
+
+
+def depth(result: Audit, table: dict) -> Depth:
+    """How deeply each subject the audit found is modelled, by the table: judged, not judged yet, and judged but gone."""
+    entries = table["entries"]
+    found = Depth(table["levels"], description=table.get("description"))
+    seen = set()
+    for subject in result.subjects:
+        if subject.name in seen:
+            continue
+        seen.add(subject.name)
+        if subject.name in entries:
+            found.judged.append((subject, entries[subject.name]))
+        else:
+            found.unjudged.append(subject)
+    found.gone = sorted(name for name in entries if name not in seen)
+    return found
 
 
 def load_config(root: Path, path: Path | None = None) -> dict:
@@ -129,6 +194,14 @@ def audit(root: Path, config: dict) -> Audit:
             for entry in tree.iter(kind["element"]):
                 entry_id = (entry.findtext(kind["id"]) or "").strip() or "(unnamed)"
                 result.entries += 1
+                label = kind.get("label", kind["element"])
+                if kind.get("subjects"):
+                    steps = kind["subjects"].split("/")
+                    for parent in _walk(entry, steps[:-1]):
+                        for element in (c for c in parent if c.tag == steps[-1] and _text(c)):
+                            result.subjects.append(Subject(label, f"{entry_id}/{_text(element)}", _rel(root, path)))
+                else:
+                    result.subjects.append(Subject(label, entry_id, _rel(root, path)))
                 for effect in kind["effects"]:
                     steps = effect["path"].split("/")
                     parents = _walk(entry, steps[:-1])

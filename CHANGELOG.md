@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.196.0] - 2026-12-06
+
+**How deeply each thing is modelled, as a list a tool keeps whole** (phobos-rimworld's FDP5, slice 25 of its 6 Dec 2026 round).
+
+### Added
+
+- **effects depth** lists every thing a repository's effects table finds (fittings, tunes, an upgrade tree's nodes) beside the depth
+  a second table gives it (full, partial, flat or nothing, or whatever levels the repository names), with what is not judged yet and
+  what was judged but is found nowhere now. The effects table names the depth table under depth; a kind's subjects path makes an
+  upgrade tree's nodes subjects of their own. It never fails on a judgement. docs/effects.md says the shape.
+
 ## [1.195.1] - 2026-12-06
 
 **The first night's start-up check, read right** (night 27, 6 Dec 2026). Both runs reached the main menu; the whole-list run blamed

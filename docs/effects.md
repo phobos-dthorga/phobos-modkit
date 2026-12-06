@@ -6,6 +6,7 @@ person, or a test in play. A repository opts in by writing `config/effects.json`
 
     python -m phobos_modkit effects check --root REPO    fails on a declared effect nothing reads that the table has not accepted
     python -m phobos_modkit effects list --root REPO     the same, with the accepted ones and their reasons
+    python -m phobos_modkit effects depth --root REPO    how deeply each thing is modelled, from the repository's depth table
 
 ## Why
 
@@ -43,6 +44,29 @@ declared as `<batteryAmpHours>`), else it is "defined nowhere".
 
 **A declaring element never reads anything.** Two fittings that grant the same name do not read each other's.
 
+## How deep (1.196.0)
+
+Whether something reads a name is one question; **how deeply** the thing is modelled is another (phobos-rimworld's fittings depth
+record of 6 Dec 2026, which found most of its aircraft electronics to be a flat factor beside a full colony model, and asked for "a
+generated list of fittings with their depth, so the next audit is a tool, not a read"). `effects depth` lists every thing the effects
+table finds, beside a judgement written in a second table, so a new fitting no one has judged yet, or a judged one since removed,
+shows up by itself.
+
+The effects table names the second table under `depth` (a path in the repository). Its shape:
+
+```json
+{
+  "description": "what the depths mean here",
+  "levels": [{"name": "full", "means": "its own model, with state"}, {"name": "flat", "means": "a factor, an offset or a flag"}],
+  "entries": {"Fitting_Radar": {"depth": "flat", "note": "aim back in weather", "code": "Service/AirCombat.cs", "twin": "the colony radar"}}
+}
+```
+
+A kind's subjects are its entries; a kind with `subjects`, a path like an effect's, gives instead every name found there, as
+`entry/name` (an upgrade tree's nodes: `"subjects": "nodes/li/key"` gives `Tree_Truck/ArmourKit`). A depth must be one of the levels.
+The report never fails on a judgement: `data.waiting` counts things not judged yet and judged things found nowhere now. The depth is
+a person's judgement from reading the code; the tool only keeps the list whole.
+
 ## What fails
 
 `check` fails on a finding the table has not accepted, and on an accepted entry that no longer finds anything (take it out). The
@@ -64,6 +88,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `check` | Every declared effect nothing reads; fails on one not accepted. Fails on a declared effect nothing reads that the repository's table has not accepted. | reads only |
 | `list` | The same, with the accepted ones and what was read. | reads only |
+| `depth` | How deeply each thing is modelled, from the depth table the effects table names. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
