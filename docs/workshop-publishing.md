@@ -51,6 +51,8 @@ python -m phobos_modkit steam-publish verify <candidate folder>
 python -m phobos_modkit steam-publish upload Framework --create [--what-if]          OWNER ONLY
 python -m phobos_modkit steam-publish upload Framework --update [--visibility public --confirm-public]
 python -m phobos_modkit steam-publish update [--what-if] [--no-build] [--acknowledge-hold]   OWNER ONLY
+python -m phobos_modkit steam-publish batch-plan [MODS] [--public] [--acknowledge-hold] [--check-verdicts]
+python -m phobos_modkit steam-publish batch-run [MODS] [--public] [--acknowledge-hold] --what-if   OWNER ONLY without --what-if
 python -m phobos_modkit steam-publish reconcile <receipt folder> --item-id 123 | --not-created
 python -m phobos_modkit steam-publish pull [--visibility] [--description] [--changelog] [--write]
 python -m phobos_modkit steam-publish change-notes [--no-write]
@@ -89,6 +91,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `verify` | Re-check a staged candidate's files. | reads only |
 | `upload` | OWNER ONLY: send one candidate to Steam. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
 | `update` | OWNER ONLY: build, prepare and update every due item. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
+| `batch-plan` | Several mods at once: what would go up, in which order, and why any is left out. Reads git, the installed copies and the test list; never Steam. | reads only |
+| `batch-run` | OWNER ONLY: send a batch, one mod at a time, libraries first. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
 | `reconcile` | Settle an uncertain upload's receipt. Settles an upload's receipt. | writes |
 | `pull` | Bring Steam's live visibility, page and release dates back. Reads Steam. | writes, with `--write` |
 | `page` | A mod's Workshop page with its problems; check or save a new text. Writes only the page file, only without problems. | writes, with `--write` |
@@ -115,14 +119,21 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--candidate VALUE` | `upload` | a staged candidate folder (default: the newest) |  |
 | `--confirm-public` | `upload` | needed the first time an item goes public |  |
 | `--force` | `upload` | send a version already on Steam again |  |
-| `--via VALUE` | `upload`, `update` | steam: the running, signed-in Steam client (default); steamcmd: Valve's SteamCMD | `steam` |
-| `--steam-library VALUE` | `upload`, `update` | the game's steam_api library, when it cannot be found; remembered locally |  |
-| `--new-console` | `upload`, `update` | SteamCMD in a console window of its own (for a program) |  |
-| `--steam-user VALUE` | `upload`, `update` | SteamCMD: the Steam account name, remembered locally; never a password |  |
-| `--steamcmd VALUE` | `upload`, `update` | SteamCMD: its program, remembered locally |  |
-| `--acknowledge-hold` | `upload`, `update` | private only: pass holds and unpublished dependencies |  |
-| `--what-if` | `upload`, `update` | show the plan; write nothing and never ask Steam |  |
+| `--via VALUE` | `upload`, `update`, `batch-run` | steam: the running, signed-in Steam client (default); steamcmd: Valve's SteamCMD | `steam` |
+| `--steam-library VALUE` | `upload`, `update`, `batch-run` | the game's steam_api library, when it cannot be found; remembered locally |  |
+| `--new-console` | `upload`, `update`, `batch-run` | SteamCMD in a console window of its own (for a program) |  |
+| `--steam-user VALUE` | `upload`, `update`, `batch-run` | SteamCMD: the Steam account name, remembered locally; never a password |  |
+| `--steamcmd VALUE` | `upload`, `update`, `batch-run` | SteamCMD: its program, remembered locally |  |
+| `--acknowledge-hold` | `upload`, `update`, `batch-run` | private only: pass holds and unpublished dependencies |  |
+| `--what-if` | `upload`, `update`, `batch-run` | show the plan; write nothing and never ask Steam |  |
 | `--no-build` | `update` | stage what is already built |  |
+| `MODS ...` | `batch-plan`, `batch-run` | (optional) the batch, in full or by a unique ending (none named: every mod with a version waiting) |  |
+| `--public` | `batch-plan`, `batch-run` | make the batch's items public too (new items still go up private) |  |
+| `--no-check-installed` | `batch-plan`, `batch-run` | leave out a mod whose installed copy differs from the repository (default: on) | on |
+| `--no-check-verdicts` | `batch-plan`, `batch-run` | leave out a mod with a test row for its version that has no verdict (default: off) |  |
+| `--no-build` | `batch-plan`, `batch-run` | stage what is already built, without building first |  |
+| `--acknowledge-hold` | `batch-plan` | take held mods too, private only (as batch-run's) |  |
+| `--expect VALUE` | `batch-run` | the plan's fingerprint the owner said yes to; any other plan is refused |  |
 | `RECEIPT` | `reconcile` | the upload's receipt folder |  |
 | `--item-id VALUE` | `reconcile` | the item Steam shows |  |
 | `--not-created` | `reconcile` | Steam shows no such item |  |
@@ -345,6 +356,8 @@ that uploaded.
 | `status`, `pending`, `verify` | Nothing | No |
 | `prepare` | A new candidate in the staging folder | No |
 | `upload`, `update` | Receipt, catalogue records, RimWorld's ID file | **Yes, through SteamCMD, owner only** |
+| `batch-plan` | Nothing | No |
+| `batch-run` | As `upload`, for each mod of the batch, and its release notes | **Yes, owner only** |
 | `reconcile` | The receipt and catalogue records | No |
 | `pull` | Catalogue, page and changelog, only with `--write` | Public API, no key |
 | `change-notes` | Worksheets in `.local/workshop-change-notes/` | No |
@@ -389,6 +402,53 @@ In order, `upload`:
 Neither sender's answer is proof: receipts end `created-unverified` or `submitted-unverified`. Open the item and
 check it. `update` does all of this for every item whose mod has a newer version, dependencies first, building each
 with the catalogue's `build` command unless `--no-build`, and stops at the first failure.
+
+### Several mods at once (1.210.0)
+
+The owner asked on 7 Dec 2026 for "some method of publishing and updating ALL or MULTIPLE mods in one go, with appropriate warnings
+and such". `batch-plan` says what a batch would do and only reads; `batch-run` sends it, **owner only**, one mod at a time through
+the same path as `upload`, so every rule above still holds for each mod. D'thorga Companion's Publish page is built on the two
+(its `docs/publishing.md`, "Several mods at once"). The code is `steam/publish/batch.py`.
+
+**The owner's choices, by card, 7 Dec 2026:**
+
+- **"Batch may go public"**: an update keeps its item's own visibility and a new item goes up private; `--public` makes the batch's
+  items public too (new items still go up private). The Companion asks a second, stronger yes that names every item, its version
+  and "everyone" before it sends `--public`.
+- **"Stop, unless it's unrelated"**: when a mod fails, every mod in the batch that needs it, directly or through another, is
+  skipped; the others carry on, and the end says what was sent, what failed, what was skipped and what was left out.
+- **Always left out**: work on the mod not committed or not pushed, and a library of the repository it needs that Steam has at an
+  older version than the repository, when that library is not in the batch.
+- **Two settings**: `--check-installed` (on by default; `--no-check-installed` turns it off) leaves out a mod whose installed copy
+  differs from the repository; `--check-verdicts` (off by default) leaves out a mod with a test row for its version that has no
+  verdict. The Companion keeps both under Settings, Publishing.
+- **Libraries first** (an agent default the owner saw on the card): the repository's publication order.
+
+**What a plan says, for each mod** (`--json` gives it all under `data`): its version and what Steam has, whether it is chosen,
+its state (`go`, `blocked`, `not-chosen` or `nothing`), the upload (`create` or `update`), the visibility it goes up as
+(`sendAs`), whether it goes past a hold, every reason it is left out (`blockers`), notes, and the mods it needs. `order` lists the
+mods that go, and `fingerprint` is what a yes is for. With no mods named, the batch is every mod with a version waiting: an item
+whose version differs from the one Steam has, or a mod not on Steam yet (agent default: a new item counts as waiting).
+
+How each blocker is read:
+
+| Blocker | Read from |
+| --- | --- |
+| Not committed | `git status` on the mod's scope, changelog, page and content, and the code projects that build it (from `config/installs.json`'s `build`, so shared build files count). The catalogue and the release notes an upload writes, and `dirtyExempt`, never block |
+| Not pushed | Commits on those paths between the branch's remote copy (as last fetched; the plan never fetches) and `HEAD`. A branch with no remote copy blocks every mod |
+| A library Steam has older | The library's version in the repository against the one last uploaded. **The repository's version stands for the version the mod needs**, since a mod is built and played against the library beside it (agent default; a game whose mods name their minimum versions, as Ostranauts' `config/mod-dependency-minimums.json` does, could narrow it with an adapter hook) |
+| A held mod | Its hold, unless `--acknowledge-hold`: then it goes up private, never public, and an item already wider than private is left out |
+| Going wider than private | Every change in the repository committed, and the release notes for the version written and committed, as `upload` requires |
+| The package | `stage.package_blockers`, the same list a candidate gets: cover, the game's blockers, a game run's standing finding. When the run builds first and the package cannot be made before the build (Ostranauts' "rebuild first"), it is a note, and checked again after the build |
+| Installed copy (setting) | `config/installs.json`: the installed folder file by file against the repository's, and whether its code changed since its build. A mod not installed is left out. Where the repository keeps no install list, the plan says it cannot compare, and nothing is left out for it |
+| Test verdicts (setting) | `config/test-evidence.json`'s test list: rows naming the mod at this version (by the products' row names) with no verdict in the list or the Companion's verdicts. A mod with no rows for its version is not left out (agent default) |
+
+**`batch-run`** plans again from a fresh reading, and with `--expect FINGERPRINT` refuses any plan but the one the owner said yes
+to. Then, for each mod that goes: the catalogue's `build` (once per command; a failed build fails every mod it builds), release
+notes, `prepare`, and `upload` with the plan's operation and visibility (`--confirm-public` only for `sendAs` public,
+`--acknowledge-hold` only for a held mod). A mod counts as sent only when the catalogue records its version and visibility.
+`--what-if` plans and says what would go, and builds, prepares and sends nothing. Its answer is `{"ok", "plan", "results",
+"lines"}`, `ok` false when anything failed or was skipped; progress lines count the mods.
 
 ### Pulling from Steam
 

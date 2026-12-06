@@ -4,6 +4,30 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.210.0] - 2026-12-07
+
+**Several mods at once: `steam-publish batch-plan` and `batch-run`** (the owner, 7 Dec 2026: "some method of publishing and
+updating ALL or MULTIPLE mods in one go, with appropriate warnings and such", and their cards of the same day).
+
+### Added
+
+- **`batch-plan`** (reads) says, for each mod in publication order, whether it goes up, how, and why it is left out: work not
+  committed or not pushed, a library Steam has at an older version that is not in the batch, a hold, and the two checks the owner
+  made settings, an installed copy that differs from the repository (on by default) and test rows for its version with no verdict
+  (off by default). **`batch-run`** (owner-press) plans again, refuses a plan other than the one said yes to (`--expect`), and sends
+  each mod through `upload`, libraries first; a failure skips only the mods that need it. `--public` makes the batch's items public;
+  new items still go up private. Checked with plans and what-if runs on phobos-rimworld and phobos-ostranauts. First tagged v1.208.0 on a line beside main, before 1.209.0 reached it; that tag stays where it is, and this is the same change on main
+  ([Several mods at once](docs/workshop-publishing.md#several-mods-at-once-12100)).
+
+### Changed
+
+- **`stage.package_blockers`** holds what stops a package going up, for a candidate and a batch's plan alike.
+
+### Fixed
+
+- **`tests/test_steam_manifests.py`** writes its Windows paths with doubled backslashes (the same strings): `"\A"` is an invalid
+  escape, which failed the gate under `-W error` from 1.209.0.
+
 ## [1.209.0] - 2026-12-07
 
 **Steam's own textures are left alone, and notes beside the code need no build** (the owner's cards of 7 Dec 2026 on needless

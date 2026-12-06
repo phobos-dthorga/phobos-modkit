@@ -92,19 +92,9 @@ def plan(project, mod):
     if folder:
         payload[f"{folder}/{PAGE_FILE}"] = page
         payload[f"{folder}/{NOTE_FILE}"] = note
-    blockers = [item["hold"]] if item.get("hold") else []
-    preview, budget = project.preview(mod), project.layout["previewMaxBytes"]
-    if preview not in payload:
-        blockers.append(f"No cover at {preview}; add one before upload")
-    elif len(payload[preview]) >= budget:
-        blockers.append(f"{preview} is {len(payload[preview]):,} bytes, over the {budget:,}-byte cover budget")
-    adapter, folder_of_mod = project.adapter, project.path("mod", mod)
-    if hasattr(adapter, "blockers"):
-        blockers += adapter.blockers(payload, preview)
-    required, waiting = requirements(project, mod)
-    blockers += [f"{dependency} has no published item ID yet; publish it first" for dependency in waiting]
-    from ...game_runs import release_blockers   # 1.194.0: the owner's card, "a refused release" while a game run's finding stands
-    blockers += release_blockers(project.root, folder_of_mod.name, info.version)
+    blockers = package_blockers(project, mod, payload, info.version)
+    adapter, folder_of_mod, preview = project.adapter, project.path("mod", mod), project.preview(mod)
+    required = requirements(project, mod)[0]
     required_ids = [r["itemId"] for r in required if r["itemId"]]
     manifest = {"format": MANIFEST_FORMAT, "mod": mod, "title": info.title, "version": info.version,
                 "appId": str(project.config["appId"]), "itemId": item.get("itemId"), "tags": list(info.tags),
@@ -116,6 +106,27 @@ def plan(project, mod):
                           "changeNoteBytes": len(note)},
                 "files": {p: sha256(data) for p, data in sorted(payload.items())}}
     return manifest, payload, page_text, note.decode("utf-8")
+
+
+UNPUBLISHED_DEPENDENCY = "has no published item ID yet; publish it first"
+
+
+def package_blockers(project, mod, payload, version):
+    """What stops mod's package going up: its hold, a missing or oversized cover, the game's own blockers, a dependency not on
+    Steam yet and a game run's standing finding. One list for a candidate and for a batch's plan (1.210.0)."""
+    item = project.mods[mod]
+    blockers = [item["hold"]] if item.get("hold") else []
+    preview, budget = project.preview(mod), project.layout["previewMaxBytes"]
+    if preview not in payload:
+        blockers.append(f"No cover at {preview}; add one before upload")
+    elif len(payload[preview]) >= budget:
+        blockers.append(f"{preview} is {len(payload[preview]):,} bytes, over the {budget:,}-byte cover budget")
+    if hasattr(project.adapter, "blockers"):
+        blockers += project.adapter.blockers(payload, preview)
+    blockers += [f"{dependency} {UNPUBLISHED_DEPENDENCY}" for dependency in requirements(project, mod)[1]]
+    from ...game_runs import release_blockers   # 1.194.0: the owner's card, "a refused release" while a game run's finding stands
+    blockers += release_blockers(project.root, project.path("mod", mod).name, version)
+    return blockers
 
 
 def draft_values(manifest, target, title, description, note, visibility="private"):

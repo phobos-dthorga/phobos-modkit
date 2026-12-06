@@ -47,8 +47,8 @@ def workshop_item(tmp, paths, item="3301337278", app="294100", manifest_id="2176
 
 class ManifestTests(unittest.TestCase):
     def test_the_paths_are_read_from_the_payload(self):
-        self.assertEqual(steam_manifests.manifest_paths(manifest(["Textures\A.dds", "About\About.xml"])),
-                         ["Textures\A.dds", "About\About.xml"])
+        self.assertEqual(steam_manifests.manifest_paths(manifest(["Textures\\A.dds", "About\\About.xml"])),
+                         ["Textures\\A.dds", "About\\About.xml"])
 
     def test_a_file_it_cannot_read_gives_nothing(self):
         self.assertEqual(steam_manifests.manifest_paths(b"not a manifest at all"), [])
@@ -56,7 +56,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_an_item_is_found_through_steams_record(self):
         with tempfile.TemporaryDirectory() as tmp:
-            folder = workshop_item(tmp, ["Textures\Barrel\Barrel_D_east.dds", "About\About.xml"])
+            folder = workshop_item(tmp, ["Textures\\Barrel\\Barrel_D_east.dds", "About\\About.xml"])
             self.assertEqual(steam_manifests.shipped_files(folder), frozenset({"textures/barrel/barrel_d_east.dds", "about/about.xml"}))
 
     def test_a_local_folder_or_an_unrecorded_item_ships_nothing_known(self):
