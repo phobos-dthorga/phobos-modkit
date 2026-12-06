@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.199.0] - 2026-12-06
+
+**Questions the owner raises in the Companion** (the owner's answer on the Decisions page, 6 Dec 2026: "The Companion keeps the
+question; a session writes it"). Not yet tested on screen.
+
+### Added
+
+- **decisions raise** keeps a question the owner raised, from a finding on the Companion's Code health page, in
+  `raised/<repository>.jsonl` beside the answers in the Companion's folder; nothing in the repository changes. **decisions list**
+  shows it at once, marked RAISED, with two options (put it right, or leave it and say why), and it can be answered like any other.
+- **decisions settle** is for the agent session that writes a raised question into the repository's `config/decisions.json` with
+  the same id: the Companion then stops listing its own copy, and an answer already given carries over.
+- **The shared rule on decisions** says so: a RAISED question is written into the file with its id and the agent's lean, then
+  settled.
+
 ## [1.198.0] - 2026-12-06
 
 **The editor link ready to install, and buttons in Visual Studio** (the owner, 6 Dec 2026: "Let's put pygls into the installer. We

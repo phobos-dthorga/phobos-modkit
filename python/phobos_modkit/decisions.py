@@ -2,6 +2,8 @@
 
     decisions list --root REPO [--root REPO ...]                    every decision, open ones first, with any answer
     decisions answer --root REPO --id ID --option OPTION [--words W]   records the owner's answer
+    decisions raise --root REPO --id ID --question Q [--context C] [--from F]   a question the owner raised in the Companion (1.199.0)
+    decisions settle --root REPO --id ID                            an agent wrote a raised question into the repository (1.199.0)
 
 A repository lists its open decisions in config/decisions.json; an agent adds one whenever it makes a choice the owner should be
 able to revise, or needs the owner's word to go on. The owner answers on D'thorga Companion's Decisions page (or in conversation,
@@ -19,6 +21,13 @@ config/decisions.json:
        "lean": "renumber", "why": "The number keys would match what you see", "from": "docs/design-record.md", "asked": "2026-11-19"}]}
 
 Every decision may also be answered "other", with words.
+
+**The owner may raise a question too** (1.199.0; the owner's answer on the Decisions page, 6 Dec 2026: "The Companion keeps the
+question; a session writes it"): a press of Make this a question on the Companion's Code health page runs `raise`, which appends the
+finding to raised/<repository>.jsonl in the same folder as the answers, never to the repository. `list` shows it at once, marked
+raised, with two options (put it right, or leave it and say why), and it can be answered like any other. **The next agent session
+writes it into config/decisions.json with the same id**, adding its lean, then runs `settle`, so the Companion stops listing its copy;
+an answer already given carries over, being kept by id.
 """
 from __future__ import annotations
 
@@ -43,6 +52,10 @@ OTHER = "other"
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 MAX_TEXT = 2000
 MAX_WORDS = 4000
+RAISED = "raised"
+RAISED_OPTIONS = (
+    {"id": "fix", "label": "Put it right", "detail": "A session changes the code so the finding goes"},
+    {"id": "leave", "label": "Leave it as it is", "detail": "A session records why it stays, so it is not raised again"})
 
 
 class DecisionError(ValueError):
@@ -54,6 +67,12 @@ def answers_file(root, environ=None):
     folder."""
     folder = resolve(*ANSWERS, companion_data(environ) / "decisions", None, environ)
     return Path(folder) / f"{Path(root).resolve().name}.jsonl"
+
+
+def raised_file(root, environ=None):
+    """The questions the owner raised in the Companion for a repository: raised/<repository>.jsonl beside the answers."""
+    path = answers_file(root, environ)
+    return path.parent / RAISED / path.name
 
 
 def _text(value, limit=MAX_TEXT):
@@ -111,16 +130,89 @@ def read_answers(path):
     return found
 
 
+def _lines(path):
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    found = []
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and ID.match(item["id"]):
+            found.append(item)
+    return found
+
+
+def read_raised(path):
+    """{decision id: the question} for every raised question not yet settled, in the order raised; unreadable lines are skipped."""
+    found = {}
+    for item in _lines(path):
+        if item.get("settled"):
+            found.pop(item["id"], None)
+        elif _text(item.get("question")):
+            found[item["id"]] = {"id": item["id"], "question": _text(item.get("question")),
+                                 "context": _text(item.get("context"), MAX_WORDS), "from": _text(item.get("from"), 400),
+                                 "time": _text(item.get("time"), 40)}
+    return found
+
+
+def _decisions(root, environ=None):
+    """The repository's own decisions, then the raised ones it does not hold yet; each says whether it was raised."""
+    raised = read_raised(raised_file(root, environ))
+    own = [{**d, RAISED: d["id"] in raised} for d in read_config(root)]
+    known = {d["id"] for d in own}
+    return own + [{"id": r["id"], "question": r["question"], "context": r["context"],
+                   "options": [dict(o) for o in RAISED_OPTIONS], "lean": None, "why": "", "from": r["from"],
+                   "asked": r["time"][:10], RAISED: True} for r in raised.values() if r["id"] not in known]
+
+
 def listed(root, environ=None):
-    """The repository's decisions, open ones first, each with the owner's answer or None."""
+    """The repository's decisions and the raised ones, open ones first, each with the owner's answer or None."""
     answers = read_answers(answers_file(root, environ))
-    found = [{**d, "answer": answers.get(d["id"])} for d in read_config(root)]
+    found = [{**d, "answer": answers.get(d["id"])} for d in _decisions(root, environ)]
     return sorted(found, key=lambda d: d["answer"] is not None)
+
+
+def _now(now):
+    return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _append(path, line):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def raise_question(root, decision_id, question, context=None, source=None, environ=None, now=None):
+    """Appends a question the owner raised; refuses a bad id, no question, and an id the repository or a raised one already has."""
+    if not isinstance(decision_id, str) or not ID.match(decision_id):
+        raise DecisionError("a question needs an id of lower-case letters, digits and hyphens")
+    question = _text(question)
+    if not question:
+        raise DecisionError("say what the question is (--question)")
+    if decision_id in {d["id"] for d in _decisions(root, environ)}:
+        raise DecisionError(f"{Path(root).resolve().name} already has a question {decision_id!r}")
+    line = {"format": ANSWER_FORMAT, "id": decision_id, "question": question, "context": _text(context, MAX_WORDS),
+            "from": _text(source, 400), "time": _now(now)}
+    _append(raised_file(root, environ), line)
+    return line
+
+
+def settle(root, decision_id, environ=None, now=None):
+    """Marks a raised question as written into the repository (or dropped); refuses one not raised, or already settled."""
+    if decision_id not in read_raised(raised_file(root, environ)):
+        raise DecisionError(f"{Path(root).resolve().name} has no raised question {decision_id!r} waiting")
+    line = {"format": ANSWER_FORMAT, "id": decision_id, "settled": True, "time": _now(now)}
+    _append(raised_file(root, environ), line)
+    return line
 
 
 def answer(root, decision_id, option, words=None, environ=None, now=None):
     """Appends the owner's answer; refuses an unknown decision or option, and "other" without words. Returns the answer."""
-    decision = next((d for d in read_config(root) if d["id"] == decision_id), None)
+    decision = next((d for d in _decisions(root, environ) if d["id"] == decision_id), None)
     if decision is None:
         raise DecisionError(f"{Path(root).resolve().name} has no open decision {decision_id!r}")
     words = _text(words, MAX_WORDS)
@@ -128,12 +220,8 @@ def answer(root, decision_id, option, words=None, environ=None, now=None):
         raise DecisionError(f"{option!r} is not one of {decision_id}'s options")
     if option == OTHER and not words:
         raise DecisionError("say what you would like instead (--words)")
-    line = {"format": ANSWER_FORMAT, "id": decision_id, "option": option, "words": words,
-            "time": (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")}
-    path = answers_file(root, environ)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+    line = {"format": ANSWER_FORMAT, "id": decision_id, "option": option, "words": words, "time": _now(now)}
+    _append(answers_file(root, environ), line)
     return line
 
 
@@ -148,7 +236,16 @@ def _parser():
     a.add_argument("--id", required=True, help="the decision")
     a.add_argument("--option", required=True, help="the chosen option's id, or 'other' with --words")
     a.add_argument("--words", help="anything the owner added")
-    for parser in (s, a):
+    r = sub.add_parser("raise", help="a question the owner raised in the Companion, kept in its folder")
+    r.add_argument("--root", required=True, help="the repository the question is about")
+    r.add_argument("--id", required=True, help="the question's id: lower-case letters, digits and hyphens")
+    r.add_argument("--question", required=True, help="the question, in a line")
+    r.add_argument("--context", help="what it is about: the finding, where it is")
+    r.add_argument("--from", dest="source", help="where it was raised, such as the Companion's Code health page")
+    t = sub.add_parser("settle", help="a raised question is written into the repository's config/decisions.json")
+    t.add_argument("--root", required=True, help="the repository the question is about")
+    t.add_argument("--id", required=True, help="the raised question")
+    for parser in (s, a, r, t):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -171,6 +268,14 @@ def main(argv=None, out=None, environ=None):
             line = answer(args.root, args.id, args.option, args.words, environ)
             write(Report(f"Answered: {args.id}, {line['option']}"), {"ok": True, "answer": line})
             return EXIT_OK
+        if args.report == "raise":
+            line = raise_question(args.root, args.id, args.question, args.context, args.source, environ)
+            write(Report(f"Raised: {args.id}"), {"ok": True, "raised": line})
+            return EXIT_OK
+        if args.report == "settle":
+            line = settle(args.root, args.id, environ)
+            write(Report(f"Settled: {args.id}"), {"ok": True, "settled": line})
+            return EXIT_OK
         repositories = []
         for root in args.root or ["."]:
             repositories.append({"repository": Path(root).resolve().name, "root": str(Path(root).resolve()),
@@ -186,17 +291,29 @@ def main(argv=None, out=None, environ=None):
         lines = []
         for d in repository["decisions"]:
             chosen = d["answer"]
-            if chosen is None:
+            if d[RAISED]:
+                lines.append(f"RAISED {d['id']}: {d['question']}" + (f" ({d['context']})" if d["context"] else "")
+                             + (f" ANSWERED {chosen['option']}" + (f": {chosen['words']}" if chosen["words"] else "")
+                                if chosen else ""))
+            elif chosen is None:
                 lean = next((o["label"] for o in d["options"] if o["id"] == d["lean"]), None)
                 lines.append(f"{d['id']}: {d['question']} (waiting" + (f"; lean: {lean})" if lean else ")"))
             else:
                 label = next((o["label"] for o in d["options"] if o["id"] == chosen["option"]), chosen["option"])
                 lines.append(f"{d['id']}: {d['question']} ANSWERED {label}" + (f": {chosen['words']}" if chosen["words"] else ""))
         report.section(repository["repository"], Bullets(lines))
+    if any(d[RAISED] for r in repositories for d in r["decisions"]):
+        report.section("Raised in the Companion", Bullets([
+            "Write each RAISED question into the repository's config/decisions.json with the same id, its options and your lean",
+            "then run decisions settle --root REPO --id ID, so the Companion stops listing its own copy",
+            "an answer already given carries over: act on it as on any other"]))
     write(report, {"waiting": waiting, "repositories": repositories})
     return EXIT_OK
 
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which decisions are waiting for the owner?"},
-                        "answer": {"effect": WRITES, "note": "appends the owner's answer to the Companion's decisions file"}}}
+                        "answer": {"effect": WRITES, "note": "appends the owner's answer to the Companion's decisions file"},
+                        "raise": {"effect": WRITES, "note": "appends a question the owner raised to the Companion's decisions folder"},
+                        "settle": {"effect": WRITES,
+                                   "note": "marks a raised question as written into the repository, in the Companion's folder"}}}

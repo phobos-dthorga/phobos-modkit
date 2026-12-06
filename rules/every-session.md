@@ -46,7 +46,9 @@ theirs by the agent that moved them, for the owner to revise.
   Companion's Decisions page, answered "Yes, every repository"; moved here 25 Nov 2026): a question, two or more options, the
   agent's lean and why, so the Decisions page lists them for every repository. A question answered by card in the session needs
   no entry. Read the answers at the start of a session (`python -m phobos_modkit decisions list --root REPO`), **act on each and
-  remove its decision from the file in the same commit**.
+  remove its decision from the file in the same commit**. **A question the owner raised in the Companion** (marked RAISED; owner,
+  6 Dec 2026: "The Companion keeps the question; a session writes it") is written into the file with its id and your lean, then
+  `decisions settle --root REPO --id ID`.
 - **Write plainly**: answer first, short sentences, **bold** for must-dos, tables for comparisons. Diagrams are Mermaid in the
   Markdown; never use Figma.
 

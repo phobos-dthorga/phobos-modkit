@@ -80,6 +80,56 @@ class DecisionsTests(unittest.TestCase):
         decisions.main(["list", "--root", str(self.root)], out, self.environ)
         self.assertIn("ANSWERED Keep them", out.getvalue())
 
+    def test_a_raised_question_is_listed_answered_and_settled_without_touching_the_repository(self):
+        before = (self.root / "config" / "decisions.json").read_text(encoding="utf-8")
+        decisions.raise_question(self.root, "family-ab12", "Bring Foo and Bar together?", "two copies drifted",
+                                 "Code health", self.environ)
+        self.assertEqual((self.root / "config" / "decisions.json").read_text(encoding="utf-8"), before)
+        self.assertTrue(decisions.raised_file(self.root, self.environ).is_file())
+        raised = [d for d in decisions.listed(self.root, self.environ) if d["raised"]]
+        self.assertEqual([d["id"] for d in raised], ["family-ab12"])
+        self.assertEqual([o["id"] for o in raised[0]["options"]], ["fix", "leave"])
+        with self.assertRaises(decisions.DecisionError):
+            decisions.raise_question(self.root, "family-ab12", "again?", environ=self.environ)
+        with self.assertRaises(decisions.DecisionError):
+            decisions.raise_question(self.root, "page-keys", "already the repository's", environ=self.environ)
+        decisions.answer(self.root, "family-ab12", "fix", environ=self.environ)
+        # A session writes it into the repository with the same id, then settles the raised copy: the answer carries over.
+        data = json.loads(before)
+        data["decisions"].append({"id": "family-ab12", "question": "Bring Foo and Bar together?",
+                                  "options": [{"id": "fix", "label": "Put it right"}, {"id": "leave", "label": "Leave it"}],
+                                  "lean": "fix"})
+        self.write(data)
+        listed = {d["id"]: d for d in decisions.listed(self.root, self.environ)}
+        self.assertTrue(listed["family-ab12"]["raised"], "still raised until it is settled")
+        decisions.settle(self.root, "family-ab12", self.environ)
+        listed = {d["id"]: d for d in decisions.listed(self.root, self.environ)}
+        self.assertFalse(listed["family-ab12"]["raised"])
+        self.assertEqual(listed["family-ab12"]["answer"]["option"], "fix")
+        with self.assertRaises(decisions.DecisionError):
+            decisions.settle(self.root, "family-ab12", self.environ)
+
+    def test_raising_refuses_a_bad_id_or_no_question(self):
+        for bad_id, question in (("Bad Id", "q"), ("ok-id", "  ")):
+            with self.assertRaises(decisions.DecisionError):
+                decisions.raise_question(self.root, bad_id, question, environ=self.environ)
+
+    def test_raise_and_settle_on_the_command_line(self):
+        out = io.StringIO()
+        code = decisions.main(["raise", "--root", str(self.root), "--id", "guard-x", "--question", "Keep guard x?",
+                               "--from", "Code health", "--json"], out, self.environ)
+        self.assertEqual(code, 0)
+        out = io.StringIO()
+        decisions.main(["list", "--root", str(self.root)], out, self.environ)
+        self.assertIn("RAISED guard-x", out.getvalue())
+        self.assertIn("decisions settle", out.getvalue())
+        out = io.StringIO()
+        decisions.main(["list", "--root", str(self.root), "--json"], out, self.environ)
+        self.assertEqual(json.loads(out.getvalue())["data"]["waiting"], 3)
+        self.assertEqual(decisions.main(["settle", "--root", str(self.root), "--id", "guard-x"], io.StringIO(), self.environ), 0)
+        self.assertEqual(decisions.main(["settle", "--root", str(self.root), "--id", "guard-x"], io.StringIO(), self.environ),
+                         decisions.EXIT_REFUSED)
+
 
 if __name__ == "__main__":
     unittest.main()

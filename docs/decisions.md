@@ -27,6 +27,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `list` | Every decision, open ones first, with any answer. | reads only |
 | `answer` | Records the owner's answer. Appends the owner's answer to the Companion's decisions file. | writes |
+| `raise` | A question the owner raised in the Companion, kept in its folder. Appends a question the owner raised to the Companion's decisions folder. | writes |
+| `settle` | A raised question is written into the repository's config/decisions.json. Marks a raised question as written into the repository, in the Companion's folder. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -35,6 +37,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--id VALUE` | `answer` | the decision. Required. |  |
 | `--option VALUE` | `answer` | the chosen option's id, or 'other' with `--words`. Required. |  |
 | `--words VALUE` | `answer` | anything the owner added |  |
+| `--root VALUE` | `raise`, `settle` | the repository the question is about. Required. |  |
+| `--id VALUE` | `raise` | the question's id: lower-case letters, digits and hyphens. Required. |  |
+| `--question VALUE` | `raise` | the question, in a line. Required. |  |
+| `--context VALUE` | `raise` | what it is about: the finding, where it is |  |
+| `--from VALUE` | `raise` | where it was raised, such as the Companion's Code health page |  |
+| `--id VALUE` | `settle` | the raised question. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
