@@ -141,7 +141,8 @@ screen a list names, and saves a picture of each; the tools compare each with th
   255) in any colour, against `tolerance` (default 0.5%), so font smoothing and a blinking caret pass (the owner's card 5). A changed
   screen is **"changed, code changed"** when a file its `code` names changed since it was accepted (committed or not), and **"changed,
   code did not"** when none did: the one to look at. The kit reads PNG pictures itself (`png`), so nothing need be installed;
-  Pillow or numpy would make it faster.
+  with both Pillow and numpy installed (1.202.0) it uses them, by the same measure, about twenty times faster (0.19 s against
+  3.9 s for a 2560×1440 picture).
 - **`accept`** makes the last run's pictures the accepted ones, at the repository's commit, and clears their flags; **`flag`** notes
   that something is wrong with one, until it is accepted again. Both are the owner's (D'thorga Companion's Game runs page).
 - **`publish --apply`** copies each accepted picture, flagged ones left alone, to its `docs` path when it differs, for the caller to

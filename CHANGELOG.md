@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.202.0] - 2026-12-06
+
+**Screens are compared about twenty times faster with Pillow and numpy** (the owner, 6 Dec 2026, of the offer to install them:
+"yes please"; both were already installed in their Python).
+
+### Changed
+
+- **`png.files_differ` uses Pillow and numpy when both are installed**, by the same measure as the kit's own reader (alpha left out,
+  grey spread over all three colours, 24/255 threshold): 0.19 s against 3.9 s for a 2560×1440 picture. Without either it reads
+  as before. `png.fast()` says which way it takes; tests check both ways agree on every filter, RGBA and grey.
+
 ## [1.201.0] - 2026-12-06
 
 **What counts as a strong reason to hide a button** (the owner's answers by card, 6 Dec 2026, in phobos-rimworld's sweep of every

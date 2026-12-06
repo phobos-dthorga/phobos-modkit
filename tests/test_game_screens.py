@@ -76,9 +76,36 @@ class PngTests(unittest.TestCase):
         base = self.write("a.png", encode(10, 10, gradient))
         smoothed = self.write("b.png", encode(10, 10, lambda x, y: tuple(min(255, v + 10) for v in gradient(x, y))))
         changed = self.write("c.png", encode(10, 10, lambda x, y: (255, 0, 0) if x < 2 else gradient(x, y)))
-        self.assertEqual(png.files_differ(base, smoothed), 0.0)
-        self.assertAlmostEqual(png.files_differ(base, changed), 0.2, places=2)
-        self.assertEqual(png.files_differ(base, self.write("d.png", encode(10, 11, gradient))), 1.0)
+        taller = self.write("d.png", encode(10, 11, gradient))
+        for quick in (False, True) if png.fast() else (False,):
+            with self.subTest(quick=quick):
+                self.assertEqual(png.files_differ(base, smoothed, quick=quick), 0.0)
+                self.assertAlmostEqual(png.files_differ(base, changed, quick=quick), 0.2, places=2)
+                self.assertEqual(png.files_differ(base, taller, quick=quick), 1.0)
+
+    def test_the_fast_way_measures_as_the_reader_does(self):
+        if not png.fast():
+            self.skipTest("Pillow and numpy are not both installed")
+        pairs = [
+            (encode(9, 7, gradient, filters=(1, 2, 3, 4)),
+             encode(9, 7, lambda x, y: (0, 0, 0) if (x + y) % 3 == 0 else gradient(x, y))),
+            (encode(6, 6, lambda x, y: (*gradient(x, y), 255), channels=4),
+             encode(6, 6, lambda x, y: (*gradient(x, y), 0) if x else (255, 255, 255, 255), channels=4)),
+            (encode(5, 5, lambda x, y: (x * 50,), channels=1), encode(5, 5, lambda x, y: (y * 50,), channels=1)),
+        ]
+        for number, (one, two) in enumerate(pairs):
+            first, second = self.write(f"f{number}.png", one), self.write(f"s{number}.png", two)
+            with self.subTest(pair=number):
+                self.assertAlmostEqual(png.files_differ(first, second, quick=True),
+                                       png.files_differ(first, second, quick=False))
+                self.assertGreater(png.files_differ(first, second, quick=True), 0.0)
+
+    def test_the_fast_way_refuses_what_is_not_a_picture(self):
+        if not png.fast():
+            self.skipTest("Pillow and numpy are not both installed")
+        base = self.write("a.png", encode(3, 3, gradient))
+        with self.assertRaises(png.PngError):
+            png.files_differ(base, self.write("b.png", b"GIF89a not really"), quick=True)
 
     def test_rgba_and_grey_are_read(self):
         rgba = png.read(self.write("a.png", encode(3, 3, lambda x, y: (*gradient(x, y), 128), channels=4)))

@@ -2,7 +2,8 @@
 
 Reads 8-bit greyscale, grey with alpha, RGB and RGBA pictures, not interlaced: what a game engine's PNG writer makes (Unity's
 EncodeToPNG among them). Anything else is refused with the reason, never misread. Pure Python, so a large picture takes a second or
-two; Pillow or numpy would be faster, and the owner may install either (the shared rule: ask rather than work round).
+two. Since 1.202.0, when Pillow and numpy are both installed (the owner has them, 6 Dec 2026), files_differ uses them instead, by
+the same measure; this reader stays for a machine without them.
 """
 from __future__ import annotations
 
@@ -116,8 +117,39 @@ def difference(first, second, threshold=24):
     return changed / (first.width * first.height)
 
 
-def files_differ(first, second, threshold=24):
-    """The share of pixels that differ between two PNG files: 0.0 at once when their bytes are the same."""
+def fast():
+    """Whether Pillow and numpy are both there, so files_differ takes the fast way (1.202.0, the owner installed both)."""
+    try:
+        import numpy  # noqa: F401
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _fast_difference(first, second, threshold):
+    """files_differ's measure, read by Pillow and counted by numpy: the same rule (alpha left out, grey spread over all three
+    colours), many times faster on a full screen."""
+    import numpy
+    from PIL import Image, UnidentifiedImageError
+    try:
+        with Image.open(first) as a, Image.open(second) as b:
+            if a.size != b.size:
+                return 1.0
+            if a.size[0] == 0 or a.size[1] == 0:
+                return 0.0
+            x = numpy.asarray(a.convert("RGB"), dtype=numpy.int16)
+            y = numpy.asarray(b.convert("RGB"), dtype=numpy.int16)
+    except (UnidentifiedImageError, OSError) as problem:
+        raise PngError(f"{Path(first).name} or {Path(second).name} can't be read: {problem}") from problem
+    return float((numpy.abs(x - y) > threshold).any(axis=2).mean())
+
+
+def files_differ(first, second, threshold=24, quick=None):
+    """The share of pixels that differ between two PNG files: 0.0 at once when their bytes are the same. With Pillow and numpy
+    there (`quick` None asks fast()), they read and count; without, this module's own reader does, the same measure, only slower."""
     if Path(first).read_bytes() == Path(second).read_bytes():
         return 0.0
+    if fast() if quick is None else quick:
+        return _fast_difference(first, second, threshold)
     return difference(read(first), read(second), threshold)
