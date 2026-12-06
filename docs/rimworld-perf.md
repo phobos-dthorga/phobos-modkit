@@ -72,6 +72,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `reindex` | Rebuild a recording's index from its kept trace, with its timeline. Runs Microsoft's dotnet-trace convert on a recording's kept trace (a file; no program is attached) and writes a new index for it in the kit's cache; the trace is untouched. | runs other programs |
 | `mod` | One mod in a recording. | reads only |
 | `callers` | How the stacks running one method reach it, and the mods above it. | reads only |
+| `flame` | A thread's time as a flame graph: each call path from its start as a box as wide as its time. | reads only |
 | `savings` | Where some mods' own code could cost less: each piece of work once, with what it waits on, its file and line, and whether it changed after the version recorded. Reads a kept recording, the mods' source and its git history; the source's index is made in the kit's cache. | reads only |
 | `compare` | Two recordings, as shares of the main thread and of ticking. | reads only |
 | `trend` | Some mods' share of ticking in every recording kept, and where it rose. | reads only |
@@ -113,11 +114,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `FILE` | `index` | a .speedscope.json file from dotnet-trace |  |
 | `--counters VALUE` | `index` | dotnet-counters' JSON file from the same time |  |
 | `--label VALUE` | `index` | a few words to find the recording by |  |
-| `RECORDING` | `reindex`, `mod`, `callers`, `savings` | (optional) a recording's ID or label; the newest when left out |  |
+| `RECORDING` | `reindex`, `mod`, `callers`, `flame`, `savings` | (optional) a recording's ID or label; the newest when left out |  |
 | `--all` | `reindex` | every recording kept |  |
 | `NAME` | `mod` | a mod's name; \* and ? are wildcards |  |
 | `METHOD` | `callers` | Namespace.Type.Method, or its end (GenTypes.IsSealedWithCache); \* and ? are wildcards |  |
 | `--all-threads` | `callers` | every thread, not only the main one |  |
+| `--thread VALUE` | `flame` | a thread by its name in this report's list of threads; the main thread when left out |  |
 | `--mods VALUE` | `savings` | whose code, by mod name; \* and ? are wildcards (default "D'thorga\*": our own) | `D'thorga*` |
 | `--root VALUE` | `savings` | a repository holding the mods' source; may be given more than once (default: RimWorld's repositories on the games list). Repeatable. |  |
 | `FIRST` | `compare` | (optional) the earlier recording; the second newest when both are left out |  |

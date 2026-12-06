@@ -65,7 +65,8 @@ from ...dotnet_snapshots import SnapshotError
 from ... import process_memory as pm
 from ...manifest import READS, RUNS, WRITES
 from ...progress import Progress
-from ...report import (Chart, ChartSeries, Fact, Finding, Findings, Ref, Report, Table, envelope_text, finding_json,
+from ...report import (Chart, ChartSeries, Fact, Finding, Findings, Flame, Ref, Report, Table, envelope_text, finding_json,
+                       flame_boxes,
                        home_redactor, keep, render_markdown)
 from ...sampling import (CPU, ENGINE, GAME, MOD, NATIVE, NO_MOD, UNKNOWN, Recording, SamplingError, Share, index_events,
                          index_speedscope, method_matcher, modules,
@@ -86,7 +87,7 @@ from . import perf_snapshots as snap
 from . import perf_watch as pw
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
-REPORTS = ("report", "record", "index", "reindex", "mod", "callers", "savings", "compare", "trend", "costs", "list", "stack", "stack-report", "heap", "heap-report", "heap-compare",
+REPORTS = ("report", "record", "index", "reindex", "mod", "callers", "flame", "savings", "compare", "trend", "costs", "list", "stack", "stack-report", "heap", "heap-report", "heap-compare",
            "watch", "watch-report", "watch-status", "watch-stop", "watch-mark", "look", "look-kind", "look-why", "look-serve",
            "look-check", "look-thaw", "pack", "unpack")
 FREEZE_HELP = ("freeze the game and read it in place instead of a snapshot, when Windows has no room to copy it (error 1450); it "
@@ -151,6 +152,10 @@ def _parser():
     cl.add_argument("method", help="Namespace.Type.Method, or its end (GenTypes.IsSealedWithCache); * and ? are wildcards")
     cl.add_argument("recording", nargs="?", help="a recording's ID or label; the newest when left out")
     cl.add_argument("--all-threads", action="store_true", help="every thread, not only the main one")
+    fl = sub.add_parser("flame", parents=[common], help="a thread's time as a flame graph: each call path from its start as a box "
+                                                        "as wide as its time")
+    fl.add_argument("recording", nargs="?", help="a recording's ID or label; the newest when left out")
+    fl.add_argument("--thread", help="a thread by its name in this report's list of threads; the main thread when left out")
     sv = sub.add_parser("savings", parents=[common],
                         help="where some mods' own code could cost less: each piece of work once, with what it waits on, its file and "
                              "line, and whether it changed after the version recorded")
@@ -485,6 +490,61 @@ def _mod_rows(shares, whole, top, packages=None):
             [row_refs(c0=mod_ref(o, packages)) for o, _ in ordered[:top]])
 
 
+# Flame graphs (1.204.0; the owner's card of 6 Dec 2026, "Both": a recording's, per thread, and Callers drawn as one).
+
+def flame_rows(root, top, packages=None):
+    """The boxes of a flame graph as table rows, widest paths first, at most top of them: each box's method, its depth, who owns
+    it, its time and its share of the whole. The table says in words what the picture shows."""
+    total = root.value or 0.0
+    rows, refs = [], []
+    stack = [(child, 1) for child in reversed(root.children)]
+    while stack and len(rows) < top:
+        box, depth = stack.pop()
+        owner = box.ref.of if box.ref else "-"
+        rows.append((f"{'› ' * (depth - 1)}{box.label}", depth, owner or "-", ms(box.value), pct(box.value, total)))
+        refs.append(row_refs(c0=box.ref) if box.ref else {})
+        stack.extend((child, depth + 1) for child in reversed(box.children))
+    count = sum(1 for _ in flame_boxes(root)) - 1
+    return rows, count, refs
+
+
+def _flame_section(report, flame, top, packages, words):
+    rows, count, refs = flame_rows(flame.root, top, packages)
+    report.section(flame.title, words, flame,
+                   Table(["Box (› for each call deeper)", "Depth", "Owner", "ms", "Share"], rows, count, refs=refs,
+                         more="raise --top to list more boxes"))
+
+
+def flame_report(rec, folder, thread_name, top):
+    """flame (1.204.0): one thread's time as a flame graph, the main thread unless another is named, with every thread listed."""
+    main = perf.main_thread(rec)
+    by_label = {rec.thread_label(t): t for t in rec.threads}
+    if thread_name and thread_name not in by_label:
+        raise PerfError(f'No thread named "{thread_name}" in {folder.name}. The threads: {", ".join(sorted(by_label))}.')
+    thread = by_label[thread_name] if thread_name else main
+    samples = rec.thread_samples(thread)
+    label = rec.thread_label(thread)
+    root = rec.flame(samples, root_label=f"Everything on {label}")
+    if not root.value:
+        raise PerfError(f"Nothing was sampled on {label} in {folder.name}.")
+    report = Report(f"rimworld-perf: flame graph of {label} in {folder.name}", [CAVEAT])
+    report.lines.append(f"**{ms(root.value)} ms sampled on {label}**{' (the main thread)' if thread == main else ''}. Each box is a "
+                        "method, as wide as the time spent in it and in everything it called; what it called stands on it.")
+    flame = Flame(f"Flame graph of {label}", f"Each call path on {label} from the thread's start, as boxes as wide as their time; "
+                  "boxes under half a percent are gathered into one beside their neighbours.", root, "ms", "time sampled")
+    _flame_section(report, flame, top, packages_of(rec), "Every box is listed below, widest paths first.")
+    rows, refs = [], []
+    for t in sorted(rec.threads, key=lambda t: (-sum(v for _, _, v in rec.thread_samples(t)), t)):
+        sampled = sum(v for _, _, v in rec.thread_samples(t))
+        if sampled <= 0:
+            continue
+        rows.append((rec.thread_label(t), "main" if t == main else "-", ms(sampled)))
+        refs.append(row_refs(c0=Ref("thread", rec.thread_label(t))))
+    report.section("The threads", "Name one with --thread to see its flame graph.",
+                   Table(["Thread", "Main", "ms sampled"], rows[:top], len(rows), refs=refs[:top]))
+    return report
+
+
 def callers_report(rec, folder, pattern, top, all_threads=False):
     """callers: how the stacks running one method reach it, and where its time goes."""
     matches = method_matcher(pattern)
@@ -501,6 +561,10 @@ def callers_report(rec, folder, pattern, top, all_threads=False):
     where = "on all threads" if all_threads else f"on the main thread ({pct(total, rec.duration_ms(main))} of it)"
     report.lines.append(f"**{ms(total)} ms {where}**, {ms(found.total.cpu)} ms of it running managed code. A method on a stack "
                         "twice counts from its outermost call.")
+    paths = rec.flame([s for t in threads for s in rec.thread_samples(t)], matches, root_label=f"Every stack running {pattern}")
+    _flame_section(report, Flame(f"How the stacks reach {pattern}", f"The call paths from the thread's start to {pattern}, as "
+                                 "boxes as wide as their time; it stands at the top of each.", paths, "ms", "time sampled"),
+                   top, packages, "Every path ends at the method; the widest are listed below.")
     if len(found.targets) > 1:
         rows, count, refs = _site_rows(found.targets, total, top, packages)
         report.section("The methods the name matched", Table(["Method", "Owner", "ms", "Share"], rows, count, refs=refs))
@@ -2070,6 +2134,9 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
             report, data = costs_report(root, args.name, args.top, patch_lookup_for(args, environ, settings_file))
         elif args.report == "reindex":
             report, data = reindex_report(args, root, environ, run)
+        elif args.report == "flame":
+            folder = find(root, args.recording)
+            report = flame_report(Recording(folder / INDEX_NAME), folder, args.thread, args.top)
         elif args.report == "callers":
             folder = find(root, args.recording)
             report = callers_report(Recording(folder / INDEX_NAME), folder, args.method, args.top, args.all_threads)
@@ -2134,6 +2201,7 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
                                          "the kit's cache; never writes over a file."},
     "mod": {"question": "What does one mod cost while the game runs?", "surface": PERFORMANCE_SURFACE},
     "callers": {"question": "Which code calls a slow method, and which mods lead to it?", "surface": PERFORMANCE_SURFACE},
+    "flame": {"question": "Where does one thread's time go, call by call?", "surface": PERFORMANCE_SURFACE},
     "savings": {"question": "Where could our own mods cost less, and in which file?", "surface": PERFORMANCE_SURFACE,
                 "note": "Reads a kept recording, the mods' source and its git history; the source's index is made in the kit's cache."},
     "list": {"question": "Which recordings and snapshots are kept?", "surface": PERFORMANCE_SURFACE,

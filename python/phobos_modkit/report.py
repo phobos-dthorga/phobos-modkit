@@ -150,6 +150,56 @@ class Chart:
                                  f"{len(self.categories)} categories")
 
 
+# ---- Flame graphs ----
+#
+# A flame graph (1.204.0) shows call paths from a thread's start as stacked boxes, each as wide as the time spent in it and in
+# everything it called. It travels as a chart of kind "flame" whose `root` is a tree of boxes; Markdown shows the widest paths as
+# an indented list. As for every chart, each box's figure should also be in a table or a line of the report.
+
+FLAME_MARKDOWN_DEPTH = 8                          # levels of boxes Markdown shows
+FLAME_MARKDOWN_WIDTH = 3                          # the widest boxes Markdown shows under each box
+
+
+@dataclass
+class FlameBox:
+    """One box: a call path's last method (`label`), its time including everything it called (`value`), how a program colours
+    it (`role`, CHART_ROLES), what it is about (`ref`, a Ref), and the boxes for what it called, widest first. `smaller` marks
+    the one box that gathers those too narrow to show apart, so a box's children never add up to less than they hold."""
+    label: str
+    value: float
+    role: str = "neutral"
+    ref: Ref = None
+    children: list = field(default_factory=list)
+    smaller: bool = False
+
+
+def flame_boxes(box):
+    """Every box of a tree, the root first, depth first."""
+    stack = [box]
+    while stack:
+        current = stack.pop()
+        yield current
+        stack.extend(reversed(current.children))
+
+
+@dataclass
+class Flame:
+    """A flame graph: `root` holds every path; `unit` is shown after each value and `value_label` says what it measures."""
+    title: str
+    description: str
+    root: FlameBox
+    unit: str = "ms"
+    value_label: str = ""
+
+    def __post_init__(self):
+        for box in flame_boxes(self.root):
+            if box.role not in CHART_ROLES:
+                raise ValueError(f"chart role must be one of {', '.join(CHART_ROLES)}, not {box.role!r}")
+            within = sum(child.value for child in box.children)
+            if within > box.value + 0.001 * max(len(box.children), 1):
+                raise ValueError(f"box {box.label!r} holds {box.value} but its boxes add up to {within}")
+
+
 # ---- Globes ----
 #
 # A globe is a planet of tiles for a program to draw: every tile's point on the unit sphere (y up; longitude is
@@ -466,6 +516,30 @@ def _chart_lines(chart, redact):
     return [title, "", "```text", *out, "```", *([f"Lines: {marks}."] if marks else [])]
 
 
+def _flame_lines(flame, redact):
+    """The widest paths as an indented list: FLAME_MARKDOWN_WIDTH boxes under each, FLAME_MARKDOWN_DEPTH levels down."""
+    out = []
+    stack = [(flame.root, 0)]
+    while stack:
+        box, depth = stack.pop()
+        out.append(f"{'  ' * depth}- {redact(box.label)}: {_chart_value(box.value, flame.unit)}")
+        if depth + 1 < FLAME_MARKDOWN_DEPTH:
+            shown = box.children[:FLAME_MARKDOWN_WIDTH]
+            stack.extend((child, depth + 1) for child in reversed(shown))
+    return [f"**{redact(flame.title)}**: {redact(flame.description)}", "", *out]
+
+
+def _flame_json(box, redact):
+    found = {"label": redact(box.label), "value": float(box.value), "role": box.role}
+    if box.ref is not None:
+        found["ref"] = _ref_json(box.ref, redact)
+    if box.smaller:
+        found["smaller"] = True
+    if box.children:
+        found["children"] = [_flame_json(child, redact) for child in box.children]
+    return found
+
+
 def _globe_lines(globe, redact):
     views = [layer.label for layer in globe.layers if layer.kind != "names" and not layer.overlay]
     overlays = [layer.label for layer in globe.layers if layer.overlay]
@@ -483,6 +557,8 @@ def _block_lines(block, redact):
         return [f"- {redact(str(item.text))}" for item in block.items] or [NOTHING]
     if isinstance(block, Chart):
         return _chart_lines(block, redact)
+    if isinstance(block, Flame):
+        return _flame_lines(block, redact)
     if isinstance(block, Globe):
         return _globe_lines(block, redact)
     if isinstance(block, str):
@@ -641,6 +717,11 @@ def _block_json(block, redact):
         return found
     if isinstance(block, Code):
         return {"type": "code", "language": block.language, "lines": [redact(str(l)) for l in block.lines]}
+    if isinstance(block, Flame):
+        # A chart of its own kind: the empty categories and series keep an older program's chart reader whole.
+        return {"type": "chart", "kind": "flame", "title": redact(block.title), "description": redact(block.description),
+                "unit": block.unit, "value_label": redact(block.value_label), "stacked": False, "categories": [],
+                "series": [], "lines": [], "root": _flame_json(block.root, redact)}
     if isinstance(block, Chart):
         return {"type": "chart", "kind": block.kind, "title": redact(block.title),
                 "description": redact(block.description), "unit": block.unit, "value_label": redact(block.value_label),

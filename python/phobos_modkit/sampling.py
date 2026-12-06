@@ -84,6 +84,23 @@ def split_frame(name):
     return module, method, False
 
 
+def short_method(method):
+    """A method's name with its type and no namespace, as a flame graph's box shows it: Verse.Map.MapUpdate is Map.MapUpdate.
+    Dots inside a generic's brackets are part of a name: System.Collections.Generic.List`1[System.__Canon].Add is
+    List`1[System.__Canon].Add."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(method):
+        if ch in "[<":
+            depth += 1
+        elif ch in "]>":
+            depth = max(depth - 1, 0)
+        elif ch == "." and depth == 0:
+            parts.append(method[start:i])
+            start = i + 1
+    parts.append(method[start:])
+    return ".".join(parts[-2:]) if len(parts) > 2 else method
+
+
 def type_of(method):
     """Namespace.Type of Namespace.Type.Method."""
     return method.rsplit(".", 1)[0] if "." in method else ""
@@ -351,6 +368,12 @@ DOTNET_THREADS = [
 ]
 ROLE_SHARE = 0.3
 
+# Flame graphs (1.204.0; the owner's card of 6 Dec 2026, "Both": a recording's, per thread, and Callers drawn as one). Agent defaults:
+FLAME_MIN_SHARE = 0.005   # a box under half a percent of the whole joins its siblings' one "smaller" box
+FLAME_MAX_DEPTH = 64      # deeper calls are left out; their time stays in the box above them
+# How a box is coloured, by who owns its method; never a colour itself, and the box's ref and the report's table say it in words.
+FLAME_ROLES = {MOD: "accent", GAME: "comparison", ENGINE: "observed"}
+
 
 class Callers:
     """How the stacks running one method reach it, totalled (Recording.callers): each table is {key: Share}."""
@@ -590,6 +613,59 @@ class Recording:
         return (self.method_at(ups[at]), self.method_at(above[0]) if above else ("", None),
                 self.method_at(owned) if owned is not None else ("", None),
                 inner if inner is not None and inner.kind == MOD else NO_MOD, outer or NO_MOD, self.method_at(ups[0]), ups[at])
+
+    def flame(self, samples, matches=None, root_label="Everything sampled", min_share=FLAME_MIN_SHARE,
+              max_depth=FLAME_MAX_DEPTH):
+        """The time of samples as a flame graph's tree of boxes (report.FlameBox), from the thread's start down: each box a
+        method, as wide as the time in it and in everything it called. With `matches`, only the stacks running the method it picks,
+        cut at its outermost call (as callers counts them), so the tree shows how they reach it. Boxes under min_share of the whole
+        are gathered into one "smaller" box beside their siblings, so every box's time still adds up."""
+        from .report import FlameBox, Ref
+        timed, memo = defaultdict(float), {}
+        for node, _kind, ms in samples:
+            if matches is not None:
+                cut = memo.get(node, False)
+                if cut is False:
+                    ups = self.nodes_up(node)
+                    at = next((i for i in range(len(ups) - 1, -1, -1)
+                               if matches(self.frames[self.frame_of[ups[i]]][2])), None)
+                    cut = memo[node] = ups[at] if at is not None else None
+                if cut is None:
+                    continue
+                node = cut
+            timed[node] += ms
+        inclusive, children = defaultdict(float), defaultdict(set)
+        for node, ms in timed.items():
+            child = None
+            while node >= 0:
+                inclusive[node] += ms
+                if child is not None:
+                    children[node].add(child)
+                child, node = node, self.parent[node]
+            if child is not None:
+                children[-1].add(child)
+        total = sum(timed.values())
+        root = FlameBox(root_label, round(total, 3))
+        stack = [(root, -1, 0)]
+        while stack:
+            box, node, depth = stack.pop()
+            if depth >= max_depth:
+                continue
+            order = sorted(children.get(node, ()), key=lambda n: (-inclusive[n], self.frames[self.frame_of[n]][2], n))
+            small, count = 0.0, 0
+            for kid in order:
+                if inclusive[kid] < min_share * total:
+                    small += inclusive[kid]
+                    count += 1
+                    continue
+                method, owner = self.method_at(kid)
+                child = FlameBox(short_method(method), round(inclusive[kid], 3), FLAME_ROLES.get(owner.kind, "neutral"),
+                                 Ref("method", method, owner.name, owner.kind))
+                box.children.append(child)
+                stack.append((child, kid, depth + 1))
+            if count:
+                box.children.append(FlameBox(f"{count} smaller", round(small, 3), smaller=True))
+        return root
 
     def patch_runners(self, samples):
         """{method: {Owner: Share}}: for each method Harmony rewrote, the mods whose code ran directly inside it in these samples.

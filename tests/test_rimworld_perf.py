@@ -189,6 +189,38 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual({"Example Medical": 40}, {o.name: round(s.total, 3) for o, s in found.inner.items()})
         self.assertEqual({"Example Medical": 40}, {o.name: round(s.total, 3) for o, s in found.outer.items()})
 
+    def test_a_flame_graph_stacks_each_path_as_wide_as_its_time(self):
+        root = self.rec.flame(self.samples)
+        self.assertEqual(110, root.value)
+
+        def tree(box):
+            return (box.label, round(box.value, 3), box.role, [tree(c) for c in box.children])
+        update = tree(root.children[0])
+        self.assertEqual(("Root_Play.Update", 110, "comparison"), update[:3])
+        tick, render = update[3]
+        self.assertEqual(("TickManager.DoSingleTick", 70), tick[:2])
+        self.assertEqual(("Map.MapUpdate", 30), render[:2])
+        pawn = tick[3][0]
+        # Widest first; a mod's box takes the mod's role, and a generic's dots stay inside its name.
+        self.assertEqual([("DoseService.MakeJob", 40, "accent"), ("Pawn_Tick.Postfix", 20, "accent")],
+                         [c[:3] for c in pawn[3]])
+        self.assertEqual("List`1[System.__Canon].Add", pawn[3][1][3][0][0])
+        self.assertEqual("Example Medical", root.children[0].children[0].children[0].children[0].ref.of)
+
+    def test_a_flame_graph_gathers_narrow_boxes_and_cuts_at_a_method(self):
+        root = self.rec.flame(self.samples, min_share=0.3)
+        pawn = root.children[0].children[0].children[0]
+        self.assertEqual([("DoseService.MakeJob", 40, False), ("1 smaller", 20, True)],
+                         [(c.label, round(c.value, 3), c.smaller) for c in pawn.children])
+        reached = self.rec.flame(self.samples, sampling.method_matcher("CalculateCapacityLevel"), root_label="To it")
+        self.assertEqual(("To it", 40), (reached.label, reached.value))
+        path, box = [], reached
+        while box.children:
+            box = box.children[0]
+            path.append(box.label)
+        self.assertEqual(["Root_Play.Update", "TickManager.DoSingleTick", "Pawn.Tick", "DoseService.MakeJob",
+                          "PawnCapacityUtility.CalculateCapacityLevel"], path)
+
     def test_hot_spots_put_game_time_back_together(self):
         spots = {m: (round(s.total.total, 3), {o.name or "none": round(v.total, 3) for o, v in s.mods.items()})
                  for (m, _), s in self.rec.hot_spots(self.samples).items()}
@@ -565,7 +597,8 @@ class CommandTests(unittest.TestCase):
 
     def test_the_performance_page_finds_its_reports(self):
         surfaced = {name for name, report in perf_cli.MANIFEST["reports"].items() if report.get("surface") == perf_cli.PERFORMANCE_SURFACE}
-        self.assertEqual({"report", "record", "list", "callers", "mod", "compare", "trend", "costs", "savings", "reindex"}, surfaced)
+        self.assertEqual({"report", "record", "list", "callers", "flame", "mod", "compare", "trend", "costs", "savings", "reindex"},
+                         surfaced)
 
     def test_record_without_the_game(self):
         with mock.patch.object(dd, "find_processes", return_value=[]):
@@ -594,6 +627,8 @@ class CommandTests(unittest.TestCase):
         self.assertIn("**40 ms on the main thread (36.4% of it)**", text)
         self.assertIn("| Example Medical | 40 | 100.0% |", text)
         self.assertIn("| ticking (the simulation) | 40 | 100.0% |", text)
+        self.assertIn("## How the stacks reach CalculateCapacityLevel", text)
+        self.assertIn("| › › › › PawnCapacityUtility.CalculateCapacityLevel | 5 | RimWorld | 40 | 100.0% |", text)
         code, text = self.run_cli("callers", "Nothing.Like.It", *self.common)
         self.assertEqual(perf_cli.EXIT_FAILED, code)
         self.assertIn("add --all-threads", text)
@@ -604,6 +639,27 @@ class CommandTests(unittest.TestCase):
         self.assertIn("| Verse.PawnCapacityUtility.CalculateCapacityLevel | RimWorld | 40 | 57.1% | "
                       "Verse.PawnCapacityUtility.CalculateCapacityLevel (100.0%) | Example.Dosing.DoseService.MakeJob (100.0%) | "
                       "Example Medical 40 ms |", text)
+
+    def test_flame_report_draws_a_thread_and_lists_the_others(self):
+        self.assertEqual(perf_cli.EXIT_OK, self.run_cli("index", str(TRACE), "--label", "one", *self.common)[0])
+        code, text = self.run_cli("flame", *self.common)
+        self.assertEqual(perf_cli.EXIT_OK, code, text)
+        self.assertIn("(the main thread)", text)
+        self.assertIn("| Root_Play.Update | 1 | RimWorld | 110 | 100.0% |", text)
+        self.assertIn("| thread 200 | - | 100 |", text)
+        code, text = self.run_cli("flame", "--json", *self.common)
+        self.assertEqual(perf_cli.EXIT_OK, code, text)
+        found = json.loads(text)
+        blocks = [b for s in found["report"]["sections"] for b in s["blocks"]]
+        chart = next(b for b in blocks if b.get("kind") == "flame")
+        self.assertEqual(("chart", 110.0, "method"), (chart["type"], chart["root"]["value"],
+                                                        chart["root"]["children"][0]["ref"]["kind"]))
+        code, text = self.run_cli("flame", "--thread", "thread 200", *self.common)
+        self.assertEqual(perf_cli.EXIT_OK, code, text)
+        self.assertIn("**100 ms sampled on thread 200**.", text)
+        code, text = self.run_cli("flame", "--thread", "no such", *self.common)
+        self.assertEqual(perf_cli.EXIT_FAILED, code)
+        self.assertIn('No thread named "no such"', text)
 
     def test_reindex_rebuilds_an_old_recording_with_its_timeline(self):
         self.assertEqual(perf_cli.EXIT_OK, self.run_cli("index", str(TRACE), "--counters", str(COUNTERS), "--label", "old", *self.common)[0])

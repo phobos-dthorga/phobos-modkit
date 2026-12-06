@@ -3,7 +3,8 @@ import json
 import unittest
 
 import support  # noqa: F401
-from phobos_modkit.report import (Bullets, Chart, ChartLine, ChartSeries, Code, Fact, Finding, Findings, Ref, Report, Table,
+from phobos_modkit.report import (Bullets, Chart, ChartLine, ChartSeries, Code, Fact, Finding, Findings, Flame, FlameBox, Ref,
+                                  Report, Table,
                                   finding_json, home_redactor, render_json, render_markdown)
 
 HOME = r"C:\Users\tester"
@@ -167,6 +168,28 @@ class Charts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "2 values for 3 categories"):
             self.chart(series=[ChartSeries("A", [1, 2])])
 
+
+    def flame(self):
+        leaf = FlameBox("Map.Tick", 30, "accent", Ref("method", "Verse.Map.Tick", "RimWorld", "game"))
+        return Flame(r"Time in C:\Users\tester", "Paths.", FlameBox("All", 50, children=[
+            leaf, FlameBox("2 smaller", 5, smaller=True)]))
+
+    def test_a_flame_graph_is_a_list_in_markdown_and_a_tree_in_json(self):
+        text = render_markdown(Report("t", blocks=[self.flame()]), home_redactor(HOME))
+        self.assertIn("**Time in ~**: Paths.", text)
+        self.assertIn("- All: 50 ms\n  - Map.Tick: 30 ms\n  - 2 smaller: 5 ms", text)
+        block = render_json(Report("t", blocks=[self.flame()]))["blocks"][0]
+        self.assertEqual(("chart", "flame", [], []), (block["type"], block["kind"], block["categories"], block["series"]))
+        tick = block["root"]["children"][0]
+        self.assertEqual(("Map.Tick", 30.0, "accent", "method"), (tick["label"], tick["value"], tick["role"], tick["ref"]["kind"]))
+        self.assertNotIn("children", tick)
+        self.assertTrue(block["root"]["children"][1]["smaller"])
+
+    def test_a_flame_box_never_holds_less_than_its_boxes(self):
+        with self.assertRaisesRegex(ValueError, "add up to 60"):
+            Flame("t", "d", FlameBox("All", 50, children=[FlameBox("a", 30), FlameBox("b", 30)]))
+        with self.assertRaisesRegex(ValueError, "role"):
+            Flame("t", "d", FlameBox("All", 50, "#ff0000"))
 
 
 class RefsAndFindingsTests(unittest.TestCase):

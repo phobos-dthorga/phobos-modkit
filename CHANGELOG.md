@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.204.0] - 2026-12-06
+
+**Flame graphs of a recording's time** (the owner's card of 6 Dec 2026, "Both": a whole recording per thread, and Callers drawn
+as one).
+
+### Added
+
+- **rimworld-perf `flame`**: one thread's time as a flame graph, the main thread unless `--thread` names another, with its boxes
+  in a table (each a method with its owner, depth, time and share) and every thread listed. Boxes under half a percent of the
+  whole are gathered into one "smaller" box beside their neighbours.
+- **rimworld-perf `callers` draws its paths as a flame graph too**: the call paths from the thread's start to the method, cut at
+  its outermost call, as `callers` already counts them.
+- **A chart of kind `flame`** in reports (`report.Flame`, `report.FlameBox`): a tree of boxes with roles and refs, an indented
+  list in Markdown (docs/manifest.md). `sampling.Recording.flame` builds one from any samples; `sampling.short_method` names a box
+  by its type and method, keeping a generic's dots inside its brackets.
+
 ## [1.203.1] - 2026-12-06
 
 ### Fixed

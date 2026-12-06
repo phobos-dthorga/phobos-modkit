@@ -67,7 +67,7 @@ reader without it loses nothing. Markdown shows it as text bars, or as a table w
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `bar` (one bar per category, running sideways) or `line` (along the categories in order) |
+| `kind` | `bar` (one bar per category, running sideways), `line` (along the categories in order) or, from 1.204.0, `flame` (below) |
 | `title`, `description` | A name, and one sentence saying what it shows, for reading in place of the picture |
 | `categories` | The labels along the category axis |
 | `series` | Each has `label`, `role` and `values`: one number or null per category |
@@ -76,6 +76,13 @@ reader without it loses nothing. Markdown shows it as text bars, or as a table w
 
 A `role` says what a series means, never its colour: `accent`, `observed`, `comparison`, `risk`, `success` or `neutral`.
 A program colours each role from its own theme.
+
+**A flame graph** (1.204.0) is a chart of kind `flame`: call paths from a thread's start as stacked boxes, each as wide as the
+time in it and in everything it called. Its `categories`, `series` and `lines` are empty, so an older program's chart reader
+stays whole; `root` holds the tree. Each box has `label`, `value`, `role` (as above), and where they apply `ref` (a Ref, as for a
+table row: a method with who owns it), `smaller` (true for the one box that gathers those too narrow to show apart) and
+`children`, widest first. A box's children never add up to more than its `value`; the gap is time spent in the box itself.
+Markdown shows the widest paths as an indented list, and the report lists the boxes in a table as well.
 
 **Refs** (1.152.0) say what a table row or a finding is about, so a program can link it to its own pages without reading the
 words. A table's `refs` hold one list per row (present only when the tool gave any): each ref has `column` (which cell it is
