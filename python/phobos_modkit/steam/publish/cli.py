@@ -8,6 +8,8 @@
     python -m phobos_modkit steam-publish upload Framework --create          OWNER ONLY: through the Steam client
     python -m phobos_modkit steam-publish upload Framework --update --via steamcmd   OWNER ONLY: SteamCMD asks for login
     python -m phobos_modkit steam-publish update --what-if        OWNER ONLY without --what-if: every due update
+    python -m phobos_modkit steam-publish batch-plan [MODS] [--public]     several mods at once: order, blockers, skips
+    python -m phobos_modkit steam-publish batch-run [MODS] --what-if       OWNER ONLY without --what-if: send that batch
     python -m phobos_modkit steam-publish pull --visibility --changelog      bring Steam's live state back
     python -m phobos_modkit steam-publish change-notes            worksheets for tidying Change Notes tabs
     python -m phobos_modkit steam-publish page Framework [--check|--write] [--stdin|--from FILE]   the Workshop page
@@ -29,7 +31,7 @@ import sys
 from ... import cache as derived
 from ...report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from .. import workshop
-from . import editor, notes, pull, senders, stage, upload, worksheets
+from . import batch, editor, notes, pull, senders, stage, upload, worksheets
 from .project import STAGING_CACHE, Project, PublishError
 from ...manifest import OWNER_PRESS, READS, RUNS, WRITES
 from ...progress import Progress
@@ -79,6 +81,14 @@ def build_parser():
     s.add_argument("mods", nargs="*", help="the mods, in full or by a unique ending (none named: every one it applies to)")
     s.add_argument("--no-build", action="store_true", help="stage what is already built")
     upload_options(s)
+    s = sub.add_parser("batch-plan", parents=[common], help="several mods at once: what would go up, in which order, and why "
+                                                           "any is left out")
+    batch_options(s)
+    s.add_argument("--acknowledge-hold", action="store_true", help="take held mods too, private only (as batch-run's)")
+    s = sub.add_parser("batch-run", parents=[common], help="OWNER ONLY: send a batch, one mod at a time, libraries first")
+    batch_options(s)
+    s.add_argument("--expect", help="the plan's fingerprint the owner said yes to; any other plan is refused")
+    upload_options(s)
     s = sub.add_parser("reconcile", parents=[common], help="settle an uncertain upload's receipt")
     s.add_argument("receipt", help="the upload's receipt folder")
     who = s.add_mutually_exclusive_group(required=True)
@@ -114,6 +124,20 @@ def upload_options(s):
     s.add_argument("--steamcmd", help="SteamCMD: its program, remembered locally")
     s.add_argument("--acknowledge-hold", action="store_true", help="private only: pass holds and unpublished dependencies")
     s.add_argument("--what-if", action="store_true", help="show the plan; write nothing and never ask Steam")
+
+
+def batch_options(s):
+    s.add_argument("mods", nargs="*", help="the batch, in full or by a unique ending (none named: every mod with a version waiting)")
+    s.add_argument("--public", action="store_true", help="make the batch's items public too (new items still go up private)")
+    s.add_argument("--check-installed", action=argparse.BooleanOptionalAction, default=True,
+                   help="leave out a mod whose installed copy differs from the repository (default: on)")
+    s.add_argument("--check-verdicts", action=argparse.BooleanOptionalAction, default=False,
+                   help="leave out a mod with a test row for its version that has no verdict (default: off)")
+    s.add_argument("--no-build", action="store_true", help="stage what is already built, without building first")
+
+
+def batch_checks(args):
+    return batch.Checks(installed=args.check_installed, verdicts=args.check_verdicts, past_hold=args.acknowledge_hold)
 
 
 # ---- reports ----
@@ -166,6 +190,43 @@ def pending_report(project):
                                  [[r["mod"], r["version"], r["itemId"] or "none", r["uploadedVersion"] or "",
                                    r["uploadedVisibility"] or "", "yes" if r["needsUpload"] else ""] for r in rows]))
     return report, EXIT_OK, {"mods": rows}
+
+
+STATE_WORDS = {batch.GO: "goes up", batch.BLOCKED: "left out", batch.NOT_CHOSEN: "not chosen",
+               batch.NOTHING: "nothing to send"}
+
+
+def batch_plan_report(found):
+    report = Report("Workshop batch: plan")
+    going = [r for r in found["mods"] if r["state"] == batch.GO]
+    report.lines.append(f"{len(going)} {'mod goes' if len(going) == 1 else 'mods go'} up, libraries first"
+                        + (": " + ", ".join(r["mod"] for r in going) + "." if going else "."))
+    if found["public"]:
+        report.lines.append("The batch makes its items public; new items still go up private.")
+    report.lines.append(f"Installed copies: {found['checks']['installed']}. Test verdicts: {found['checks']['verdicts']}. "
+                        f"Plan {found['fingerprint']}.")
+    report.section("Mods", Table(["Mod", "Version", "On Steam", "In this batch", "Goes up as"], [
+        [r["mod"], r["version"] or "", r["uploadedVersion"] or ("none" if not r["itemId"] else ""), STATE_WORDS[r["state"]],
+         (r["sendAs"] or "") + (", past its hold" if r["pastHold"] and r["state"] == batch.GO else "")]
+        for r in found["mods"]]))
+    why = [f"{r['mod']}: {b}" for r in found["mods"] for b in r["blockers"] if r["chosen"]]
+    report.section("Left out, and why", Bullets(why) if why else "None.")
+    said = [f"{r['mod']}: {n}" for r in found["mods"] for n in r["notes"] if r["chosen"]]
+    if said:
+        report.section("Notes", Bullets(said))
+    return report
+
+
+def batch_run_report(found, results, lines, what_if):
+    title = "Workshop batch: what-if" if what_if else "Workshop batch"
+    report = Report(title, list(lines))
+    report.section("Results", Table(["Mod", "Version", "Outcome", "Why"],
+                                    [[r["mod"], r["version"] or "", r["outcome"], r["why"]] for r in results])
+                   if results else "Nothing was in the batch.")
+    data = {"ok": not batch.failed(results), "plan": found, "results": results, "lines": lines}
+    if what_if:
+        data["whatIf"] = True
+    return report, EXIT_FAILED if batch.failed(results) else EXIT_OK, data
 
 
 def manifest_report(title, folder, manifest):
@@ -327,6 +388,15 @@ def dispatch(project, args, say, post, run, build_run, environ, sender=None, std
         if not args.json:
             return None, EXIT_OK
         return sent_report("Workshop updates", None, lines, args.what_if, {"updated": done})
+    if command == "batch-plan":
+        found = batch.plan(project, args.mods, args.public, batch_checks(args), environ, Progress(environ), not args.no_build)
+        return batch_plan_report(found), EXIT_OK, found
+    if command == "batch-run":
+        sending = batch.Sending(args.via, args.steam_user, args.steamcmd, args.steam_library, args.new_console)
+        found, results = batch.run(project, args.mods, say, args.public, batch_checks(args), args.expect, args.what_if,
+                                   args.no_build, sending, run, build_run, environ, sender, Progress(environ))
+        report, code, data = batch_run_report(found, results, [] if not args.json else lines, args.what_if)
+        return report, code, data
     if command == "reconcile":
         state = upload.reconcile(project, args.receipt, args.item_id, args.not_created)
         return Report("Receipt reconciled", [f"Marked {state}."]), EXIT_OK
@@ -346,6 +416,8 @@ MANIFEST = {"game": None, "parser": build_parser, "effect": READS, "reports": {
     "prepare": {"effect": RUNS, "when": "--build", "note": "stages a candidate in the kit's cache"},
     "upload": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},
     "update": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},
+    "batch-plan": {"effect": READS, "note": "reads git, the installed copies and the test list; never Steam"},
+    "batch-run": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},
     "reconcile": {"effect": WRITES, "note": "settles an upload's receipt"},
     "pull": {"effect": WRITES, "when": "--write", "note": "reads Steam"},
     "change-notes": {"effect": WRITES, "note": "--no-write only counts"},

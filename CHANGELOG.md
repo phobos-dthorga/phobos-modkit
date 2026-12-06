@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.208.0] - 2026-12-07
+
+**Several mods at once: `steam-publish batch-plan` and `batch-run`** (the owner, 7 Dec 2026: "some method of publishing and
+updating ALL or MULTIPLE mods in one go, with appropriate warnings and such", and their cards of the same day).
+
+### Added
+
+- **`batch-plan`** (reads) says, for each mod in publication order, whether it goes up, how, and why it is left out: work not
+  committed or not pushed, a library Steam has at an older version that is not in the batch, a hold, and the two checks the owner
+  made settings, an installed copy that differs from the repository (on by default) and test rows for its version with no verdict
+  (off by default). **`batch-run`** (owner-press) plans again, refuses a plan other than the one said yes to (`--expect`), and sends
+  each mod through `upload`, libraries first; a failure skips only the mods that need it. `--public` makes the batch's items public;
+  new items still go up private. Checked with plans and what-if runs on phobos-rimworld and phobos-ostranauts
+  ([Several mods at once](docs/workshop-publishing.md#several-mods-at-once-12080)).
+
+### Changed
+
+- **`stage.package_blockers`** holds what stops a package going up, for a candidate and a batch's plan alike.
+
 ## [1.207.0] - 2026-12-07
 
 **Screen checks judge by shapes where scikit-image is installed** (the owner's card of 6 Dec 2026, "SSIM for screen checks", and

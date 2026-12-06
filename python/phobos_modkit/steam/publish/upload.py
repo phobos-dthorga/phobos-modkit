@@ -167,7 +167,7 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
 
     # 2. Publication rules.
     blockers = list(manifest["blockers"])
-    waivable = [b for b in blockers if (item.get("hold") and b == item["hold"]) or "has no published item ID yet" in b]
+    waivable = [b for b in blockers if (item.get("hold") and b == item["hold"]) or stage.UNPUBLISHED_DEPENDENCY in b]
     if blockers and (visibility != "private" or not request.acknowledge_hold or len(waivable) != len(blockers)):
         raise PublishError("Blocked: " + "; ".join(blockers) + ". Only a Private upload with acknowledge-hold may pass "
                            "holds or unpublished dependencies.")
