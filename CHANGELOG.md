@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.197.0] - 2026-12-06
+
+**Pictures of each screen, taken by the game on a copy of a save, and compared with the accepted ones** (phobos-rimworld's GR3 and
+GR4; the owner's go of 6 Dec 2026, "The very latest save should be good enough, and let's proceed with these slices").
+
+### Added
+
+- **game-runs standard** copies one of the player's saves, the newest by default, into the kit's cache as the standard save the
+  screens run loads; the player's save is only read. RimWorld's adapter lists the saves and puts the copy in a run's own data folder.
+- **A kind of run may load the standard save and open screens** (`"save": true`, `screens`, one line each), and may name the mod lists
+  it runs with (`"mods": ["all"]`). The run's request (`request.txt`) tells the game the save and the screens; what it took and passed
+  over comes back in `screens.json`, its pictures beside the run's result. A save that did not load is a finding.
+- **game-runs screens** compares each picture with the accepted one at a small tolerance: unchanged, new, passed over, changed while
+  its code changed, or changed while its code did not. **accept** and **flag** are the owner's answers; **publish** puts accepted
+  pictures at their docs paths and offers Workshop ones on the Picks page.
+- **png**: PNG pictures read with the standard library alone (8-bit grey, RGB and RGBA), and the share of pixels two of them differ by.
+
 ## [1.196.0] - 2026-12-06
 
 **How deeply each thing is modelled, as a list a tool keeps whole** (phobos-rimworld's FDP5, slice 25 of its 6 Dec 2026 round).

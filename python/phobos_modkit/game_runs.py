@@ -3,6 +3,11 @@
     game-runs list --root REPO [--gate]                     each run's last result: fresh or due, and what it found
     game-runs take --root REPO --kind startup [--mods ours|all] [--apply]   starts the game for one run and reads its log
     game-runs take --root REPO --kind startup --stale [--apply]             only the runs that are due (the night queue's step)
+    game-runs standard --root REPO [--save NAME] [--apply]                 copies the player's newest save (or NAME) as the standard
+    game-runs screens --root REPO [--kind screens]                         each screen's picture against the accepted one
+    game-runs accept --root REPO [--kind screens] (--screen KEY ... | --all)   makes the last run's pictures the accepted ones
+    game-runs flag --root REPO [--kind screens] --screen KEY [--words W]   notes that something is wrong with a screen
+    game-runs publish --root REPO [--kind screens] [--apply]               accepted pictures to the docs, and to the Picks page
 
 A repository lists its runs in `config/game-runs.json`: the game, the argument its own code answers (`{kind}` and `{folder}` in it),
 the marks that make a log message ours, and each kind of run. The first kind is `startup` (GR1): the game loads, waits at its main
@@ -24,6 +29,11 @@ name no mod at all (`release_blockers`). A finding is an error, or a warning, wi
 mod is the one whose folder it names or whose assembly failed. A run that never reached the main menu, or did not close itself,
 is a finding of its own.
 
+**Screens** (1.197.0, GR3 and GR4): a kind with `"save": true` loads a copy of the player's save and opens each screen it lists,
+saving a picture of each; `screens`, `accept`, `flag` and `publish` compare them with the accepted set and put accepted ones where
+they are shown. How is in `game_screens`. A kind may name the mod lists it runs with (`"mods": ["all"]`: a save made with the whole
+list loads only with it); a kind with a save is due like a run of ours, when an install of ours or the game's build changed.
+
 `take` exits 0 once its runs are done, whatever they found (a night queue reads a non-zero exit as a step that failed); the
 findings are in its report and in `list`. `take` with --apply starts the game: it uses the graphics card, so only from the night queue or on the owner's word, never while
 they play; it is refused while the game runs.
@@ -38,8 +48,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+from . import game_screens
+from .game_screens import ScreensError
 from .log_guard import LogGuard, LogGuardError
-from .manifest import READS, RUNS
+from .manifest import READS, RUNS, WRITES
 from .paths import cache_root
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
@@ -98,6 +110,12 @@ def load(root):
             "fullEveryDays": float(config.get("fullEveryDays") or FULL_EVERY_DAYS)}
 
 
+def mods_of(run_kind):
+    """The mod lists a kind runs with: its own `mods`, or ours and all."""
+    found = [m for m in run_kind.get("mods") or [] if m in (OURS, ALL)]
+    return found or [OURS, ALL]
+
+
 def kind_of(config, name):
     found = next((k for k in config["kinds"] if k["name"] == name), None)
     if found is None:
@@ -138,12 +156,13 @@ def last(root, kind, mods, environ=None):
 def state(root, config, kind, mods, adapter, environ=None, now=None):
     """(FRESH, DUE or NEVER, why) for one run."""
     result = last(root, kind, mods, environ)
+    by_installs = mods == OURS or bool(next((k for k in config["kinds"] if k["name"] == kind), {}).get("save"))
     if result is None:
         return NEVER, "it has never run"
     build = adapter.game_build() if hasattr(adapter, "game_build") else ""
     if build and result.get("gameBuild") != build:
         return DUE, f"the game is now {build}, not {result.get('gameBuild') or 'unknown'}"
-    if mods == OURS:
+    if by_installs:
         changed = sorted(f for f, v in installed_now(root, environ).items() if (result.get("installed") or {}).get(f) != v)
         if changed:
             return DUE, "installed since its last run: " + ", ".join(changed)
@@ -241,13 +260,15 @@ def guard_folder(game, environ=None):
     return Path(cache_root(environ=environ)) / "game-runs" / "log-guard" / game
 
 
-def take(root, kind, mods=OURS, apply=False, environ=None, runner=subprocess.run, running=None, adapter=None, now=None):
-    """Starts the game for one run and reads its log. Without apply, says what it would do. Returns the run's result (or plan)."""
+def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run, running=None, adapter=None, now=None):
+    """Starts the game for one run and reads its log. Without apply, says what it would do. Returns the run's result (or plan).
+    `mods` None is the kind's first mod list."""
     from .installs import game_running
     config = load(root)
     run_kind = kind_of(config, kind)
-    if mods not in (OURS, ALL):
-        raise GameRunsError(f"mods must be {OURS} or {ALL}")
+    mods = mods or mods_of(run_kind)[0]
+    if mods not in mods_of(run_kind):
+        raise GameRunsError(f"{kind} runs with " + " or ".join(mods_of(run_kind)) + f", not {mods}")
     if adapter is None:
         adapter, program = _adapter(config["game"], environ)
     else:
@@ -266,11 +287,26 @@ def take(root, kind, mods=OURS, apply=False, environ=None, runner=subprocess.run
                  "-" + config["argument"].lstrip("-").replace("{kind}", kind).replace("{folder}", str(written))]
     plan = {"kind": kind, "mods": mods, "program": str(program), "arguments": arguments, "folder": str(place),
             "loads": len(ids) if ids is not None else None, "leftOut": left_out, "applied": bool(apply)}
+    screens = bool(run_kind.get("save") or run_kind.get("screens"))
+    if screens:
+        try:
+            game_screens.screens_of(run_kind)
+            standard = game_screens.standard(root, environ)
+        except ScreensError as refused:
+            raise GameRunsError(str(refused)) from None
+        if run_kind.get("save") and standard is None:
+            raise GameRunsError("there is no standard save yet: game-runs standard --root REPO --apply copies the newest")
+        plan["save"] = (standard or {}).get("source")
     if not apply:
         return plan
     adapter.prepare_run(data, ids)
     written.mkdir(parents=True, exist_ok=True)
     (written / RUN_FILE).unlink(missing_ok=True)
+    if screens:
+        try:
+            game_screens.prepare(root, run_kind, adapter, data, written, environ)
+        except ScreensError as refused:
+            raise GameRunsError(str(refused)) from None
     for old in kept.glob("*") if kept.is_dir() else []:
         if old.is_file():
             old.unlink()
@@ -304,6 +340,11 @@ def take(root, kind, mods=OURS, apply=False, environ=None, runner=subprocess.run
               "installed": installed_now(root, environ), "reachedMainMenu": run is not None, "closedItself": closed,
               "loaded": len((run or {}).get("mods") or []) or plan["loads"], "leftOut": left_out,
               "log": str(log_path) if log_path else "", "restored": guard.recovered, "findings": found, "otherErrors": others}
+    if screens:
+        result["screens"] = game_screens.collect(place, written)
+        if run_kind.get("save") and not result["screens"]["loaded"] and run is not None:
+            found.insert(0, {"level": "FATAL", "headline": "The game did not load the standard save, so no screens were opened",
+                             "count": 1, "line": 0, "id": "save-not-loaded", "mods": [], "marks": [], "why": "the run did not finish"})
     place.mkdir(parents=True, exist_ok=True)
     (place / RESULT_FILE).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     with open(place.parent / HISTORY_FILE, "a", encoding="utf-8") as history:
@@ -315,7 +356,7 @@ def due_runs(root, config, adapter, environ=None, now=None):
     """[(kind, mods, why)] for every run that is due: each kind with ours, and with all."""
     found = []
     for run_kind in config["kinds"]:
-        for mods in (OURS, ALL):
+        for mods in mods_of(run_kind):
             current, why = state(root, config, run_kind["name"], mods, adapter, environ, now)
             if current != FRESH:
                 found.append((run_kind["name"], mods, why))
@@ -328,13 +369,50 @@ def listing(root, environ=None, adapter=None, now=None):
         adapter = _adapter(config["game"], environ)[0]
     rows = []
     for run_kind in config["kinds"]:
-        for mods in (OURS, ALL):
+        for mods in mods_of(run_kind):
             current, why = state(root, config, run_kind["name"], mods, adapter, environ, now)
             result = last(root, run_kind["name"], mods, environ) or {}
-            rows.append({"kind": run_kind["name"], "mods": mods, "state": current, "why": why, "what": run_kind.get("what", ""),
-                         "finished": result.get("finished"), "findings": result.get("findings") or [],
-                         "otherErrors": result.get("otherErrors", 0), "loaded": result.get("loaded")})
+            row = {"kind": run_kind["name"], "mods": mods, "state": current, "why": why, "what": run_kind.get("what", ""),
+                   "finished": result.get("finished"), "findings": result.get("findings") or [],
+                   "otherErrors": result.get("otherErrors", 0), "loaded": result.get("loaded")}
+            if result.get("screens"):
+                row["screens"] = {"taken": len(result["screens"].get("taken") or []),
+                                  "passed": len(result["screens"].get("passed") or [])}
+            rows.append(row)
     return rows
+
+
+def screen_rows(root, kind, environ=None):
+    """(the kind, its result, each screen's state against the accepted set) for the kind's first mod list."""
+    config = load(root)
+    run_kind = kind_of(config, kind)
+    mods = mods_of(run_kind)[0]
+    place = folder_of(root, kind, mods, environ)
+    result = last(root, kind, mods, environ)
+    try:
+        return run_kind, result, game_screens.compare(root, run_kind, place, result, environ), place
+    except ScreensError as refused:
+        raise GameRunsError(str(refused)) from None
+
+
+def screens_report(run_kind, result, rows):
+    states = [r["state"] for r in rows]
+    out = Report(f"Screens of {run_kind['name']}: {states.count(game_screens.UNEXPLAINED)} changed with no change to their code, "
+                 f"{states.count(game_screens.EXPECTED)} changed with it, {states.count(game_screens.NEW)} new")
+    if result is None:
+        out.section("Last run", Bullets([f"It has never run: game-runs take --root REPO --kind {run_kind['name']} --apply"]))
+    else:
+        told = result.get("screens") or {}
+        out.section("Last run", Bullets([f"Finished {result.get('finished')}; save {told.get('save') or 'none'}, "
+                                         + ("loaded" if told.get("loaded") else "NOT loaded")
+                                         + f"; {len(told.get('taken') or [])} taken, {len(told.get('passed') or [])} passed over."]))
+    out.section("Screens", Table(["Screen", "State", "Differs", "Why", "Flag", "Picture"],
+                                 [[r["key"], r["state"], "" if r["difference"] is None else f"{r['difference']:.2%}", r["why"],
+                                   (r["flag"] or {}).get("words", "flagged") if r["flag"] else "", r["picture"]] for r in rows]))
+    out.section("What this means", Bullets([
+        "A screen that changed while its code did not is the one to look at; one whose code changed is expected.",
+        "accept makes the last run's pictures the ones compared against; publish puts accepted pictures in the docs and on Picks."]))
+    return out
 
 
 def gate_lines(rows):
@@ -393,12 +471,72 @@ def _parser():
     t = sub.add_parser("take", help="starts the game for a run and reads its log")
     t.add_argument("--root", required=True, help="the repository whose config/game-runs.json lists the runs")
     t.add_argument("--kind", default="startup", help="the kind of run")
-    t.add_argument("--mods", choices=(OURS, ALL), default=OURS, help="our mods alone, or the player's whole list")
+    t.add_argument("--mods", choices=(OURS, ALL), help="our mods alone, or the player's whole list (default: the kind's first)")
     t.add_argument("--stale", action="store_true", help="only the runs of this kind that are due, with ours and with all")
     t.add_argument("--apply", action="store_true", help="start the game; without it, what it would do")
     t.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     t.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    s = sub.add_parser("standard", help="copies one of the player's saves, the newest by default, as the standard the screens run loads")
+    s.add_argument("--root", required=True, help="the repository whose config/game-runs.json lists the runs")
+    s.add_argument("--save", help="the save's name without its extension (default: the newest)")
+    s.add_argument("--apply", action="store_true", help="copy it; without it, which it would copy")
+    s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    for name, words in (("screens", "each screen's last picture against the accepted one"),
+                        ("accept", "makes the last run's pictures of these screens the accepted ones"),
+                        ("flag", "notes that something is wrong with a screen, until it is accepted again"),
+                        ("publish", "accepted pictures to their docs paths, and offered on the Picks page for the Workshop")):
+        s = sub.add_parser(name, help=words)
+        s.add_argument("--root", required=True, help="the repository whose config/game-runs.json lists the runs")
+        s.add_argument("--kind", default="screens", help="the kind of run")
+        if name in ("accept", "flag"):
+            s.add_argument("--screen", action="append", help="a screen's key (accept: may be given more than once)")
+        if name == "accept":
+            s.add_argument("--all", action="store_true", help="every screen the last run took")
+        if name == "flag":
+            s.add_argument("--words", default="", help="what is wrong with it")
+        if name == "publish":
+            s.add_argument("--apply", action="store_true", help="copy and offer; without it, what it would do")
+        s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+        s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
+
+
+def _screens_main(args, out, redact, environ):
+    def write(report, data):
+        out.write((envelope_text("game-runs", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
+        return EXIT_OK
+    try:
+        if args.report == "standard":
+            config = load(args.root)
+            adapter = _adapter(config["game"], environ)[0]
+            record = game_screens.choose_standard(args.root, adapter, args.save, args.apply, environ)
+            shown = Report("Standard save: " + ("copied" if args.apply else "would be copied"))
+            shown.section("Save", Bullets([f"{record['source']}, saved {record['sourceModified']}, {record['size'] / 1e6:.0f} MB."]
+                                          + ([] if args.apply else ["**Add --apply to copy it.** The player's save is only read."])))
+            return write(shown, {"standard": record})
+        run_kind, result, rows, place = screen_rows(args.root, args.kind, environ)
+        if args.report == "screens":
+            return write(screens_report(run_kind, result, rows), {"kind": args.kind, "result": result, "screens": rows})
+        if args.report == "accept":
+            if not args.all and not args.screen:
+                raise GameRunsError("name the screens with --screen, or give --all")
+            done = game_screens.accept(args.root, run_kind, place, None if args.all else args.screen, environ)
+            shown = Report(f"Accepted: {len(done)} screen(s)")
+            shown.section("Screens", Bullets(done or ["None: the last run took no pictures."]))
+            return write(shown, {"accepted": done})
+        if args.report == "flag":
+            if not args.screen or len(args.screen) != 1:
+                raise GameRunsError("name one screen with --screen")
+            kept = game_screens.flag(args.root, run_kind, args.screen[0], args.words, environ)
+            return write(Report(f"Flagged: {args.screen[0]}"), {"flagged": args.screen[0], "flag": kept})
+        done = game_screens.publish(args.root, run_kind, args.apply, environ)
+        shown = Report("Published: " + (f"{len(done)} picture(s)" if args.apply else f"{len(done)} would be"))
+        shown.section("Pictures", Bullets([f"{key}: {'copied to' if what == 'docs' else 'offered on Picks for'} {path}"
+                                           for key, what, path in done] or ["Every accepted picture is already in place."]))
+        return write(shown, {"published": [{"key": k, "to": w, "path": p} for k, w, p in done], "applied": bool(args.apply)})
+    except ScreensError as refused:
+        return _refused(out, args, redact, refused)
 
 
 def _refused(out, args, redact, refused):
@@ -424,6 +562,8 @@ def main(argv=None, out=None, environ=None):
             shown = report_rows(rows)
             out.write((envelope_text("game-runs", shown, redact, {"runs": rows}) if args.json else render_markdown(shown, redact)) + "\n")
             return EXIT_OK
+        if args.report in ("standard", "screens", "accept", "flag", "publish"):
+            return _screens_main(args, out, redact, environ)
         config = load(args.root)
         kind_of(config, args.kind)
         if args.stale:
@@ -439,7 +579,9 @@ def main(argv=None, out=None, environ=None):
     for why, r in done:
         if args.apply:
             lines.append(f"{r['kind']} with {r['mods']} ({why}): " + ("reached the main menu" if r["reachedMainMenu"] else "did NOT reach the main menu")
-                         + f", {len(r['findings'])} finding(s), {r['otherErrors']} other error(s); {r['loaded']} mods loaded.")
+                         + f", {len(r['findings'])} finding(s), {r['otherErrors']} other error(s); {r['loaded']} mods loaded."
+                         + (f" Screens: {len(r['screens']['taken'])} taken, {len(r['screens']['passed'])} passed over"
+                            " (game-runs screens compares them)." if r.get("screens") else ""))
         else:
             lines.append(f"{r['kind']} with {r['mods']} ({why}): runs {r['program']} " + " ".join(r["arguments"])
                          + (f", loading {r['loads']} mods" if r["loads"] else ", loading the player's whole list") + ".")
@@ -456,4 +598,9 @@ def main(argv=None, out=None, environ=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Did the game start cleanly with our mods, and which runs are due?"},
                         "take": {"effect": RUNS, "when": "--apply",
-                                 "note": "starts the game on a data folder of its own in the kit's cache; the player's logs are put back"}}}
+                                 "note": "starts the game on a data folder of its own in the kit's cache; the player's logs are put back"},
+                        "standard": {"effect": WRITES, "when": "--apply", "note": "copies a save into the kit's cache; the save is only read"},
+                        "screens": {"question": "Which of our screens look different from the accepted pictures?"},
+                        "accept": {"effect": WRITES, "note": "writes the kit's cache only"},
+                        "flag": {"effect": WRITES, "note": "writes the kit's cache only"},
+                        "publish": {"effect": WRITES, "when": "--apply", "note": "copies pictures into the repository's docs and its Picks list"}}}

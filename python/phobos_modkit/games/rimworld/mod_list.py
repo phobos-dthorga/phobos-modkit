@@ -47,6 +47,7 @@ CLUE_TOTAL_BYTES = 64 * 1024 * 1024     # and the look stops after this much of 
 # owner's own rules made in RimSort. Each is {"rules": {packageId: {"loadAfter": {id: {...}}, "loadBefore": {...},
 # "loadTop": {"value": true}, "loadBottom": {"value": true}}}}; seen in RimSort 1.17.4 on 22 Nov 2026.
 RIMSORT_COMMUNITY = ("dbs/Community-Rules-Database/communityRules.json", "communityRules.json")
+RUN_SAVE = "DthorgaRun"          # the standard save's name in a run's own data folder (1.197.0)
 RIMSORT_USER = ("dbs/userRules.json", "userRules.json")
 # RimSort's Steam Workshop Database (1.79.0): {"version": time, "database": {Workshop number or app id: {"packageId", "name",
 # "dependencies": {Workshop number: [name, url]}}}}, the items each mod's Workshop page lists as required. CC0; about 50 MB and
@@ -615,6 +616,26 @@ class RimWorld:
         if "=" in str(data) or '"' in str(data):
             raise ValueError(f"the run's data folder {data} holds = or a quote, which the game cannot read in an argument")
         return [f"-savedatafolder={data}"]
+
+    def saves(self):
+        """The player's saves, newest first (1.197.0, for the standard save the screens run loads); only read. Listed here, not by
+        the save reader, which the plain kit leaves out."""
+        folder = Path(saves_path(None, self.environ, self.settings))
+        found = [p for p in folder.glob("*.rws") if p.is_file()] if folder.is_dir() else []
+        return sorted(found, key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+
+    def place_run_save(self, data, standard):
+        """Copies the standard save into the run's own Saves folder as RUN_SAVE, unless the copy there is already it; returns the
+        name the game loads it by."""
+        import shutil
+        source = Path(standard)
+        target = Path(data) / "Saves" / f"{RUN_SAVE}{source.suffix}"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file() or target.stat().st_size != source.stat().st_size or target.stat().st_mtime < source.stat().st_mtime:
+            partial = target.with_name(target.name + ".partial")
+            shutil.copyfile(source, partial)
+            partial.replace(target)
+        return RUN_SAVE
 
     def run_logs(self, kept, data):
         """The log a run wrote: the copy the log guard kept, or one in the run's own data folder."""

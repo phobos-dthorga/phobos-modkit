@@ -43,15 +43,27 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `list` | Each run's last result: fresh or due, and what it found. | reads only |
 | `take` | Starts the game for a run and reads its log. Starts the game on a data folder of its own in the kit's cache; the player's logs are put back. | runs other programs, with `--apply` |
+| `standard` | Copies one of the player's saves, the newest by default, as the standard the screens run loads. Copies a save into the kit's cache; the save is only read. | writes, with `--apply` |
+| `screens` | Each screen's last picture against the accepted one. | reads only |
+| `accept` | Makes the last run's pictures of these screens the accepted ones. Writes the kit's cache only. | writes |
+| `flag` | Notes that something is wrong with a screen, until it is accepted again. Writes the kit's cache only. | writes |
+| `publish` | Accepted pictures to their docs paths, and offered on the Picks page for the Workshop. Copies pictures into the repository's docs and its Picks list. | writes, with `--apply` |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | all | the repository whose config/game-runs.json lists the runs. Required. |  |
 | `--gate` | `list` | for an advisory gate step: one line per finding, and exit 1 when there is one |  |
 | `--kind VALUE` | `take` | the kind of run | `startup` |
-| `--mods VALUE` | `take` | our mods alone, or the player's whole list. One of `all`, `ours`. | `ours` |
+| `--mods VALUE` | `take` | our mods alone, or the player's whole list (default: the kind's first). One of `all`, `ours`. |  |
 | `--stale` | `take` | only the runs of this kind that are due, with ours and with all |  |
 | `--apply` | `take` | start the game; without it, what it would do |  |
+| `--save VALUE` | `standard` | the save's name without its extension (default: the newest) |  |
+| `--apply` | `standard` | copy it; without it, which it would copy |  |
+| `--kind VALUE` | `screens`, `accept`, `flag`, `publish` | the kind of run | `screens` |
+| `--screen VALUE` | `accept`, `flag` | a screen's key (accept: may be given more than once). Repeatable. |  |
+| `--all` | `accept` | every screen the last run took |  |
+| `--words VALUE` | `flag` | what is wrong with it |  |
+| `--apply` | `publish` | copy and offer; without it, what it would do |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -108,7 +120,48 @@ for what cannot be put on one).
 
 Errors that are not findings are counted as "others' errors", for a glance, never listed.
 
+## Screens: pictures of each screen, on a copy of a save (1.197.0)
+
+GR3 and GR4 (phobos-rimworld's design record; the owner's go of 6 Dec 2026). The game loads a copy of the player's save, opens each
+screen a list names, and saves a picture of each; the tools compare each with the last one the owner accepted.
+
+- **The standard save** is a copy of one of the player's saves, kept in the kit's cache (`game-runs/<repository>/standard/`), never
+  committed. `standard --apply` copies the newest (the owner's choice: "the very latest save should be good enough"), or `--save
+  NAME`. The player's save is only read. Before each run the copy is put in the run's own data folder (RimWorld: `Saves/DthorgaRun.rws`),
+  so the game never opens the player's saves, and an autosave lands in the run's folder.
+- **A kind with `"save": true` and `screens`** loads it. A save made with the player's whole list loads only with it, so such a kind
+  says `"mods": ["all"]`; it is due as a run of ours is, when an install of ours or the game's build changed.
+- **Each screen is one line**: `key` (small letters, digits and dashes; the picture's name), what the game opens (`select`, `tab`,
+  `mainTab`, `open`, passed to it in the run's `request.txt`, one line each, fields apart by tabs), and the tools' own fields:
+  `code` (globs of the files that draw it), `docs` (where an accepted picture goes in the repository) and `workshop` (a Workshop
+  picture it may replace, offered on the Picks page). The game says what it took and what it passed over, and why, in
+  `screens.json`. A screen passed over (nothing on the save to select, no such tab) is listed, never a finding; a save that did not
+  load is.
+- **`screens`** compares each picture with the accepted one: the share of pixels that differ by more than `threshold` (default 24 of
+  255) in any colour, against `tolerance` (default 0.5%), so font smoothing and a blinking caret pass (the owner's card 5). A changed
+  screen is **"changed, code changed"** when a file its `code` names changed since it was accepted (committed or not), and **"changed,
+  code did not"** when none did: the one to look at. The kit reads PNG pictures itself (`png`), so nothing need be installed;
+  Pillow or numpy would make it faster.
+- **`accept`** makes the last run's pictures the accepted ones, at the repository's commit, and clears their flags; **`flag`** notes
+  that something is wrong with one, until it is accepted again. Both are the owner's (D'thorga Companion's Game runs page).
+- **`publish --apply`** copies each accepted picture, flagged ones left alone, to its `docs` path when it differs, for the caller to
+  commit through the gate (the owner's card 7: docs pictures are replaced by themselves), and offers it on the Picks page for its
+  `workshop` path, never replacing a Workshop picture by itself.
+
+```text
+python -m phobos_modkit game-runs standard --root ../phobos-rimworld --apply                  # copy the newest save as the standard
+python -m phobos_modkit game-runs take --root ../phobos-rimworld --kind screens --apply       # load it and take every screen
+python -m phobos_modkit game-runs screens --root ../phobos-rimworld                           # each against the accepted one
+python -m phobos_modkit game-runs accept --root ../phobos-rimworld --all                      # accept them all
+python -m phobos_modkit game-runs publish --root ../phobos-rimworld --apply                   # into the docs, and onto Picks
+```
+
+In the cache: the run's pictures in `game-runs/<repository>/<kind>-all/pictures/`, the accepted ones and `accepted.json` (when, at
+which commit, and any flags) in `game-runs/<repository>/accepted/<kind>/`.
+
 ## For a new game
 
 A game's adapter answers `log_folder`, `run_mods`, `prepare_run`, `run_arguments`, `run_logs` and `parse_log` (RimWorld's, in
-`games/rimworld/mod_list.py`, is the first), and the game's own code answers the run argument and writes `run.json`.
+`games/rimworld/mod_list.py`, is the first), and the game's own code answers the run argument and writes `run.json`. For screens,
+the adapter also answers `saves` (the player's saves, newest first) and `place_run_save` (the standard save into a run's data
+folder, and the name the game loads it by), and the game's code reads `request.txt` and writes `screens.json` and the pictures.

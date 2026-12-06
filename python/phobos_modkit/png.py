@@ -1,0 +1,123 @@
+"""PNG pictures read with the standard library alone (1.197.0, for game-runs' screens): their size and pixels, and how far two differ.
+
+Reads 8-bit greyscale, grey with alpha, RGB and RGBA pictures, not interlaced: what a game engine's PNG writer makes (Unity's
+EncodeToPNG among them). Anything else is refused with the reason, never misread. Pure Python, so a large picture takes a second or
+two; Pillow or numpy would be faster, and the owner may install either (the shared rule: ask rather than work round).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import struct
+import zlib
+
+SIGNATURE = b"\x89PNG\r\n\x1a\n"
+CHANNELS = {0: 1, 2: 3, 4: 2, 6: 4}       # colour type: channels
+
+
+class PngError(ValueError):
+    """A file this reader refuses, with the reason in words."""
+
+
+class Picture:
+    """A picture's width, height and channels, and its rows of bytes, unfiltered."""
+
+    def __init__(self, width, height, channels, rows):
+        self.width, self.height, self.channels, self.rows = width, height, channels, rows
+
+    def rgb(self, x, y):
+        """The pixel at (x, y) as (r, g, b): grey is spread over all three, and alpha is left out."""
+        row, c = self.rows[y], self.channels
+        if c >= 3:
+            return row[x * c], row[x * c + 1], row[x * c + 2]
+        grey = row[x * c]
+        return grey, grey, grey
+
+
+def read(path):
+    """The picture in `path`. Raises PngError for a file that is not a PNG this reader can read."""
+    data = Path(path).read_bytes()
+    if not data.startswith(SIGNATURE):
+        raise PngError(f"{Path(path).name} is not a PNG file")
+    at, header, packed = len(SIGNATURE), None, bytearray()
+    while at + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        at += 12 + length
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            packed += body
+        elif kind == b"IEND":
+            break
+    if header is None:
+        raise PngError(f"{Path(path).name} has no header")
+    width, height, depth, colour, _compression, _filter, interlace = header
+    if depth != 8 or colour not in CHANNELS or interlace:
+        raise PngError(f"{Path(path).name} is {depth}-bit, colour type {colour}{', interlaced' if interlace else ''}: "
+                       "only 8-bit grey, RGB and RGBA pictures that are not interlaced are read")
+    channels = CHANNELS[colour]
+    raw = zlib.decompress(bytes(packed))
+    stride = width * channels
+    if len(raw) < height * (stride + 1):
+        raise PngError(f"{Path(path).name} holds fewer pixels than its size says")
+    rows, previous = [], bytearray(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, row = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        _unfilter(kind, row, previous, channels)
+        rows.append(row)
+        previous = row
+    return Picture(width, height, channels, rows)
+
+
+def _unfilter(kind, row, previous, step):
+    """Undoes one row's filter in place (PNG's five: none, sub, up, average, Paeth)."""
+    n = len(row)
+    if kind == 0:
+        return
+    if kind == 1:
+        for i in range(step, n):
+            row[i] = (row[i] + row[i - step]) & 0xFF
+    elif kind == 2:
+        for i in range(n):
+            row[i] = (row[i] + previous[i]) & 0xFF
+    elif kind == 3:
+        for i in range(n):
+            left = row[i - step] if i >= step else 0
+            row[i] = (row[i] + ((left + previous[i]) >> 1)) & 0xFF
+    elif kind == 4:
+        for i in range(n):
+            a = row[i - step] if i >= step else 0
+            b = previous[i]
+            c = previous[i - step] if i >= step else 0
+            p = a + b - c
+            pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+            row[i] = (row[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 0xFF
+    else:
+        raise PngError(f"a row has filter {kind}, which PNG does not have")
+
+
+def difference(first, second, threshold=24):
+    """The share of pixels (0 to 1) that differ by more than `threshold` in any colour; 1.0 when the sizes differ. Small differences,
+    such as font smoothing, stay under the threshold."""
+    if (first.width, first.height) != (second.width, second.height):
+        return 1.0
+    if first.width == 0 or first.height == 0:
+        return 0.0
+    changed = 0
+    for y in range(first.height):
+        a_row, b_row = first.rows[y], second.rows[y]
+        if a_row == b_row and first.channels == second.channels:
+            continue
+        for x in range(first.width):
+            a, b = first.rgb(x, y), second.rgb(x, y)
+            if abs(a[0] - b[0]) > threshold or abs(a[1] - b[1]) > threshold or abs(a[2] - b[2]) > threshold:
+                changed += 1
+    return changed / (first.width * first.height)
+
+
+def files_differ(first, second, threshold=24):
+    """The share of pixels that differ between two PNG files: 0.0 at once when their bytes are the same."""
+    if Path(first).read_bytes() == Path(second).read_bytes():
+        return 0.0
+    return difference(read(first), read(second), threshold)

@@ -255,6 +255,17 @@ class RimWorldRunTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.adapter.run_arguments(Path("K:/a=b"))
 
+    def test_the_standard_save_is_copied_into_the_runs_own_saves_once(self):
+        standard = Path(self.tmp.name) / "standard.rws"
+        standard.write_text("<savegame/>", encoding="utf-8")
+        data = Path(self.tmp.name) / "run-data"
+        self.assertEqual(self.adapter.place_run_save(data, standard), "DthorgaRun")
+        placed = data / "Saves" / "DthorgaRun.rws"
+        self.assertEqual(placed.read_text(encoding="utf-8"), "<savegame/>")
+        stamp = placed.stat().st_mtime_ns
+        self.adapter.place_run_save(data, standard)
+        self.assertEqual(placed.stat().st_mtime_ns, stamp)
+
 
 if __name__ == "__main__":
     unittest.main()
