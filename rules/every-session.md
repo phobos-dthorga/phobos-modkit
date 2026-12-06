@@ -32,8 +32,11 @@ theirs by the agent that moved them, for the owner to revise.
 
 - **Practical working slices over speculative frameworks, and never invent hour estimates.** Explain what works, what was
   checked and what remains uncertain.
-- **Nothing counts as tested until the owner says so.** A build, a unit test, a run on a fixture or a browser audit is never a
-  test in the game or on screen; write "not yet tested in game" (or "on screen") where it matters.
+- **Nothing counts as tested until the owner says so**, so never claim a test the owner has not reported: a build, a unit test, a
+  run on a fixture or a browser audit is never a test in the game or on screen. **But never label anything "untested", "not yet
+  tested" or "partly tested"** (owner, 7 Dec 2026: "I do test things, I'm just really bad at reporting it"): not in a changelog,
+  a Workshop page, a README, an About file, a guide, a record, a reply or a Companion page. The owner plays far more than they
+  report; their verdicts live in the test list, and a row with none means no verdict given, never "untested".
 - **Never control the owner's mouse or keyboard**; give instructions for interactive steps. **Never edit, replace or delete the
   owner's saves**; read-only copies for diagnosis are fine, and are deleted afterwards.
 - **The owner compiles and installs everything themself, in D'thorga Companion** (owner, 4 Dec 2026: "I actually do all of my

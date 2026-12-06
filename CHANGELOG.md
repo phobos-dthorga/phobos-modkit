@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.206.0] - 2026-12-07
+
+**No "untested" labels, in any repository** (the owner, 7 Dec 2026: "I do test things, I'm just really bad at reporting it").
+
+### Changed
+
+- **`rules/every-session.md`**: the testing rule keeps its honesty (never claim a test the owner has not reported) and now forbids
+  the labels. Nothing is written as "untested", "not yet tested" or "partly tested" in a changelog, Workshop page, README, About
+  file, guide, record, reply or Companion page. A test row with no verdict means no verdict given, never "untested".
+- **`rules/changelogs.md`**: a mod's changelog records what a player needs and no longer whether it is tested.
+
 ## [1.205.0] - 2026-12-07
 
 ### Added

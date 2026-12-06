@@ -19,6 +19,6 @@ entry's opening kept when it is reworded.
 - **The form**: an Unreleased section, then dated entries marked **Draft** until publication is confirmed, then **Released**
   with the real date. Sections, in this order where they are used: Added, Changed, Fixed, Balance, Dependencies, Save
   compatibility, Compatibility and limits.
-- **Record what a player needs**: player-visible features, fixes, balance, dependencies, effects on saves, known limits, and
-  whether it is tested in game.
+- **Record what a player needs**: player-visible features, fixes, balance, dependencies, effects on saves and known limits. **Never
+  write whether it is tested** (owner, 7 Dec 2026; `every-session.md`): no "not yet tested", "untested" or "partly tested" line.
 - **No backticks or `>` in a mod's changelog lines**: release-note tooling built from them for Workshop pages rejects them.
