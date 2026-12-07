@@ -49,6 +49,7 @@ ENTRY_POINTS = {
 
 STABLE = {
     "mod_review": ("survey", "accept", "ReviewError"),
+    "patch_watch": ("load", "look", "WatchError"),
     "games": ("mod_list_game", "mod_list_adapter"),
     "paths": ("resolve", "central_settings_file", "read_settings_file"),
     "cache": ("folder",),
@@ -90,7 +91,7 @@ class LibraryApiTest(unittest.TestCase):
         listed = [f"{m}.main" for m in ENTRY_POINTS] + [f"{m}.{n}" for m, names in STABLE.items() for n in names]
         missing = [name for name in listed if f"`{name}`" not in text]
         self.assertEqual([], missing, "docs/library-api.md does not list these stable names")
-        self.assertEqual(73, len(listed), "the doc's count of stable names")
+        self.assertEqual(76, len(listed), "the doc's count of stable names")
 
 
 if __name__ == "__main__":

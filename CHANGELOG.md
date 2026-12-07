@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.219.0] - 2026-12-08
+
+**Our patches waiting on another mod gaining a feature: `patch-watch list --root REPO`** (phobos-rimworld's decision
+`patch-retirement-watch`, the owner's answer "Build the page", 8 Dec 2026).
+
+### Added
+
+- **patch-watch**: a repository's `config/patch-watch.json` lists each patch that exists only because another mod lacks a way to say
+  something in data, with **signs** that would show the feature arrived: a type or field in its assemblies, or words in its XML. The
+  command reads the mod's own files on this PC, for any game whose mods the kit reads, and says per watch whether a sign appeared,
+  or whether the mod changed since a person last checked. It only reads; a sign is a lead, never a verdict. `patch_watch.load`,
+  `look` and `WatchError` are stable library names, for D'thorga Companion's plugin.
+
 ## [1.218.1] - 2026-12-08
 
 ### Fixed
