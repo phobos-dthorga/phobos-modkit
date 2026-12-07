@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.216.0] - 2026-12-08
+
+**The new-mods review reads each mod's Harmony patches, switched-off mods too: `mod-review review --harmony`** (the design's step 3,
+phobos-rimworld's `docs/development/mod-review-tool.md`; the owner's word of 8 Dec 2026, "tool by the Companion session").
+
+### Added
+
+- **`--harmony`**: each mod under review, switched on or off, has its Harmony patches read through the game's code reader (RimWorld's
+  `games/rimworld/mod_review.py`, on the .NET patch reader), with its assemblies chosen as the game would load them with the active
+  list plus that mod. A new section, **Methods yours patch too**, lists every method it patches that one of the `--ours` mods also
+  patches, prefixes that may skip the original first. A game with no code reader says so in words. On the owner's RimWorld setup it took
+  3 s for 26 mods: the Supplemental Framework for VTOL Vehicle has 255 patches, the first review's figure, 37 of them on methods ours
+  patch, among them prefixes that may skip on `CompVehicleLauncher.CanTarget`, `.Launch` and `.CanLaunchWithCargoCapacity`.
+- **The review's names in the library API** (`docs/library-api.md`): `mod_review.main`, `survey`, `accept` and `ReviewError`, and
+  `games.mod_list_game` and `mod_list_adapter`, which D'thorga Companion's own mod-review plugin imports. 73 stable names.
+
 ## [1.215.0] - 2026-12-08
 
 **The new-mods review: `mod-review`** (the owner's request of 7 Dec 2026 for the review they ask for every few days to be one

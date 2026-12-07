@@ -14,6 +14,9 @@ what each one would add to the list's problems. A person reads its Markdown; D't
   problems it adds are shown: its needs, load order and incompatibilities from its own files, and with `--known` the known problems the
   kit's feeds name.
 - **`--ours PREFIX` lists your own mods apart**, unjudged, so the review is about other authors' mods.
+- **`--harmony` reads each mod's code, switched-off mods too**: its Harmony patches, and every method it patches that one of yours
+  patches too, prefixes that may skip the original first. It needs the game's code reader (RimWorld's: the .NET SDK the first time,
+  to build the kit's reader). A prefix that may skip is a lead to read, not a fault: it skips only when it returns false.
 - **Comments are not read here**: `steam-workshop report` reads them, paced at about 8 s each. `--online` makes one call to Steam's
   public Workshop API for each item's title, update time and whether it still exists.
 
@@ -22,6 +25,7 @@ what each one would add to the list's problems. A person reads its Markdown; D't
 ```text
 python -m phobos_modkit mod-review review --name RimWorld --ours phobosdthorga.    what changed since the last accepted review
 python -m phobos_modkit mod-review review --name RimWorld --since 2026-11-24        every mod first seen since a date
+python -m phobos_modkit mod-review review --name RimWorld --ours phobosdthorga. --harmony   also the methods each patches that ours do
 python -m phobos_modkit mod-review accept --name RimWorld                           what accepting would write
 python -m phobos_modkit mod-review accept --name RimWorld --apply                   the review is read: move the baseline to now
 python -m phobos_modkit mod-review baseline --name RimWorld                         what the last accepted review saw
@@ -43,6 +47,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--since VALUE` | `review` | count as new every mod first seen on or after this date (YYYY-MM-DD), instead of the accepted baseline |  |
 | `--online` | `review` | also ask Steam's public Workshop API about each item (no account) |  |
 | `--ours PREFIX` | `review` | ids starting with this are your own mods: listed apart, not judged (repeatable) |  |
+| `--harmony` | `review` | also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK the first time; the game's code reader, where it has one) |  |
 | `--known` | `review` | also judge the known problems the kit's feeds last gave (no network) |  |
 | `--name VALUE` | all | the game, by name or id (RimWorld, project-zomboid). Required. |  |
 | `--data VALUE` | all | the game's own data folder, where the tools would not find it |  |
@@ -81,7 +86,8 @@ mistake in the command line.
 
 ## Limits
 
-- Harmony patches, Def clashes and XML patches for switched-off mods, patched Defs by mod, tie-in hints and our by-name readers
-  (design steps 3's remainder to 6) are not in it yet: `rimworld-patches` and `rimworld-defs` answer them for switched-on mods.
+- Def clashes and XML patches for switched-off mods, patched Defs by mod, tie-in hints and our by-name readers (the design's step 3
+  remainder to step 6) are not in it yet: `rimworld-defs` answers them for switched-on mods.
+- `--harmony` reads patches the reader can see in the metadata: a target worked out at run time is counted but never shared.
 - **A next game** needs only its mod-list adapter. One with no record of Steam's update times reviews new and switched mods, but not
   updates. Project Zomboid's adapter has no such record yet.

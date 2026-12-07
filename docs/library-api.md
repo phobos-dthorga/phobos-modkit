@@ -6,7 +6,7 @@ phobos-ostranauts (`scripts/`). Which names are a promise is an **agent choice, 
 when a consumer's own work (an install, an art tool) depends on it and no command gives the same answer; it is internal when a
 command already does, or when only a consumer's test reaches in.
 
-**Answer first.** 67 names are a promise: the `main` of 31 command modules, and 36 library functions, classes and constants. 20 more names
+**Answer first.** 73 names are a promise: the `main` of 32 command modules, and 41 library functions, classes and constants. 20 more names
 are imported today but are internal: they may change in any release, and each has a way out below. **Changing or removing a stable
 name, or a keyword argument a consumer passes to it, raises the major version** (`AGENTS.md`: "An incompatible change raises the
 major version and says what consumers must change"). `tests/test_library_api.py` fails when a stable name disappears.
@@ -15,9 +15,10 @@ major version and says what consumers must change"). `tests/test_library_api.py`
 
 - **Prefer `main(argv)` to a library call.** A command's `main` takes the same words as the command line, and its `--json` gives the
   envelope ([manifest](manifest.md)); its insides may be reworked freely. Import a library name only when no command answers.
-- **D'thorga Companion imports nothing.** It runs `python -m phobos_modkit <command> --json` as a process and reads the envelope
-  and `manifest --json`. Its promise is the envelope's shape (`"envelope": 1`) and the manifest's (`"manifest": 1`), not any
-  Python name. The only Python it imports is `gate.cli.main`, in its own `scripts/check-all.py`.
+- **D'thorga Companion's program imports nothing.** It runs `python -m phobos_modkit <command> --json` as a process and reads the
+  envelope and `manifest --json`. Its promise is the envelope's shape (`"envelope": 1`) and the manifest's (`"manifest": 1`), not
+  any Python name. Its repository imports `gate.cli.main` in `scripts/check-all.py`, and its own plugins' tools import the kit too:
+  the mod-review plugin's names are listed below (1.216.0); the others' are internal until listed.
 - **The kit must be on the path first.** A consumer's shim (phobos-rimworld's `scripts/_modkit.py`) adds
   `external/phobos-modkit/python` to `sys.path`; import inside the function that needs it, after the shim runs.
 - **A name not on this page is internal**, even if it has no leading underscore.
@@ -61,6 +62,7 @@ Every command module's `main(argv=None, ..., out=None)` returns an exit code (0 
 | `games.rimworld.textures_cli.main` | `rimworld-textures` | `out` | rimworld `scripts/textures.py` |
 | `games.rimworld.update_check_cli.main` | `rimworld-update-check` | `settings_file`, `out` | rimworld `scripts/update-check.py` |
 | `games.rimworld.upstream_cli.main` | `rimworld-upstream` | `settings_file`, `out` | rimworld `scripts/upstream.py` |
+| `mod_review.main` | `mod-review` | `out` | rimworld `scripts/mod-review.py` |
 | `games.rimworld.workshop_cli.main` | `rimworld-workshop` | `settings_file`, `out`, and its test stand-ins `post`, `pacer`, `clock` | rimworld `scripts/workshop-research.py` |
 
 Every other command's `main` follows the same pattern, but is not listed until a consumer calls it.
@@ -69,6 +71,11 @@ Every other command's `main` follows the same pattern, but is not listed until a
 
 | Name (`phobos_modkit.`) | Signature | What it does | Used by |
 | --- | --- | --- | --- |
+| `mod_review.survey` | `(adapter, environ=None, settings=None, list_key=None, since=None, online=False, known=False, post=None, now=None, ours=(), harmony=False)` | One game's review as plain data, and the snapshot `accept` would write: `(data, current)` (1.215.0) | Companion's own plugin `own-plugins/mod-review` |
+| `mod_review.accept` | `(adapter, current, environ=None, settings=None, apply=False)` | Writes the review's baseline with `apply`; `(report, data)` | Companion's own plugin `own-plugins/mod-review` |
+| `mod_review.ReviewError` | exception | A review refused, in words (a list the game does not have) | Companion's own plugin `own-plugins/mod-review` |
+| `games.mod_list_game` | `(name=None, app_id=None)` | `(id, name, app ID, module)` of a game whose mod list the kit reads, or `None` | Companion's own plugin `own-plugins/mod-review` |
+| `games.mod_list_adapter` | `(row, environ=None, settings=None, data=None, steam=None)` | That game's mod-list adapter | Companion's own plugin `own-plugins/mod-review` |
 | `paths.resolve` | `(key, env_var, default, explicit=None, environ=None, settings_file=None)` | The path for one setting by the one order: argument, environment, the repository's settings file, the central settings file, default; `None` when nothing names one and `default` is `None` | rimworld `scripts/deploy.py` (`local_path`, which every script's paths go through) |
 | `paths.central_settings_file` | `(environ=None)` | The central settings file: `PHOBOS_SETTINGS`, else `settings.json` in D'thorga Companion's data folder; it may not exist | rimworld `scripts/art/art_paths.py` |
 | `paths.read_settings_file` | `(path)` | A settings file's values as a dict; `{}` when missing or unreadable | rimworld `scripts/art/art_paths.py` |

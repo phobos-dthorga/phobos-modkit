@@ -9,6 +9,8 @@ import support  # noqa: F401  (puts the kit on the path)
 from phobos_modkit import mod_review
 from phobos_modkit.manifest import describe
 from test_mod_list import FakeRimWorld, mods_config
+from test_rimworld_patches import HAVE_DOTNET, REQUIRE, fixture_dll
+import shutil
 
 NOW = datetime(2026, 12, 8, tzinfo=timezone.utc)
 LATER = datetime(2026, 12, 9, tzinfo=timezone.utc)
@@ -63,6 +65,21 @@ class ModReviewTest(unittest.TestCase):
         _, data = run(self.environ, "review", "--name", "RimWorld", "--since", "2026-12-01", "--ours", "example.")
         self.assertEqual([c["id"] for c in data["data"]["changes"]], ["ludeon.rimworld"])
         self.assertTrue(data["data"]["ours"])
+
+    @unittest.skipUnless(HAVE_DOTNET or REQUIRE, "needs the .NET SDK")
+    def test_harmony_names_the_methods_an_off_mod_shares_with_ours(self):
+        dll = fixture_dll()
+        for folder in (self.game.workshop / "1000000005", self.game.game / "Mods" / "LocalThing"):
+            (folder / "Assemblies").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(dll, folder / "Assemblies" / "Fixture.dll")
+        _, data = run(self.environ, "review", "--name", "RimWorld", "--since", "2026-12-01", "--ours", "example.local",
+                      "--harmony")
+        rival = self.changes(data)["example.rival"]["harmony"]
+        self.assertGreater(rival["patches"], 0)
+        kill = [s for s in rival["shared"] if s["target"] == "Game.Pawn.Kill" and s["canSkip"]]
+        self.assertTrue(kill)
+        self.assertEqual(kill[0]["ours"], ["Local Thing"])
+        self.assertEqual(self.changes(data)["ludeon.rimworld"]["harmony"]["patches"], 0)   # Core has no assemblies of its own
 
     def test_diff_sees_updates_and_removals(self):
         was = {"mods": {"a": {"id": "A", "name": "A", "on": True, "updated": 1}, "b": {"id": "B", "name": "B", "on": False}}}

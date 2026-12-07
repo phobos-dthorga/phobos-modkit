@@ -1,7 +1,8 @@
-"""mod-review: what is new, switched or updated among a game's mods since the last review, and whether each is safe (1.215.0).
+"""mod-review: what is new, switched or updated among a game's mods since the last review, and whether each is safe (1.215.0;
+Harmony patches, 1.216.0).
 
-    mod-review review --name GAME [--list KEY] [--since DATE] [--online] [--known] [--ours PREFIX]   the mods to review, and
-                                                                                      each one's health
+    mod-review review --name GAME [--list KEY] [--since DATE] [--online] [--known] [--ours PREFIX] [--harmony]
+                                                                                      the mods to review, and each one's health
     mod-review baseline --name GAME                                                   what the last accepted review saw
     mod-review accept --name GAME [--list KEY] [--apply]                              the review is read: move the baseline to now
 
@@ -12,7 +13,8 @@ Before the first accept there is no baseline: the review then counts as new ever
 
 Each mod in the review is judged **as if it were switched on** (an off mod) or against the list without it (an on mod): its needs,
 load order and incompatibilities from its own files, and the known problems the kit's feeds name (`--known`), keeping only what this
-mod adds. With `--online`, Steam's public Workshop API says whether each item still exists, its title and its update time (one call,
+mod adds. With `--harmony`, the game's code reader (where it has one) reads each mod's Harmony patches, off mods included, and the
+methods it patches that one of yours (`--ours`) patches too. With `--online`, Steam's public Workshop API says whether each item still exists, its title and its update time (one call,
 no account). It only reads the game: it never changes a mod list, subscribes or switches a mod. Comments are read with
 `steam-workshop report`, which is paced. No game in it: the game's mod-list adapter (`mod-list games`) says what is on this PC.
 """
@@ -21,6 +23,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -64,6 +67,7 @@ class Change:
     was_updated: int = 0
     health: list = field(default_factory=list)       # core.Problem this mod adds
     steam: dict = field(default_factory=dict)
+    harmony: dict | None = None                       # the game's code reader's answer (1.216.0), when asked
 
 
 # ---------------------------------------------------------------- the baseline
@@ -180,6 +184,39 @@ def health(adapter, change, active_ids, installed, memory, subscribed=None, know
     return [p for p in after if _signature(p) not in had and p.kind != "unchecked"]
 
 
+# ---------------------------------------------------------------- the game's own part
+
+def game_part(adapter):
+    """The game's own mod-review module (`games/<game>/mod_review.py`, 1.216.0), found beside its mod-list adapter, or None."""
+    package = type(adapter).__module__.rsplit(".", 1)[0]
+    try:
+        return import_module(f"{package}.mod_review")
+    except ImportError:
+        return None
+
+
+def _code(adapter, changes, installed, active_ids, mods, ours, environ, notes):
+    """Each judged mod's Harmony patches and the methods it shares with ours, where the game has a reader for its mods' code."""
+    part = game_part(adapter)
+    if part is None or not hasattr(part, "harmony"):
+        notes.append(f"The tools cannot read {adapter.name}'s mods' code yet, so no patches were looked at.")
+        return
+    reviewed = [installed.find(c.id) for c in changes if c.kind in JUDGED]
+    reviewed = [m for m in reviewed if m is not None]
+    own = [m for m in mods if ours and m.id.lower().startswith(tuple(p.lower() for p in ours))]
+    try:
+        found, more = part.harmony(adapter, reviewed, active_ids, own, environ)
+    except Exception as error:   # the review stands without it (no .NET SDK, a reader that failed); it says why
+        notes.append(f"The mods' code could not be read ({error}).")
+        return
+    notes.extend(more)
+    if not own:
+        notes.append("No mods of your own were named (--ours), so no method is shown as shared with yours.")
+    for change in changes:
+        if change.kind in JUDGED:
+            change.harmony = found.get(change.key, {"assemblies": 0, "patches": 0, "skipping": 0, "shared": [], "error": ""})
+
+
 # ---------------------------------------------------------------- the whole review
 
 def _active(adapter, list_key):
@@ -198,7 +235,7 @@ def _steam(ids, post=None):
 
 
 def survey(adapter, environ=None, settings=None, list_key=None, since=None, online=False, known=False, post=None, now=None,
-           ours=()):
+           ours=(), harmony=False):
     """The review as plain data, and the snapshot `accept` would write."""
     now = now or datetime.now(timezone.utc)
     mods = adapter.installed()
@@ -228,6 +265,8 @@ def survey(adapter, environ=None, settings=None, list_key=None, since=None, onli
     for change in changes:
         if change.kind in JUDGED:
             change.health = health(adapter, change, active_ids, installed, memory, subscribed, known_lists, without)
+    if harmony:
+        _code(adapter, changes, installed, active_ids, mods, ours, environ, notes)
     if online:
         numbers = {c.workshop_id for c in changes if c.workshop_id}
         try:
@@ -250,7 +289,8 @@ def survey(adapter, environ=None, settings=None, list_key=None, since=None, onli
 def _change_data(change):
     return {"kind": change.kind, "key": change.key, "id": change.id, "name": change.name, "workshop_id": change.workshop_id,
             "on": change.on, "first_seen": change.first_seen, "updated": change.updated, "was_updated": change.was_updated,
-            "health": [core.problem_data(p) for p in change.health], "steam": change.steam}
+            "health": [core.problem_data(p) for p in change.health], "steam": change.steam,
+            "harmony": change.harmony}
 
 
 def _when(seconds):
@@ -275,8 +315,17 @@ def review_report(data):
             steam = c["steam"]
             if steam and not steam.get("exists"):
                 said = "Gone from Steam. " + said
+            code = c.get("harmony")
+            if code and code["patches"]:
+                said += (f" Harmony: {code['patches']} patches"
+                         + (f", {len(code['shared'])} on methods yours patch" if code["shared"] else "") + ".")
             table.append([c["name"], c["id"], c["workshop_id"], c["first_seen"], _when(c["updated"]), said])
         report.section(f"{label} ({len(rows)})", Table(["Mod", "Id", "Workshop", "First seen", "Steam update", "Health"], table))
+    shared = [[c["name"], s["target"], s["kind"] + (", may skip the original" if s["canSkip"] else ""), s["patch"],
+               ", ".join(s["ours"])] for c in data["changes"] for s in ((c.get("harmony") or {}).get("shared") or [])]
+    if shared:
+        report.section(f"Methods yours patch too ({len(shared)})",
+                       Table(["Mod", "Method", "Its patch", "Patch method", "Yours"], shared))
     if data.get("ours"):
         report.lines.append("Your own mods, not judged here: " + "; ".join(
             f"{o['name']} ({KINDS[o['kind']].lower()})" for o in data["ours"]) + ".")
@@ -333,6 +382,9 @@ def _parser():
     r.add_argument("--online", action="store_true", help="also ask Steam's public Workshop API about each item (no account)")
     r.add_argument("--ours", action="append", default=[], metavar="PREFIX",
                    help="ids starting with this are your own mods: listed apart, not judged (repeatable)")
+    r.add_argument("--harmony", action="store_true",
+                   help="also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK "
+                        "the first time; the game's code reader, where it has one)")
     r.add_argument("--known", action="store_true", help="also judge the known problems the kit's feeds last gave (no network)")
     b = sub.add_parser("baseline", help="what the last accepted review saw")
     a = sub.add_parser("accept", help="the review is read: move the baseline to now (writes only with --apply)")
@@ -376,7 +428,7 @@ def main(argv=None, out=None, environ=None, post=None, now=None):
             report, data = accept(adapter, current, environ, args.settings, args.apply)
         else:
             data, _ = survey(adapter, environ, args.settings, args.list_key, args.since, args.online, args.known, post, now,
-                             args.ours)
+                             args.ours, args.harmony)
             report = review_report(data)
     except (ReviewError, OSError) as error:
         write(Report("Mod review: refused"), {"ok": False, "refusal": str(error)})
