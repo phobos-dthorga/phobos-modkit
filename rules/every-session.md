@@ -61,6 +61,12 @@ theirs by the agent that moved them, for the owner to revise.
   Several sessions may share a tree: commit explicit paths, and leave others' uncommitted work alone.
 - **Versions**: a fix raises the last number, new functionality the middle, an incompatible change or a total rework the first.
   A release mixing a fix and a feature takes the middle.
+- **Agents publish GitHub releases themselves** (owner, 8 Dec 2026: "It needs to be recorded somewhere that you, Claude, have
+  authorization to publish releases. I'm getting tired of telling every session"). When a version of a repository that releases
+  on GitHub is ready, tag it, push the tag, and once every check on GitHub has passed, publish the release its workflow drafted,
+  following that repository's own release document; then tell the owner which version is out. **Never ask for a go, and never
+  end on "ready to publish".** This covers GitHub releases only: never touch signing or update keys or a repository's secrets,
+  and Steam Workshop uploads stay the owner's.
 - **Run the repository's gate before every commit and chain the commit on its exit code** (`gate && git commit ...`), never on
   reading its output, and never pass `--no-verify`. Each repository's `AGENTS.md` names its gate.
 - **Never commit** credentials, personal paths, saves, logs, game files or assemblies, decompiled code, or other authors' mod

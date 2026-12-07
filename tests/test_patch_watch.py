@@ -60,6 +60,23 @@ class PatchWatchTests(unittest.TestCase):
         self.write(watch(signs=[{"kind": "text", "contains": "keepOut", "ignore": ["Defs/Flags.xml"]}]))
         self.assertEqual(self.rows()[0]["state"], patch_watch.WAITING)
 
+    def test_marking_as_read_moves_checked_and_sets_aside_what_was_seen(self):
+        self.write(watch())
+        (self.market / "Defs").mkdir(exist_ok=True)
+        (self.market / "Defs" / "Flags.xml").write_text("<Defs><KeepOutFlag /></Defs>", encoding="utf-8")
+        path = self.root / "config" / "patch-watch.json"
+        row = self.rows()[0]
+        path.write_text(patch_watch.mark(path.read_text(encoding="utf-8"), row["id"], "2099-01-02", row["signs"]), encoding="utf-8")
+        again = self.rows()[0]
+        self.assertEqual(again["state"], patch_watch.WAITING)
+        self.assertEqual(again["checked"], "2099-01-02")
+        text = path.read_text(encoding="utf-8")
+        self.assertEqual(patch_watch.mark(text, row["id"], "2099-01-02", again["signs"]), text)
+        for bad in (("nobody", "2099-01-02", None), (row["id"], "soon", None),
+                    (row["id"], "2099-01-02", [{"kind": "type", "contains": "other", "found": []}])):
+            with self.subTest(bad=bad), self.assertRaises(patch_watch.WatchError):
+                patch_watch.mark(text, *bad)
+
     def test_type_and_field_signs_read_the_assemblies(self):
         (self.market / "Assemblies").mkdir(exist_ok=True)
         (self.market / "Assemblies" / "Market.dll").write_bytes(b"made up")

@@ -6,7 +6,7 @@ phobos-ostranauts (`scripts/`). Which names are a promise is an **agent choice, 
 when a consumer's own work (an install, an art tool) depends on it and no command gives the same answer; it is internal when a
 command already does, or when only a consumer's test reaches in.
 
-**Answer first.** 76 names are a promise: the `main` of 32 command modules, and 44 library functions, classes and constants. 20 more names
+**Answer first.** 77 names are a promise: the `main` of 32 command modules, and 45 library functions, classes and constants. 20 more names
 are imported today but are internal: they may change in any release, and each has a way out below. **Changing or removing a stable
 name, or a keyword argument a consumer passes to it, raises the major version** (`AGENTS.md`: "An incompatible change raises the
 major version and says what consumers must change"). `tests/test_library_api.py` fails when a stable name disappears.
@@ -76,6 +76,7 @@ Every other command's `main` follows the same pattern, but is not listed until a
 | `mod_review.ReviewError` | exception | A review refused, in words (a list the game does not have) | Companion's own plugin `own-plugins/mod-review` |
 | `patch_watch.load` | `(root)` | A repository's watches from `config/patch-watch.json`, checked; `[]` with no file (1.219.0) | Companion's own plugin `own-plugins/patch-watch` |
 | `patch_watch.look` | `(watches, environ=None, settings=None, adapters=None)` | Each watch's state, folder, newest change and signs found, as plain data | Companion's own plugin `own-plugins/patch-watch` |
+| `patch_watch.mark` | `(text, watch_id, day, seen=None)` | The watch list's text with one watch marked as read: `checked` moved, matches seen set aside (1.220.0) | Companion's own plugin `own-plugins/patch-watch` |
 | `patch_watch.WatchError` | exception | A watch list that is not one, in words | Companion's own plugin `own-plugins/patch-watch` |
 | `games.mod_list_game` | `(name=None, app_id=None)` | `(id, name, app ID, module)` of a game whose mod list the kit reads, or `None` | Companion's own plugin `own-plugins/mod-review` |
 | `games.mod_list_adapter` | `(row, environ=None, settings=None, data=None, steam=None)` | That game's mod-list adapter | Companion's own plugin `own-plugins/mod-review` |

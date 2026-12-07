@@ -62,6 +62,11 @@ its JSON. Asked for by phobos-rimworld's owner (decision `patch-retirement-watch
 | Waiting | No sign, and no change since `checked` |
 | Not on this PC | The mod is not installed, or the game's mods can't be read |
 
+**Marking a watch as read** (1.220.0): `patch_watch.mark(text, watch_id, day, seen)` gives the file's text with that watch's
+`checked` moved to the day and each match `look` saw added to its sign's `ignore`, so it reads "Waiting" again. D'thorga
+Companion's Patch watch page does it with its "Mark as read" button, as a job you approve. The file is rewritten with a
+two-space indent.
+
 ## A next game
 
 Nothing to add here: a watch names its game, and any game whose mods the kit reads is read. A game whose mods ship code in another

@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.220.0] - 2026-12-08
+
+**A watch marked as read: `patch_watch.mark(text, watch_id, day, seen=None)`** (D'thorga Companion's Patch watch page, its
+"Mark as read" button). It gives `config/patch-watch.json`'s text with one watch's `checked` moved to the day, and each match seen
+set aside in its sign's `ignore`, so the watch reads "waiting" again. A stable library name (77 now).
+
+**Agents publish GitHub releases themselves: a new rule in `rules/every-session.md`** (owner, 8 Dec 2026: "It needs to be recorded
+somewhere that you, Claude, have authorization to publish releases"). Tag, push, wait for every check, publish the drafted release
+by the repository's own release document, and tell the owner which version is out; never a go asked for. Keys, secrets and Steam
+Workshop uploads stay out of it.
+
 ## [1.219.0] - 2026-12-08
 
 **Our patches waiting on another mod gaining a feature: `patch-watch list --root REPO`** (phobos-rimworld's decision

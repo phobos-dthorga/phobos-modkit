@@ -3,7 +3,7 @@
 A repository lists, in `config/patch-watch.json`, each patch of its own that exists only because another mod lacks a way to say
 something in data (an exclusion, a flag, an extension point). For each, the watch names that mod and the **signs** that would show
 the feature arrived: a type or a field in its assemblies, or words in its XML. This command reads the mod's own files on this PC
-and says, per watch, whether a sign has appeared, and whether the mod changed after the watch was last checked by a person.
+and says, per watch, whether a sign has appeared, and whether the mod changed after the watch was last checked by a person. `mark` gives the file's text with one watch marked as read.
 
 It only reads: the repository's file, and the other mod's files through the game's mod-list reader (any game the kit reads the mods
 of). Assemblies are read through their metadata, never loaded (dotnet_metadata). A sign found is a lead to read, never a verdict.
@@ -157,6 +157,34 @@ def look(watches, environ=None, settings=None, adapters=None):
             row["state"] = WAITING
         rows.append(row)
     return rows
+
+
+def mark(text, watch_id, day, seen=None):
+    """`config/patch-watch.json`'s text with one watch marked as read on `day` (YYYY-MM-DD): its `checked` moves to that day, and
+    each match in `seen` (that watch's `signs` from `look`) joins its sign's `ignore` list, so the watch reads "waiting" again.
+    Returns the new text, written as the kit writes JSON (two-space indent, UTF-8 kept). Raises WatchError for an unknown watch,
+    a bad day, or `seen` that does not match the watch's signs."""
+    try:
+        datetime.strptime(day, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        raise WatchError("The day must be a date, YYYY-MM-DD.") from None
+    try:
+        data = json.loads(text)
+    except ValueError as why:
+        raise WatchError(f"{CONFIG.as_posix()} can't be read: {why}") from None
+    watch = next((w for w in data.get("watches") or [] if isinstance(w, dict) and w.get("id") == watch_id), None)
+    if watch is None:
+        raise WatchError(f"No watch is called {watch_id!r}.")
+    watch["checked"] = day
+    for sign, one in zip(watch.get("signs") or [], seen or []):
+        if (one.get("kind"), one.get("contains")) != (sign.get("kind"), sign.get("contains")):
+            raise WatchError(f"{watch_id}: the signs read are not the watch's signs; read it again.")
+        found = [str(f).rsplit(" (", 1)[0] for f in one.get("found") or []]
+        ignore = list(sign.get("ignore") or [])
+        ignore += [f for f in found if f.lower() not in {x.lower() for x in ignore}]
+        if ignore:
+            sign["ignore"] = ignore
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
 def report(rows, root):
