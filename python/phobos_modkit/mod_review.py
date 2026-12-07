@@ -1,7 +1,8 @@
 """mod-review: what is new, switched or updated among a game's mods since the last review, and whether each is safe (1.215.0;
-Harmony patches, 1.216.0).
+Harmony patches, 1.216.0; Defs and topic hints, 1.217.0).
 
     mod-review review --name GAME [--list KEY] [--since DATE] [--online] [--known] [--ours PREFIX] [--harmony]
+                     [--defs [--repo ROOT] [--dump FILE]]
                                                                                       the mods to review, and each one's health
     mod-review baseline --name GAME                                                   what the last accepted review saw
     mod-review accept --name GAME [--list KEY] [--apply]                              the review is read: move the baseline to now
@@ -14,7 +15,11 @@ Before the first accept there is no baseline: the review then counts as new ever
 Each mod in the review is judged **as if it were switched on** (an off mod) or against the list without it (an on mod): its needs,
 load order and incompatibilities from its own files, and the known problems the kit's feeds name (`--known`), keeping only what this
 mod adds. With `--harmony`, the game's code reader (where it has one) reads each mod's Harmony patches, off mods included, and the
-methods it patches that one of yours (`--ours`) patches too. With `--online`, Steam's public Workshop API says whether each item still exists, its title and its update time (one call,
+methods it patches that one of yours (`--ours`) patches too. With `--defs`, the game's Def reader (where it has one) reads
+the Defs and XML patches of the active list plus every mod under review, from a copy of the list in the kit's cache (never the
+game's own), and names the Defs each mod defines that yours define too, its patches on yours and yours on it, and, from a file the
+running game wrote (`--dump`), whether the game saw its Defs. With `--repo`, that repository's `config/mod-review.json` topic tags
+(`topics`) give each mod's tie-in hints: leads to read, never verdicts. With `--online`, Steam's public Workshop API says whether each item still exists, its title and its update time (one call,
 no account). It only reads the game: it never changes a mod list, subscribes or switches a mod. Comments are read with
 `steam-workshop report`, which is paced. No game in it: the game's mod-list adapter (`mod-list games`) says what is on this PC.
 """
@@ -68,6 +73,7 @@ class Change:
     health: list = field(default_factory=list)       # core.Problem this mod adds
     steam: dict = field(default_factory=dict)
     harmony: dict | None = None                       # the game's code reader's answer (1.216.0), when asked
+    defs: dict | None = None                          # the game's Def reader's answer (1.217.0), when asked
 
 
 # ---------------------------------------------------------------- the baseline
@@ -217,6 +223,27 @@ def _code(adapter, changes, installed, active_ids, mods, ours, environ, notes):
             change.harmony = found.get(change.key, {"assemblies": 0, "patches": 0, "skipping": 0, "shared": [], "error": ""})
 
 
+def _defs(adapter, changes, installed, active_ids, mods, ours, environ, settings, repo, dump, notes):
+    """Each judged mod's Defs, XML patches and topic hints, where the game has a reader for its mods' Defs (1.217.0)."""
+    part = game_part(adapter)
+    if part is None or not hasattr(part, "defs"):
+        notes.append(f"The tools cannot read {adapter.name}'s mods' Defs yet, so no Defs were looked at.")
+        return
+    judged = [c for c in changes if c.kind in JUDGED]
+    reviewed = [m for m in (installed.find(c.id) for c in judged) if m is not None]
+    own = [m for m in mods if ours and m.id.lower().startswith(tuple(p.lower() for p in ours))]
+    targets = {c.key: c.harmony.get("types", []) for c in judged if c.harmony}
+    newest = max([c.updated for c in judged] + [0])
+    try:
+        found, more = part.defs(adapter, reviewed, active_ids, own, environ, settings, repo, dump, targets, newest)
+    except Exception as error:   # the review stands without it; it says why
+        notes.append(f"The mods' Defs could not be read ({error}).")
+        return
+    notes.extend(more)
+    for change in judged:
+        change.defs = found.get(change.key)
+
+
 # ---------------------------------------------------------------- the whole review
 
 def _active(adapter, list_key):
@@ -235,7 +262,7 @@ def _steam(ids, post=None):
 
 
 def survey(adapter, environ=None, settings=None, list_key=None, since=None, online=False, known=False, post=None, now=None,
-           ours=(), harmony=False):
+           ours=(), harmony=False, defs=False, repo=None, dump=None):
     """The review as plain data, and the snapshot `accept` would write."""
     now = now or datetime.now(timezone.utc)
     mods = adapter.installed()
@@ -267,6 +294,8 @@ def survey(adapter, environ=None, settings=None, list_key=None, since=None, onli
             change.health = health(adapter, change, active_ids, installed, memory, subscribed, known_lists, without)
     if harmony:
         _code(adapter, changes, installed, active_ids, mods, ours, environ, notes)
+    if defs:
+        _defs(adapter, changes, installed, active_ids, mods, ours, environ, settings, repo, dump, notes)
     if online:
         numbers = {c.workshop_id for c in changes if c.workshop_id}
         try:
@@ -290,7 +319,7 @@ def _change_data(change):
     return {"kind": change.kind, "key": change.key, "id": change.id, "name": change.name, "workshop_id": change.workshop_id,
             "on": change.on, "first_seen": change.first_seen, "updated": change.updated, "was_updated": change.was_updated,
             "health": [core.problem_data(p) for p in change.health], "steam": change.steam,
-            "harmony": change.harmony}
+            "harmony": change.harmony, "defs": change.defs}
 
 
 def _when(seconds):
@@ -319,6 +348,12 @@ def review_report(data):
             if code and code["patches"]:
                 said += (f" Harmony: {code['patches']} patches"
                          + (f", {len(code['shared'])} on methods yours patch" if code["shared"] else "") + ".")
+            found = c.get("defs")
+            if found and not found.get("error"):
+                said += f" Defs: {found['defs']}, XML patches: {found['patches']}"
+                said += (f", replaces {found['replaces']} of mods before it" if found["replaces"] else "") + "."
+                if found.get("tied"):
+                    said += " Already tied in by yours."
             table.append([c["name"], c["id"], c["workshop_id"], c["first_seen"], _when(c["updated"]), said])
         report.section(f"{label} ({len(rows)})", Table(["Mod", "Id", "Workshop", "First seen", "Steam update", "Health"], table))
     shared = [[c["name"], s["target"], s["kind"] + (", may skip the original" if s["canSkip"] else ""), s["patch"],
@@ -326,12 +361,43 @@ def review_report(data):
     if shared:
         report.section(f"Methods yours patch too ({len(shared)})",
                        Table(["Mod", "Method", "Its patch", "Patch method", "Yours"], shared))
+    _defs_sections(report, data["changes"])
     if data.get("ours"):
         report.lines.append("Your own mods, not judged here: " + "; ".join(
             f"{o['name']} ({KINDS[o['kind']].lower()})" for o in data["ours"]) + ".")
     if not data["changes"]:
         report.lines.append("Nothing has changed since the last review.")
     return report
+
+
+def _defs_sections(report, changes):
+    found = [(c, c["defs"]) for c in changes if c.get("defs") and not c["defs"].get("error")]
+    clashes = [[c["name"], f"{x['type']} {x['def']}", x["ours"], "it" if x["wins"] else "yours"]
+               for c, d in found for x in d["clashes"]]
+    if clashes:
+        report.section(f"Defs yours define too ({len(clashes)})", Table(["Mod", "Def", "Yours", "Loaded"], clashes))
+    grouped = {}
+    for c, d in found:
+        for way, key in (("it patches yours", "patchesOurs"), ("yours patch it", "oursPatch")):
+            for x in d[key]:
+                ops = grouped.setdefault((c["name"], way, x["def"], x["ours"]), [])
+                ops.append(x["operation"].replace("PatchOperation", "") or "?")
+    patches = [[mod, way, name, ", ".join(f"{op} x{ops.count(op)}" if ops.count(op) > 1 else op for op in dict.fromkeys(ops)),
+                yours] for (mod, way, name, yours), ops in grouped.items()]
+    if patches:
+        report.section(f"XML patches between it and yours ({len(patches)} Defs)",
+                       Table(["Mod", "Which way", "Def", "Operations", "Yours"], patches))
+    unseen = [[c["name"], f"{d['patched']['seen']} of {d['patched']['defs']}"] for c, d in found
+              if d.get("patched") and d["patched"]["defs"]]
+    if unseen:
+        report.section("Its Defs in the game's patched-Defs file", Table(["Mod", "Found"], unseen))
+        report.lines.append("None found means the mod was off when the game last wrote the file.")
+    hints = [[c["name"], h["topic"], h["why"], "yes" if d.get("tied") else ""] for c, d in found for h in d.get("topics") or []]
+    hints += [[c["name"], "yours", "names " + ", ".join(d["usesOurs"][:5]), "yes" if d.get("tied") else ""]
+              for c, d in found if d.get("usesOurs")]
+    if hints:
+        report.section(f"Tie-in hints ({len(hints)})", Table(["Mod", "Topic", "Why", "Already tied"], hints))
+        report.lines.append("A hint is a lead to read, never a verdict.")
 
 
 def accept(adapter, current, environ=None, settings=None, apply=False):
@@ -385,6 +451,13 @@ def _parser():
     r.add_argument("--harmony", action="store_true",
                    help="also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK "
                         "the first time; the game's code reader, where it has one)")
+    r.add_argument("--defs", action="store_true",
+                   help="also read the Defs and XML patches of the active list plus the mods under review, from a copy of the "
+                        "list in the kit's cache (the game's Def reader, where it has one)")
+    r.add_argument("--repo", metavar="ROOT", help="with --defs: a repository whose config/mod-review.json names topic tags "
+                                                  "(`topics`), and whose mods say which mods are already tied in")
+    r.add_argument("--dump", metavar="FILE", help="with --defs: the patched-Defs file the running game wrote (default: where "
+                                                  "the game's reader looks for it)")
     r.add_argument("--known", action="store_true", help="also judge the known problems the kit's feeds last gave (no network)")
     b = sub.add_parser("baseline", help="what the last accepted review saw")
     a = sub.add_parser("accept", help="the review is read: move the baseline to now (writes only with --apply)")
@@ -428,7 +501,7 @@ def main(argv=None, out=None, environ=None, post=None, now=None):
             report, data = accept(adapter, current, environ, args.settings, args.apply)
         else:
             data, _ = survey(adapter, environ, args.settings, args.list_key, args.since, args.online, args.known, post, now,
-                             args.ours, args.harmony)
+                             args.ours, args.harmony, args.defs, args.repo, args.dump)
             report = review_report(data)
     except (ReviewError, OSError) as error:
         write(Report("Mod review: refused"), {"ok": False, "refusal": str(error)})

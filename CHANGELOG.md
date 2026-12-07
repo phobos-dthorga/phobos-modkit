@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.217.0] - 2026-12-08
+
+**The new-mods review reads each mod's Defs and XML patches, switched-off mods too, and gives tie-in hints: `mod-review review
+--defs [--repo ROOT] [--dump FILE]`** (the design's steps 3 to 5, phobos-rimworld's `docs/development/mod-review-tool.md`; the
+owner's "let's do Step #3 through #5", 8 Dec 2026).
+
+### Added
+
+- **`--defs`**: a defs index of the active list plus every mod under review, built from a copy of the list in the kit's cache
+  (`mod-review-defs`), never the game's own `ModsConfig.xml`. Per mod: its Defs and XML patches, the Defs it defines that one of the
+  `--ours` mods defines too and which one loads, its XML patches on theirs and theirs on it (one row a Def, its operations counted), and
+  how many Defs of mods before it it replaces. On the owner's setup the first run read 360-odd mods' Defs; the Supplemental Framework
+  for VTOL Vehicle and the transport helicopters show the Defs D'thorga Patches and D'thorga Vehicles patch.
+- **The patched-Defs file by mod** (step 4): how many of each mod's Defs the running game wrote, so a mod that was off then shows none,
+  and a note when the file is older than the newest mod under review.
+- **Tie-in hints** (step 5), with `--repo ROOT`: the topic tags in that repository's `config/mod-review.json` (`topics`), the Def types
+  and classes of its mods' a mod names (`ourNamespaces`), and **Already tied** for a mod their About.xml or LoadFolders.xml names. A
+  hint is a lead to read, never a verdict. The Harmony result keeps each mod's target types (`types`) for these words.
+
 ## [1.216.0] - 2026-12-08
 
 **The new-mods review reads each mod's Harmony patches, switched-off mods too: `mod-review review --harmony`** (the design's step 3,

@@ -2,11 +2,13 @@
 from datetime import datetime, timezone
 import io
 import json
+import pathlib
 import tempfile
 import unittest
 
 import support  # noqa: F401  (puts the kit on the path)
 from phobos_modkit import mod_review
+from phobos_modkit.games.rimworld import mod_review as rimworld_review
 from phobos_modkit.manifest import describe
 from test_mod_list import FakeRimWorld, mods_config
 from test_rimworld_patches import HAVE_DOTNET, REQUIRE, fixture_dll
@@ -80,6 +82,65 @@ class ModReviewTest(unittest.TestCase):
         self.assertTrue(kill)
         self.assertEqual(kill[0]["ours"], ["Local Thing"])
         self.assertEqual(self.changes(data)["ludeon.rimworld"]["harmony"]["patches"], 0)   # Core has no assemblies of its own
+
+    def test_defs_name_clashes_patches_both_ways_topics_and_ties_without_touching_the_game(self):
+        def write(path, text):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+        ours = self.game.game / "Mods" / "LocalThing"
+        rival = self.game.workshop / "1000000005"
+        write(ours / "Defs" / "Things.xml", '<Defs><ThingDef><defName>Lamp</defName></ThingDef>'
+              '<ThingDef><defName>Set</defName><comps><li Class="Phobos.CompRadio" /></comps></ThingDef>'
+              '<Example.RadioDef><defName>Band</defName></Example.RadioDef></Defs>')
+        write(ours / "Patches" / "Rival.xml", '<Patch><Operation Class="PatchOperationAdd">'
+              '<xpath>Defs/ThingDef[defName="Helicopter_Blue"]/comps</xpath><value /></Operation></Patch>')
+        write(rival / "Defs" / "Things.xml", '<Defs><ThingDef><defName>Lamp</defName></ThingDef>'
+              '<ThingDef><defName>Helicopter_Blue</defName><comps><li Class="Phobos.CompRadio" /></comps></ThingDef>'
+              '<Example.RadioDef><defName>Band2</defName></Example.RadioDef></Defs>')
+        write(rival / "Patches" / "Ours.xml", '<Patch><Operation Class="PatchOperationReplace">'
+              '<xpath>Defs/ThingDef[defName="Set"]/label</xpath><value /></Operation></Patch>')
+        repo = pathlib.Path(self.tmp.name, "repo")
+        write(repo / "config" / "mod-review.json", json.dumps({"ourNamespaces": ["Phobos"], "topics": {
+            "aircraft": {"words": ["Helicopter"]}, "weather": {"defTypes": ["WeatherDef"]}}}))
+        write(repo / "mods" / "Ours" / "About" / "About.xml", "<ModMetaData><packageId>example.local</packageId>"
+              "<loadAfter><li>example.rival</li></loadAfter></ModMetaData>")
+        config = self.game.config / "ModsConfig.xml"
+        mods_config(config, ["Ludeon.RimWorld", "example.market", "example.local"])
+        before = config.read_bytes()
+        _, data = run(self.environ, "review", "--name", "RimWorld", "--since", "2026-12-01", "--ours", "example.local",
+                      "--defs", "--repo", str(repo), "--dump", str(pathlib.Path(self.tmp.name, "none.xml")))
+        self.assertEqual(config.read_bytes(), before)            # the game's own list is only read
+        found = self.changes(data)["example.rival"]["defs"]
+        self.assertEqual(found["defs"], 3)
+        self.assertEqual([(c["def"], c["ours"], c["wins"]) for c in found["clashes"]], [("Lamp", "Local Thing", True)])
+        self.assertEqual([p["def"] for p in found["patchesOurs"]], ["Set"])
+        self.assertEqual([p["def"] for p in found["oursPatch"]], ["Helicopter_Blue"])
+        self.assertEqual([t["topic"] for t in found["topics"]], ["aircraft"])
+        self.assertEqual(found["usesOurs"], ["Example.RadioDef", "Phobos.CompRadio"])
+        self.assertTrue(found["tied"])
+        self.assertNotIn("patched", found)
+        self.assertTrue(any("patched-Defs" in n for n in data["data"]["notes"]))
+
+    def test_defs_say_how_many_of_a_mods_defs_the_game_wrote_and_warn_of_an_old_file(self):
+        rival = self.game.workshop / "1000000005" / "Defs"
+        rival.mkdir(parents=True)
+        (rival / "Things.xml").write_text('<Defs><ThingDef><defName>Lamp</defName></ThingDef>'
+                                          '<ThingDef><defName>Chair</defName></ThingDef></Defs>', encoding="utf-8")
+        dump = pathlib.Path(self.tmp.name, "PatchedDefs.xml")
+        dump.write_text('<Defs><ThingDef><defName>Lamp</defName></ThingDef></Defs>', encoding="utf-8")
+        found, notes = rimworld_review.defs(self.adapter(), [self.mod("example.rival")], ["Ludeon.RimWorld"], [], self.environ,
+                                            dump=str(dump), newest=dump.stat().st_mtime + 60)
+        self.assertEqual(found["example.rival"]["patched"], {"defs": 2, "seen": 1})
+        self.assertTrue(any("older than the newest mod" in n for n in notes))
+        self.assertNotIn("topics", found["example.rival"])              # no repository named, no hints
+
+    def adapter(self):
+        from phobos_modkit.games import mod_list_adapter, mod_list_game
+        return mod_list_adapter(mod_list_game("RimWorld"), self.environ)
+
+    def mod(self, package_id):
+        return next(m for m in self.adapter().installed() if m.id.lower() == package_id)
 
     def test_diff_sees_updates_and_removals(self):
         was = {"mods": {"a": {"id": "A", "name": "A", "on": True, "updated": 1}, "b": {"id": "B", "name": "B", "on": False}}}

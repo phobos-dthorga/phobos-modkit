@@ -17,6 +17,18 @@ what each one would add to the list's problems. A person reads its Markdown; D't
 - **`--harmony` reads each mod's code, switched-off mods too**: its Harmony patches, and every method it patches that one of yours
   patches too, prefixes that may skip the original first. It needs the game's code reader (RimWorld's: the .NET SDK the first time,
   to build the kit's reader). A prefix that may skip is a lead to read, not a fault: it skips only when it returns false.
+- **`--defs` reads each mod's Defs and XML patches, switched-off mods too**, from a defs index of the active list plus every mod under
+  review, built from **a copy of the list in the kit's cache** (`mod-review-defs/Config/ModsConfig.xml`, with its own index beside it):
+  the game's own `ModsConfig.xml` is only read. It names the Defs each mod defines that one of yours defines too, and which one the game
+  would load; its XML patches on your Defs, and yours on its; and how many Defs of mods before it it replaces. The first run reads every
+  mod's Defs (about a minute on a large list); later runs reuse the index until the list or a mod changes.
+- **With a patched-Defs file** (the running game's Defs as patched; `--dump`, default where the game's Def reader looks for it), each
+  mod's row says how many of its Defs the game wrote: none means it was off then. It warns when the file is older than the newest mod
+  under review.
+- **`--repo ROOT` gives tie-in hints**: the topic tags of that repository's `config/mod-review.json` (`topics`, each with `defTypes`,
+  `classes`, `words` and `harmony` word lists), the Def types and classes of yours a mod names (`ourNamespaces`, and Def types only
+  your mods and it define), and whether your mods already name it in About.xml or LoadFolders.xml (**Already tied**). **A hint is a
+  lead to read, never a verdict.** Harmony words match only with `--harmony` too.
 - **Comments are not read here**: `steam-workshop report` reads them, paced at about 8 s each. `--online` makes one call to Steam's
   public Workshop API for each item's title, update time and whether it still exists.
 
@@ -26,6 +38,8 @@ what each one would add to the list's problems. A person reads its Markdown; D't
 python -m phobos_modkit mod-review review --name RimWorld --ours phobosdthorga.    what changed since the last accepted review
 python -m phobos_modkit mod-review review --name RimWorld --since 2026-11-24        every mod first seen since a date
 python -m phobos_modkit mod-review review --name RimWorld --ours phobosdthorga. --harmony   also the methods each patches that ours do
+python -m phobos_modkit mod-review review --name RimWorld --ours phobosdthorga. --harmony --defs --repo ../phobos-rimworld
+                                                                            also Def clashes, XML patches and tie-in hints
 python -m phobos_modkit mod-review accept --name RimWorld                           what accepting would write
 python -m phobos_modkit mod-review accept --name RimWorld --apply                   the review is read: move the baseline to now
 python -m phobos_modkit mod-review baseline --name RimWorld                         what the last accepted review saw
@@ -48,6 +62,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--online` | `review` | also ask Steam's public Workshop API about each item (no account) |  |
 | `--ours PREFIX` | `review` | ids starting with this are your own mods: listed apart, not judged (repeatable) |  |
 | `--harmony` | `review` | also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK the first time; the game's code reader, where it has one) |  |
+| `--defs` | `review` | also read the Defs and XML patches of the active list plus the mods under review, from a copy of the list in the kit's cache (the game's Def reader, where it has one) |  |
+| `--repo ROOT` | `review` | with `--defs`: a repository whose config/mod-review.json names topic tags (`topics`), and whose mods say which mods are already tied in |  |
+| `--dump FILE` | `review` | with `--defs`: the patched-Defs file the running game wrote (default: where the game's reader looks for it) |  |
 | `--known` | `review` | also judge the known problems the kit's feeds last gave (no network) |  |
 | `--name VALUE` | all | the game, by name or id (RimWorld, project-zomboid). Required. |  |
 | `--data VALUE` | all | the game's own data folder, where the tools would not find it |  |
@@ -72,7 +89,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 A section per kind of change: new and switched on, new and switched off, switched on, switched off, updated on Steam, gone from this
 PC. Each row has the mod, its id, Workshop number, when it was first seen, Steam's update time and its health. The JSON envelope's
 `data` holds `changes` (each with `kind`, `id`, `name`, `workshop_id`, `on`, `first_seen`, `updated`, `was_updated`, `health` as
-`mod-list check` gives problems, and `steam` with `--online`), `ours`, `counts`, `since`, `seeded` and `notes`.
+`mod-list check` gives problems, `steam` with `--online`, `harmony` with `--harmony`, and `defs` with `--defs`: `defs`, `patches`,
+`replaces`, `clashes` [{`type`, `def`, `ours`, `wins`}], `patchesOurs` and `oursPatch` [{`operation`, `xpath`, `def`, `ours`}],
+`patched` {`defs`, `seen`} with a patched-Defs file, and with `--repo` `topics` [{`topic`, `why`}], `usesOurs` and `tied`), `ours`, `counts`, `since`, `seeded` and `notes`.
 
 ## Effects
 
@@ -86,8 +105,10 @@ mistake in the command line.
 
 ## Limits
 
-- Def clashes and XML patches for switched-off mods, patched Defs by mod, tie-in hints and our by-name readers (the design's step 3
-  remainder to step 6) are not in it yet: `rimworld-defs` answers them for switched-on mods.
+- Our by-name readers taken over by another mod (the design's step 6) are not in it yet.
+- `--defs` finds an XML patch's Defs by the names in its xpath; a patch that picks Defs another way (by a field, by a parent) is
+  counted for the mod but not matched to yours. Topic words match as parts of names, case-blind, so a short word gives noisy leads.
 - `--harmony` reads patches the reader can see in the metadata: a target worked out at run time is counted but never shared.
-- **A next game** needs only its mod-list adapter. One with no record of Steam's update times reviews new and switched mods, but not
+- **A next game** needs only its mod-list adapter; `--harmony` and `--defs` need its own `games/<game>/mod_review.py` with `harmony`
+  and `defs` functions, and say so in words until it has them. One with no record of Steam's update times reviews new and switched mods, but not
   updates. Project Zomboid's adapter has no such record yet.
