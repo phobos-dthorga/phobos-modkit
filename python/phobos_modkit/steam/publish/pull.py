@@ -47,8 +47,8 @@ def plan(project, mods, areas, post=workshop.http_post):
             continue
         live = details.get(item["itemId"])
         if live is None or live.result != FOUND:
-            row["notes"].append("Steam does not show this item to the public (private, friends-only or removed); "
-                                "its records are left as they are.")
+            row["notes"].append("Not visible on Steam to the public: deleted, or private (friends-only too). Its records "
+                                "are left as they are; check Steam as you (steam-publish on-steam --client) to tell which.")
             continue
         visibility = VISIBILITY_NAMES.get(live.visibility)
         # Local time, as the owner sees the date: in Australia a morning release is the day before in UTC.

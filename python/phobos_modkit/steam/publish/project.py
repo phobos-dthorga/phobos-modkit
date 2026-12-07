@@ -53,6 +53,7 @@ LAYOUT = {
     "receipts": ".local/workshop-receipts",  # upload records; keep them, change-note worksheets read them
     "settings": ".local/workshop-settings.json",  # the uploader's SteamUser and SteamCmdPath, never a password
     "worksheets": ".local/workshop-change-notes",
+    "startOver": ".local/workshop-start-over",  # 1.213.0: what Start over replaced, kept before it forgets an item
     "staging": None,                         # None: the kit's cache folder, outside a cloud-synced repository
     "pageMaxBytes": 7500,                    # our headroom under Steam's 8,000 bytes, not a Valve figure
     "previewMaxBytes": 1_000_000,            # our cover budget, not a Valve figure
@@ -94,6 +95,11 @@ class Adapter:
     def item_recorded(self, project, mod, item_id):
         """Called after a new item ID is saved; returns the repository files it wrote."""
         return []
+
+    def item_forgotten(self, project, mod):
+        """Called when Start over forgets the mod's item (1.213.0): the game's own record of it is cleared. Returns
+        {repository path: the bytes it held} for every file changed, so the caller can keep a copy."""
+        return {}
 
     def after_upload(self, project, mod):
         """Reminders printed after an upload, for things the owner must still do on Steam for this game."""
@@ -205,13 +211,16 @@ class Project:
             raise PublishError(f"{mod}: unsafe or missing title")
         return info
 
+    def cache(self, kind):
+        """This repository's own folder of kind in the kit's cache: the root's name and a short hash of its full path."""
+        key = self.root.name + "-" + hashlib.sha256(str(self.root).lower().encode()).hexdigest()[:8]
+        base = Path(self.cache_folder) if self.cache_folder else derived.folder(STAGING_CACHE)
+        return base / kind / key
+
     def staging(self):
         if self.layout["staging"]:
             return self.path("staging")
-        # One folder per repository in the kit's cache: the root's name and a short hash of its full path.
-        key = self.root.name + "-" + hashlib.sha256(str(self.root).lower().encode()).hexdigest()[:8]
-        base = Path(self.cache_folder) if self.cache_folder else derived.folder(STAGING_CACHE)
-        return base / "staging" / key
+        return self.cache("staging")
 
     # ---- the catalogue ----
 

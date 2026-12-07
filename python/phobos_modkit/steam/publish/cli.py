@@ -11,6 +11,8 @@
     python -m phobos_modkit steam-publish batch-plan [MODS] [--public]     several mods at once: order, blockers, skips
     python -m phobos_modkit steam-publish batch-run [MODS] --what-if       OWNER ONLY without --what-if: send that batch
     python -m phobos_modkit steam-publish pull --visibility --changelog      bring Steam's live state back
+    python -m phobos_modkit steam-publish on-steam [--client]    are the items still on Steam? (--client: OWNER'S PRESS, as them)
+    python -m phobos_modkit steam-publish start-over MODS|--all-gone [--apply]   forget items your Steam client named gone
     python -m phobos_modkit steam-publish change-notes            worksheets for tidying Change Notes tabs
     python -m phobos_modkit steam-publish page Framework [--check|--write] [--stdin|--from FILE]   the Workshop page
     python -m phobos_modkit steam-publish show Framework          one mod's card: next change note, tags, receipts
@@ -19,11 +21,14 @@ Run from the repository (or pass --root); the catalogue is config/workshop-publi
 otherwise. Mods are named in full or by a unique ending (Framework for PhobosFramework). Only upload, update and
 reconcile write Steam's answers, and only upload and update reach Steam with the owner's account, through the running Steam
 client (--via steam, the default) or SteamCMD (--via steamcmd): those are for the owner's own press or console alone, never
-for an agent, a test or CI. pull reads Steam's public API without a key.
+for an agent, a test or CI. pull reads Steam's public API without a key. on-steam reads it too, or with --client asks the running
+Steam client as the owner (their press alone: Steam shows them playing the game meanwhile); start-over --apply writes, and only for
+items that client named as gone.
 """
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -31,7 +36,7 @@ import sys
 from ... import cache as derived
 from ...report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from .. import workshop
-from . import batch, editor, notes, pull, senders, stage, upload, worksheets
+from . import batch, editor, notes, presence, pull, senders, stage, upload, worksheets
 from .project import STAGING_CACHE, Project, PublishError
 from ...manifest import OWNER_PRESS, READS, RUNS, WRITES
 from ...progress import Progress
@@ -99,6 +104,17 @@ def build_parser():
     for area in pull.AREAS:
         s.add_argument(f"--{area}", action="store_true", help=f"bring back the item's {area}; without any of the three, only report")
     s.add_argument("--write", action="store_true", help="apply; default only reports")
+    s = sub.add_parser("on-steam", parents=[common], help="whether each item is still on Steam; keeps the answer for the "
+                                                         "Publish page")
+    s.add_argument("mods", nargs="*", help="the mods, in full or by a unique ending (none named: every one it applies to)")
+    s.add_argument("--client", action="store_true", help="OWNER'S PRESS: ask the running Steam client as its signed-in owner, "
+                                                         "which sees private items too; else Steam's public pages")
+    s.add_argument("--steam-library", help="the game's steam_api library, when it cannot be found")
+    s = sub.add_parser("start-over", parents=[common], help="forget items your own Steam client named as gone, so the next "
+                                                           "upload makes new ones")
+    s.add_argument("mods", nargs="*", help="the mods, in full or by a unique ending (none named: show every mod's state)")
+    s.add_argument("--all-gone", action="store_true", help="every mod your Steam client named as gone")
+    s.add_argument("--apply", action="store_true", help="do it, keeping a copy of what it replaces; default only plans")
     s = sub.add_parser("page", parents=[common], help="a mod's Workshop page with its problems; check or save a new text")
     s.add_argument("mod", help="the mod, in full or by a unique ending (Framework for PhobosFramework)")
     mode = s.add_mutually_exclusive_group()
@@ -264,6 +280,53 @@ def pull_report(project, args, post):
     return report, EXIT_OK, {"rows": rows, "written": written}
 
 
+def on_steam_report(project, args, post, say, environ):
+    from .upload import settings
+    found = presence.read(project, args.mods, args.client, say, post, environ, args.steam_library, settings(project))
+    rows = found["items"]
+    gone = [m for m, r in rows.items() if r["state"] == presence.GONE]
+    hidden = [m for m, r in rows.items() if r["state"] == presence.HIDDEN]
+    report = Report("On Steam: as you" if found["via"] == presence.CLIENT else "On Steam: public pages")
+    if found["why"]:
+        report.lines.append(found["why"])
+    report.lines.append("Asked your own Steam client, which sees your private items too." if found["via"] == presence.CLIENT
+                        else "Read Steam's public pages, which show no private or friends-only item, so a hidden item may be "
+                             "deleted or only private. Asking your own Steam client tells which.")
+    if gone:
+        report.lines.append(f"{len(gone)} gone from Steam: {', '.join(gone)}. Start them over to make new items "
+                            "(steam-publish start-over --all-gone --apply).")
+    elif hidden:
+        report.lines.append(f"{len(hidden)} not visible publicly: {', '.join(hidden)}.")
+    report.section("Items", Table(["Mod", "Item", "On Steam", "Steam's code"],
+                                  [[m, r["itemId"] or "none", r["words"], "" if r["result"] is None else r["result"]]
+                                   for m, r in rows.items()]))
+    return report, EXIT_OK, found
+
+
+def start_over_report(project, args):
+    if args.apply and not (args.mods or args.all_gone):
+        raise PublishError("Name the mods to start over, or pass --all-gone")
+    rows = presence.start_over(project, args.mods, args.all_gone, args.apply)
+    done = [r for r in rows if r["kept"]]
+    ready = [r for r in rows if r["ready"]]
+    title = "Start over: done" if args.apply and done else "Start over: plan"
+    report = Report(title)
+    if args.apply:
+        report.lines.append(f"{len(done)} started over: " + (", ".join(r["mod"] for r in done) if done else "none") + ". Each "
+                            "one's next upload makes a new private item. Review and commit the changed files.")
+    else:
+        report.lines.append(f"{len(ready)} can start over" + (": " + ", ".join(r["mod"] for r in ready) if ready else "")
+                            + ". Nothing written; add --apply to do it.")
+    report.lines.append("Changelogs keep their Released marks: Start over never touches them.")
+    report.section("Mods", Table(["Mod", "Item", "Start over", "Copy kept in"],
+                                 [[r["mod"], r["itemId"] or "none", "done" if r["kept"] else "ready" if r["ready"] else
+                                   f"no: {r['why']}", r["kept"] or ""] for r in rows]))
+    said = [f"{r['mod']}: {n}" for r in rows for n in r["notes"] if r["ready"]]
+    if said:
+        report.section("Notes", Bullets(said))
+    return report, EXIT_OK, {"rows": rows, "applied": bool(args.apply)}
+
+
 def page_report(project, args, stdin):
     mod = project.resolve(args.mod)
     text = None
@@ -402,6 +465,10 @@ def dispatch(project, args, say, post, run, build_run, environ, sender=None, std
         return Report("Receipt reconciled", [f"Marked {state}."]), EXIT_OK
     if command == "pull":
         return pull_report(project, args, post)
+    if command == "on-steam":
+        return on_steam_report(project, args, post, say, os.environ if environ is None else environ)
+    if command == "start-over":
+        return start_over_report(project, args)
     if command == "change-notes":
         return worksheets_report(project, args)
     if command == "page":
@@ -420,6 +487,10 @@ MANIFEST = {"game": None, "parser": build_parser, "effect": READS, "reports": {
     "batch-run": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},
     "reconcile": {"effect": WRITES, "note": "settles an upload's receipt"},
     "pull": {"effect": WRITES, "when": "--write", "note": "reads Steam"},
+    "on-steam": {"effect": OWNER_PRESS, "when": "--client", "note": "reads Steam's public pages; --client asks the running "
+                 "Steam client as the owner, who shows as playing the game meanwhile: only on their press"},
+    "start-over": {"effect": WRITES, "when": "--apply", "note": "forgets items the owner's own Steam client named gone, "
+                   "keeping a copy"},
     "change-notes": {"effect": WRITES, "note": "--no-write only counts"},
     "page": {"effect": WRITES, "when": "--write", "note": "writes only the page file, only without problems"},
     "show": {"effect": READS},

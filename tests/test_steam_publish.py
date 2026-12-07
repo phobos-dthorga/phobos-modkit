@@ -386,7 +386,7 @@ class Publishing(unittest.TestCase):
         hidden = {"response": {"publishedfiledetails": [{"publishedfileid": NEW_ID, "result": 9}]}}
         rows, changes = pull.plan(self.project, None, set(pull.AREAS), lambda u, d: (200, json.dumps(hidden).encode()))
         self.assertEqual(changes, {})
-        self.assertIn("does not show this item", rows[0]["notes"][0])
+        self.assertIn("Not visible on Steam to the public: deleted, or private", rows[0]["notes"][0])
 
     def test_change_note_worksheets(self):
         stage.prepare(self.project, "Base")

@@ -97,7 +97,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `effects.py`, `effects_cli.py` | What a repository's data declares a thing does, and whether anything reads it, by the repository's own `config/effects.json` ([effects](effects.md)) |
 | `gate/` | A repository's checks from `config/gate.json`: runner, output parsers, the passing-run stamp the commit guard checks |
 | `release/` | Changelogs in the Phobos form, version constants kept in step, the history screen before going public |
-| `steam/` | Workshop research (`workshop.py`, cached and paced), a game's reviews (`reviews.py`, 1.143.0), the Steam client (`client.py`), BBCode, VDF; `publish/` for notes, staging, the owner's uploader and the per-game publishing data |
+| `steam/` | Workshop research (`workshop.py`, cached and paced), a game's reviews (`reviews.py`, 1.143.0), the Steam client (`client.py`), BBCode, VDF; `publish/` for notes, staging, the owner's uploader, whether items are still on Steam and starting over (`presence.py`, 1.213.0), and the per-game publishing data |
 | `assemblies.py`, `assembly_refs.py`, `assembly_archive.py`, `targets.py` | Assembly metadata through the C# reader; every kept version of a project's dependencies; members named by string checked against metadata |
 | `dotnet_metadata.py` | An assembly's types, fields and enums read from its metadata in pure Python, for a tool that must run without .NET (a bundled one); a type index that follows base types |
 | `bundle.py`, `bundle_cli.py` | A script and the kit modules it imports written as one file that runs with Python alone ([bundle](bundle.md)) |

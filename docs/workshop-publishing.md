@@ -11,6 +11,10 @@ publishing scripts (owner's request, 8 November 2026), made to work for any game
   **SteamCMD** (`--via steamcmd`), which asks for the Steam password and Steam Guard code in its own prompt. The tool never
   sees, stores or passes them. Agents, tests and CI never run a real upload.
   Every other command is offline or reads Steam's public API without a key.
+- **Whether an item is still on Steam** (1.213.0): `on-steam` reads Steam's public pages, where a deleted item and a private one
+  look the same ("Not visible publicly: deleted, or private"); `on-steam --client` asks the running Steam client as its owner,
+  **only on the owner's press** (Steam shows them playing the game while it asks), and names a deleted item "Gone from Steam".
+  `start-over` then forgets a gone item so the next upload makes a new one. See [Gone from Steam, and starting over](#gone-from-steam-and-starting-over-12130).
 - **New items are always created Private.** Test a private subscription, then update with `--visibility public
   --confirm-public`. Anything wider than Private needs a candidate prepared from committed work.
 - **Never retry a create blindly.** If SteamCMD returns no item ID, check your Workshop items on Steam first, then
@@ -54,6 +58,9 @@ python -m phobos_modkit steam-publish update [--what-if] [--no-build] [--acknowl
 python -m phobos_modkit steam-publish batch-plan [MODS] [--public] [--acknowledge-hold] [--check-verdicts]
 python -m phobos_modkit steam-publish batch-run [MODS] [--public] [--acknowledge-hold] --what-if   OWNER ONLY without --what-if
 python -m phobos_modkit steam-publish reconcile <receipt folder> --item-id 123 | --not-created
+python -m phobos_modkit steam-publish on-steam [MODS]          still on Steam? public pages only
+python -m phobos_modkit steam-publish on-steam --client        OWNER'S PRESS: asks the running Steam client as you
+python -m phobos_modkit steam-publish start-over --all-gone [--apply]   forget items your Steam client named gone
 python -m phobos_modkit steam-publish pull [--visibility] [--description] [--changelog] [--write]
 python -m phobos_modkit steam-publish change-notes [--no-write]
 python -m phobos_modkit steam-publish page Framework [--check|--write] [--stdin|--from FILE]
@@ -95,6 +102,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `batch-run` | OWNER ONLY: send a batch, one mod at a time, libraries first. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
 | `reconcile` | Settle an uncertain upload's receipt. Settles an upload's receipt. | writes |
 | `pull` | Bring Steam's live visibility, page and release dates back. Reads Steam. | writes, with `--write` |
+| `on-steam` | Whether each item is still on Steam; keeps the answer for the Publish page. Reads Steam's public pages; `--client` asks the running Steam client as the owner, who shows as playing the game meanwhile: only on their press. | only on the owner's own press, with `--client` |
+| `start-over` | Forget items your own Steam client named as gone, so the next upload makes new ones. Forgets items the owner's own Steam client named gone, keeping a copy. | writes, with `--apply` |
 | `page` | A mod's Workshop page with its problems; check or save a new text. Writes only the page file, only without problems. | writes, with `--write` |
 | `show` | One mod's card: next change note, tags, Required items, receipts. | reads only |
 | `change-notes` | Worksheets for tidying each item's Change Notes tab. `--no-write` only counts. | writes |
@@ -105,7 +114,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--catalogue VALUE` | all | the Workshop catalogue, relative to the root (default config/workshop-publishing.json) |  |
 | `--cache VALUE` | all | the kit's cache folder, where candidates are staged (else PHOBOS_MODKIT_CACHE, settings, temp) |  |
 | `--settings VALUE` | all | a JSON settings file with modkitCachePath |  |
-| `MODS ...` | `notes`, `update`, `pull`, `change-notes` | (optional) the mods, in full or by a unique ending (none named: every one it applies to) |  |
+| `MODS ...` | `notes`, `update`, `pull`, `on-steam`, `change-notes` | (optional) the mods, in full or by a unique ending (none named: every one it applies to) |  |
 | `--version VALUE` | `notes` | one version only (needs one mod) |  |
 | `--base VALUE` | `notes` | also require changelog and page edits for content changed since this commit |  |
 | `--check` | `notes` | fail when generated files are missing or stale |  |
@@ -141,6 +150,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--description` | `pull` | bring back the item's description; without any of the three, only report |  |
 | `--changelog` | `pull` | bring back the item's changelog; without any of the three, only report |  |
 | `--write` | `pull` | apply; default only reports |  |
+| `--client` | `on-steam` | OWNER'S PRESS: ask the running Steam client as its signed-in owner, which sees private items too; else Steam's public pages |  |
+| `--steam-library VALUE` | `on-steam` | the game's steam_api library, when it cannot be found |  |
+| `MODS ...` | `start-over` | (optional) the mods, in full or by a unique ending (none named: show every mod's state) |  |
+| `--all-gone` | `start-over` | every mod your Steam client named as gone |  |
+| `--apply` | `start-over` | do it, keeping a copy of what it replaces; default only plans |  |
 | `--check` | `page` | check the text given, without writing |  |
 | `--write` | `page` | save the text given, only when it has no problems |  |
 | `--stdin` | `page` | the text, as UTF-8 on standard input |  |
@@ -337,7 +351,9 @@ holds everything it shows, and `status` and `pending` carry their rows there too
 `{"ok": false, "refusal", "lines"}`; `upload --json` and `update --json` put what the uploader says in the report and give
 `{"ok", "receipt", "itemId", "status", "lines"}` (`update` adds `updated`; a what-if adds `whatIf`), where `ok` means nothing
 was due, a what-if, or a receipt whose sender said the files went up (still not proof); `prepare` gives `{"candidate",
-"manifest"}`, `pull` `{"rows", "written"}` and `notes` `{"state", "checked", "files"}`. Receipts record the sender's word as
+"manifest"}`, `pull` `{"rows", "written"}` and `notes` `{"state", "checked", "files"}`. `pending` rows (and `batch-plan` rows) carry
+`onSteam` (1.213.0): the last reading's word on the item, `{"state", "words", "via", "at", "result"}`, or null; `on-steam` gives
+`{"via", "why", "at", "appId", "items"}` and `start-over` `{"rows", "applied"}`. Receipts record the sender's word as
 `senderOk`.
 
 ### Tidying change notes
@@ -363,6 +379,8 @@ that uploaded.
 | `change-notes` | Worksheets in `.local/workshop-change-notes/` | No |
 | `page` | The page file, only with `--write` and only without problems | No |
 | `show` | Nothing | No |
+| `on-steam` | Its answer, in the kit's cache | Public API, no key; **with `--client`, the Steam client as the owner, owner's press only** |
+| `start-over` | Only with `--apply`: the catalogue entry, the game's ID file, the receipts moved into the kept copy | No |
 
 ### Uploading (owner only)
 
@@ -459,9 +477,71 @@ text (never when Steam shows another version), and `--changelog` marks a public 
 dated by Steam's last update in local time, and writes its notes again. Private and friends-only items read as not
 found and are left alone.
 
+### Gone from Steam, and starting over (1.213.0)
+
+The owner, 7 Dec 2026: "I deleted all of my mods from Steam for Rimworld so I could start over with the CHANGELOGs ... But Companion
+seems to have no ability to detect when things are no longer there on Steam! Please rectify this." The code is
+`steam/publish/presence.py` and `Session.details` in `steam/client.py`. The design below is the agents' (agent defaults), for the
+owner to revise.
+
+**Two ways to ask, one record.** Valve's keyless GetPublishedFileDetails answers `result` 9 for a deleted item and for a private or
+friends-only one alike, so the public pages alone can never say an item is gone; the owner's own Steam client can, because it is
+signed in as the item's owner.
+
+| | `on-steam` (public pages) | `on-steam --client` (as the owner) |
+| --- | --- | --- |
+| Asks | [GetPublishedFileDetails](https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage#GetPublishedFileDetails), no key | The running Steam client, through the game's own steam_api library, as uploads do |
+| Says of a deleted item | Not visible publicly: deleted, or private | **Gone from Steam** |
+| Says of a private item | Not visible publicly: deleted, or private | On Steam |
+| Runs | Any time; manifest `owner-press` only with `--client` | **Only on the owner's press**: Steam shows them playing the game while it asks |
+
+- **The client's question** is Valve's [ISteamUGC](https://partner.steamgames.com/doc/api/ISteamUGC) details query:
+  `CreateQueryUGCDetailsRequest` (up to 1,000 items, Valve's figure), `SetAllowCachedResponse(0)`, `SendQueryUGCRequest`,
+  `GetQueryUGCResult` for each item and `ReleaseQueryUGCRequest`. Of each `SteamUGCDetails_t` only `m_nPublishedFileId` and
+  `m_eResult`, its first two fields, are read; no other layout is assumed.
+- **Which results it relies on**: `k_EResultOK` (1) is on Steam and `k_EResultFileNotFound` (9) is gone, the numbers in Valve's
+  `steamclientpublic.h`. Valve's ISteamUGC page describes `SteamUGCDetails_t.m_eResult` only as "the result of the operation", so
+  that a deleted item answers 9 is how Steam answers, not a documented promise; any other code is shown as "Steam did not say", with
+  the code, and is never taken as gone. The first press on a real Steam settles it.
+- **When the client cannot be asked** (Steam not running or not signed in, the game's library not found), the reading says why in
+  words and reads the public pages instead.
+- **Each way's latest answer is kept** in the kit's cache (`steam-publish/on-steam/<repository>/on-steam.json`), so `pending`,
+  `batch-plan` and the Companion show it without asking again. The client's word on the catalogue's current item number wins over
+  the public one.
+- **A gone item is not live**: `pending` no longer counts its update as due, `batch-plan` leaves it out with "start it over first",
+  and `upload --update` refuses it.
+
+**Start over** (`start-over MODS` or `--all-gone`, writing only with `--apply`) is the one sanctioned way past "never create an item
+twice": the owner's own Steam client's word that the old item is gone. It takes only a mod whose item the last client reading named
+gone, **within 24 hours** (agent default), **for the item number the catalogue still holds**. For each it:
+
+1. keeps a copy under the layout's `startOver` folder (`.local/workshop-start-over/<mod>/<time>-<item>/`): `start-over.json` with
+   the catalogue entry and the client's answer, the game's ID file as it was, and the mod's upload receipts, moved there whole;
+2. forgets the number in the game's ID file as `workshop.json`'s `idFile` defines it (a `text` file is removed, a `keyvalue` line
+   dropped, an `xmltag` element emptied);
+3. clears the catalogue's `itemId`, `uploadedVersion` and `uploadedVisibility`, so the next upload, alone or in a batch, makes a new
+   private item.
+
+It leaves changelogs' Released marks as they are (the owner is rewriting the changelogs), and names any other mod whose own
+metadata still points at the old number as a Required item, without changing it.
+
+**The four questions** (`rules/designs.md`). It lets the owner see which items Steam no longer has and start those mods over in one
+press. It stops an update being sent to an item that is gone, and a second item being made while the old one may still be there. It
+changes the Publish page from trusting the catalogue to asking Steam. What outside notices: Steam itself (the owner shows as playing
+the game during a client reading), and the Companion's Home, whose "versions waiting" no longer counts a gone item. **Risk: low**
+(agent's grade): it changes only the repository's own records, keeps a copy of each, and acts only on the client's word; nothing on
+Steam changes. No setting is added.
+
+**What a next game needs**: nothing but its `workshop.json` `idFile`, which every game with one already has; a game without one
+has only the catalogue cleared.
+
 ## Limits
 
 ### Checked
+
+`on-steam` against Steam's public API, 7 Dec 2026: phobos-rimworld's nine items with numbers all read "Not visible publicly:
+deleted, or private" (result 9; the owner had deleted them, and they were private before); phobos-ostranauts' read six on Steam and
+four not visible publicly (its private items). The client route and Start over ran only against stand-ins.
 
 Run read-only on 8 November 2026 against phobos-ostranauts, whose scripts made its real uploads, and compared with those scripts:
 

@@ -307,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "xml-index"
-version = "1.212.0"
+version = "1.213.0"
 dependencies = [
  "quick-xml",
  "rusqlite",

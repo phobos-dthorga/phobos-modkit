@@ -31,7 +31,9 @@ number wins (Build 42's `42.15/mod.info`), else the first; `fallback` names a fi
 in any letter case, as games on Windows do. `{mod}` in a path is the mod's catalogue name.
 
 ID file formats: `text` (the whole file is the number), `keyvalue` (one key's line, written in place, or added before the line
-`before` names, such as `$END`) and `xmltag` (one element's text, written only in a file that exists).
+`before` names, such as `$END`) and `xmltag` (one element's text, written only in a file that exists). Start over (1.213.0)
+forgets the number in the same file: a `text` file is removed, a `keyvalue` file loses the key's line and an `xmltag` element is
+emptied.
 
 Also: `previewRules` (`format` png, `square`, `sizes`, `maxBytes`) and `refuse` (file endings the game's own uploader refuses)
 become blockers; `footer` lines (`{itemId}`, `{field:<name>}`) end the description as the game's own uploader ends it; `required`
@@ -139,6 +141,18 @@ def png_size(data):
     if not data.startswith(PNG_SIGNATURE) or len(data) < 24:
         return None
     return struct.unpack(">II", data[16:24])
+
+
+def id_line_key(separator):
+    """The key of a keyvalue ID file's line, split as the file is."""
+    if separator == " ":
+        return lambda line: (line.strip().split(None, 1) or [""])[0]
+    return lambda line: line.partition(separator)[0].strip()
+
+
+def id_tag(key):
+    """An xmltag ID file's element, holding a number or nothing."""
+    return re.compile(rf"<{re.escape(key)}>\s*\d*\s*</{re.escape(key)}>", re.IGNORECASE)
 
 
 class DataAdapter(Adapter):
@@ -334,7 +348,7 @@ class DataAdapter(Adapter):
             if not path.is_file():
                 return []       # the game's own tool writes this file; only a file it made is kept in step
             text = path.read_text(encoding="utf-8-sig")
-            tag = re.compile(rf"<{re.escape(key)}>\s*\d*\s*</{re.escape(key)}>", re.IGNORECASE)
+            tag = id_tag(key)
             if tag.search(text):
                 data = tag.sub(f"<{key}>{item_id}</{key}>", text, count=1)
             else:
@@ -345,8 +359,7 @@ class DataAdapter(Adapter):
         else:
             sep = self.id_spec.get("separator", "=")
             lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
-            line_key = (lambda line: (line.strip().split(None, 1) or [""])[0]) if sep == " " else \
-                (lambda line: line.partition(sep)[0].strip())
+            line_key = id_line_key(sep)
             hit = [i for i, line in enumerate(lines) if line_key(line).lower() == key.lower()]
             new = f"{key}{sep}{item_id}"
             before = self.id_spec.get("before")
@@ -359,6 +372,27 @@ class DataAdapter(Adapter):
             data = "\n".join(lines) + "\n"
         atomic_write(path, data.encode("utf-8"))
         return [project.rel(path)]
+
+    def item_forgotten(self, project, mod):
+        """Start over (1.213.0): the ID file forgets the item as the game's own uploader would never have written it. A text
+        file is removed; a keyvalue file loses the key's line; an xmltag file keeps the element, emptied."""
+        if not self.id_spec or self.recorded_id(project, mod) is None:
+            return {}
+        path = self._id_path(project, mod)
+        before = path.read_bytes()
+        kind, key = self.id_spec["format"], self.id_spec.get("key", "id")
+        if kind == "text":
+            path.unlink()
+        elif kind == "xmltag":
+            text = before.decode("utf-8-sig")
+            tag = id_tag(key)
+            atomic_write(path, tag.sub(f"<{key}></{key}>", text, count=1).encode("utf-8"))
+        else:
+            sep = self.id_spec.get("separator", "=")
+            line_key = id_line_key(sep)
+            lines = [line for line in before.decode("utf-8-sig").splitlines() if line_key(line).lower() != key.lower()]
+            atomic_write(path, ("\n".join(lines) + "\n").encode("utf-8"))
+        return {project.rel(path): before}
 
     def after_upload(self, project, mod):
         return list(self.reminders)

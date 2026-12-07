@@ -108,12 +108,7 @@ class SteamClient:
         self.path = None
 
     def ready(self, project, request, saved, environ):
-        explicit = request.steam_library or environ.get("PHOBOS_STEAM_LIBRARY") or saved.get("SteamLibraryPath")
-        if explicit:
-            self.path = Path(explicit)
-        else:
-            install = (self.find_install or installed_game_folder)(project.config["appId"], environ)
-            self.path = client.library_path(install) if install else None
+        self.path, explicit = library_for(project, request.steam_library, saved, environ, self.find_install)
         if (self.path is None or not self.path.is_file()) and self.library_factory is None:
             raise PublishError("The game's own Steam library (steam_api64.dll) was not found, so the Steam client cannot be "
                                "asked: is the game installed through Steam? Pass --steam-library, or send with SteamCMD.")
@@ -185,6 +180,16 @@ class SteamClient:
             say("Steam says the Workshop legal agreement must be accepted before others can see the item: open the item's "
                 "page and accept it.")
         return Outcome(ok, item_id=item if job.operation == "create" else None, fields=fields, sets_extras=ok)
+
+
+def library_for(project, named, saved, environ, find_install=None):
+    """(path, named): the game's own Steam library: the one named (an option, PHOBOS_STEAM_LIBRARY, then the remembered one), else
+    the one in the game's install. The path is None when neither is known."""
+    explicit = named or environ.get("PHOBOS_STEAM_LIBRARY") or saved.get("SteamLibraryPath")
+    if explicit:
+        return Path(explicit), explicit
+    install = (find_install or installed_game_folder)(project.config["appId"], environ)
+    return (client.library_path(install) if install else None), None
 
 
 def installed_game_folder(app_id, environ=None):

@@ -4,6 +4,35 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.213.0] - 2026-12-07
+
+**Whether Workshop items are still on Steam, and starting over when they are not: `steam-publish on-steam` and `start-over`** (the
+owner, 7 Dec 2026: "I deleted all of my mods from Steam for Rimworld so I could start over with the CHANGELOGs ... But Companion seems
+to have no ability to detect when things are no longer there on Steam! Please rectify this").
+
+### Added
+
+- **`on-steam [MODS]`** reads Steam's public pages and says of each item "On Steam" or "Not visible publicly: deleted, or private",
+  since those pages answer the same for both. **`on-steam --client`** (owner-press: Steam shows the owner playing the game while it
+  asks) asks the running Steam client as the signed-in owner through ISteamUGC's details query (`Session.details`), which sees
+  private items too and names a deleted item **"Gone from Steam"** (Steam's `k_EResultFileNotFound`, 9); any other code is "Steam did
+  not say", never gone. Without a reachable client it says why and reads the public pages instead. Each way's latest answer is kept
+  in the kit's cache. Run on the public pages against phobos-rimworld (its nine numbered items: not visible publicly) and
+  phobos-ostranauts (six on Steam, four not visible); the client route against stand-ins
+  ([Gone from Steam, and starting over](docs/workshop-publishing.md#gone-from-steam-and-starting-over-12130)).
+- **`start-over MODS | --all-gone`**, writing only with `--apply`: for a mod whose item the owner's own Steam client named gone in
+  the last 24 hours (agent default), for the number the catalogue still holds, it keeps a copy (catalogue entry, the game's ID file,
+  the upload receipts) in `.local/workshop-start-over/`, then forgets the item number in the ID file as `workshop.json`'s `idFile`
+  defines it (`item_forgotten`) and clears the catalogue's `itemId`, `uploadedVersion` and `uploadedVisibility`, so the next upload,
+  alone or in a batch, makes a new private item. Changelogs keep their Released marks. A new layout key, `startOver`, names the folder.
+
+### Changed
+
+- **A gone item is not live**: `pending` rows carry `onSteam` (the last reading's word) and no longer count a gone item's update as
+  due; `batch-plan` leaves it out ("start it over first") and `upload --update` refuses it.
+- **`pull`'s note on an item the public cannot see** now reads "Not visible on Steam to the public: deleted, or private" and points
+  at `on-steam --client`.
+
 ## [1.212.0] - 2026-12-07
 
 **The look after a power cut opens only files written near the cut** (the owner's choice by card, 7 Dec 2026).

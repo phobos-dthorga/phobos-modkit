@@ -26,6 +26,20 @@ Uploading (1.98.0, for D'thorga Companion's Publish page; the owner's choice of 
   on Windows, 4 on Linux and macOS. This is the one place the tools assume a structure's layout; a test holds it, and the first
   real upload confirms it.
 
+Asking whether items are still there (1.213.0, for D'thorga Companion's Publish page; the owner, 7 Dec 2026: "Companion seems to have
+no ability to detect when things are no longer there on Steam"):
+
+- `CreateQueryUGCDetailsRequest` asks for up to 1,000 items by number (Valve's figure), `SetAllowCachedResponse(0)` asks for a
+  fresh answer, `SendQueryUGCRequest` sends it (a call result, pumped as above), `GetQueryUGCResult` copies each item's
+  `SteamUGCDetails_t` out, and `ReleaseQueryUGCRequest` frees the question.
+- Only the structure's first two fields are read: `m_nPublishedFileId` (8 bytes at the start) and `m_eResult` (4 bytes after it),
+  which sit there under every packing. The rest is left unread, into a buffer far larger than the structure, so no other layout
+  is assumed. The query's own completion structure is never read: GetQueryUGCResult answers false past the last item.
+- Asked as the signed-in owner, the owner's private and friends-only items are expected to answer `k_EResultOK` (1) and a deleted item
+  `k_EResultFileNotFound` (9), the numbers in Valve's `steamclientpublic.h`; the first real reading confirms it. Valve's ISteamUGC page describes `m_eResult` only as
+  "the result of the operation", so which result a deleted item gives is how Steam answers, not a documented promise: anything
+  other than 1 or 9 is reported as Steam's own code, never as gone.
+
 **Agents never call this on the owner's account** (phobos-rimworld's rule for the Workshop): the tools subscribe and upload only
 on the person's own press. Tests hand in a stand-in library.
 """
@@ -33,6 +47,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import struct
 from pathlib import Path
 import sys
 import time
@@ -50,6 +65,12 @@ RESULT_OK = 1                                  # EResult k_EResultOK
 DEPENDENCY_SET = (RESULT_OK, 29)               # a Required item added, or k_EResultDuplicateRequest: it was there already
 WORKSHOP_FILE_COMMUNITY = 0                    # EWorkshopFileType k_EWorkshopFileTypeCommunity
 CREATE_ITEM_RESULT, SUBMIT_ITEM_RESULT, ADD_DEPENDENCY_RESULT = 3403, 3404, 3412
+# Asking about items (1.213.0).
+FILE_NOT_FOUND = 9                             # EResult k_EResultFileNotFound
+QUERY_INVALID = 0xFFFFFFFFFFFFFFFF             # k_UGCQueryHandleInvalid
+QUERY_MAX_ITEMS = 1000                         # "currently a 1,000 limit" (Valve's ISteamUGC page)
+DETAILS_BYTES = 32768                          # room for SteamUGCDetails_t (about 9.7 KB) with plenty to spare
+DETAILS_HEAD = struct.Struct("<Qi")            # m_nPublishedFileId, then m_eResult
 UPDATE_STATUS = {1: "Preparing the item", 2: "Preparing the files", 3: "Uploading the files", 4: "Uploading the cover",
                  5: "Steam is saving the change"}
 UPLOAD_SECONDS = 3600        # the longest a create or an upload is waited for (agent default)
@@ -154,6 +175,39 @@ class Library:
         self._bind("SteamAPI_ISteamUGC_AddDependency", u64, [ptr, u64, u64])
         self._bind("SteamAPI_ISteamUtils_GetAPICallResult", boolean, [ptr, u64, ptr, i32, i32, ctypes.POINTER(boolean)])
         return self
+
+    def bind_query(self):
+        """The functions that ask about items (1.213.0), bound only when a reading needs them."""
+        u64, u32, boolean, ptr = ctypes.c_uint64, ctypes.c_uint32, ctypes.c_bool, ctypes.c_void_p
+        self._bind("SteamAPI_ISteamUGC_CreateQueryUGCDetailsRequest", u64, [ptr, ctypes.POINTER(u64), u32])
+        self._bind("SteamAPI_ISteamUGC_SendQueryUGCRequest", u64, [ptr, u64])
+        self._bind("SteamAPI_ISteamUGC_GetQueryUGCResult", boolean, [ptr, u64, u32, ptr])
+        self._bind("SteamAPI_ISteamUGC_ReleaseQueryUGCRequest", boolean, [ptr, u64])
+        cached = getattr(self.dll, "SteamAPI_ISteamUGC_SetAllowCachedResponse", None)
+        if cached is not None:
+            cached.restype, cached.argtypes = boolean, [ptr, u64, u32]
+        self.allow_cached = cached
+        return self
+
+    def query_details(self, ugc, items):
+        array = (ctypes.c_uint64 * len(items))(*[int(i) for i in items])
+        handle = int(self.SteamAPI_ISteamUGC_CreateQueryUGCDetailsRequest(ugc, array, len(items)))
+        if handle != QUERY_INVALID and self.allow_cached is not None:
+            self.allow_cached(ugc, handle, 0)
+        return handle
+
+    def send_query(self, ugc, handle):
+        return self.SteamAPI_ISteamUGC_SendQueryUGCRequest(ugc, handle)
+
+    def query_result(self, ugc, handle, index):
+        """(item number, EResult) of the answer's item at index, or None past the last."""
+        details = ctypes.create_string_buffer(DETAILS_BYTES)
+        if not self.SteamAPI_ISteamUGC_GetQueryUGCResult(ugc, handle, index, details):
+            return None
+        return DETAILS_HEAD.unpack_from(details.raw, 0)
+
+    def release_query(self, ugc, handle):
+        self.SteamAPI_ISteamUGC_ReleaseQueryUGCRequest(ugc, handle)
 
     # -- the calls, in plain Python terms
 
@@ -284,6 +338,30 @@ class Session:
 
     def state(self, item):
         return self.library.state(self.ugc, int(item))
+
+    def details(self, items):
+        """{item number: Steam's EResult for it} for the items asked (1.213.0). An item Steam gave no answer for is left out.
+        Raises SteamError when the question could not be asked or was not answered."""
+        found = {}
+        items = [str(int(i)) for i in items]
+        for start in range(0, len(items), QUERY_MAX_ITEMS):
+            asked = items[start:start + QUERY_MAX_ITEMS]
+            handle = self.library.query_details(self.ugc, asked)
+            if handle in (0, QUERY_INVALID):
+                raise SteamError("Steam would not take the question about the items.")
+            try:
+                if not self._wait(self.library.send_query(self.ugc, handle)):
+                    raise SteamError("Steam did not answer the question about the items in time.")
+                for index in range(len(asked)):
+                    got = self.library.query_result(self.ugc, handle, index)
+                    if got is None:
+                        break
+                    number, result = got
+                    # A detail request answers in the order asked; the number is used when Steam gives it.
+                    found[str(number) if number else asked[index]] = int(result)
+            finally:
+                self.library.release_query(self.ugc, handle)
+        return found
 
     def subscribe(self, item):
         """Subscribes and asks for the download now; True when Steam then says it is subscribed."""

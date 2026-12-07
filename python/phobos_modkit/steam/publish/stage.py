@@ -240,14 +240,20 @@ def status(project):
 
 
 def pending(project):
-    """Which items need an upload: those whose mod's version differs from the version last uploaded. Read-only."""
+    """Which items need an upload: those whose mod's version differs from the version last uploaded, unless the last reading of
+    Steam as the owner says the item is gone (onSteam: that reading's word on the item, or None). Read-only."""
+    from . import presence      # here, not at the top: presence reaches stage through the senders
     rows = []
     for name in project.order():
         item = project.mods[name]
         version = project.info(name).version
+        said = presence.latest(project, name)
+        # 1.213.0: an item the owner's own Steam client named as gone is not live, so no update of it is due.
+        gone = bool(said) and said["state"] == presence.GONE
         rows.append({"mod": name, "version": version, "itemId": item.get("itemId"),
                      "uploadedVersion": item.get("uploadedVersion"), "uploadedVisibility": item.get("uploadedVisibility"),
-                     "needsUpload": bool(item.get("itemId")) and item.get("uploadedVersion") != version})
+                     "needsUpload": bool(item.get("itemId")) and item.get("uploadedVersion") != version and not gone,
+                     "onSteam": said})
     return rows
 
 

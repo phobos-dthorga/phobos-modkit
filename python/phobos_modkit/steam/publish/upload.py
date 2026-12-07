@@ -24,7 +24,7 @@ import sys
 
 from ...files import inside, sha256
 from ...progress import Progress
-from . import notes, senders, stage
+from . import notes, presence, senders, stage
 from .project import ITEM_ID, PublishError
 
 PENDING, SUBMITTED, CREATED = "pending", "submitted-unverified", "created-unverified"
@@ -141,6 +141,12 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
         say(f"{mod} {version} is already on Steam as {visibility}; nothing to upload. Raise the version for a new "
             "release, or force it to send it again.")
         return None
+
+    # 0b. An item the owner's own Steam client named as gone cannot take an update (1.213.0).
+    said = presence.latest(project, mod) if operation == "update" else None
+    if said and said["state"] == presence.GONE:
+        raise PublishError(f"Your Steam client says {mod}'s item {current} is gone from Steam. Start it over first, so the "
+                           "next upload makes a new item.")
 
     # 1. The candidate: verified, current and matching the requested operation.
     candidate = Path(request.candidate).resolve() if request.candidate else newest_candidate(project, mod)

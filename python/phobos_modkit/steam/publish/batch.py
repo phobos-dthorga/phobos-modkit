@@ -22,7 +22,7 @@ import hashlib
 import json
 import subprocess
 
-from . import notes, stage, upload
+from . import notes, presence, stage, upload
 from .project import PublishError
 
 GO, BLOCKED, NOT_CHOSEN, NOTHING = "go", "blocked", "not-chosen", "nothing"
@@ -177,7 +177,7 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
                "uploadedVersion": item.get("uploadedVersion"), "visibility": item.get("uploadedVisibility"),
                "hold": item.get("hold"), "requires": project.requires(name), "waiting": False,
                "chosen": False, "state": NOT_CHOSEN, "operation": None, "sendAs": None, "pastHold": False,
-               "blockers": [], "notes": []}
+               "blockers": [], "notes": [], "onSteam": None}
         try:
             info = project.info(name)
             row.update(version=info.version, title=info.title)
@@ -211,6 +211,13 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
         version, held = row["version"], bool(item.get("hold"))
         recorded = item.get("uploadedVisibility") or "private"
         row["operation"] = "update" if item.get("itemId") else "create"
+        said = presence.latest(project, name)
+        row["onSteam"] = said
+        if row["operation"] == "update" and said and said["state"] == presence.GONE:
+            row["blockers"].append(f"Your Steam client says its item {item['itemId']} is gone from Steam: start it over first, so it "
+                                   "goes up as a new item")
+            row["state"] = BLOCKED
+            continue
         if row["operation"] == "create":
             row["sendAs"] = "private"
         elif public and not held:
