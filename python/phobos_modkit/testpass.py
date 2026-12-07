@@ -666,13 +666,18 @@ def check_order(rules, notes):
                     continue
                 by_thing.setdefault(note.on, []).append(note)
         for on in sorted(by_thing):
-            warned = False
+            warned, saved_before = False, False
             # Within one time, a saved history's tick says which came first (1.121.0): its notes share their save's time.
             for note in sorted(by_thing[on], key=lambda n: (n.time, n.tick if n.tick is not None else -1)):
+                # A saved history is trimmed from its oldest end (1.218.1): a `then` that is the first of the rule's notes the
+                # saves kept on a thing may have lost its `first` to the trimming, so it is not judged.
+                head = note.source == "save" and not saved_before
+                if note.source == "save":
+                    saved_before = True
                 if rule.first.matches(note):
                     warned = True
                 if rule.then.matches(note):
-                    if not warned:
+                    if not warned and not head:
                         problems.append(OrderProblem(rule.name, rule.row, on, note.kind, note.time, note.detail))
                     warned = False
     return problems, unchecked

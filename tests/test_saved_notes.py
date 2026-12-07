@@ -155,7 +155,8 @@ class FromSaves(unittest.TestCase):
         self.assertEqual(rows["1"]["parts"][0]["state"], "seen")     # boiling ran on 1.1.0, the version the row names
         self.assertEqual(rows["2"]["parts"][0]["state"], "stale")    # burning ran on 1.0.0, older than the row's 1.1.0
         self.assertEqual(rows["2"]["parts"][0]["stale_version"], "1.0.0")
-        self.assertEqual([o["rule"] for o in data["order_problems"]], ["boiling before burning"])
+        # burning is the first event its history kept, so its missing boiling may have been trimmed away (1.218.1): not judged.
+        self.assertEqual([o["rule"] for o in data["order_problems"]], [])
         self.assertEqual([s["save"] for s in data["saves_read"]], ["Older.rws", "Newer.rws"])
         out = io.StringIO()
         testpass_cli.main(["report", "--root", str(repo), "--seen", str(repo / "none.jsonl"), "--verdicts", str(repo / "v.jsonl"),

@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.218.1] - 2026-12-08
+
+### Fixed
+
+- **An order rule no longer judges the first event a trimmed saved history kept** (`test-pass`): a vehicle's event log keeps its newest
+  events only, so its oldest kept one may have lost what came before it. phobos-rimworld's test row 69 flagged an M1A2 whose log
+  began with "too weak", its warning trimmed away. A later refusal with no warning is still found.
+
 ## [1.218.0] - 2026-12-08
 
 **The new-mods review knows our by-name readers, and writes a record: `mod-review review --defs --repo ROOT`, and

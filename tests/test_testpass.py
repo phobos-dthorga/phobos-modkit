@@ -453,6 +453,19 @@ class Judging(unittest.TestCase):
                          [("Abrams1", "2026-11-19T12:00:00Z"), ("Hind1", "2026-11-19T09:30:00Z")])
         self.assertEqual(evidence.unchecked_order, 1)
 
+    def test_an_order_rule_skips_the_first_event_a_trimmed_saved_history_kept(self):
+        # 1.218.1: test row 69's M1A2 in phobos-rimworld's Autosave-2: its event log, trimmed to 64 events, began with "too weak",
+        # its warning trimmed away. Only a later refusal with no warning is a fault.
+        rule = {"name": "warn first", "row": "1", "first": {"key": "stage", "variant": "barely"},
+                "then": {"key": "stage", "variant": "too weak"}}
+        def saved(tick, variant):
+            line = json.loads(rich("stage", "2026-12-08T10:00:00Z", on="Abrams1", variant=variant))
+            line.update({"tick": tick, "source": "save"})
+            return json.dumps(line)
+        seen = [saved(100, "too weak"), saved(200, "barely"), saved(300, "too weak"), saved(400, "too weak")]
+        _, evidence = self.evidence({"1": ["stage"]}, seen, order=[rule])
+        self.assertEqual(len(evidence.order), 1)
+
     def test_an_order_rule_since_a_version_leaves_older_builds_out(self):
         # 1.154.0: the Abrams's refusal of 19 Nov 2026 was noted by a build before the fix (0.173.2) that notes the warning first after a load
         # (0.197.0); the rule holds from that build on, and a later refusal with no warning is still found.
