@@ -4,6 +4,30 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.218.0] - 2026-12-08
+
+**The new-mods review knows our by-name readers, and writes a record: `mod-review review --defs --repo ROOT`, and
+`mod-review record --out FILE --apply`** (the design's steps 6 and 7, phobos-rimworld's `docs/development/mod-review-tool.md`; the
+owner's "you are welcome to complete the three, remaining, things", 8 Dec 2026).
+
+### Added
+
+- **Tied by code**: the types the repository's C# names by string (the kit's target scanner, plus a type looked up alone with
+  `TypeByName`) that a mod under review defines in its own assemblies. **Already tied** now says yes for them: on the owner's setup
+  VehicleRaid Framework, tied only in C# (five of its types), the transport helicopters and the VTOL framework.
+- **Namesakes**: a mod's own type with the short name of one our code reads from another mod, the way a framework that takes other
+  mods' mechanics over shows (the first review's NF1 to NF3). On the owner's setup it named the VTOL framework's `VtolVehiclePawn` and
+  the C-130's flare dispenser; both were checked against the code and are not faults, so `namesakesChecked` in the repository's
+  `config/mod-review.json` marks a checked one with its reason. A mod's settings or entry class is never counted.
+- **Read by name, but gone from the Defs once XML patches ran**: with a patched-Defs file, the types our code reads by name that a
+  mod's own Defs name and no patched Def does.
+- **`record --out FILE [--apply]`**, a report of its own (it writes, with `--apply`): the review as a dated record skeleton in the
+  layout of the first review, refusing a file that exists.
+
+### Changed
+
+- `games/rimworld/mod_review.defs` returns a third value, `{"replaced": [...]}`.
+
 ## [1.217.0] - 2026-12-08
 
 **The new-mods review reads each mod's Defs and XML patches, switched-off mods too, and gives tie-in hints: `mod-review review

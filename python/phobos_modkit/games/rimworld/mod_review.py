@@ -159,15 +159,18 @@ def topic_hints(topics, def_types, classes, def_names, targets):
     return hits
 
 
-def defs(adapter, reviewed, active_ids, ours, environ=None, settings=None, repo=None, dump=None, targets=None, newest=0):
-    """({mod key: {...}}, notes): steps 3 to 5 of the review for each mod under review, from a defs index of the active list plus
+def defs(adapter, reviewed, active_ids, ours, environ=None, settings=None, repo=None, dump=None, targets=None, newest=0,
+         run=subprocess.run):
+    """({mod key: {...}}, notes, {"replaced": [...]}): steps 3 to 6 of the review for each mod under review, from a defs index of the active list plus
     every reviewed mod, built from a scratch ModsConfig.xml in the kit's cache (the game's own is only read).
 
     Per mod: its Defs and XML patches; the Defs it defines that a mod of the person's own defines too, and whether it wins; its
     patches on their Defs, and theirs on its; how many Defs of mods before it it replaces; with a patched-Defs file, how many of
     its Defs the running game wrote (none: it was off then); with a repository (`repo`), the topic tags its
     `config/mod-review.json` names (`topics`) that the mod meets, the Def types and classes of theirs it names, and whether their
-    mods already name it (About.xml or LoadFolders.xml). A hint is a lead to read, never a verdict."""
+    mods already name it (About.xml or LoadFolders.xml) or their code reads its types by name (`readsByName`, 1.218.0). With a
+    repository and a patched-Defs file, `replaced` lists the types their code reads by name that a mod's Defs name but the running
+    game's no longer do. A hint is a lead to read, never a verdict."""
     from . import defs as index_defs
     from . import patched_defs
     from .archive_cli import tied_mods
@@ -195,10 +198,13 @@ def defs(adapter, reviewed, active_ids, ours, environ=None, settings=None, repo=
                          "have the game write it again.")
     elif dump:
         notes.append("No patched-Defs file was found, so whether the running game saw each mod's Defs is not shown.")
-    topics, tied, spaces = {}, set(), ()
+    topics, tied, spaces, lookups, by_code, namesakes = {}, set(), (), {}, {}, {}
+    told = {}
     if repo:
         try:
             told = json.loads((Path(repo) / "config" / "mod-review.json").read_text(encoding="utf-8"))
+            lookups = our_lookups(repo, told)
+            by_code, namesakes = reads_by_name(adapter, reviewed, active_ids, lookups, environ, run)
             topics = told.get("topics") or {}
             spaces = tuple(f"{n}." for n in told.get("ourNamespaces") or [] if isinstance(n, str) and n)
         except (OSError, ValueError, AttributeError):
@@ -258,9 +264,150 @@ def defs(adapter, reviewed, active_ids, ours, environ=None, settings=None, repo=
                                                   (targets or {}).get(key, []))
                     entry["usesOurs"] = sorted({c for c in classes if c in our_classes or c.startswith(spaces or ("\0",))}
                                                | (types & our_types))[:MAX_ROWS]
-                    entry["tied"] = bare_id(mod.id).lower() in tied
+                    entry["readsByName"] = by_code.get(key, [])
+                    entry["namesakes"] = namesakes.get(key, [])
+                    checked = told.get("namesakesChecked") or {}
+                    for row in entry["namesakes"]:
+                        if isinstance(checked.get(row["type"]), str):
+                            row["checked"] = checked[row["type"]]
+                    entry["namesakes"].sort(key=lambda r: (r["handled"] or bool(r.get("checked")), r["type"]))
+                    entry["tied"] = bare_id(mod.id).lower() in tied or bool(entry["readsByName"])
                 result[key] = entry
+            replaced = replaced_at_run_time(conn, pdb, lookups)
         finally:
             if pdb is not None:
                 pdb.close()
-    return result, notes
+    return result, notes, {"replaced": replaced}
+
+
+# ---------------------------------------------------------------- our by-name readers (1.218.0)
+
+def _by_name_settings(repo, told):
+    """(source globs, type lookups) for the scanner: `byName` in the repository's config/mod-review.json names a JSON file and a key
+    holding `sources` and `typeLookups` (so a repository keeps them in one place), or holds them itself."""
+    rule = told.get("byName") or {}
+    if rule.get("file"):
+        try:
+            rule = json.loads((Path(repo) / rule["file"]).read_text(encoding="utf-8"))
+            for key in str(told["byName"].get("key") or "").split("."):
+                rule = rule.get(key, {}) if key else rule
+        except (OSError, ValueError, AttributeError):
+            rule = {}
+    return tuple(rule.get("sources") or ["src/**/*.cs"]), tuple(rule.get("typeLookups") or ())
+
+
+def our_lookups(repo, told):
+    """{full type name: [Target]}: the types our C# names by string (Harmony targets, AccessTools, TypeByName), read by the kit's
+    scanner. Only full names count (a namespace and a type), since a bare name could be anyone's."""
+    from ...targets import DEFAULT_TYPE_LOOKUPS, Target, scan_tree
+
+    sources, lookups = _by_name_settings(repo, told)
+    scan = scan_tree(Path(repo), sources, type_lookups=DEFAULT_TYPE_LOOKUPS + lookups)
+    found = {}
+    for target in scan.targets:
+        if "." in target.type_name and not target.compiler_checked:
+            found.setdefault(target.type_name, []).append(target)
+    # A type looked up alone (`TypeByName("A.B")`, with no member) is no target of the scanner's, but ties us to its mod all the same.
+    calls = "|".join(re.escape(name.rsplit(".", 1)[-1]) for name in DEFAULT_TYPE_LOOKUPS + lookups)
+    alone = re.compile(rf"\b(?:{calls})\s*\(\s*@?\"([A-Za-z_][\w]*(?:\.[\w]+)+)\"\s*\)")
+    root = Path(repo)
+    for pattern in sources:
+        for path in sorted(root.glob(pattern)):
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for match in alone.finditer(text):
+                name = match.group(1)
+                line = text.count("\n", 0, match.start()) + 1
+                found.setdefault(name, []).append(Target(path.relative_to(root).as_posix(), line, name, "", "type", None,
+                                                         "a type looked up by name"))
+    return found
+
+
+def _where(targets):
+    first = sorted(targets, key=lambda t: (t.file, t.line))
+    members = sorted({t.member for t in targets if t.member})
+    return {"members": members[:20], "where": f"{first[0].file}:{first[0].line}" if first else ""}
+
+
+NOT_MECHANICS = {"Verse.Mod", "Verse.ModSettings"}   # a mod's own settings or entry class is never a copy of another's mechanics
+
+
+def _short(name):
+    return name.rsplit(".", 1)[-1].split("+")[-1]
+
+
+def reads_by_name(adapter, reviewed, active_ids, lookups, environ=None, run=subprocess.run):
+    """({mod key: [{type, members, where}]}, {mod key: [{type, ours, handled, where}]}): the types our code reads by name that each
+    mod under review defines in its own assemblies (so it is tied in by code even when no About.xml names it), and its namesakes:
+    a type of its own with the short name of one we read from another mod. A namesake is how a framework that takes over other
+    mods' mechanics shows (the first review's NF1 to NF3: the VTOL framework's own CompFlareDispenser and VtolVehiclePawn), so our
+    by-name reader may no longer find what it looks for; `handled` says our code reads the namesake by name too."""
+    from .targets_cli import read_members
+
+    if not lookups:
+        return {}, {}
+    active = {adapter.key(i) for i in active_ids}
+    owner = {}
+    for mod in reviewed:
+        for key, files in adapter.assemblies_of([mod], active | {adapter.key(mod.id)}).items():
+            for path in files:
+                if Path(path).stem.lower() not in patches.SHARED_ASSEMBLIES:
+                    owner.setdefault(str(path), key)
+    if not owner:
+        return {}, {}
+    shorts = {}
+    for name in lookups:
+        shorts.setdefault(_short(name), []).append(name)
+    wanted = sorted(set(lookups) | set(shorts))
+    records = read_members(patches.ensure_reader(environ, run), wanted, sorted(owner), run)
+    found, namesakes = {}, {}
+    for record in records:
+        key = owner.get(str(record.get("path")))
+        name = record.get("type")
+        if not key or not name:
+            continue
+        if name in lookups:
+            if all(e["type"] != name for e in found.get(key, [])):
+                found.setdefault(key, []).append({"type": name, **_where(lookups[name])})
+            continue
+        if record.get("base") in NOT_MECHANICS:
+            continue
+        others = sorted(n for n in shorts.get(_short(name), []) if n != name)
+        if others and all(e["type"] != name for e in namesakes.get(key, [])):
+            targets = [t for n in others for t in lookups[n]]
+            namesakes.setdefault(key, []).append({"type": name, "ours": others[:5], "handled": False,
+                                                  "where": _where(targets)["where"]})
+    for key, rows in namesakes.items():
+        for row in rows:
+            row["handled"] = any(e["type"] == row["type"] for e in found.get(key, []))
+        rows.sort(key=lambda r: (r["handled"], r["type"]))
+        del rows[MAX_ROWS:]
+    return found, namesakes
+
+
+def _all_classes(conn):
+    """{class name: {mod name}} for every class the as-written Defs of every indexed mod name."""
+    found = {}
+    for position, name in conn.execute("SELECT position, COALESCE(name, listed_id) FROM mod WHERE installed = 1").fetchall():
+        for class_name in _classes(conn, position):
+            found.setdefault(class_name, set()).add(name)
+    return found
+
+
+def replaced_at_run_time(conn, pdb, lookups):
+    """[{type, writtenBy, members, where}]: types our code reads by name that some mod's own Defs name, but that no Def names
+    once every XML patch has run (the patched-Defs file is written then, before any mod's C# runs): an XML patch most likely swapped
+    them. A swap made in C# at start-up never shows here; namesakes (reads_by_name) are the lead for those."""
+    if pdb is None or not lookups:
+        return []
+    patched = set()
+    for xml, in pdb.execute("SELECT xml FROM pdef"):
+        patched |= set(CLASS_IN_XML.findall(xml or ""))
+    written = _all_classes(conn)
+    found = []
+    for name in sorted(lookups):
+        if name in written and name not in patched:
+            found.append({"type": name, "writtenBy": sorted(written[name])[:10], **_where(lookups[name])})
+    return found[:MAX_ROWS]

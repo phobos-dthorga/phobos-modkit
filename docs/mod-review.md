@@ -29,6 +29,16 @@ what each one would add to the list's problems. A person reads its Markdown; D't
   `classes`, `words` and `harmony` word lists), the Def types and classes of yours a mod names (`ourNamespaces`, and Def types only
   your mods and it define), and whether your mods already name it in About.xml or LoadFolders.xml (**Already tied**). **A hint is a
   lead to read, never a verdict.** Harmony words match only with `--harmony` too.
+- **With `--repo`, it reads the types your C# names by string** (Harmony targets, AccessTools lookups, `TypeByName` alone, and the
+  repository's own lookups: `byName` in its `config/mod-review.json` names the file and key holding `sources` and `typeLookups`, or
+  holds them itself). A mod whose assemblies define one of them is **tied by code**, so **Already tied** says yes without an About.xml.
+  A mod with **its own type of the same short name** as one you read from another mod is a **namesake**: a framework that takes other
+  mods' mechanics over at start-up shows that way (the first review's NF1 to NF3), and your by-name reader may no longer find what it
+  looks for. A namesake you have checked goes under `namesakesChecked` (type: why), so it shows as checked and sorts last.
+- **The patched-Defs file is written once the XML patches have run, before any C#**, so it shows a class an XML patch swapped (the
+  section "Read by name, but gone from the Defs once XML patches ran"), never a swap made in C#: namesakes are the lead for those.
+- **`record --out FILE --apply`** writes the review as a dated record skeleton (status line, read-this-first, the review's tables, then
+  the sections a person writes: faults, tie-in candidates, questions, who chose what, sources). It refuses a file that exists.
 - **Comments are not read here**: `steam-workshop report` reads them, paced at about 8 s each. `--online` makes one call to Steam's
   public Workshop API for each item's title, update time and whether it still exists.
 
@@ -40,6 +50,8 @@ python -m phobos_modkit mod-review review --name RimWorld --since 2026-11-24    
 python -m phobos_modkit mod-review review --name RimWorld --ours phobosdthorga. --harmony   also the methods each patches that ours do
 python -m phobos_modkit mod-review review --name RimWorld --ours phobosdthorga. --harmony --defs --repo ../phobos-rimworld
                                                                             also Def clashes, XML patches and tie-in hints
+python -m phobos_modkit mod-review record --name RimWorld --ours phobosdthorga. --defs --repo ../phobos-rimworld --out ../phobos-rimworld/docs/development/new-mods-review-2026-12-14.md --apply
+                                                                            the review as a record skeleton to finish
 python -m phobos_modkit mod-review accept --name RimWorld                           what accepting would write
 python -m phobos_modkit mod-review accept --name RimWorld --apply                   the review is read: move the baseline to now
 python -m phobos_modkit mod-review baseline --name RimWorld                         what the last accepted review saw
@@ -53,23 +65,26 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `review` | The mods new, switched or updated since the last review, and each one's health. | reads public pages online, with `--online` |
+| `record` | The review as a dated record skeleton for a person to finish (writes only with `--apply`). Writes only the record file named with `--out`, and refuses one that exists. | writes, with `--apply` |
 | `baseline` | What the last accepted review saw. | reads only |
 | `accept` | The review is read: move the baseline to now (writes only with `--apply`). Writes only the review's baseline file in the kit's cache (mod-review/\<game>.json). | writes, with `--apply` |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--since VALUE` | `review` | count as new every mod first seen on or after this date (YYYY-MM-DD), instead of the accepted baseline |  |
-| `--online` | `review` | also ask Steam's public Workshop API about each item (no account) |  |
-| `--ours PREFIX` | `review` | ids starting with this are your own mods: listed apart, not judged (repeatable) |  |
-| `--harmony` | `review` | also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK the first time; the game's code reader, where it has one) |  |
-| `--defs` | `review` | also read the Defs and XML patches of the active list plus the mods under review, from a copy of the list in the kit's cache (the game's Def reader, where it has one) |  |
-| `--repo ROOT` | `review` | with `--defs`: a repository whose config/mod-review.json names topic tags (`topics`), and whose mods say which mods are already tied in |  |
-| `--dump FILE` | `review` | with `--defs`: the patched-Defs file the running game wrote (default: where the game's reader looks for it) |  |
-| `--known` | `review` | also judge the known problems the kit's feeds last gave (no network) |  |
+| `--since VALUE` | `review`, `record` | count as new every mod first seen on or after this date (YYYY-MM-DD), instead of the accepted baseline |  |
+| `--online` | `review`, `record` | also ask Steam's public Workshop API about each item (no account) |  |
+| `--ours PREFIX` | `review`, `record` | ids starting with this are your own mods: listed apart, not judged (repeatable) |  |
+| `--harmony` | `review`, `record` | also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK the first time; the game's code reader, where it has one) |  |
+| `--defs` | `review`, `record` | also read the Defs and XML patches of the active list plus the mods under review, from a copy of the list in the kit's cache (the game's Def reader, where it has one) |  |
+| `--repo ROOT` | `review`, `record` | with `--defs`: a repository whose config/mod-review.json names topic tags (`topics`), and whose mods say which mods are already tied in |  |
+| `--dump FILE` | `review`, `record` | with `--defs`: the patched-Defs file the running game wrote (default: where the game's reader looks for it) |  |
+| `--known` | `review`, `record` | also judge the known problems the kit's feeds last gave (no network) |  |
 | `--name VALUE` | all | the game, by name or id (RimWorld, project-zomboid). Required. |  |
 | `--data VALUE` | all | the game's own data folder, where the tools would not find it |  |
 | `--settings VALUE` | all | a JSON settings file with the games' paths |  |
-| `--list KEY` | `review`, `accept` | the list that counts as switched on (default: the game's first, RimWorld's active mods) |  |
+| `--list KEY` | `review`, `record`, `accept` | the list that counts as switched on (default: the game's first, RimWorld's active mods) |  |
+| `--out FILE` | `record` | the record's file (refused when it exists). Required. |  |
+| `--apply` | `record` | write the record; without it, say what would be written |  |
 | `--apply` | `accept` | write the baseline; without it, say what would be written |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -91,7 +106,9 @@ PC. Each row has the mod, its id, Workshop number, when it was first seen, Steam
 `data` holds `changes` (each with `kind`, `id`, `name`, `workshop_id`, `on`, `first_seen`, `updated`, `was_updated`, `health` as
 `mod-list check` gives problems, `steam` with `--online`, `harmony` with `--harmony`, and `defs` with `--defs`: `defs`, `patches`,
 `replaces`, `clashes` [{`type`, `def`, `ours`, `wins`}], `patchesOurs` and `oursPatch` [{`operation`, `xpath`, `def`, `ours`}],
-`patched` {`defs`, `seen`} with a patched-Defs file, and with `--repo` `topics` [{`topic`, `why`}], `usesOurs` and `tied`), `ours`, `counts`, `since`, `seeded` and `notes`.
+`patched` {`defs`, `seen`} with a patched-Defs file, and with `--repo` `topics` [{`topic`, `why`}], `usesOurs`, `readsByName`
+[{`type`, `members`, `where`}], `namesakes` [{`type`, `ours`, `handled`, `where`, `checked`}] and `tied`), `replaced` [{`type`,
+`writtenBy`, `members`, `where`}], `ours`, `counts`, `since`, `seeded` and `notes`.
 
 ## Effects
 
@@ -105,7 +122,8 @@ mistake in the command line.
 
 ## Limits
 
-- Our by-name readers taken over by another mod (the design's step 6) are not in it yet.
+- Namesakes match by short name only, so a common name gives noisy leads; a mod's settings or entry class is never counted.
+- A type looked up by a name put together at run time is not read (as in `rimworld-targets`).
 - `--defs` finds an XML patch's Defs by the names in its xpath; a patch that picks Defs another way (by a field, by a parent) is
   counted for the mod but not matched to yours. Topic words match as parts of names, case-blind, so a short word gives noisy leads.
 - `--harmony` reads patches the reader can see in the metadata: a target worked out at run time is counted but never shared.

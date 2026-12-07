@@ -1,8 +1,9 @@
 """mod-review: what is new, switched or updated among a game's mods since the last review, and whether each is safe (1.215.0;
-Harmony patches, 1.216.0; Defs and topic hints, 1.217.0).
+Harmony patches, 1.216.0; Defs and topic hints, 1.217.0; by-name readers and the record, 1.218.0).
 
     mod-review review --name GAME [--list KEY] [--since DATE] [--online] [--known] [--ours PREFIX] [--harmony]
                      [--defs [--repo ROOT] [--dump FILE]]
+    mod-review record --name GAME --out FILE [the review's options] [--apply]       the review as a record skeleton to finish
                                                                                       the mods to review, and each one's health
     mod-review baseline --name GAME                                                   what the last accepted review saw
     mod-review accept --name GAME [--list KEY] [--apply]                              the review is read: move the baseline to now
@@ -19,7 +20,9 @@ methods it patches that one of yours (`--ours`) patches too. With `--defs`, the 
 the Defs and XML patches of the active list plus every mod under review, from a copy of the list in the kit's cache (never the
 game's own), and names the Defs each mod defines that yours define too, its patches on yours and yours on it, and, from a file the
 running game wrote (`--dump`), whether the game saw its Defs. With `--repo`, that repository's `config/mod-review.json` topic tags
-(`topics`) give each mod's tie-in hints: leads to read, never verdicts. With `--online`, Steam's public Workshop API says whether each item still exists, its title and its update time (one call,
+(`topics`) give each mod's tie-in hints, the types its code reads by name that a mod defines, and the namesakes of those types a
+mod has (its own copy, as a framework that takes over others' mechanics has): leads to read, never verdicts. `record --out FILE
+--apply` writes the review as a dated record skeleton for a person to finish, and refuses a file that exists. With `--online`, Steam's public Workshop API says whether each item still exists, its title and its update time (one call,
 no account). It only reads the game: it never changes a mod list, subscribes or switches a mod. Comments are read with
 `steam-workshop report`, which is paced. No game in it: the game's mod-list adapter (`mod-list games`) says what is on this PC.
 """
@@ -235,13 +238,14 @@ def _defs(adapter, changes, installed, active_ids, mods, ours, environ, settings
     targets = {c.key: c.harmony.get("types", []) for c in judged if c.harmony}
     newest = max([c.updated for c in judged] + [0])
     try:
-        found, more = part.defs(adapter, reviewed, active_ids, own, environ, settings, repo, dump, targets, newest)
+        found, more, extra = part.defs(adapter, reviewed, active_ids, own, environ, settings, repo, dump, targets, newest)
     except Exception as error:   # the review stands without it; it says why
         notes.append(f"The mods' Defs could not be read ({error}).")
         return
     notes.extend(more)
     for change in judged:
         change.defs = found.get(change.key)
+    return extra
 
 
 # ---------------------------------------------------------------- the whole review
@@ -294,8 +298,10 @@ def survey(adapter, environ=None, settings=None, list_key=None, since=None, onli
             change.health = health(adapter, change, active_ids, installed, memory, subscribed, known_lists, without)
     if harmony:
         _code(adapter, changes, installed, active_ids, mods, ours, environ, notes)
+    replaced = []
     if defs:
-        _defs(adapter, changes, installed, active_ids, mods, ours, environ, settings, repo, dump, notes)
+        replaced = (_defs(adapter, changes, installed, active_ids, mods, ours, environ, settings, repo, dump, notes)
+                    or {}).get("replaced", [])
     if online:
         numbers = {c.workshop_id for c in changes if c.workshop_id}
         try:
@@ -311,7 +317,7 @@ def survey(adapter, environ=None, settings=None, list_key=None, since=None, onli
             "list_label": chosen.label if chosen else "", "since": baseline.get("at", ""), "seeded": bool(baseline.get("seeded")),
             "baseline": str(path), "online": online, "notes": notes,
             "ours": [{"kind": c.kind, "id": c.id, "name": c.name} for c in own],
-            "counts": {kind: sum(1 for c in changes if c.kind == kind) for kind in KINDS},
+            "counts": {kind: sum(1 for c in changes if c.kind == kind) for kind in KINDS}, "replaced": replaced,
             "changes": [_change_data(c) for c in changes]}, current
 
 
@@ -362,6 +368,13 @@ def review_report(data):
         report.section(f"Methods yours patch too ({len(shared)})",
                        Table(["Mod", "Method", "Its patch", "Patch method", "Yours"], shared))
     _defs_sections(report, data["changes"])
+    replaced = data.get("replaced") or []
+    if replaced:
+        report.section(f"Read by name, but gone from the Defs once XML patches ran ({len(replaced)})",
+                       Table(["Type", "Named in the Defs of", "Your code", "Members"],
+                             [[r["type"], ", ".join(r["writtenBy"]), r["where"], ", ".join(r["members"][:5])] for r in replaced]))
+        report.lines.append("An XML patch most likely swapped these for another class, so your code no longer finds them in "
+                            "play. A lead to read.")
     if data.get("ours"):
         report.lines.append("Your own mods, not judged here: " + "; ".join(
             f"{o['name']} ({KINDS[o['kind']].lower()})" for o in data["ours"]) + ".")
@@ -395,9 +408,58 @@ def _defs_sections(report, changes):
     hints = [[c["name"], h["topic"], h["why"], "yes" if d.get("tied") else ""] for c, d in found for h in d.get("topics") or []]
     hints += [[c["name"], "yours", "names " + ", ".join(d["usesOurs"][:5]), "yes" if d.get("tied") else ""]
               for c, d in found if d.get("usesOurs")]
+    sakes = [[c["name"], n["type"], ", ".join(n["ours"]), n["where"],
+              "yes" if n["handled"] else ("checked: " + n["checked"] if n.get("checked") else "")]
+             for c, d in found for n in d.get("namesakes") or []]
+    if sakes:
+        report.section(f"Namesakes of types your code reads by name ({len(sakes)})",
+                       Table(["Mod", "Its type", "Yours reads", "Your code", "Read too"], sakes))
+        report.lines.append("A mod with its own copy of a type you read from another mod may take that mod's mechanics over at "
+                            "start-up, so your code no longer finds the type it reads. \"Read too\": your code reads the copy as "
+                            "well. A lead to read, never a verdict.")
+    hints += [[c["name"], "your code", "reads " + ", ".join(r["type"] for r in d["readsByName"][:5]) + " by name", "yes"]
+              for c, d in found if d.get("readsByName")]
     if hints:
         report.section(f"Tie-in hints ({len(hints)})", Table(["Mod", "Topic", "Why", "Already tied"], hints))
         report.lines.append("A hint is a lead to read, never a verdict.")
+
+
+def record_text(data, today, command=""):
+    """The review as a record skeleton for a person to finish: a status line, what to read first, the review's own tables, then
+    the sections only a person can write (faults, tie-in candidates, questions, who chose what, sources)."""
+    to_review = sum(n for kind, n in data["counts"].items() if kind != REMOVED)
+    since = (data.get("since") or "")[:10] or "the last review"
+    body = render_markdown(review_report(data), keep).split("\n", 1)[-1].strip()
+    body = "\n".join("#" + line if line.startswith("## ") else line for line in body.splitlines())
+    todo = "To write: "
+    return "\n".join([
+        f"# New mods since {since}: checks, faults found and tie-ins ({today})", "",
+        f"**Status ({today}):** a skeleton written by phobos-modkit's mod-review; the review's tables below are the tool's, the rest is "
+        "for a session to write. Nothing built from it yet.", "",
+        "## Read this first", "",
+        f"- {to_review} mods to review for {data['name']}, since {since}.",
+        "- Every hint and namesake in the tables is a lead to read, never a verdict.",
+        f"- {todo}what matters most, in a few lines.", "",
+        "## The review", "", body, "",
+        "## Faults of ours the review turned up", "", f"{todo}each fault, with the tool output or code that shows it.", "",
+        "## Tie-in candidates", "", f"{todo}the hints worth building, ranked, and why.", "",
+        "## Questions for the owner", "", f"{todo}each choice, with its options and a lean (and in config/decisions.json).", "",
+        "## Who chose what", "", f"{todo}owner choices, agent defaults and agent choices.", "",
+        "## Sources", "", f"- The review: `{command or 'mod-review review'}`, {today}.", ""])
+
+
+def write_record(path, data, today, command="", apply=False):
+    path = Path(path)
+    if path.exists():
+        raise ReviewError(f"{path} exists already: a record is written once, then finished by hand")
+    report = Report(f"Mod review: {'wrote' if apply else 'would write'} a record skeleton")
+    report.lines.append(f"The record: {path}.")
+    if apply:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(record_text(data, today, command), encoding="utf-8", newline="\n")
+    else:
+        report.lines.append("Nothing was written: add --apply to write it.")
+    return report, {"ok": True, "applied": apply, "record": str(path)}
 
 
 def accept(adapter, current, environ=None, settings=None, apply=False):
@@ -443,32 +505,36 @@ def _parser():
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     sub = p.add_subparsers(dest="report", required=True)
     r = sub.add_parser("review", help="the mods new, switched or updated since the last review, and each one's health")
-    r.add_argument("--since", type=_day, help="count as new every mod first seen on or after this date (YYYY-MM-DD), "
-                                              "instead of the accepted baseline")
-    r.add_argument("--online", action="store_true", help="also ask Steam's public Workshop API about each item (no account)")
-    r.add_argument("--ours", action="append", default=[], metavar="PREFIX",
-                   help="ids starting with this are your own mods: listed apart, not judged (repeatable)")
-    r.add_argument("--harmony", action="store_true",
-                   help="also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK "
-                        "the first time; the game's code reader, where it has one)")
-    r.add_argument("--defs", action="store_true",
-                   help="also read the Defs and XML patches of the active list plus the mods under review, from a copy of the "
-                        "list in the kit's cache (the game's Def reader, where it has one)")
-    r.add_argument("--repo", metavar="ROOT", help="with --defs: a repository whose config/mod-review.json names topic tags "
-                                                  "(`topics`), and whose mods say which mods are already tied in")
-    r.add_argument("--dump", metavar="FILE", help="with --defs: the patched-Defs file the running game wrote (default: where "
-                                                  "the game's reader looks for it)")
-    r.add_argument("--known", action="store_true", help="also judge the known problems the kit's feeds last gave (no network)")
+    w = sub.add_parser("record", help="the review as a dated record skeleton for a person to finish (writes only with --apply)")
+    for one in (r, w):
+        one.add_argument("--since", type=_day, help="count as new every mod first seen on or after this date (YYYY-MM-DD), "
+                                                  "instead of the accepted baseline")
+        one.add_argument("--online", action="store_true", help="also ask Steam's public Workshop API about each item (no account)")
+        one.add_argument("--ours", action="append", default=[], metavar="PREFIX",
+                       help="ids starting with this are your own mods: listed apart, not judged (repeatable)")
+        one.add_argument("--harmony", action="store_true",
+                       help="also read each mod's code for its Harmony patches, and the methods yours patch too (needs the .NET SDK "
+                            "the first time; the game's code reader, where it has one)")
+        one.add_argument("--defs", action="store_true",
+                       help="also read the Defs and XML patches of the active list plus the mods under review, from a copy of the "
+                            "list in the kit's cache (the game's Def reader, where it has one)")
+        one.add_argument("--repo", metavar="ROOT", help="with --defs: a repository whose config/mod-review.json names topic tags "
+                                                      "(`topics`), and whose mods say which mods are already tied in")
+        one.add_argument("--dump", metavar="FILE", help="with --defs: the patched-Defs file the running game wrote (default: where "
+                                                      "the game's reader looks for it)")
+        one.add_argument("--known", action="store_true", help="also judge the known problems the kit's feeds last gave (no network)")
+    w.add_argument("--out", required=True, metavar="FILE", help="the record's file (refused when it exists)")
+    w.add_argument("--apply", action="store_true", help="write the record; without it, say what would be written")
     b = sub.add_parser("baseline", help="what the last accepted review saw")
     a = sub.add_parser("accept", help="the review is read: move the baseline to now (writes only with --apply)")
     a.add_argument("--apply", action="store_true", help="write the baseline; without it, say what would be written")
-    for parser in (r, b, a):
+    for parser in (r, w, b, a):
         parser.add_argument("--name", required=True, help="the game, by name or id (RimWorld, project-zomboid)")
         parser.add_argument("--data", help="the game's own data folder, where the tools would not find it")
         parser.add_argument("--settings", help="a JSON settings file with the games' paths")
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
-    for parser in (r, a):
+    for parser in (r, w, a):
         parser.add_argument("--list", dest="list_key", metavar="KEY",
                             help="the list that counts as switched on (default: the game's first, RimWorld's active mods)")
     return p
@@ -503,6 +569,12 @@ def main(argv=None, out=None, environ=None, post=None, now=None):
             data, _ = survey(adapter, environ, args.settings, args.list_key, args.since, args.online, args.known, post, now,
                              args.ours, args.harmony, args.defs, args.repo, args.dump)
             report = review_report(data)
+            if args.report == "record":
+                today = (now or datetime.now(timezone.utc)).date().isoformat()
+                command = "mod-review review " + " ".join(
+                    a for a in list(argv if argv is not None else sys.argv[1:])[1:] if a not in ("--json", "--apply", "--out",
+                                                                                             args.out))
+                report, data = write_record(args.out, data, today, command, args.apply)
     except (ReviewError, OSError) as error:
         write(Report("Mod review: refused"), {"ok": False, "refusal": str(error)})
         return EXIT_REFUSED
@@ -513,6 +585,8 @@ def main(argv=None, out=None, environ=None, post=None, now=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS, "surface": "mod-review",
             "question": "Which mods are new, switched or updated since I last looked, and is each one safe?",
             "reports": {"review": {"effect": ONLINE, "when": "--online"},
+                        "record": {"effect": WRITES, "when": "--apply", "question": None,
+                                   "note": "writes only the record file named with --out, and refuses one that exists"},
                         "baseline": {"question": "What did my last accepted mod review see?"},
                         "accept": {"effect": WRITES, "when": "--apply", "question": None,
                                    "note": "writes only the review's baseline file in the kit's cache (mod-review/<game>.json)"}}}

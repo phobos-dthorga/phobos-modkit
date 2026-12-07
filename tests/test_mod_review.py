@@ -129,8 +129,8 @@ class ModReviewTest(unittest.TestCase):
                                           '<ThingDef><defName>Chair</defName></ThingDef></Defs>', encoding="utf-8")
         dump = pathlib.Path(self.tmp.name, "PatchedDefs.xml")
         dump.write_text('<Defs><ThingDef><defName>Lamp</defName></ThingDef></Defs>', encoding="utf-8")
-        found, notes = rimworld_review.defs(self.adapter(), [self.mod("example.rival")], ["Ludeon.RimWorld"], [], self.environ,
-                                            dump=str(dump), newest=dump.stat().st_mtime + 60)
+        found, notes, _ = rimworld_review.defs(self.adapter(), [self.mod("example.rival")], ["Ludeon.RimWorld"], [], self.environ,
+                                               dump=str(dump), newest=dump.stat().st_mtime + 60)
         self.assertEqual(found["example.rival"]["patched"], {"defs": 2, "seen": 1})
         self.assertTrue(any("older than the newest mod" in n for n in notes))
         self.assertNotIn("topics", found["example.rival"])              # no repository named, no hints
@@ -141,6 +141,53 @@ class ModReviewTest(unittest.TestCase):
 
     def mod(self, package_id):
         return next(m for m in self.adapter().installed() if m.id.lower() == package_id)
+
+    @unittest.skipUnless(HAVE_DOTNET or REQUIRE, "needs the .NET SDK")
+    def test_defs_find_types_our_code_reads_by_name_and_their_namesakes(self):
+        rival = self.game.workshop / "1000000005"
+        (rival / "Assemblies").mkdir(parents=True)
+        shutil.copyfile(fixture_dll(), rival / "Assemblies" / "Fixture.dll")
+        repo = pathlib.Path(self.tmp.name, "repo")
+        (repo / "src").mkdir(parents=True)
+        (repo / "src" / "Tie.cs").write_text(
+            'class Tie { static object a = AccessTools.TypeByName("Game.Map");\n'
+            '  static object b = AccessTools.Method("Other.Pawn:Kill"); }\n', encoding="utf-8")
+        (repo / "config").mkdir()
+        (repo / "config" / "mod-review.json").write_text("{}", encoding="utf-8")
+        _, data = run(self.environ, "review", "--name", "RimWorld", "--since", "2026-12-01", "--defs", "--repo", str(repo))
+        checked = {"namesakesChecked": {"Game.Pawn": "swapped in at start-up for one we read"}}
+        (repo / "config" / "mod-review.json").write_text(json.dumps(checked), encoding="utf-8")
+        _, later = run(self.environ, "review", "--name", "RimWorld", "--since", "2026-12-01", "--defs", "--repo", str(repo))
+        self.assertEqual(self.changes(later)["example.rival"]["defs"]["namesakes"][0]["checked"],
+                         "swapped in at start-up for one we read")
+        found = self.changes(data)["example.rival"]["defs"]
+        self.assertEqual([r["type"] for r in found["readsByName"]], ["Game.Map"])
+        self.assertEqual(found["readsByName"][0]["where"], "src/Tie.cs:1")
+        self.assertTrue(found["tied"])                                   # tied by code, though no About.xml names it
+        self.assertEqual([(n["type"], n["ours"], n["handled"]) for n in found["namesakes"]],
+                         [("Game.Pawn", ["Other.Pawn"], False)])
+
+    def test_record_writes_a_skeleton_only_with_apply_and_never_over_a_file(self):
+        out = pathlib.Path(self.tmp.name, "docs", "review.md")
+        _, data = run(self.environ, "record", "--name", "RimWorld", "--since", "2026-12-01", "--out", str(out))
+        self.assertFalse(data["data"]["applied"])
+        self.assertFalse(out.exists())
+        code, data = run(self.environ, "record", "--name", "RimWorld", "--since", "2026-12-01", "--out", str(out), "--apply")
+        self.assertEqual(code, 0)
+        text = out.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# New mods since 2026-12-01"))
+        for heading in ("## Read this first", "## The review", "### New, switched off", "## Questions for the owner",
+                        "## Who chose what", "## Sources"):
+            self.assertIn(heading, text)
+        self.assertIn("`mod-review review --name RimWorld --since 2026-12-01`", text)
+        code, data = run(self.environ, "record", "--name", "RimWorld", "--since", "2026-12-01", "--out", str(out), "--apply")
+        self.assertEqual(code, mod_review.EXIT_REFUSED)
+
+    def test_manifest_says_record_writes(self):
+        described = describe("mod-review", "phobos_modkit.mod_review", "")
+        effects = {r["name"]: (r["effect"], r["when"]) for r in described["reports"]}
+        self.assertEqual(effects["record"], ("writes", "--apply"))
+        self.assertEqual(effects["review"], ("reads-online", "--online"))
 
     def test_diff_sees_updates_and_removals(self):
         was = {"mods": {"a": {"id": "A", "name": "A", "on": True, "updated": 1}, "b": {"id": "B", "name": "B", "on": False}}}
