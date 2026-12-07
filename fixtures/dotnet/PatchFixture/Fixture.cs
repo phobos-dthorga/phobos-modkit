@@ -142,7 +142,12 @@ namespace FixtureMod
                 postfix: new HarmonyMethod(AccessTools.Method(typeof(Manual), nameof(AfterInstall))));
             harmony.Patch(AccessTools.PropertyGetter(typeof(Pawn), nameof(Pawn.Downed)),
                 prefix: new HarmonyMethod(typeof(Manual), nameof(DownedPrefix)));
+            // As [LTS]Furnishing applies its freezer prefix: the patch method found by reflection, its kind only in its name.
+            harmony.Patch(AccessTools.Method(typeof(Pawn), "Kill"),
+                new HarmonyMethod(typeof(Manual).GetMethod("Kill_PreFix")));
         }
+
+        public static bool Kill_PreFix() => true;
 
         public static void AfterInstall() { }
         public static bool DownedPrefix() => true;

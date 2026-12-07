@@ -506,9 +506,30 @@ public sealed class PatchReader
         foreach (var (patchType, patchName) in patchMethods)
         {
             string kind = kindNames.FirstOrDefault(k => patchName.Contains(k, StringComparison.OrdinalIgnoreCase)) ?? "unknown";
+            // A prefix applied by hand skips the original as an attribute's does when it returns bool (1.215.0: it was always
+            // read as not skipping, which hid [LTS]Furnishing's GetTemperatureForCell prefix). Only this assembly's own methods
+            // can be read; one from elsewhere stays false.
+            bool skip = kind == "prefix" && OwnMethod(patchType, patchName) is MethodDefinition own && ReturnsBool(own);
             found.Add(new Patch("call", kind, target.type, target.member, target.methodType, Array.Empty<string>(),
-                patchType != "" ? patchType : where, patchName, false, -1, note));
+                patchType != "" ? patchType : where, patchName, skip, -1, note));
         }
+    }
+
+    /// <summary>A method of this assembly by its type's full name and its own name, or null; the first of that name.</summary>
+    MethodDefinition? OwnMethod(string typeName, string methodName)
+    {
+        if (typeName == "" || methodName == "") return null;
+        foreach (TypeDefinitionHandle typeHandle in reader.TypeDefinitions)
+        {
+            TypeDefinition type = reader.GetTypeDefinition(typeHandle);
+            if (FullName(type) != typeName) continue;
+            foreach (MethodDefinitionHandle handle in type.GetMethods())
+            {
+                MethodDefinition method = reader.GetMethodDefinition(handle);
+                if (reader.GetString(method.Name) == methodName) return method;
+            }
+        }
+        return null;
     }
 
     (string owner, string name) MethodName(EntityHandle handle)

@@ -4,6 +4,44 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.215.0] - 2026-12-08
+
+**The new-mods review: `mod-review`** (the owner's request of 7 Dec 2026 for the review they ask for every few days to be one
+command, and their word of 8 Dec 2026: "tool by the Companion session"; designed in phobos-rimworld's
+`docs/development/mod-review-tool.md`, steps 1 to 3 in part).
+
+### Added
+
+- **`mod-review review | baseline | accept`** ([mod-review](docs/mod-review.md)), game-free on the mod-list adapters: what is new
+  (switched on or off), switched on, switched off, updated on Steam or gone since the last accepted review, and each mod's health
+  **judged as if it were switched on** (an off mod at the end of the list, an on mod against the list without it), keeping only the
+  problems it adds: needs, load order, incompatibilities and, with `--known`, the feeds' known problems, which today fire only when
+  every mod they name is on. `--online` asks Steam's public Workshop API once about every item; `--ours PREFIX` lists the
+  repository's own mods apart. **`accept --apply` writes the baseline**, `mod-review/<game>.json` in the kit's cache, and nothing
+  else; before the first accept, mods first seen on or after `--since` (default 7 days) count as new.
+- **Checked against the first review** (phobos-rimworld's `new-mods-review-2026-12-07.md`, made by hand from about twenty tool runs).
+  On the owner's RimWorld setup `review --since 2026-11-24 --ours phobosdthorga.` took under 2 s and found 12 of the record's 14
+  mods newly switched on, and all 5 of its newly subscribed but off. **The 2 it missed** (Ascension Megacorp, Intimacy) were first
+  seen on 23 Nov, the day the record's list was kept: a date cannot split a day. **The record's switches** (Radio Framework switched
+  on, Research Commission switched off) need an accepted baseline, which the first review had in the committed list. Its health
+  matched the record's: no missing need or load-order break among the switched-on mods; for the off ones, Delta-V needs Launch into
+  empty space (also off), Launch into empty space declares 1.6 only, and VehicleRaid Framework would load in the wrong place among
+  RimThunder's mods.
+- **A second game.** Project Zomboid's adapter runs the same review (new and switched mods; it keeps no record of Steam's update
+  times yet). On this PC the game is not installed, so the run showed only that the path works.
+
+### Fixed
+
+- **A bool prefix applied by hand with `harmony.Patch` is read as able to skip the original** (`rimworld-patches`, the .NET patch
+  reader), as an attribute's always was: it was always read as not skipping, which hid [LTS]Furnishing's prefix on
+  `GenTemperature.GetTemperatureForCell` in the first review (its NF5). On the owner's setup it now shows "may skip the original".
+  Only a patch method in the mod's own assembly can be read.
+
+### Not yet
+
+- Harmony patches and Def clashes for **switched-off** mods, patched Defs by mod, tie-in hints and our by-name readers (the design's
+  step 3 remainder to step 6) follow in later releases.
+
 ## [1.214.0] - 2026-12-07
 
 **Search, overview first: `search`** (the owner's request of 21 Nov 2026 for "some sort of global, search functionality", and their

@@ -47,6 +47,7 @@ _REST = {
     "reviews": (".reviews", "what the owner has marked as read, so a check stops asking about it until a newer build"),
     "search": (".search_cli", "everything the tools read for a game, overview first: counts by source and by mod, then the matches"),
     "game-files": (".game_files", "what a game writes and what Steam records: what changed since you last played, saves, screenshots, space"),
+    "mod-review": (".mod_review", "which mods are new, switched or updated since the last review, and whether each is safe"),
     "mod-list": (".mod_list_cli", "what is wrong with a game's list of active mods and why; safe changes, each after a backup"),
     "plugins": (".plugins.cli", "plugins for D'thorga Companion: start, check, try, pack and sign one, and the public list of them"),
     "game-tools": (".game_tools_cli", "a game's own tools as a package apart from the kit: make, check, sign, list and fetch one"),

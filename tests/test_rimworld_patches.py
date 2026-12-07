@@ -96,6 +96,12 @@ class Reading(unittest.TestCase):
         self.assertEqual((install["source"], install["targetType"], install["targetMember"]), ("call", "Other.Bridge", "Install"))
         downed = found[("Manual", "DownedPrefix")]
         self.assertEqual((downed["kind"], downed["targetType"], downed["methodType"]), ("prefix", "Game.Pawn", "Getter"))
+        # A bool prefix applied by hand may skip the original, as an attribute's does (1.215.0, NF5).
+        self.assertTrue(downed["canSkip"])
+        freezer = found[("Manual", "Kill_PreFix")]
+        self.assertEqual((freezer["kind"], freezer["targetType"], freezer["targetMember"], freezer["canSkip"]),
+                         ("prefix", "Game.Pawn", "Kill", True))
+        self.assertFalse(install["canSkip"])
         self.assertNotIn(("NotAPatch", "Postfix"), found)
 
     def test_a_file_that_is_not_an_assembly_is_an_error_not_a_stop(self):
@@ -120,7 +126,7 @@ class Reading(unittest.TestCase):
             out = io.StringIO()
             self.assertEqual(main(["who", "Pawn.Kill"] + common, environ={}, out=out), EXIT_OK)
             text = out.getvalue()
-            self.assertIn("2 patches from 1 mods.", text)
+            self.assertIn("3 patches from 1 mods.", text)   # 1.215.0: the hand-applied Kill_PreFix too
             self.assertIn("may skip the original; priority 800", text)
             out = io.StringIO()
             main(["summary"] + common, environ={}, out=out)
