@@ -50,6 +50,7 @@
     "power-cut": "docs/power-cut.md",
     "reviews": "docs/reviews.md",
     "words": "docs/words.md",
+    "search": "docs/search.md",
     "game-files": "docs/game-files.md",
     "mod-list": "docs/mod-list.md",
     "plugins": "docs/plugins.md",

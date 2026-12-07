@@ -28,6 +28,8 @@ public sealed class HeapSession : IDisposable
     private readonly Stopwatch age = Stopwatch.StartNew();
     private readonly LinkedList<(string type, List<(ulong address, ulong size)> objects)> kinds = new();
     private Dictionary<ulong, string>? statics;
+    // Every type's count and bytes, from the first walk that counted them (the overview, or a types request): kept for the snapshot.
+    private Dictionary<ClrType, (long count, long bytes)>? typeTable;
     private long? objectCount;
 
     public int Pid { get; }
@@ -147,6 +149,7 @@ public sealed class HeapSession : IDisposable
             "values" => Values(Text(request, "type"), ValuePath.All(request), Math.Clamp(Int(request, "take", DefaultValuesTake), 1, MaxValuesTake),
                                Math.Clamp(Int(request, "items", DefaultItems), 1, MaxItems),
                                request["subclasses"] is JsonValue sub && sub.TryGetValue(out bool also) && also),
+            "types" => Types(Words(request), request["letters"] is JsonValue l && l.TryGetValue(out bool any) && any, Take(request)),
             "release" => new JsonObject { ["released"] = true },
             _ => throw new SessionError($"Unknown op: {op}"),
         };
@@ -171,6 +174,7 @@ public sealed class HeapSession : IDisposable
             byType[o.Type] = (c.count + 1, c.bytes + (long)o.Size);
         }
         objectCount = seen;
+        typeTable = byType;
         var types = new JsonArray();
         foreach (var (type, c) in byType.OrderByDescending(kv => kv.Value.bytes).ThenBy(kv => kv.Key.Name, StringComparer.Ordinal))
             types.Add(new JsonObject { ["type"] = type.Name ?? "?", ["module"] = ModuleName(type), ["count"] = c.count, ["bytes"] = c.bytes });
@@ -179,6 +183,74 @@ public sealed class HeapSession : IDisposable
             ["totalObjects"] = objects, ["totalBytes"] = bytes, ["freeBytes"] = freeBytes, ["untyped"] = untyped,
             ["seconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1), ["types"] = types,
         };
+    }
+
+    /// <summary>
+    /// Every type on the heap whose name matches every word (1.214.0, for Search and the Explorer's find a kind by name): all of them,
+    /// not only the largest. Whole words match a word of the name, its mixed-case parts counting as words (<c>Pawn</c> in
+    /// <c>Verse.PawnRenderer</c>); <paramref name="letters"/> matches any part of the name. Largest first, at most take.
+    /// </summary>
+    private JsonObject Types(string[] words, bool letters, int take)
+    {
+        if (typeTable == null)
+        {
+            var byType = new Dictionary<ClrType, (long count, long bytes)>();
+            long seen = 0;
+            foreach (ClrObject o in heap.EnumerateObjects())
+            {
+                if (++seen % ProgressEvery == 0) progress.Say("Reading every object", seen, objectCount);
+                if (o.Type == null || o.IsFree) continue;
+                byType.TryGetValue(o.Type, out var c);
+                byType[o.Type] = (c.count + 1, c.bytes + (long)o.Size);
+            }
+            objectCount = seen;
+            typeTable = byType;
+        }
+        var matched = typeTable.Where(kv => kv.Key.Name != null && NameMatches(kv.Key.Name, words, letters))
+                               .OrderByDescending(kv => kv.Value.bytes).ThenBy(kv => kv.Key.Name, StringComparer.Ordinal).ToList();
+        var types = new JsonArray();
+        foreach (var (type, c) in matched.Take(take))
+            types.Add(new JsonObject { ["type"] = type.Name, ["module"] = ModuleName(type), ["count"] = c.count, ["bytes"] = c.bytes });
+        return new JsonObject { ["count"] = matched.Count, ["more"] = matched.Count > take, ["types"] = types };
+    }
+
+    private static string[] Words(JsonObject request) =>
+        request["words"] is JsonArray list
+            ? list.Select(w => w?.GetValue<string>() ?? "").Select(w => w.Trim()).Where(w => w.Length > 0).Take(20).ToArray()
+            : [];
+
+    /// <summary>Whether a type's name holds every word: as a whole word (or a mixed-case part of one), or anywhere with letters.</summary>
+    public static bool NameMatches(string name, IReadOnlyList<string> words, bool letters)
+    {
+        if (letters) return words.All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase));
+        var parts = NameWords(name);
+        return words.All(w => w.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(p => parts.Contains(p)));
+    }
+
+    private static HashSet<string> NameWords(string name)
+    {
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int start = -1;
+        for (int i = 0; i <= name.Length; i++)
+        {
+            bool word = i < name.Length && char.IsLetterOrDigit(name[i]);
+            if (word && start < 0) start = i;
+            if (!word && start >= 0)
+            {
+                string whole = name[start..i];
+                found.Add(whole);
+                int from = 0;
+                for (int j = 1; j <= whole.Length; j++)
+                {
+                    bool cut = j == whole.Length
+                               || (char.IsUpper(whole[j]) && (char.IsLower(whole[j - 1]) || (j + 1 < whole.Length && char.IsLower(whole[j + 1]))))
+                               || (char.IsDigit(whole[j]) != char.IsDigit(whole[j - 1]));
+                    if (cut) { found.Add(whole[from..j]); from = j; }
+                }
+                start = -1;
+            }
+        }
+        return found;
     }
 
     private JsonObject Kind(string type, int skip, int take, string sort, string match, bool open)

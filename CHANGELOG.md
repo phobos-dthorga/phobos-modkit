@@ -4,6 +4,37 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.214.0] - 2026-12-07
+
+**Search, overview first: `search`** (the owner's request of 21 Nov 2026 for "some sort of global, search functionality", and their
+word of 6 Dec 2026, "Go ahead with Search in a fresh session"; for D'thorga Companion's Search page).
+
+### Added
+
+- **`search sources | build | overview | group | all`**, every report `reads` with the new `search` surface: everything the tools
+  read for a game, counts by source and by mod first, then one group's matches or every match, ranked
+  ([search](docs/search.md)). Each source has one SQLite file in the kit's cache folder `search` (`<game>-<source>.sqlite`), with a
+  words index (FTS5 `unicode61`, accents folded) and a letters index (FTS5 `trigram`, three letters or more, whole words first),
+  ranked by bm25 with a name weighing 10, a name's parts 6, a label 4 and a description 1. `build` makes each in a temporary file
+  under the cache's one-builder lock, stamped with what it was built from, and builds again only when that changed (`--rebuild`
+  forces it), with progress lines. Filters `mod:`, `kind:`, `in:`, `id:` and `def:`; words of at most 300 characters.
+- **Sources.** RimWorld's adapter (`games/rimworld/search.py`): the Defs as patched (the def index with the mods that define and
+  patch each, and the patched label and description), the save (pawns, things by kind, factions, world objects), and `Player.log`
+  grouped as `triage-log` groups it. Game-free: the mods' settings from a repository's `config/doc-tables.json` settings tables, at
+  their file and line, and a game's log where the game-files table names one. A source a game lacks says so in words ("The tools
+  cannot read Farming Simulator 25's data files yet.").
+- **The heap reader's `types` request**: every type whose name, or a part of it, matches the words, with each type's owner; and
+  **`look-serve`'s `search`**, adding the descriptions already read in the held snapshot (at most 50,000 kept), for the Companion's
+  Search and the Explorer's find a kind by name.
+
+**Credit:** filtering with `mod:`, `id:` and `def:`, and building the index once ahead, are ideas from ZIPender's Needle
+([Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3834934844)); none of its code is used or read.
+
+**Checked** against the owner's RimWorld (about 360 mods): the first build took 2 min 7 s (Defs 46,356 things in 89 s, the save
+4,602 in 3.9 s, the log 2,475 in 5.9 s, settings 383 in 28 s); an overview answered in 33 to 41 ms ("steel": 397 matches;
+"ste" as any letters: 6,156). Against Farming Simulator 25, which this PC lacks: all four sources said why in words. The heap
+request against the test fixture.
+
 ## [1.213.0] - 2026-12-07
 
 **Whether Workshop items are still on Steam, and starting over when they are not: `steam-publish on-steam` and `start-over`** (the

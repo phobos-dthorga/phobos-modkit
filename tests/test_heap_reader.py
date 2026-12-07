@@ -345,6 +345,21 @@ class Reading(unittest.TestCase):
         finally:
             session.close()
 
+    def test_every_kind_whose_name_matches_a_word_is_listed(self):
+        """1.214.0: the types request, for Search and the Explorer's find a kind by name: whole words and their mixed-case parts,
+        or any letters."""
+        ready, answers = hr.run_requests(self.pid, self.folder, [
+            {"op": "types", "words": ["colonist"]}, {"op": "types", "words": ["olon"], "letters": True},
+            {"op": "types", "words": ["olon"]}, {"op": "overview"}, {"op": "types", "words": ["heap", "fixture"]}])
+        words, letters, partial, _, parts = (hr.answer_data(a) for a in answers)
+        found = {t["type"]: t for t in words["types"]}
+        self.assertEqual(found["HeapFixture.Colonist"]["count"], 12)
+        self.assertIn("System.Collections.Generic.List<HeapFixture.Colonist>", found, "a collection of them holds the word")
+        self.assertNotIn("HeapFixture.Squad", found)
+        self.assertIn("HeapFixture.Colonist", [t["type"] for t in letters["types"]])
+        self.assertEqual(partial["count"], 0)
+        self.assertGreaterEqual(parts["count"], 4, "HeapFixture holds the words Heap and Fixture")
+
     def test_a_runtime_outside_the_named_install_is_refused_before_reading(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(hr.LookError) as caught:
             hr.run_requests(self.pid, tmp, [{"op": "overview"}])

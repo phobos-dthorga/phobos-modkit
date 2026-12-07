@@ -52,6 +52,7 @@ python -m phobos_modkit rimworld-perf look-thaw                     a game a loo
 | `path` | One path from a root down to it, starting at the static field on the way when there is one |
 | `why` | Paths from roots to a kind's largest objects (up to 2,000 checked), each to a different one; or that nothing holds them |
 | `values` | Named paths read from every object of a kind (1.120.0, for [live checks](checks.md)): `{"op": "values", "type": NAME, "paths": [...]}`, with `take` (objects, default 5,000), `items` (items opened per path on one object, default 1,000) and `subclasses` (objects of kinds below it too). Each object gives its address, summary and a value for each path; `more` says objects were left out, and an object's `cut` that a list was |
+| `types` | Every type whose name matches every word (1.214.0, for Search and a program's find a kind by name): `{"op": "types", "words": [...], "letters": false, "take": N}`. Whole words match a word of the name, its mixed-case parts counting as words (`Pawn` in `Verse.PawnRenderer`); `letters` matches any part. All types, not only the largest, largest first, with `count` (how many matched) and `more`; the walk that counts them is kept for the snapshot, so a second costs nothing |
 
 **A values path** follows fields by name, joined by dots, through links and structs (`parent.def.defName`, `Position.Z`). `[]`
 after a name opens a list, array, set or dictionary into its items (a dictionary's values), and the rest of the path is read from
@@ -63,6 +64,8 @@ struct at the end gives null: name one of its fields.
 **`look-serve` answers `{"op": "checks"}` too** (1.123.0): every live check in the game's check files ([checks](checks.md)),
 asked of the snapshot it already holds, so a program's "run the checks" button takes no second snapshot. Its data is the check
 data (`checks`, `faults`, `looks`) with the report itself under `report`, as `render_json` gives it.
+
+**`look-serve` answers `{"op": "search", "words": W, "mode": "words" | "letters"}` too** (1.214.0, for D'thorga Companion's Search while the Explorer holds a snapshot): the reader's `types` for the words, each kind with the mod it belongs to and the marks where the words stand in its name, counted by mod; and the descriptions already read in this snapshot (the kinds and objects asked so far) that hold the words. It never walks every object's description for a search.
 
 `look` keeps its overview as a heap in `rimworld-heaps/`, so `heap-report` reads it again and `heap-compare` sets it beside another
 `look` or a gcdump heap (mind that a gcdump forces a collection first and a snapshot does not). `look-serve` is for a program's page

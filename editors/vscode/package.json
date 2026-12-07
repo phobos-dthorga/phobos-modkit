@@ -2,7 +2,7 @@
   "name": "dthorga-editor-link",
   "displayName": "D'thorga Editor Link",
   "description": "D'thorga (dthorga) tool kit knowledge in the editor: game data and code linked both ways, history above each method, the kit's findings as you write, and D'thorga Companion following along. Every action has a button, and the keys come in a usual and an easier set.",
-  "version": "1.213.0",
+  "version": "1.214.0",
   "publisher": "phobosdthorga",
   "author": "Phobos A. D'thorga",
   "license": "MIT",

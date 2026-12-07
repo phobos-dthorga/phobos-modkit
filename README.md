@@ -110,6 +110,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`rules`](rules/README.md) | any | the rules every repository shares, and whether a repository reads them |
 | [`safe-copies`](docs/safe-copies.md) | any | copies of what cannot be made again, kept apart by kind; checks them and copies them back |
 | [`screen-notes`](docs/screen-notes.md) | any | what the owner flagged or asked about in D'thorga Companion; marks a note dealt with |
+| [`search`](docs/search.md) | any | everything the tools read for a game, overview first: counts by source and by mod, then the matches |
 | [`settings`](docs/settings.md) | any | the settings the tools read, where each value comes from, and the central settings file |
 | [`steam-publish`](docs/workshop-publishing.md) | any | release notes, staging and the owner-run Workshop uploader |
 | [`steam-reviews`](docs/steam-reviews.md) | any | what players say about a game or one of its DLCs on Steam: how many recommend it, and the newest reviews |

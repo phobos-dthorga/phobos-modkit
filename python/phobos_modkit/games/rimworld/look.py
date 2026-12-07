@@ -93,6 +93,7 @@ def serve(pid, folder, heaps_root, owners_for, label="", limit_seconds=hr.LIMIT_
         session = session_class(pid, folder, DESCRIBE, limit_seconds=limit_seconds)
     except (hr.LookError, hr.HeapReaderError, OSError) as error:
         return refuse(str(error), stdout)
+    described = set()       # what the kinds and objects read so far described (1.214.0), for a search
     try:
         say(session.ready)
         for line in stdin:
@@ -106,8 +107,12 @@ def serve(pid, folder, heaps_root, owners_for, label="", limit_seconds=hr.LIMIT_
                     if checks_answer is None:
                         raise ValueError("These tools have no live checks to run.")
                     answer = {"ok": True, "data": checks_answer(session.ask)}
+                elif request.get("op") == "search":
+                    # Search (1.214.0): every kind whose name matches, with its mod, and the descriptions already read.
+                    answer = {"ok": True, "data": hr.search_answer(session.ask, request, described, owners_for)}
                 else:
                     answer = session.ask(request)
+                    hr.remember_described(described, request, answer)
                 if request.get("op") == "overview" and answer.get("ok"):
                     data = answer["data"]
                     kept, heap = save_overview(heaps_root, session.ready, data, label, now)

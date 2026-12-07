@@ -304,3 +304,56 @@ def holders_report(title, data, caveat=CAVEAT):
     rows = [(h["address"], _link_text(h), h.get("field") or "") for h in holders]
     report.section("What holds it", Table(["Address", "Holder", "Through"], rows))
     return report
+
+
+# ---- Search in a held snapshot (1.214.0) ----
+
+SEARCH_TAKE = 200          # kinds a search answers with, largest first; every match is counted
+DESCRIBED_KEPT = 50_000    # descriptions a session remembers from the kinds and objects already read
+
+
+def remember_described(described, request, answer):
+    """Keeps the descriptions an answer showed (a kind's objects, one object), so a search can find them without reading again."""
+    if not answer.get("ok") or len(described) >= DESCRIBED_KEPT:
+        return
+    data = answer.get("data") or {}
+    if request.get("op") == "kind":
+        for item in data.get("items", []):
+            if item.get("summary") and len(described) < DESCRIBED_KEPT:
+                described.add((data.get("type") or "", item["summary"]))
+    elif request.get("op") == "object" and data.get("summary"):
+        described.add((data.get("type") or "", data["summary"]))
+
+
+def search_answer(ask, request, described, owners_for, take=SEARCH_TAKE):
+    """Search's answer from a held snapshot: every kind whose name matches the words (the reader's `types` request), with the mod
+    each belongs to, and the descriptions already read that match. `request` carries `words` and `mode` (`search.parse`'s)."""
+    from . import search
+    from .dotnet_snapshots import heap_owners
+    from .sampling import UNKNOWN, Owner
+    query = search.parse(request.get("words", ""), request.get("mode", search.WORDS))
+    if not query.terms:
+        return {"words": query.words, "mode": query.mode, "short": True, "dropped": query.dropped, "count": 0, "types": [],
+                "groups": [], "described": [], "describedCount": 0}
+    letters = query.mode == search.LETTERS
+    found = answer_data(ask({"op": "types", "words": query.terms, "letters": letters, "take": int(take)}))
+    types = found.get("types", [])
+    heap = heap_of({"types": types})
+    owner_map, _ = owners_for(sorted({t.module for t in heap.types}))
+    owners = heap_owners(heap, lambda module: owner_map.get(module) or Owner(UNKNOWN, module or "?"))
+    rows, groups = [], {}
+    for t in types:
+        owner, _ = owners[(t["type"], t.get("module") or "")]
+        groups[owner.name] = groups.get(owner.name, 0) + 1
+        rows.append({**t, "owner": owner.name, "ownerKind": owner.kind, "marks": search.marks(t["type"], query.terms, query.mode)})
+    shown = []
+    count = 0
+    for type_name, summary in sorted(described):
+        if all(search.marks(summary, [term], query.mode) for term in query.terms):
+            count += 1
+            if len(shown) < take:
+                shown.append({"type": type_name, "summary": summary, "marks": search.marks(summary, query.terms, query.mode)})
+    return {"words": query.words, "mode": query.mode, "short": False, "dropped": query.dropped, "count": found.get("count", 0),
+            "more": bool(found.get("more")), "types": rows,
+            "groups": [{"name": n, "count": c} for n, c in sorted(groups.items(), key=lambda kv: (-kv[1], kv[0]))],
+            "described": shown, "describedCount": count}

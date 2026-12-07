@@ -37,6 +37,25 @@ def mod_list_adapter(row, environ=None, settings=None, data=None, steam=None):
     return import_module(row[3], __name__).adapter(environ, settings, data, steam)
 
 
+# The games whose own sources Search reads (1.214.0, `search_cli`): (id, module with sources(options)). A next game adds a row; a game
+# with none still has the sources no game owns (its log, read by the signs most logs share; its mods' settings).
+SEARCH_GAMES = (
+    ("rimworld", ".rimworld.search"),
+)
+
+
+def search_adapter(game):
+    """The game's Search sources module, or None when it has none or its own tools are not in this kit."""
+    from importlib import import_module
+    for row in SEARCH_GAMES:
+        if game and _plain(game) == _plain(row[0]):
+            try:
+                return import_module(row[1], __name__)
+            except ImportError:
+                return None
+    return None
+
+
 # The games whose own .NET assemblies a code tool may read for the method bodies a reference package leaves empty (1.116.0,
 # `connections calls`' rings through the game's code): (id, module with real_assemblies(environ)). A next game adds a row.
 REAL_ASSEMBLY_GAMES = (
