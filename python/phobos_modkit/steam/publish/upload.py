@@ -315,19 +315,34 @@ def reconcile(project, folder, item_id=None, not_created=False, now=datetime.now
     return receipt["status"]
 
 
-def build_command(project, mod):
-    """The mod's build command (its catalogue entry's "build", else the layout's), if any, with {mod} filled in."""
-    return tuple(part.format(mod=mod) for part in project.mods[mod].get("build") or project.layout["build"] or ())
+BUILD_SECONDS = 600   # the longest one build is waited for (1.221.0; agent default): a build stuck on a lock fails, never hangs
 
 
-def build(project, mod, run=subprocess.run):
-    """Run the mod's build command, if any, from the repository."""
-    command = build_command(project, mod)
+def build_command(project, mod, mods=None):
+    """The mod's build command (its catalogue entry's "build", else the layout's), if any, with {mod} filled in. A part that
+    is exactly "{mods}" becomes the names in mods (default: this mod alone), so one build can serve a whole batch (1.221.0)."""
+    command = []
+    for part in project.mods[mod].get("build") or project.layout["build"] or ():
+        if part == "{mods}":
+            command.extend(mods or [mod])
+        else:
+            command.append(part.format(mod=mod))
+    return tuple(command)
+
+
+def build(project, mod, run=subprocess.run, mods=None, seconds=BUILD_SECONDS):
+    """Run the mod's build command, if any, from the repository; mods fills its "{mods}". A build over seconds is stopped."""
+    command = build_command(project, mod, mods)
     if not command:
         return False
     # The build's own output goes to standard error (1.105.1), so a program reading --json on standard output still gets
     # one whole answer; progress lines a build writes reach the program there too.
-    if run(list(command), cwd=project.root, stdout=build_output()).returncode:
+    try:
+        done = run(list(command), cwd=project.root, stdout=build_output(), timeout=seconds)
+    except subprocess.TimeoutExpired:
+        raise PublishError(f"The build for {mod} took over {seconds // 60} minutes and was stopped; no candidate prepared. "
+                           "Another build may hold the files: try again once it is done.") from None
+    if done.returncode:
         raise PublishError(f"The build failed for {mod}; no candidate prepared.")
     return True
 

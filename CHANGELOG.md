@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.221.0] - 2026-12-08
+
+**A batch run never hangs in silence** (the owner's screen note of 8 Dec 2026 in D'thorga Companion, "It keeps stalling here",
+on Send several at once). The batch built before its first upload with a command that rebuilt every project, showed nothing while
+it did, and had no time limit, so a build waiting on another build's lock looked like a frozen bar. Now a build command part
+`"{mods}"` becomes every mod of the batch, for one build of just those; a build over 10 minutes (`upload.BUILD_SECONDS`, an agent
+default) is stopped and fails its mods with the reason; each step (building, release notes, preparing, waiting for Steam) is said
+and shown; and every run writes its lines as they happen to a log under `%LOCALAPPDATA%/phobos-modkit/batch-runs`
+(`PHOBOS_BATCH_LOGS`), the newest 30 kept.
+
 ## [1.220.0] - 2026-12-08
 
 **A watch marked as read: `patch_watch.mark(text, watch_id, day, seen=None)`** (D'thorga Companion's Patch watch page, its

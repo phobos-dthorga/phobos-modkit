@@ -12,7 +12,7 @@ from unittest import mock
 
 import support  # noqa: F401
 from phobos_modkit.games import publish_adapters
-from phobos_modkit.steam.publish import batch, cli, notes, senders
+from phobos_modkit.steam.publish import batch, cli, notes, senders, upload
 from phobos_modkit.steam.publish.project import Project, PublishError
 from test_steam_publish import ABOUT, CHANGELOG, PAGE, git
 
@@ -255,6 +255,38 @@ class Batches(unittest.TestCase):
         _, results = self.run_batch(Sender(), build_run=build)
         self.assertEqual(len(calls), 1)
         self.assertEqual({r["outcome"] for r in results}, {batch.FAILED, batch.SKIPPED})
+
+    def test_one_build_names_every_mod_of_the_batch(self):
+        self.project.layout["build"] = ["build-tool", "--only", "{mods}"]
+        calls = []
+        build = lambda command, cwd, **_: calls.append(command) or subprocess.CompletedProcess(command, 0)
+        _, results = self.run_batch(Sender(), build_run=build)
+        self.assertEqual(calls, [["build-tool", "--only", "Base", "Other", "Content"]])
+        self.assertFalse(batch.failed(results))
+        self.assertIn("Building (at most 10 minutes)…", self.lines)
+        self.assertIn("Waiting for Steam…", self.lines)
+
+    def test_a_build_over_its_time_is_stopped_and_fails_its_mods(self):
+        self.project.layout["build"] = ["build-tool"]
+        seen = {}
+
+        def build(command, cwd, timeout=None, **_):
+            seen["timeout"] = timeout
+            raise subprocess.TimeoutExpired(command, timeout)
+        _, results = self.run_batch(Sender(), build_run=build)
+        self.assertEqual(seen["timeout"], upload.BUILD_SECONDS)
+        self.assertEqual({r["outcome"] for r in results}, {batch.FAILED, batch.SKIPPED})
+        self.assertIn("was stopped", [r["why"] for r in results if r["outcome"] == batch.FAILED][0])
+
+    def test_each_run_writes_a_log_that_survives_it(self):
+        logs = Path(self.tmp.name) / "logs"
+        self.environ[batch.LOG_KEY] = str(logs)
+        self.run_batch(Sender())
+        written = list(logs.glob("batch-*.log"))
+        self.assertEqual(len(written), 1)
+        text = written[0].read_text(encoding="utf-8")
+        self.assertIn("This run's log:", text)
+        self.assertIn("Batch finished:", text)
 
     def test_the_command_line_plan_and_what_if(self):
         out = io.StringIO()

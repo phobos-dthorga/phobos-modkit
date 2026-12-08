@@ -448,6 +448,18 @@ its state (`go`, `blocked`, `not-chosen` or `nothing`), the upload (`create` or 
 mods that go, and `fingerprint` is what a yes is for. With no mods named, the batch is every mod with a version waiting: an item
 whose version differs from the one Steam has, or a mod not on Steam yet (agent default: a new item counts as waiting).
 
+**A run never hangs in silence (1.221.0;** the owner's screen note of 8 Dec 2026, "It keeps stalling here", where a batch sat on
+its first mod while a full rebuild waited on another build's lock):
+
+- **One build for the batch**: a build command part that is exactly `"{mods}"` becomes the names of every mod that goes, so one
+  build serves them all instead of a rebuild of everything (`"{mod}"` still fills in one mod's name).
+- **A time limit**: a build over `BUILD_SECONDS` (10 minutes, an agent default) is stopped, and its mods fail with the reason; the
+  rest of the batch carries on as after any failure.
+- **Each step said**: "Building", "Writing its release notes", "Preparing the upload" and "Waiting for Steam" each go to the
+  progress label and the lines.
+- **A log of each run**: every line, as it happens, to `batch-YYYYMMDD-HHMMSS.log` in `PHOBOS_BATCH_LOGS`, else
+  `%LOCALAPPDATA%` (or `XDG_DATA_HOME`)`/phobos-modkit/batch-runs`; the newest 30 are kept. The run's first line names it.
+
 How each blocker is read:
 
 | Blocker | Read from |

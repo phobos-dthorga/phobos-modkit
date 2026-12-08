@@ -18,8 +18,11 @@ run(), and run() only through upload.upload: the owner's press or console alone 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 import json
+import os
+from pathlib import Path
 import subprocess
 
 from . import notes, presence, stage, upload
@@ -37,6 +40,45 @@ class Checks:
     installed: bool = True
     verdicts: bool = False
     past_hold: bool = False
+
+
+# ---------------------------------------------------------------- the run's log
+
+LOG_KEY = "PHOBOS_BATCH_LOGS"
+LOGS_KEPT = 30
+
+
+def run_log(environ=None, now=datetime.now):
+    """A new log file for one batch run (1.221.0), so a stalled or closed run can still be read afterwards: PHOBOS_BATCH_LOGS,
+    else %LOCALAPPDATA% (or XDG_DATA_HOME)/phobos-modkit/batch-runs. None when neither is set. Keeps the newest LOGS_KEPT."""
+    environ = os.environ if environ is None else environ
+    base = environ.get("LOCALAPPDATA") or environ.get("XDG_DATA_HOME")
+    folder = Path(environ[LOG_KEY]) if environ.get(LOG_KEY) else Path(base) / "phobos-modkit" / "batch-runs" if base else None
+    if folder is None:
+        return None
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in sorted(folder.glob("batch-*.log"))[:-(LOGS_KEPT - 1)]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        return None
+    return folder / f"batch-{now():%Y%m%d-%H%M%S}.log"
+
+
+def logged(say, path, now=datetime.now):
+    """say, with each line also added to path at once (flushed, so a stall leaves every line before it)."""
+    if path is None:
+        return say
+
+    def both(words, **options):
+        try:
+            with open(path, "a", encoding="utf-8") as log:
+                log.write(f"{now():%H:%M:%S} {words}\n")
+        except OSError:
+            pass
+        return say(words, **options) if options else say(words)
+    both(f"This run's log: {path}")
+    return both
 
 
 # ---------------------------------------------------------------- git, read only
@@ -344,6 +386,7 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
     mods that need it; the rest carry on. expect: the plan's fingerprint the owner said yes to; any other plan is refused.
     Returns (plan, results)."""
     progress = progress or (lambda **_: None)
+    say = logged(say, run_log(environ))
     found = plan(project, mods, public, checks, environ, build=not no_build)
     if expect and found["fingerprint"] != expect:
         raise PublishError("The batch's plan changed since it was shown (a version, a blocker or the choice of mods): nothing "
@@ -367,6 +410,7 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
                                                  for r in go])
 
     lost, built, broken = {}, set(), {}
+    names = [r["mod"] for r in go]   # a build command's "{mods}": one build for the whole batch (1.221.0)
     for position, row in enumerate(go, 1):
         name, version = row["mod"], row["version"]
         progress(label=f"Sending {name} {version} ({position} of {len(go)})", step=position, of=len(go) + 1)
@@ -378,19 +422,28 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
             say(f"--- {name} {version}: {why}")
             continue
         say(f"--- {name} {version}")
+
+        def step(words):
+            # Each step is shown and logged (1.221.0): a slow build or a wait for Steam never looks like a frozen bar.
+            progress(label=f"{name} {version} ({position} of {len(go)}): {words}", step=position, of=len(go) + 1)
+            say(words)
         try:
-            command = upload.build_command(project, name)
+            command = upload.build_command(project, name, names)
             if command in broken:
                 raise PublishError(broken[command])
             if not no_build and command and command not in built:
+                step(f"Building (at most {upload.BUILD_SECONDS // 60} minutes)…")
                 try:
-                    upload.build(project, name, build_run)
+                    upload.build(project, name, build_run, names)
                 except PublishError as error:
                     broken[command] = str(error)
                     raise
                 built.add(command)
+            step("Writing its release notes…")
             notes.run(project, [name], write=True)
+            step("Preparing the upload…")
             stage.prepare(project, name)
+            step("Waiting for Steam…")
             upload.upload(project, upload.Request(
                 name, row["operation"], row["sendAs"], steam_user=sending.steam_user, steamcmd=sending.steamcmd,
                 acknowledge_hold=row["pastHold"], confirm_public=row["sendAs"] == "public", via=sending.via,
