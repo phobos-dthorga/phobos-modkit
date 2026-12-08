@@ -1,8 +1,9 @@
 # Rules for designing a new behaviour, in every Phobos and D'thorga repository
 
 Read before designing or building a new behaviour for any game or mod (something a player can newly do, or that newly happens to
-them), and before adding or changing an upgrade or its picture. Three rules: the four questions a behaviour answers, the setting a
-riskier one has, and an upgrade that agrees with the picture of what it is fitted to. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
+them), and before adding or changing an upgrade or its picture. The four questions a behaviour answers, the setting a riskier one
+has, an upgrade that agrees with the picture of what it is fitted to, what is possible staying in view, and honest data rather than
+dice. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
 
 ## A new behaviour answers for itself
 
@@ -60,6 +61,21 @@ riskier one has, and an upgrade that agrees with the picture of what it is fitte
     "Keep hidden").
 - **Existing buttons were swept on the owner's word** (6 Dec 2026: "sweep every button now and list them first"); a button added
   later follows the rule as it is written.
+
+## Honest data, not dice
+
+- **What happens in a world follows from what is in it, never from a roll of the dice, wherever the game holds the data** (owner,
+  9 Dec 2026, of the RimWorld living economy, on learning that another mod's boom and recession were a dice roll each quarter: "I want
+  the three-state cycle (Normal, Boom, or Recession) to NOT be random but instead be driven by real, honest, data", and "That should
+  be the case wherever possible and in cases where it's the exception, there should be a strong, valid, reason"; for every game, by
+  card, the same day). A boom, a shortage, a famine, a trader's route or a part failing comes from facts the game holds and a player
+  could trace: the weather that tile really had, the trade that really arrived, the town that was really hit.
+- **An exception names its strong, valid reason beside it**, in the design record and in a comment by the code that rolls. The usual
+  one is that **the game holds no data for it** (weather far from any loaded map): then use what it does hold, or leave the effect out,
+  before inventing it. Reports of the world may differ by **what each place has seen and how old its news is**, which needs no dice;
+  the world under them stays honest.
+- **Existing dice follow the rule when next touched**, not in a sweep (the agent's default, after the other rules here). Another
+  author's dice are theirs; a tie-in may stand in for them with measured data where the owner chooses it.
 
 ## Why
 

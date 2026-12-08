@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.223.0] - 2026-12-09
+
+**Honest data, not dice: a new shared design rule** (owner, 9 Dec 2026, by card, for every game). What happens in a world follows
+from facts the game holds, never from a roll, wherever the game holds the data; an exception names its strong, valid reason beside it,
+in the design record and by the code. Existing dice follow it when next touched. In [rules/designs.md](rules/designs.md#honest-data-not-dice);
+first applied in phobos-rimworld's living economy record.
+
 ## [1.222.0] - 2026-12-09
 
 **Workshop gallery pictures, in a local plan before sending.** Show the current gallery, choose its whole order, add or
