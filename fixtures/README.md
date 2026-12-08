@@ -85,3 +85,9 @@ library (left out of the connections).
 `dotnet/NamesFixture/` is two C# projects the names reader's tests read from source, never built: `Core` declares a class with a
 constant, a property and a method with a comment above it; `Mod` refers to `Core` and names them, with a parameter, a local and a
 property of .NET's own `string`. Its names are made up.
+
+## Workshop gallery fixtures
+
+`tests/test_steam_publish_gallery.py` writes its own one-pixel PNG from PNG chunk and zlib format knowledge, and makes gallery
+rows with invented item numbers and URLs. The large-image conversion stand-in emits only a JPEG signature to exercise byte
+budgets; it does not represent decoded image quality. No fixture contacts Steam or carries a game screenshot.

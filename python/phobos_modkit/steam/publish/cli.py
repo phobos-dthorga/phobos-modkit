@@ -36,7 +36,8 @@ import sys
 from ... import cache as derived
 from ...report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from .. import workshop
-from . import batch, editor, notes, presence, pull, senders, stage, upload, worksheets
+from . import batch, editor, gallery, notes, presence, pull, senders, stage, upload, worksheets
+from ..client import SteamError
 from .project import STAGING_CACHE, Project, PublishError
 from ...manifest import OWNER_PRESS, READS, RUNS, WRITES
 from ...progress import Progress
@@ -128,6 +129,18 @@ def build_parser():
     s = sub.add_parser("change-notes", parents=[common], help="worksheets for tidying each item's Change Notes tab")
     s.add_argument("mods", nargs="*", help="the mods, in full or by a unique ending (none named: every one it applies to)")
     s.add_argument("--no-write", action="store_true", help="only count entries")
+    s = sub.add_parser("gallery", parents=[common], help="plan a Workshop image gallery; refresh and send use the owner's Steam client")
+    s.add_argument("action", choices=("show", "plan", "discard", "send"), help="show local state, save wanted order, discard it, or send pictures only")
+    s.add_argument("mod", help="the mod, in full or by a unique ending")
+    s.add_argument("--refresh", action="store_true", help="OWNER'S PRESS: read the current gallery through Steam (show only)")
+    source = s.add_mutually_exclusive_group()
+    source.add_argument("--stdin", action="store_true", help="wanted order as a JSON list on standard input (plan only)")
+    source.add_argument("--from", dest="source", help="wanted order as a JSON list from a file (plan only)")
+    s.add_argument("--ffmpeg", help="FFmpeg for smaller JPEG copies; else ffmpegPath, PHOBOS_FFMPEG, or PATH")
+    s.add_argument("--via", choices=senders.CHOICES, default="steam", help="gallery sending requires steam; steamcmd is refused")
+    s.add_argument("--steam-library", help="the game's steam_api library, when it cannot be found")
+    s.add_argument("--what-if", action="store_true", help="send only: verify the local plan, write nothing and never ask Steam")
+    s.add_argument("--expect", help="send only: refuse a plan with a different fingerprint from the one shown")
     return p
 
 
@@ -157,6 +170,49 @@ def batch_checks(args):
 
 
 # ---- reports ----
+
+def gallery_report(project, args, say, environ, stdin):
+    import json
+    mod = project.resolve(args.mod)
+    if args.refresh and args.action != "show" or (args.stdin or args.source) and args.action != "plan":
+        raise PublishError("--refresh belongs to gallery show; --stdin and --from belong to gallery plan.")
+    if (args.what_if or args.expect) and args.action != "send":
+        raise PublishError("--what-if and --expect belong to gallery send.")
+    with gallery.locked(project, mod):
+        if args.action == "discard":
+            state = gallery.discard(project, mod)
+        elif args.action == "plan":
+            if not args.stdin and not args.source:
+                raise PublishError("Give the wanted gallery order with --stdin or --from FILE.")
+            text = stdin.read() if args.stdin else Path(args.source).read_text(encoding="utf-8-sig")
+            state = gallery.plan(project, mod, json.loads(text), ffmpeg=args.ffmpeg, environ=environ,
+                                 settings_file=project.root / ".local/install-settings.json", progress=Progress(environ))
+        elif args.action == "send":
+            found = gallery.send(project, mod, args.via, args.what_if, say, named=args.steam_library,
+                                 saved=upload.settings(project), environ=environ, expect=args.expect, progress=Progress(environ))
+            message = ("What-if: nothing written or sent." if args.what_if else
+                       "Nothing to send." if found.get("nothingToSend") else
+                       "Steam accepted the gallery update. Check the item's gallery on Steam." if found["ok"] else
+                       "Steam did not confirm the gallery update. Check Steam before trying again.")
+            return Report("Workshop gallery", [message]), EXIT_OK if found["ok"] else EXIT_FAILED, found
+        elif args.refresh:
+            state = gallery.refresh(project, mod, named=args.steam_library, saved=upload.settings(project), environ=environ,
+                                    progress=Progress(environ))
+        else:
+            state = gallery.read(project, mod)
+    report = Report(f"Workshop gallery: {mod}")
+    report.lines.append("Only additional gallery previews are listed; the item's cover is separate.")
+    if state["base"] is None:
+        report.lines.append("Read the current gallery with show --refresh before planning changes.")
+    else:
+        report.section("On Steam at the last reading", Table(["Index", "File", "Type", "URL"],
+            [[r["index"], r["filename"], r["type"], r["url"]] for r in state["base"]]))
+    if state["wanted"] is not None:
+        report.section("Wanted order", Table(["Position", "Existing index", "Prepared copy", "Original bytes", "Sent bytes", "Converted"],
+            [[i, r.get("index", ""), r.get("prepared", "kept on Steam"), r.get("sourceBytes", ""),
+              r.get("bytes", ""), r.get("converted", False)] for i, r in enumerate(state["wanted"])]))
+    return report, EXIT_OK, {"mod": mod, **state, "hasChanges": gallery.changes(state)}
+
 
 def notes_report(project, args):
     state, checked, rows = notes.run(project, args.mods, args.version, args.write, args.base)
@@ -398,7 +454,7 @@ def main(argv=None, root=None, payload=None, settings_file=None, environ=None, o
         result = dispatch(project, args, say, post or workshop.http_post, run or upload.run_steamcmd,
                           build_run or subprocess.run, environ, sender, stdin or sys.stdin, lines)
         report, code, data = (*result, None) if len(result) == 2 else result
-    except (PublishError, ValueError, OSError, KeyError, subprocess.SubprocessError, workshop.WorkshopError) as error:
+    except (PublishError, ValueError, OSError, KeyError, subprocess.SubprocessError, workshop.WorkshopError, SteamError) as error:
         report, code = Report("steam-publish: error", [*lines, str(error)]), EXIT_FAILED
         data = {"ok": False, "refusal": redact(str(error)), "lines": lines}
     if report is not None:
@@ -420,6 +476,8 @@ def sent_report(title, receipt_dir, lines, what_if, extra=None):
 
 def dispatch(project, args, say, post, run, build_run, environ, sender=None, stdin=None, lines=None):
     command = args.command
+    if command == "gallery":
+        return gallery_report(project, args, say, environ, stdin)
     if command == "notes":
         return notes_report(project, args)
     if command == "status":
@@ -479,6 +537,7 @@ def dispatch(project, args, say, post, run, build_run, environ, sender=None, std
 
 
 MANIFEST = {"game": None, "parser": build_parser, "effect": READS, "reports": {
+    "gallery": {"effect": OWNER_PRESS, "note": "local plans and prepared copies; refresh and send ask the owner's Steam client; never an agent"},
     "notes": {"effect": WRITES, "when": "--write"},
     "prepare": {"effect": RUNS, "when": "--build", "note": "stages a candidate in the kit's cache"},
     "upload": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},

@@ -6,6 +6,9 @@ from any game is included.
 
 ## Tools installed at run time, not shipped
 
+[FFmpeg](https://ffmpeg.org/legal.html) is an optional, owner-installed program used to prepare smaller JPEG copies for
+Workshop galleries. Its build's LGPL/GPL licence applies. It is invoked as a separate program and is not bundled here.
+
 rimworld-perf installs Microsoft's [dotnet-trace](https://www.nuget.org/packages/dotnet-trace) and
 [dotnet-counters](https://www.nuget.org/packages/dotnet-counters) (MIT, part of [dotnet/diagnostics](https://github.com/dotnet/diagnostics))
 with `dotnet tool install` into the kit's build folder on first use, and runs them. Nothing of theirs is in this repository.

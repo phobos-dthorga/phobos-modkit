@@ -10,7 +10,7 @@ publishing scripts (owner's request, 8 November 2026), made to work for any game
   send through the **Steam client** already running and signed in (`--via steam`, the default), or through
   **SteamCMD** (`--via steamcmd`), which asks for the Steam password and Steam Guard code in its own prompt. The tool never
   sees, stores or passes them. Agents, tests and CI never run a real upload.
-  Every other command is offline or reads Steam's public API without a key.
+  Gallery refresh also joins the Steam client on the owner's press; gallery plans are local.
 - **Whether an item is still on Steam** (1.213.0): `on-steam` reads Steam's public pages, where a deleted item and a private one
   look the same ("Not visible publicly: deleted, or private"); `on-steam --client` asks the running Steam client as its owner,
   **only on the owner's press** (Steam shows them playing the game while it asks), and names a deleted item "Gone from Steam".
@@ -35,10 +35,60 @@ publishing scripts (owner's request, 8 November 2026), made to work for any game
   them. Where a catalogue's layout names `imageBase` (the address its repository's files are served under, such as a public
   repository's raw address), every picture under it must be a committed file, so a page never points at one that is gone.
   Each address counts toward the page's bytes.
-- **Not tested against Steam from this kit yet.** The logic was carried over from phobos-ostranauts, whose
-  PowerShell uploader (asked for by the owner on 29 September 2026) put its ten items on the Workshop, and checked
-  against that repository's records (see [Checked](#checked)). The Python uploader itself has run only against a
-  stand-in for SteamCMD.
+- The publishing logic was carried over from phobos-ostranauts' PowerShell uploader (asked for by the owner on
+  29 September 2026); the checks against its records are under [Checked](#checked).
+
+## Gallery pictures (1.222.0)
+
+The owner's choices of 9 December 2026: show the current gallery, add, remove and reorder pictures; send them with a
+version or alone; automatically prepare smaller copies, showing the result before sending; choose from Steam screenshots,
+the game's screenshots, accepted screen pictures or any file. The kit accepts file paths from all four sources; Companion's
+picker supplies them. No game-specific paths or screenshot rules belong in this command.
+
+```text
+steam-publish gallery show Framework --refresh       OWNER'S PRESS: read Steam's gallery
+steam-publish gallery show Framework --json          local state, without contacting Steam
+steam-publish gallery plan Framework --from order.json
+steam-publish gallery send Framework --what-if        local checks only; nothing written or sent
+steam-publish gallery send Framework                  OWNER ONLY: pictures alone
+steam-publish gallery discard Framework               forget the plan and starting gallery
+```
+
+`order.json` is the whole wanted order: `[{"index": 0}, {"source": "screenshots/new.png"}, {"index": 2}]`.
+An index is from the last Steam reading, never the wanted position. Omitted indexes are removed. A new item can have a plan
+before its first upload; pictures then go with its private creation. Existing items need a starting reading. A saved plan
+rides with the next normal version upload, inside the same item update; pictures alone change no mod version, description,
+cover, tags or visibility. SteamCMD is refused whenever gallery changes are waiting.
+
+The JSON answer gives `base`, `wanted`, `hasChanges` and a plan `fingerprint`. Each prepared entry has `source`, `sourceBytes`,
+`sourceSha256`, `prepared`, `bytes`, `sha256` and `converted`. The prepared path is the exact copy to show before sending.
+Refreshed image rows also carry a local `picture` path (or `pictureError`), so Companion can show Steam's current pictures
+without its window fetching any URL. `send --expect FINGERPRINT` refuses a plan changed since the owner was shown it.
+The original stays untouched; even a small supported picture is copied so a later change to the original cannot change the send.
+Steam images retained after the first changed position are downloaded and prepared at plan time too. All wanted pictures
+after that position are ready before a send starts. A video or other non-image preview may stay in the unchanged prefix;
+moving one is refused, since video authoring is outside this feature.
+
+[Valve's ISteamUGC documentation](https://partner.steamgames.com/doc/api/ISteamUGC#AddItemPreviewFile) specifies **under 1 MB**
+and PNG, JPG or GIF. The agent choice is a conservative decimal ceiling: strictly less than 1,000,000 bytes. Larger pictures
+and other formats use the installed [FFmpeg project's converter](https://ffmpeg.org/) to make a JPEG copy: progressively
+smaller dimensions and lower quality until it fits, no enlargement, one frame. A missing converter is explained only when one
+is needed. Set **FFmpeg for gallery pictures** (`ffmpegPath`, environment `PHOBOS_FFMPEG`) in Settings, or pass `--ffmpeg`;
+otherwise it is found on PATH. The FFmpeg build's own LGPL/GPL licence applies; none is bundled here.
+
+Bindings were checked against Valve's published
+[isteamugc.h](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/public/steam/isteamugc.h) and
+[steam_api_flat.h](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/public/steam/steam_api_flat.h).
+Reordering keeps the unchanged prefix, removes the old tail in descending index order, then adds the wanted tail in order.
+The handoff's assumption is that Steam preserves add order; only the owner's observation on Steam confirms the displayed order.
+Before mutation, a fresh query must match the starting gallery exactly, and every prepared file must match its hash and byte
+limit. A changed gallery or item number is refused. Any refused add/remove stops before submission.
+
+State is local, under the repository's `gallery` folder in the resolved kit cache (`modkitCachePath`, `--cache`): a SQLite
+plan with provenance, downloaded originals, prepared copies and gallery-only receipts. Choose a local drive outside the
+repository (the owner's cache setting is on K:). A per-mod lock covers edits and sends. Successful sends consume the plan and
+require a fresh reading; failures retain it and their receipt. A timeout is an uncertain result: check Steam before retrying;
+the next send also re-reads the starting gallery. Gallery-only receipts do not enter release-note history or mark versions sent.
 
 ## Examples
 
@@ -107,6 +157,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `page` | A mod's Workshop page with its problems; check or save a new text. Writes only the page file, only without problems. | writes, with `--write` |
 | `show` | One mod's card: next change note, tags, Required items, receipts. | reads only |
 | `change-notes` | Worksheets for tidying each item's Change Notes tab. `--no-write` only counts. | writes |
+| `gallery` | Plan a Workshop image gallery; refresh and send use the owner's Steam client. Local plans and prepared copies; refresh and send ask the owner's Steam client; never an agent. | only on the owner's own press |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -151,7 +202,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--changelog` | `pull` | bring back the item's changelog; without any of the three, only report |  |
 | `--write` | `pull` | apply; default only reports |  |
 | `--client` | `on-steam` | OWNER'S PRESS: ask the running Steam client as its signed-in owner, which sees private items too; else Steam's public pages |  |
-| `--steam-library VALUE` | `on-steam` | the game's steam_api library, when it cannot be found |  |
+| `--steam-library VALUE` | `on-steam`, `gallery` | the game's steam_api library, when it cannot be found |  |
 | `MODS ...` | `start-over` | (optional) the mods, in full or by a unique ending (none named: show every mod's state) |  |
 | `--all-gone` | `start-over` | every mod your Steam client named as gone |  |
 | `--apply` | `start-over` | do it, keeping a copy of what it replaces; default only plans |  |
@@ -160,6 +211,15 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--stdin` | `page` | the text, as UTF-8 on standard input |  |
 | `--from VALUE` | `page` | the text, from a file |  |
 | `--no-write` | `change-notes` | only count entries |  |
+| `ACTION` | `gallery` | show local state, save wanted order, discard it, or send pictures only. One of `discard`, `plan`, `send`, `show`. |  |
+| `MOD` | `gallery` | the mod, in full or by a unique ending |  |
+| `--refresh` | `gallery` | OWNER'S PRESS: read the current gallery through Steam (show only) |  |
+| `--stdin` | `gallery` | wanted order as a JSON list on standard input (plan only) |  |
+| `--from VALUE` | `gallery` | wanted order as a JSON list from a file (plan only) |  |
+| `--ffmpeg VALUE` | `gallery` | FFmpeg for smaller JPEG copies; else ffmpegPath, PHOBOS_FFMPEG, or PATH |  |
+| `--via VALUE` | `gallery` | gallery sending requires steam; steamcmd is refused | `steam` |
+| `--what-if` | `gallery` | send only: verify the local plan, write nothing and never ask Steam |  |
+| `--expect VALUE` | `gallery` | send only: refuse a plan with a different fingerprint from the one shown |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
@@ -168,7 +228,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 - Only one of `--check`, `--write` at a time (`notes`, `page`).
 - Only one of `--create`, `--update` at a time (`upload`).
 - Only one of `--item-id`, `--not-created` at a time (`reconcile`).
-- Only one of `--stdin`, `--from` at a time (`page`).
+- Only one of `--stdin`, `--from` at a time (`page`, `gallery`).
 <!-- end generated -->
 
 ## Inputs

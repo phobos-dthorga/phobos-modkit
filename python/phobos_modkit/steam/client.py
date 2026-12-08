@@ -196,6 +196,40 @@ class Library:
             self.allow_cached(ugc, handle, 0)
         return handle
 
+    def bind_gallery(self):
+        """Valve's isteamugc.h/steam_api_flat.h preview signatures; lazy for older libraries."""
+        self.bind_query()
+        u64, u32, ptr, boolean, text = (ctypes.c_uint64, ctypes.c_uint32, ctypes.c_void_p,
+                                       ctypes.c_bool, ctypes.c_char_p)
+        self._bind("SteamAPI_ISteamUGC_SetReturnAdditionalPreviews", boolean, [ptr, u64, boolean])
+        self._bind("SteamAPI_ISteamUGC_GetQueryUGCNumAdditionalPreviews", u32, [ptr, u64, u32])
+        self._bind("SteamAPI_ISteamUGC_GetQueryUGCAdditionalPreview", boolean,
+                   [ptr, u64, u32, u32, ptr, u32, ptr, u32, ctypes.POINTER(ctypes.c_int32)])
+        self._bind("SteamAPI_ISteamUGC_AddItemPreviewFile", boolean, [ptr, u64, text, ctypes.c_int32])
+        self._bind("SteamAPI_ISteamUGC_RemoveItemPreview", boolean, [ptr, u64, u32])
+        return self
+
+    def return_previews(self, ugc, handle):
+        return self.SteamAPI_ISteamUGC_SetReturnAdditionalPreviews(ugc, handle, True)
+
+    def previews(self, ugc, handle):
+        count = self.SteamAPI_ISteamUGC_GetQueryUGCNumAdditionalPreviews(ugc, handle, 0)
+        found = []
+        for index in range(count):
+            url, name, kind = ctypes.create_string_buffer(8192), ctypes.create_string_buffer(8192), ctypes.c_int32()
+            if not self.SteamAPI_ISteamUGC_GetQueryUGCAdditionalPreview(
+                    ugc, handle, 0, index, url, len(url), name, len(name), ctypes.byref(kind)):
+                raise SteamError(f"Steam did not return gallery picture {index}; nothing can be changed safely.")
+            found.append({"index": index, "url": url.value.decode("utf-8", errors="strict"),
+                          "filename": name.value.decode("utf-8", errors="strict"), "type": kind.value})
+        return found
+
+    def add_preview(self, ugc, handle, path):
+        return self.SteamAPI_ISteamUGC_AddItemPreviewFile(ugc, handle, str(path).encode("utf-8"), 0)
+
+    def remove_preview(self, ugc, handle, index):
+        return self.SteamAPI_ISteamUGC_RemoveItemPreview(ugc, handle, index)
+
     def send_query(self, ugc, handle):
         return self.SteamAPI_ISteamUGC_SendQueryUGCRequest(ugc, handle)
 

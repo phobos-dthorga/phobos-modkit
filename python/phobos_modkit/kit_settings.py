@@ -54,6 +54,7 @@ NAMES = {
     "companionDecisionsPath": "Your answers to decisions",
     "steamPath": "Steam's own folder",
     "modkitCachePath": "What the tools work out (cache)",
+    "ffmpegPath": "FFmpeg for gallery pictures",
     "companionTestVerdictsPath": "Your test verdicts",
     "companionTestKeyDecisionsPath": "Your word on notes no test names",
     "assemblyArchivePath": "Kept versions of assemblies",
@@ -91,11 +92,13 @@ def _declared_by_kit():
     from .games.rimworld import paths as rimworld
     from .games.rimworld import textures
     from .testpass_cli import DECISIONS, VERDICTS
+    from .steam.publish.gallery_images import FFMPEG
 
     def default_of(function):
         return lambda environ: function()
 
     return [
+        Setting(*FFMPEG, "FFmpeg makes smaller JPEG copies for Workshop galleries; originals are kept", "file"),
         Setting(*history.LOG, "Where the record of what happened on this PC is kept: installs, go-backs, backups, builds, encoded "
                 "textures", "folder", default=lambda environ: paths.companion_data(environ) / "history"),
         Setting(*records.BACKUP, "Where copies of the Companion's own records go: choose a folder your NAS or other backup keeps",

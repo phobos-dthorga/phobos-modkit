@@ -25,7 +25,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from . import notes, presence, stage, upload
+from . import gallery, notes, presence, stage, upload
 from .project import PublishError
 
 GO, BLOCKED, NOT_CHOSEN, NOTHING = "go", "blocked", "not-chosen", "nothing"
@@ -246,6 +246,13 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
 
     for position, name in enumerate(picked, 1):
         row, item = rows[name], project.mods[name]
+        try:
+            pictures = gallery.pending(project, name)
+            row["galleryFingerprint"] = pictures["fingerprint"] if pictures else None
+            if pictures:
+                row["notes"].append("Its prepared gallery plan goes with this version (Steam client only)")
+        except (PublishError, OSError, ValueError) as error:
+            row["blockers"].append(f"Its gallery plan needs attention: {error}")
         progress(label=f"Checking {name}", step=position, of=len(picked))
         if row["blockers"]:                       # not readable: nothing else can be said
             row["state"] = BLOCKED
@@ -362,7 +369,8 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
 
 def fingerprint(found):
     """What a yes is for: every chosen mod's state, version, upload and blockers, and whether the batch goes public."""
-    shown = [[r["mod"], r["state"], r["version"], r["operation"], r["sendAs"], r["pastHold"], r["blockers"]]
+    shown = [[r["mod"], r["state"], r["version"], r["operation"], r["sendAs"], r["pastHold"], r["blockers"],
+              r.get("galleryFingerprint")]
              for r in found["mods"] if r["chosen"]]
     text = json.dumps({"public": found["public"], "build": found["build"], "mods": shown}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]

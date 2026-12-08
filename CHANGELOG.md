@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.222.0] - 2026-12-09
+
+**Workshop gallery pictures, in a local plan before sending.** Show the current gallery, choose its whole order, add or
+remove images, and send pictures alone or with a version through the Steam client; SteamCMD explains why it cannot.
+Smaller copies show their paths and original/sent sizes before a send, with originals preserved, a check for changes on Steam,
+and receipts. The game-free command accepts paths from every screenshot source; Companion supplies the picker.
+See [gallery pictures](docs/workshop-publishing.md#gallery-pictures-12220), including Valve's limits and the optional FFmpeg setting.
+
 ## [1.221.0] - 2026-12-08
 
 **A batch run never hangs in silence** (the owner's screen note of 8 Dec 2026 in D'thorga Companion, "It keeps stalling here",

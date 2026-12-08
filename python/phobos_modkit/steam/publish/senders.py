@@ -23,7 +23,7 @@ import sys
 import time
 
 from .. import client, vdf
-from . import stage
+from . import gallery, stage
 from .project import PublishError
 
 STEAMCMD_ENV = "PHOBOS_STEAMCMD"
@@ -77,6 +77,8 @@ class SteamCmd:
         return {"SteamUser": self.user, "SteamCmdPath": self.steamcmd.as_posix()}
 
     def send(self, job, say):
+        if job.gallery:
+            raise PublishError("SteamCMD cannot send gallery pictures. Choose the Steam client.")
         upload_file = job.receipt_dir / "upload.vdf"
         stage.upload_vdf(job.candidate, job.visibility, upload_file, job.started.date())
         say("Starting SteamCMD" + (" in its own window" if self.new_console else "") +
@@ -121,6 +123,8 @@ class SteamClient:
         library = (self.library_factory or client.Library)(self.path)
         if hasattr(library, "bind_upload"):
             library.bind_upload()
+        if job.gallery:
+            library.bind_gallery()
         fields, item = {"via": self.name}, manifest["itemId"]
         say("Asking the Steam client, signed in on this PC; nothing is typed and no password is used.")
         with client.Session(library, app, environ) as steam:
@@ -135,6 +139,8 @@ class SteamClient:
                 fields["needsAgreement"] = bool(answer.needs_agreement)
                 job.on_created(item)
             page = stage.with_footer(page, manifest, item)
+            if job.gallery:
+                gallery.check(steam, job.gallery, item)
             handle = library.start_update(steam.ugc, app, item)
             folder = content / manifest["preview"]
             settings = [("Title", manifest["title"]), ("Description", page), ("Content", content), ("Preview", folder)]
@@ -147,6 +153,8 @@ class SteamClient:
                 fields["refused"] = failed
                 say("Steam refused: " + ", ".join(failed) + ". Nothing was sent.")
                 return Outcome(False, item_id=item if job.operation == "create" else None, fields=fields)
+            if job.gallery:
+                gallery.apply(steam, handle, job.gallery)
             last = [None]
 
             def tick():

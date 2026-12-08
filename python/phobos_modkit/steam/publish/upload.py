@@ -24,7 +24,7 @@ import sys
 
 from ...files import inside, sha256
 from ...progress import Progress
-from . import notes, presence, senders, stage
+from . import gallery, notes, presence, senders, stage
 from .project import ITEM_ID, PublishError
 
 PENDING, SUBMITTED, CREATED = "pending", "submitted-unverified", "created-unverified"
@@ -72,6 +72,7 @@ class Job:
     receipt_dir: Path
     started: datetime
     on_created: object = None      # called with the new item's number the moment Steam gives one
+    gallery: dict = None           # ordered, prepared gallery plan to include in this same item update
 
 
 class Speaker:
@@ -122,6 +123,11 @@ def open_creates(project, mod):
 
 
 def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, environ=None, sender=None, progress=None):
+    with gallery.locked(project, project.resolve(request.mod)):
+        return _upload(project, request, say, run, now, environ, sender, progress)
+
+
+def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, environ=None, sender=None, progress=None):
     """Send one mod's candidate. Returns the receipt folder, or None when nothing was sent. sender is a stand-in for tests;
     otherwise request.via chooses one (steam/publish/senders.py)."""
     environ = os.environ if environ is None else environ
@@ -130,6 +136,7 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
     if operation not in ("create", "update"):
         raise PublishError("The operation is create or update")
     item = project.mods[mod]
+    gallery_plan = gallery.pending(project, mod, request.via)
     current, version = item.get("itemId"), project.info(mod).version
     recorded = item.get("uploadedVisibility")
     visibility = visibility_name(request.visibility) if request.visibility else (
@@ -137,7 +144,7 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
 
     # 0. Nothing new: another upload would only repeat this version's change note.
     if operation == "update" and current and item.get("uploadedVersion") == version and recorded == visibility \
-            and not request.force:
+            and not request.force and gallery_plan is None:
         say(f"{mod} {version} is already on Steam as {visibility}; nothing to upload. Raise the version for a new "
             "release, or force it to send it again.")
         return None
@@ -230,6 +237,8 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
                "manifestSha256": sha256((candidate / "manifest.json").read_bytes()), "via": sender.name,
                "tags": manifest.get("tags", []), "acknowledgedBlockers": blockers,
                "startedAt": started.astimezone().isoformat(), "status": PENDING}
+    if gallery_plan:
+        receipt["gallery"] = gallery_plan
     write_json(receipt_dir / "receipt.json", receipt)
     recorded_files = []
 
@@ -238,13 +247,19 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
         receipt["itemId"] = item_id
         write_json(receipt_dir / "receipt.json", receipt)
         recorded_files.extend(stage.record_item_id(project, mod, item_id))
+        if gallery_plan:
+            # Keep the pictures usable if creation succeeds but the subsequent upload fails.
+            gallery_plan["itemId"] = item_id
+            gallery.write(project, mod, gallery_plan)
 
     # 4. Steam, through the chosen sender.
-    job = Job(candidate, manifest, operation, visibility, receipt_dir, started, created)
+    job = Job(candidate, manifest, operation, visibility, receipt_dir, started, created, gallery_plan)
     outcome = sender.send(job, Speaker(say, progress))
     receipt.update(outcome.fields)
     receipt["senderOk"] = bool(outcome.ok)     # the sender's own word (1.101.0); still not proof
     receipt["finishedAt"] = now().astimezone().isoformat()
+    if outcome.ok and gallery_plan:
+        gallery.sent(project, mod, gallery_plan, outcome.item_id or current)
 
     # 5. What Steam said. The sender's word is not proof: receipts stay unverified until the owner looks.
     receipt["status"] = SUBMITTED
