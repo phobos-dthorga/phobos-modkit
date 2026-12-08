@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.224.0] - 2026-12-09
+
+**Stored charge is never flattened by surprise: a new shared design rule** (owner, 9 Dec 2026, for every game). Where a battery is
+modelled in reasonable detail, what draws on it switches off in order before it runs flat, keeping enough to start the engine or
+recharge to the last; what keeps someone alive or safe while in use stays on with a warning; every switch-off is said, and comes back
+on once charge recovers. Existing systems follow it when next touched. In [rules/designs.md](rules/designs.md#stored-charge-is-never-flattened-by-surprise).
+
 ## [1.223.0] - 2026-12-09
 
 **Honest data, not dice: a new shared design rule** (owner, 9 Dec 2026, by card, for every game). What happens in a world follows

@@ -2,8 +2,8 @@
 
 Read before designing or building a new behaviour for any game or mod (something a player can newly do, or that newly happens to
 them), and before adding or changing an upgrade or its picture. The four questions a behaviour answers, the setting a riskier one
-has, an upgrade that agrees with the picture of what it is fitted to, what is possible staying in view, and honest data rather than
-dice. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
+has, an upgrade that agrees with the picture of what it is fitted to, what is possible staying in view, honest data rather than
+dice, and stored charge that is never flattened by surprise. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
 
 ## A new behaviour answers for itself
 
@@ -76,6 +76,24 @@ dice. The rules for every session are in [every-session.md](every-session.md); h
   the world under them stays honest.
 - **Existing dice follow the rule when next touched**, not in a sweep (the agent's default, after the other rules here). Another
   author's dice are theirs; a tie-in may stand in for them with measured data where the owner chooses it.
+
+## Stored charge is never flattened by surprise
+
+- **Where a battery or other store of charge is modelled in reasonable detail, the things drawing on it switch themselves off before
+  it runs flat, wherever that is the sensible thing to do** (owner, 9 Dec 2026, for every game, after a parked aircraft's fridge,
+  direction-finding set and radar were left on until its battery was flat and nothing could start: "the player [should] not be left
+  with the surprise of a suddenly flattened battery"). The player should never come back to a dead machine they had no warning of.
+- **Shed in order, and keep enough to start again.** Comforts and idle sets go first (a fridge, a heater, a radio nobody is
+  listening to), then the rest; **what is needed to start the engine or generator, or to recharge, is kept to the last**, as a fuel
+  heater that switches off to keep enough to start the engine already does. The threshold for each is a named value, an agent's
+  proposal until the owner sets it.
+- **Never shed what keeps someone alive or safe while it is in use**: cabin oxygen with someone aboard, a hoist with someone on the
+  cable, life support, a fire alarm. These stay on and the player is warned instead.
+- **Every switch-off is said where the player looks**: the item's own line gives the reason ("off to keep enough to start the
+  engine"), and a message or alert says what was switched off and why. Each item comes back on by itself once the charge recovers,
+  if the player had it on. A player's order to switch something back on is obeyed, with the warning.
+- **Existing systems follow the rule when next touched**, not in a sweep (the agent's default, after the other rules here), unless the
+  owner asks for a sweep.
 
 ## Why
 
