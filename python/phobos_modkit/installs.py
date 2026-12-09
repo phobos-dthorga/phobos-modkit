@@ -94,9 +94,16 @@ def _lead(text):
 def parse_changelog(text):
     """Every entry of a changelog, forgivingly: a structure fault only drops what it cannot place, never the whole file.
 
-    A heading ending in "history" after the first version closes the mod's own log (merged mods' old logs follow it)."""
+    A heading ending in "history" after the first version closes the mod's own log (merged mods' old logs follow it).
+
+    **A version written as paragraphs** (1.225.1), with no bullet entry anywhere under it, has each paragraph outside a section as
+    an entry, and no summary: each paragraph says what changed, opened by its bold words as a bullet entry is. A version with
+    bullets keeps its first paragraph's first line as its summary, as before."""
     log = Changelog()
     version, section, current, seen_version = None, "", None, False
+    paragraphs = {}    # version -> the lines of each paragraph outside a section, in order
+    paragraph = None   # (version, lines) of the paragraph being read
+    heading = None     # the version heading being read; paragraphs count only under one ("## [1.2.0] - ...")
 
     def finish():
         nonlocal current
@@ -106,10 +113,18 @@ def parse_changelog(text):
                 log.entries.append(Entry(version, section, joined, _lead(joined), current[0].strip()))
         current = None
 
+    def close_paragraph():
+        nonlocal paragraph
+        if paragraph is not None:
+            paragraphs.setdefault(paragraph[0], []).append(paragraph[1])
+        paragraph = None
+
     for line in text.lstrip("﻿").splitlines():
         if line.startswith("# ") and not log.title:
             log.title = line[2:].strip()
             continue
+        if line.startswith(("## ", "### ", "- ", "* ")):
+            close_paragraph()
         if line.startswith("## "):
             finish()
             if seen_version and _HISTORY.match(line.strip()):
@@ -135,8 +150,30 @@ def parse_changelog(text):
         finish()
         if version and not section and line.strip() and version not in log.summaries and version != UNRELEASED:
             log.summaries[version] = line.strip()
+        if version and heading and not section and line.strip():
+            if paragraph is None:
+                paragraph = (version, [])
+            paragraph[1].append(line)
+        else:
+            close_paragraph()
     finish()
+    close_paragraph()
+    _paragraph_entries(log, paragraphs)
     return log
+
+
+def _paragraph_entries(log, paragraphs):
+    """Each paragraph of a version with no bullet entry becomes its entry, kept in the file's order of versions."""
+    with_bullets = {entry.version for entry in log.entries}
+    order = {version: i for i, version in enumerate(log.headings)}
+    for version, written in paragraphs.items():
+        if version in with_bullets:
+            continue
+        for lines in written:
+            joined = " ".join(part.strip() for part in lines).strip()
+            log.entries.append(Entry(version, "", joined, _lead(joined), lines[0].strip()))
+        log.summaries.pop(version, None)
+    log.entries.sort(key=lambda entry: order.get(entry.version, len(order)))
 
 
 def read_changelog(folder):

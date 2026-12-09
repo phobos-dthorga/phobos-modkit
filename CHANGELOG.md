@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.225.1] - 2026-12-10
+
+**A version written as paragraphs has its entries again** (the owner's screen note of 10 Dec 2026 on D'thorga Companion's Changes
+page, "Where are all the CHANGELOGs?").
+
+### Fixed
+
+- **Changelog versions written as paragraphs, with no bullet entry, showed "No entries"** and only their first line as a summary,
+  on the Companion's Changes page and in `changes`, `history` and `installs`. Each paragraph under such a version is now an entry,
+  found by its bold opening, and Show the code finds the commit that wrote it. A version with bullets reads as before. Companion
+  0.166.0 to 0.169.0 and this kit's 1.220.0 to 1.225.0 were written that way.
+
 ## [1.225.0] - 2026-12-10
 
 **Save sizes: how much room each mod takes, and what fills a save** (the owner's ask of 6 Dec 2026, "more fine-grained", for

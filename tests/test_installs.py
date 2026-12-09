@@ -103,6 +103,17 @@ class ChangelogTests(unittest.TestCase):
         self.assertEqual(log.summaries, {"0.2.0": "Second release"})
         self.assertEqual(log.entries[1].text, "**Boats float.** They float on water, mostly.")
 
+    def test_a_version_written_as_paragraphs_has_each_as_an_entry(self):
+        text = ("# Tool changelog\n\n## [Unreleased]\n\n## [0.3.0] - 2026-12-10\n\n**Text size.** Words grow,\nup to twice.\n\n"
+                "**Fixtures take turns.** No two checks clear each other's.\n\n## [0.2.0] - 2026-12-08\n\n**A summary line.**\n\n"
+                "### Fixed\n- **Wheels turn.** Again.\n\n## Changelog\n\nNot a version.\n")
+        log = installs.parse_changelog(text)
+        self.assertEqual([(e.version, e.section, e.lead) for e in log.entries], [
+            ("0.3.0", "", "Text size."), ("0.3.0", "", "Fixtures take turns."), ("0.2.0", "Fixed", "Wheels turn.")])
+        self.assertEqual(log.entries[0].text, "**Text size.** Words grow, up to twice.")
+        self.assertEqual(log.entries[0].first, "**Text size.** Words grow,", "its first line, for finding its commit")
+        self.assertEqual(log.summaries, {"0.2.0": "**A summary line.**", "Changelog": "Not a version."})
+
     def test_history_closes_the_log(self):
         log = installs.parse_changelog(OLD_LOG)
         self.assertNotIn("Something merged in.", [e.lead for e in log.entries])
