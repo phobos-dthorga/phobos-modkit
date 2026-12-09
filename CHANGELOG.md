@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.229.0] - 2026-12-10
+
+A replay's report showed only its last 30 periods, as tables, and only while a session ran it. The owner wants to see a world's
+economic story over its whole past, in pictures, in D'thorga Companion.
+
+### Added
+
+- **`replay history`: the latest run over its whole history, as pictures.** Each `replay run` is now kept in the kit's cache, one
+  file a replay. `history` shows it again with nothing run and no repository: the whole's output against its trend, each time it
+  left its ordinary state with what moved its places then, the places in each state, what put them in each other state cause by
+  cause, and each group's story. It only reads and needs nothing typed, so D'thorga Companion's Reports page offers it ("What has
+  the latest replay's world been through?").
+
+### What a next game would need
+
+- Nothing more than `replay` already needs: its causes are said in words from the runner's own names.
+
 ## [1.228.0] - 2026-12-10
 
 How long a state lasts matters as much as when it starts: in phobos-rimworld a recession's length decides when another mod may

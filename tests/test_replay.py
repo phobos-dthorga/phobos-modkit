@@ -1,10 +1,12 @@
 """replay (1.227.0): a repository's own rule run over a history. The two programs a repository names are stood in for here."""
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import replay
@@ -60,6 +62,10 @@ class Repository(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         (self.root / "config").mkdir()
         (self.root / replay.CONFIG).write_text(json.dumps(CONFIG), encoding="utf-8")
+        self.cache = self.root / "cache"
+        patched = mock.patch.dict(os.environ, {"PHOBOS_MODKIT_CACHE": str(self.cache)})
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def run_it(self, *words, run=None):
         out = io.StringIO()
@@ -92,6 +98,13 @@ class Parts(unittest.TestCase):
         found = replay.summary(answer({"dim": 2}))
         self.assertEqual((found["still"], found["places"], found["flips"], found["whole"]), (1, 2, 1.0, [4, 0, 0]))
         self.assertAlmostEqual(found["shares"][2], 1 / 7)
+
+    def test_a_cause_is_said_in_words(self):
+        self.assertEqual([replay.words(n) for n in ("PoorHarvest", "trade_down", "War", "")], ["Poor harvest", "Trade down", "War", ""])
+
+    def test_each_stay_outside_the_first_state_is_found(self):
+        self.assertEqual(replay.episodes([0, 2, 2, 0, None, 1, 1, 2], 3), [(2, 1, 2), (1, 5, 6), (2, 7, 7)])
+        self.assertEqual(replay.episodes([0, 0, None], 3), [])
 
     def test_a_spread_is_by_rank(self):
         self.assertEqual(replay.spread(range(1, 12)), [1, 2, 6, 10, 11])
@@ -161,6 +174,40 @@ class Commands(Repository):
                 return Done(json.dumps(wrong))
             return StandIn()(command, cwd, input)
         self.assertEqual(self.run_it("run", "lamps", run=short)[0], replay.EXIT_FAILED)
+
+    def test_a_run_is_kept_and_history_shows_it_whole(self):
+        self.assertEqual(self.run_it("history")[0], replay.EXIT_FAILED)
+        code, text, _ = self.run_it("run", "lamps", "--set", "dim=2")
+        self.assertIn("Kept for `replay history lamps`", text)
+        kept = json.loads((self.cache / replay.KEPT / "lamps.json").read_text(encoding="utf-8"))
+        self.assertEqual((kept["figures"], kept["fromFile"], kept["places"][1]["name"]), ({"dim": 2.0}, False, "Hall lamp"))
+        self.assertNotIn("measures", kept["places"][0])
+        code, text, run = self.run_it("history")
+        self.assertEqual((code, run.calls), (replay.EXIT_OK, []))
+        self.assertIn("# History: lamps over a year", text)
+        self.assertIn("Figures: changed: dim 2", text)
+        self.assertIn("**The house's output against its trend**", text)
+        self.assertIn("The house never left Lit in this history.", text)
+        self.assertIn("## What put lamps in Dim", text)
+        self.assertIn("| Draught | 1 |", text)
+        self.assertIn("| Hall | 3 | 0 | 0 | 0 | 0 | 0 | Draught (1) |", text)
+        self.assertNotIn("## What put lamps in Bright", text)
+
+    def test_history_names_the_whole_s_stays_and_their_causes(self):
+        whole = {"values": [20, 18, 18, 20], "trends": [20, 20, 20, 20], "states": [0, 2, 2, 0]}
+        result = {**answer({"dim": 2}), "whole": whole}
+        kept = {"replay": replay.load(self.root)[0], "result": result, "periods": INPUTS["periods"], "places": INPUTS["places"],
+                "figures": {}, "kept": "2026-12-10T00:00:00+00:00", "repository": "r"}
+        text = replay.render_markdown(replay.report_history(kept))
+        self.assertIn("| Dim | Feb | Mar | 2 | 50.0% | Draught (1) |", text)
+        self.assertIn("Figures: the rule's own", text)
+
+    def test_history_is_offered_to_any_game_and_only_reads(self):
+        found = {r["name"]: r for r in __import__("phobos_modkit.manifest", fromlist=["x"]).describe(
+            "replay", "phobos_modkit.replay", "")["reports"]}
+        self.assertEqual((found["history"]["effect"], found["history"]["scope"]), ("reads", "machine"))
+        self.assertTrue(found["history"]["question"])
+        self.assertFalse(any(o["required"] for o in found["history"]["options"]))
 
     def test_a_config_without_its_commands_is_refused(self):
         (self.root / replay.CONFIG).write_text(json.dumps({"replays": [{"name": "x", "inputs": []}]}), encoding="utf-8")

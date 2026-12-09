@@ -5,28 +5,39 @@ period by period, how often it changed, and what a different figure would have m
     python -m phobos_modkit replay run NAME --root REPO                  the history through the rule, at its own figures
     python -m phobos_modkit replay run NAME --root REPO --set gap=0.08   with one figure changed
     python -m phobos_modkit replay run NAME --root REPO --sweep gap=0.02,0.05,0.08    one line of results a value
+    python -m phobos_modkit replay history                               the last run, over its whole history, as pictures
 
 **The rule itself is never written here.** A repository names two programs of its own in config/replays.json: one prints the
 history (places, periods and what was measured at each), the other runs the real rule over a history handed to it and prints what
 came out. This command joins them, changes figures by name, and reports. docs/replay.md gives both shapes.
+
+Each run (never a sweep) is also kept in the kit's cache, one file a replay, so `history` can show it again with no repository and
+nothing run: the whole's line against its trend, each time it left its ordinary state and what moved its places then, and each
+group's story.
 """
 from __future__ import annotations
 
 import argparse
 import fnmatch
+from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
 
+from . import cache
 from .manifest import READS, RUNS
-from .report import Chart, ChartSeries, Fact, Report, Table, envelope_text, home_redactor, keep, render_markdown
+from .report import Chart, ChartLine, ChartSeries, Fact, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 CONFIG = "config/replays.json"
 STATE_ROLES = ("neutral", "success", "risk", "comparison", "observed", "accent")
 TIMEOUT_S = 900
+KEPT = "replays"                 # the kit cache's folder of kept runs, one file a replay (1.229.0)
+KEPT_FORMAT = 1
+CAUSES_SHOWN = 5                 # causes a chart names; the rest are summed as "Other causes"
 
 
 class ReplayError(ValueError):
@@ -327,6 +338,181 @@ def report_run(replay, inputs, result, figures, place_filter=None, top=30):
     return report
 
 
+# ---- Kept runs (1.229.0) ----
+
+def _file_name(name):
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", str(name)).strip("-.") or "replay"
+
+
+def kept_folder():
+    return cache.folder(KEPT)
+
+
+def keep_run(replay, inputs, result, figures, root, from_file, folder=None, now=None):
+    """Keeps one run for `history`: the replay, the history's names (never its measures), the rule's answer and what it was
+    run with. One file a replay; a later run replaces it. Returns its path."""
+    folder = Path(folder) if folder else kept_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    kept = {"format": KEPT_FORMAT, "replay": replay, "repository": Path(root).name,
+            "kept": (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds"),
+            "figures": figures, "fromFile": bool(from_file), "periods": inputs["periods"],
+            "facts": inputs.get("facts", []), "notes": inputs.get("notes", []),
+            "places": [{"key": p.get("key"), "name": p.get("name"), "group": p.get("group")} for p in inputs["places"]],
+            "result": result}
+    path = folder / f"{_file_name(replay['name'])}.json"
+    path.write_text(json.dumps(kept), encoding="utf-8")
+    return path
+
+
+def kept_runs(folder=None):
+    """[(path, kept)] of every kept run that can be read, newest first."""
+    folder = Path(folder) if folder else kept_folder()
+    found = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(kept, dict) and kept.get("format") == KEPT_FORMAT and isinstance(kept.get("result"), dict):
+            found.append((path, kept))
+    return sorted(found, key=lambda pair: str(pair[1].get("kept", "")), reverse=True)
+
+
+def words(name):
+    """A cause as the runner names it (PoorHarvest, trade_down) in words: Poor harvest, Trade down."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(name)).replace("_", " ").strip()
+    return spaced[:1].upper() + spaced[1:].lower() if spaced else str(name)
+
+
+def episodes(states, kinds):
+    """Each stay outside the first state: [(state, first period index, last period index)], oldest first."""
+    found, start = [], None
+    for i, state in enumerate([*states, None]):
+        current = states[start] if start is not None else None
+        if start is not None and state != current:
+            found.append((current, start, i - 1))
+            start = None
+        if start is None and state is not None and 0 < state < kinds:
+            start = i
+    return found
+
+
+def _cause_counts(places, kinds, causes, state, periods):
+    """{cause index: place-periods} of the places in `state` over these period indexes."""
+    tally = {}
+    for place in places:
+        own = place.get("causes") or []
+        for i in periods:
+            if i < len(place["states"]) and place["states"][i] == state and i < len(own) and own[i] and own[i] < len(causes):
+                tally[own[i]] = tally.get(own[i], 0) + 1
+    return tally
+
+
+def _named(tally, causes, shown=3):
+    ranked = sorted(tally.items(), key=lambda pair: (-pair[1], pair[0]))
+    return ", ".join(f"{words(causes[k])} ({n})" for k, n in ranked[:shown]) or "-"
+
+
+def report_history(kept, others=(), top=30):
+    """One kept run, over its whole history: what a page would show of it."""
+    replay, result = kept["replay"], kept["result"]
+    states, causes = result["states"], result.get("causes", [])
+    kinds, periods = len(states), kept["periods"]
+    place, period, group, whole_name = replay["place"], replay["period"], replay["group"], replay["whole"]
+    places = result.get("places", [])
+    names = {p.get("key"): p for p in kept.get("places", [])}
+    report = Report(f"History: {replay['title']}")
+    changed = ", ".join(f"{name} {_format(value)}" for name, value in sorted((kept.get("figures") or {}).items()))
+    report.facts = [Fact("Run", str(kept.get("kept", "?")).replace("T", " ").replace("+00:00", " UTC")),
+                    Fact("Repository", str(kept.get("repository", "?"))),
+                    Fact(f"{period.capitalize()}s", f"{len(periods):,}" + (f", {periods[0]} to {periods[-1]}" if periods else "")),
+                    Fact("Figures", f"changed: {changed}" if changed else "the rule's own"),
+                    Fact("History", "read from a file, so it may have been changed by hand" if kept.get("fromFile")
+                         else "gathered by the repository's own program"),
+                    *(Fact(str(label), str(value)) for label, value in kept.get("facts", []))]
+    found = summary(result)
+    report.lines.append(
+        f"The latest run of this replay, kept when it ran: {found['places']:,} {place}s over {len(periods):,} {period}s, through "
+        f"the repository's own rule. A new `replay run {replay['name']}` replaces it. Of every {place}'s measured {period}s: "
+        + ", ".join(f"{share * 100:.1f}% {state}" for state, share in zip(states, found["shares"])) + ".")
+    report.lines += [str(note) for note in kept.get("notes", [])]
+    if others:
+        report.lines.append("Other kept runs: " + ", ".join(f"{o['replay']['name']} ({str(o.get('kept', '?'))[:10]})"
+                                                             for o in others) + "; name one to see it.")
+    every = list(range(len(periods)))
+    whole = result.get("whole")
+    if whole:
+        line = Chart(f"The {whole_name}'s output against its trend",
+                     f"What the {whole_name} made each {period}, beside the trend the rule measured it against; the gap between "
+                     f"them decides its state.", list(periods),
+                     [ChartSeries("Output", whole["values"], "observed"), ChartSeries("Trend", whole["trends"], "comparison")],
+                     kind="line", value_label=period.capitalize())
+        gaps = [gap(v, t) for v, t in zip(whole["values"], whole["trends"])]
+        gap_chart = Chart(f"The {whole_name} above or below its trend",
+                          f"How far the {whole_name}'s output was from its trend each {period}, in percent.", list(periods),
+                          [ChartSeries("Against its trend", [None if g is None else round(g * 100, 2) for g in gaps], "accent")],
+                          kind="line", unit="%", value_label=period.capitalize(), lines=[ChartLine("Trend", 0.0)])
+        rows = []
+        for state, first, last in episodes(whole["states"], kinds):
+            span = range(first, last + 1)
+            share = max((counts([p["states"][i] for p in places], kinds)[state] / max(1, sum(
+                counts([p["states"][i] for p in places], kinds))) for i in span), default=0)
+            rows.append([states[state], periods[first], periods[last], last - first + 1, f"{share * 100:.1f}%",
+                         _named(_cause_counts(places, kinds, causes, state, span), causes)])
+        blocks = [line, gap_chart]
+        if rows:
+            blocks.append(Table(["State", "From", "To", f"{period.capitalize()}s", f"Most {place}s in it at once",
+                                 f"What moved its {place}s then"], rows))
+        report.section(f"The {whole_name}", *blocks)
+        if not rows:
+            report.lines.append(f"The {whole_name} never left {states[0]} in this history.")
+
+    by_period = [counts([p["states"][i] for p in places], kinds) for i in every]
+    report.section(f"{place.capitalize()}s in each state", Chart(
+        f"{place.capitalize()}s in each state", f"How many {place}s were in each state, {period} by {period}, over the whole history.",
+        list(periods), [ChartSeries(state, [by_period[i][k] for i in every], STATE_ROLES[k % len(STATE_ROLES)])
+                        for k, state in enumerate(states)], kind="area", stacked=True, value_label=period.capitalize()))
+
+    for k in range(1, kinds):
+        per = [_cause_counts(places, kinds, causes, k, [i]) for i in every]
+        total = {}
+        for each in per:
+            for cause, n in each.items():
+                total[cause] = total.get(cause, 0) + n
+        if not total:
+            continue
+        shown = [c for c, _ in sorted(total.items(), key=lambda pair: (-pair[1], pair[0]))[:CAUSES_SHOWN]]
+        series = [ChartSeries(words(causes[c]), [each.get(c, 0) for each in per], STATE_ROLES[(n + 1) % len(STATE_ROLES)])
+                  for n, c in enumerate(shown)]
+        rest = [sum(n for c, n in each.items() if c not in shown) for each in per]
+        if any(rest):
+            series.append(ChartSeries("Other causes", rest, "neutral"))
+        report.section(f"What put {place}s in {states[k]}", Chart(
+            f"What put {place}s in {states[k]}", f"The {place}s in {states[k]} each {period}, by the cause the rule gave.",
+            list(periods), series, kind="area", stacked=True, value_label=period.capitalize()),
+            Table(["Cause", f"{place.capitalize()}-{period}s"],
+                  [[words(causes[c]), n] for c, n in sorted(total.items(), key=lambda pair: (-pair[1], pair[0]))]))
+
+    groups = result.get("groups", [])
+    if groups:
+        rows = []
+        for each in groups:
+            name = each.get("name") or each.get("key")
+            stays = spells(each["states"], kinds)
+            members = [p for p in places if names.get(p.get("key"), {}).get("group") in (each.get("key"), name)]
+            tally = {}
+            for k in range(1, kinds):
+                for cause, n in _cause_counts(members, kinds, causes, k, every).items():
+                    tally[cause] = tally.get(cause, 0) + n
+            rows.append([name, *counts(each["states"], kinds), *(max(stays[k], default=0) for k in range(1, kinds)),
+                         flips(each["states"]), _named(tally, causes, 2)])
+        rows.sort(key=lambda r: (-sum(r[2:kinds + 1]), str(r[0])))
+        report.section(f"Each {group}", Table(
+            [group.capitalize(), *(f"{s} {period}s" for s in states), *(f"Longest {s}" for s in states[1:]), "Changes of state",
+             f"What moved its {place}s most"], rows[:top]))
+    return report
+
+
 def report_sweep(replay, inputs, name, runs):
     """One line a value: runs is [(value, result)]."""
     states = runs[0][1]["states"]
@@ -372,6 +558,11 @@ def _parser():
     r.add_argument("--keep", metavar="FILE", help="also write the history gathered to this file")
     r.add_argument("--place", help="in the table of places, only those whose name matches; * and ? are wildcards")
     r.add_argument("--top", type=int, default=30, help="rows in each table, and periods shown (default 30)")
+    h = sub.add_parser("history", parents=[common], help="the latest run of a replay over its whole history, as pictures: the "
+                                                         "whole against its trend, each time it left its ordinary state and why, "
+                                                         "and each group")
+    h.add_argument("name", nargs="?", help="the replay's name (default: the newest run kept)")
+    h.add_argument("--top", type=int, default=30, help="rows in the table of groups (default 30)")
     return p
 
 
@@ -384,6 +575,20 @@ def main(argv=None, out=None, run=subprocess.run):
     redact = keep if args.no_redact else home_redactor()
     root = Path(args.root).resolve()
     try:
+        if args.report == "history":
+            runs = kept_runs()
+            chosen = [pair for pair in runs if pair[1]["replay"].get("name") == args.name] if args.name else runs[:1]
+            if not chosen:
+                raise ReplayError((f"No run of {args.name} is kept" if args.name else "No replay run is kept yet")
+                                  + ": `replay run NAME --root REPO` keeps one as it runs.")
+            path, kept = chosen[0]
+            report = report_history(kept, [k for p, k in runs if p != path], max(1, args.top))
+            whole = kept["result"].get("whole") or {"states": []}
+            data = {"replay": kept["replay"].get("name"), "kept": kept.get("kept"), "periods": len(kept["periods"]),
+                    "episodes": [{"state": kept["result"]["states"][s], "from": kept["periods"][a], "to": kept["periods"][b]}
+                                 for s, a, b in episodes(whole["states"], len(kept["result"]["states"]))]}
+            out.write((envelope_text("replay", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
+            return EXIT_OK
         replays = load(root)
         if args.report == "list":
             report = Report("Replays: histories a repository can run through its own rules")
@@ -414,6 +619,11 @@ def main(argv=None, out=None, run=subprocess.run):
             else:
                 result = play(replay, root, inputs, figures, run)
                 report = report_run(replay, inputs, result, figures, args.place, max(1, args.top))
+                try:
+                    keep_run(replay, inputs, result, figures, root, bool(args.inputs))
+                    report.lines.append(f"Kept for `replay history {replay['name']}`, which shows it over the whole history.")
+                except OSError as problem:
+                    report.lines.append(f"Not kept for `replay history`: {problem}")
                 data = {"replay": replay["name"], "periods": inputs["periods"], "result": result, **summary(result)}
     except ReplayError as problem:
         print(redact(str(problem)), file=sys.stderr)
@@ -427,5 +637,7 @@ def main(argv=None, out=None, run=subprocess.run):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"run": {"effect": RUNS, "note": "runs the two programs the repository names for the replay; --keep writes "
-                                                         "the one file you name"},
+                                                         "the one file you name, and the run is kept in the kit's cache for history"},
+                        "history": {"question": "What has the latest replay's world been through?", "scope": "machine",
+                                    "note": "reads the run kept in the kit's cache; needs no repository"},
                         "list": {"note": "needs a repository with config/replays.json"}}}

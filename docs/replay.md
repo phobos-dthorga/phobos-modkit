@@ -15,8 +15,12 @@ economy (booms and recessions from measured harvests, 10 December 2026).
 - **`--set` and `--sweep` take a figure's name as the runner knows it.** The runner's answer lists every figure with its own
   value (`data.result.defaults` with `--json`), and refuses a name it does not have.
 - **States are the runner's, in its order, and the first is the ordinary one**: "never left" counts places that were only ever in it.
-- **`run` starts the repository's programs** (and its `build` command first, when it names one). It writes nothing itself but the
-  file `--keep` names.
+- **`run` starts the repository's programs** (and its `build` command first, when it names one). It writes only the file `--keep`
+  names and its own kept copy (below).
+- **Every run is kept for `history`** (1.229.0), one file a replay in the kit's cache (`replays/NAME.json`): the history's names
+  and periods, the rule's answer and the figures changed, never the measures themselves. A later run replaces it, a sweep is never
+  kept, and a run of a history read with `--inputs` says so. **`history` runs nothing and needs no repository**, so D'thorga
+  Companion offers it on its Reports page for every game: the whole history as pictures.
 
 ## Examples
 
@@ -28,6 +32,8 @@ python -m phobos_modkit replay run living-economy --root REPO --set recessionGap
 python -m phobos_modkit replay run living-economy --root REPO --sweep recessionRun=2,3,4
 python -m phobos_modkit replay run living-economy --root REPO --keep K:/history.json
 python -m phobos_modkit replay run living-economy --root REPO --inputs K:/history.json --place "Red*"
+python -m phobos_modkit replay history
+python -m phobos_modkit replay history living-economy --json
 ```
 
 ## Reports and options
@@ -38,7 +44,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `list` | The replays the repository has, from its config/replays.json. Needs a repository with config/replays.json. | reads only |
-| `run` | A history through the repository's own rule: which state each place was in, period by period, and how often it changed. Runs the two programs the repository names for the replay; `--keep` writes the one file you name. | runs other programs |
+| `run` | A history through the repository's own rule: which state each place was in, period by period, and how often it changed. Runs the two programs the repository names for the replay; `--keep` writes the one file you name, and the run is kept in the kit's cache for history. | runs other programs |
+| `history` | The latest run of a replay over its whole history, as pictures: the whole against its trend, each time it left its ordinary state and why, and each group. Reads the run kept in the kit's cache; needs no repository. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -51,6 +58,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--keep FILE` | `run` | also write the history gathered to this file |  |
 | `--place VALUE` | `run` | in the table of places, only those whose name matches; \* and ? are wildcards |  |
 | `--top N` | `run` | rows in each table, and periods shown (default 30) | `30` |
+| `NAME` | `history` | (optional) the replay's name (default: the newest run kept) |  |
+| `--top N` | `history` | rows in the table of groups (default 30) | `30` |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
@@ -110,6 +119,13 @@ state, the usual and longest stay, and each of the whole's stays in order); the 
 each state period by period, as a table and a chart; the places that changed state most, with their commonest cause; the causes
 counted; and the spread of each other series. A sweep's report gives one line a value.
 
+**`history`** (1.229.0) shows the newest kept run, or the one named, over **every** period, not the last `--top`: the whole's output
+against its trend and its gap in percent, as charts; **each time the whole left its first state**, from when to when, the most
+places in that state at once, and the causes that moved its places then; the places in each state, as a chart; for each other
+state, **what put places in it**, period by period by cause (the five commonest named, the rest summed) with the causes counted;
+and each group's periods in each state, longest stays and commonest causes. Causes are said in words (`PoorHarvest` reads "Poor
+harvest"). Its `--json` data holds `replay`, `kept`, `periods` and `episodes` (`state`, `from`, `to`).
+
 With `--json` ([common options](common-options.md)), a run's `data` holds `replay`, `periods`, `result` (the runner's whole
 answer), and the summary: `shares`, `still`, `places`, `flips`, `whole`, `wholeFlips`, and `stays` and `wholeStays` (for each state: `times`, `middle`, `longest`; the whole's also
 `lengths`). A sweep's holds `figure` and `runs`, each
@@ -118,7 +134,7 @@ answer), and the summary: `shares`, `still`, `places`, `flips`, `whole`, `wholeF
 ## Effects
 
 `list` reads `config/replays.json`. `run` starts the commands that file names, in the repository's root, and writes only the
-file `--keep` names. It reads no game by itself; what the repository's own programs read is theirs to say.
+file `--keep` names and its kept copy in the kit's cache. `history` reads only that kept copy. It reads no game by itself; what the repository's own programs read is theirs to say.
 
 ## Limits
 
