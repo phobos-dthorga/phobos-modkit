@@ -238,6 +238,7 @@ class Runner(unittest.TestCase):
     @unittest.skipUnless(shutil.which("git"), "git is not on the PATH")
     def test_in_a_repository_files_git_ignores_are_not_inputs(self):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "config", "core.fsmonitor", "false"], check=True)   # no watcher left running
         (self.root / ".gitignore").write_text("data/obj/\n", encoding="utf-8")
         gate = self.inputs_gate()
         self.write([{"name": "One", "steps": [{"name": "slow", "inputs": ["data/**"],

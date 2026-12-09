@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.226.1] - 2026-12-10
+
+### Fixed
+
+- **The gate's new test of inputs in a git repository left git's file watcher running** where it is on for the whole machine: the
+  test now turns it off in the repository it makes, as every other such test does.
+
 ## [1.226.0] - 2026-12-10
 
 **Faster gates: slow steps run only when their files change, and doc tables read each mod once** (the owner's ask of 10 Dec
