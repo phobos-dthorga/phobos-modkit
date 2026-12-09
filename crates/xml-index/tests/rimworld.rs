@@ -41,6 +41,7 @@ fn every_table_holds_what_the_fixture_has() {
         ("map_grid", 8),
         ("planet_grid", 16),
         ("world_feature", 2),
+        ("storage_filter", 2),
     ] {
         assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM {table}")), expected, "{table}");
     }

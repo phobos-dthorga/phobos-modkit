@@ -27,6 +27,11 @@ instead of the 300 MB file.
   vehicle's systems) is read with `thing ID`: the index records where each thing sits in the save, and the report reads
   only those bytes, refusing once the save has been saved again since it was indexed. State kept in a Def or a file of
   the mod's own is not covered.
+- **Sizes count each byte once** (1.225.0): `mods` gives each mod the bytes of the things nothing holds (a pawn's gear counts in
+  the pawn), its kept state and its places on the world map, less any thing inside them; `parts` gives the save's named parts,
+  each taking its bytes in the order `save-parts.json` lists them. **A building's storage filter counts in the building's
+  size**, and is also said apart: on the owner's PG19 (367 MB, December 2026), 154 MB of it was VFE Factory's 767 conveyors'
+  filters, each building saving its full list of allowed items.
 
 ## Examples
 
@@ -38,6 +43,9 @@ python -m phobos_modkit rimworld-save hediffs --pawn Abbeson
 python -m phobos_modkit rimworld-save find ChunkA8061017       one thing and what holds it
 python -m phobos_modkit rimworld-save thing VVE_Dirtbike30494987 --path "*Phobos*"   everything one thing saved
 python -m phobos_modkit rimworld-save schema --under savegame/game/maps/li --depth 1
+python -m phobos_modkit rimworld-save parts                          what fills the save, by size
+python -m phobos_modkit rimworld-save parts --under savegame/game/maps/li/things   one part, a level deeper
+python -m phobos_modkit rimworld-save mods --mod "Dubs Bad Hygiene"  one mod's kinds, by size
 python -m phobos_modkit rimworld-save grid --map 0                   every grid layer of a map, counted
 python -m phobos_modkit rimworld-save grid --kind gas --render       one layer, with a text picture
 python -m phobos_modkit rimworld-save grid --at 137,266              every layer at one cell, and what stands there
@@ -68,6 +76,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `pawns` | Pawns with their faction, place and health. | reads only |
 | `hediffs` | Hediffs by def, or one pawn's. | reads only |
 | `mods` | What each mod has in the save, and what removing it would lose. | reads only |
+| `parts` | What fills the save, by size: its named parts and its paths a level at a time. | reads only |
 | `search` | Anything whose ID, kind or name matches: things, people and animals, kinds, places on the world map, parts of the save. | reads only |
 | `find` | A thing by its ID, with what holds it. | reads only |
 | `thing` | One thing's saved data in full: every value its comps and mods wrote, read from the save. | reads only |
@@ -113,6 +122,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--workshop VALUE` | `mods`, `mood` | the Workshop content folder, for reading Defs |  |
 | `--config VALUE` | `mods`, `mood` | the folder holding ModsConfig.xml, for reading Defs |  |
 | `--no-defs` | `mods` | read no Defs: nothing is put down to a mod |  |
+| `--under VALUE` | `parts` | list the paths directly below this one (default: the first level with a choice, below savegame/game) |  |
 | `TEXT` | `search` | words or an ID, e.g. Steel or Sophie; \* and ? are wildcards |  |
 | `THING_ID` | `find` | e.g. ChunkA8061017; \* and ? are wildcards |  |
 | `THING_ID` | `thing` | its ID, e.g. VVE_Dirtbike30494987 (find gives IDs) |  |
@@ -201,7 +211,8 @@ one. That tie order is approximated, so names whose number moved are marked `(?)
 | `summary` (the default) | Version, scenario, days since the colony began, maps, where things are, the player's pawns by race, the commonest things | |
 | `index` | Indexes the save again now, then the summary | |
 | `schema` | Element paths in the save with how often each occurs, to find where something is saved. From 1.155.0 each row's path is a `place` ref and `data.paths` lists them, so a program can open the save a level at a time | `--under PATH`, `--depth N` |
-| `mods` (1.158.0) | What each mod has in the save (things, people, animals and vehicles, health conditions, traits, memories, places on the world map, factions, and kept state matched to a mod by name), most first, with what removing it would lose, as far as the save shows; and the kinds no installed mod defines, **"not in your mods now"**: what a removed mod left behind. A kind counts for the mod that **first** defines it, not one that later changes it, in a Def file or, from 1.185.0, through a patch that adds it whole; a corpse, blueprint, frame or meat counts for its base kind's mod, and from 1.185.0 a techprint, psytrainer or neurotrainer for its research project's, psycast's or skill's; a kind a mod saves as its own kind of Def (a vehicle) is matched by name. On the owner's PG3 (9.5 million elements) the first run read the installed mods' Defs in about 80 s, later ones under 10 s | `--mod NAME` (one mod's kinds in full), `--game`, `--workshop`, `--config`, `--no-defs` |
+| `mods` (1.158.0) | What each mod has in the save (things, people, animals and vehicles, health conditions, traits, memories, places on the world map, factions, and kept state matched to a mod by name), most first, with what removing it would lose, as far as the save shows; and the kinds no installed mod defines, **"not in your mods now"**: what a removed mod left behind. A kind counts for the mod that **first** defines it, not one that later changes it, in a Def file or, from 1.185.0, through a patch that adds it whole; a corpse, blueprint, frame or meat counts for its base kind's mod, and from 1.185.0 a techprint, psytrainer or neurotrainer for its research project's, psycast's or skill's; a kind a mod saves as its own kind of Def (a vehicle) is matched by name, and from 1.225.0 a kind an active mod makes in code by `made-in-code.json` (Hospitality's guest beds). On the owner's PG3 (9.5 million elements) the first run read the installed mods' Defs in about 80 s, later ones under 10 s. **From 1.225.0, sizes**: each mod's size, its share of the save and how much of it is storage filters, biggest first, and `data.mods[].bytes`, `share` and `filterBytes` for a program; with `--mod`, its kinds by size with the size of one, kept state by class, and how many of its things sit inside others. An index made before 1.225.0 reads without sizes and says to index again | `--mod NAME` (one mod's kinds in full), `--game`, `--workshop`, `--config`, `--no-defs` |
+| `parts` (1.225.0) | What fills the save, by size: its named parts (storage filters, people off the map, things on the maps, kept state, history and the rest, from `save-parts.json`), each with its size, share, whose it is and what it is, and "Everything else"; then the save a level at a time, from the first level with a choice (below `savegame/game`) or `--under`. Every row's path is a `place` ref, and `data.total` and `data.under` say the whole and the level shown. Works for any XML save through the game-free `xml_parts` | `--under PATH` |
 | `search TEXT` (1.155.0) | Anything whose ID, kind or name matches: people and animals by name, things by ID (with what holds each), kinds of thing with how many, places on the world map, and parts of the save by element path. Without a wildcard the words may be anywhere in a name. Each row's thing or part is a ref, for D'thorga Companion's Save explorer | |
 | `things` | Things counted by def, or listed one per row | `--def`, `--class`, `--map`, `--place`, `--held` or `--loose`, `--list` |
 | `pawns` | Name, ID, race, kind, faction, place, map and position, age, health state, how many hediffs | `--faction` (`player` or a name), `--name`, `--kind`, `--place` |
@@ -331,11 +342,12 @@ its JSON is about 45 MB, most of it the tile positions and rings.
 | `map_grid` | Each map's grids as the save holds them (base64 text), with the grid's element and owner |
 | `planet_grid` | The surface layer's per-tile arrays as the save holds them (base64 text): biome, elevation, hills, temperature, rainfall, swampiness, feature, pollution, roads, rivers and mutators |
 | `world_feature` | Named regions of the world map: def, ID, name, where the game draws the name, its size in tiles, and the planet layer |
-| `world_object` | Every world object (settlements, sites, caravans, destroyed settlements): def, class, ID, tile, faction, name |
+| `world_object` | Every world object (settlements, sites, caravans, destroyed settlements): def, class, ID, tile, faction, name, and from 1.225.0 where it starts and ends in the save |
 | `world_object_value`, `world_object_value_view` (view) | Every value with text inside a world object, with its path inside the object (about 70,000 on the owner's save) |
-| `component`, `component_value` | The game's, the world's and each map's components (class, position, map), and every value with text inside one (its tag, place among same-named siblings and text); `element_path` gives its full path |
+| `component`, `component_value` | The game's, the world's and each map's components (class, position, map, and from 1.225.0 where each starts and ends), and every value with text inside one (its tag, place among same-named siblings and text); `element_path` gives its full path |
+| `storage_filter` (1.225.0) | Every storage filter (a building's, a stockpile's, a storage group's): the thing holding it, when a thing does, and where it starts and ends |
 | `world_object_view`, `component_view` (views) | World objects with their faction's name and def; component values with the component's class, scope, map and the path inside the component |
-| `element_path` | Every element path in the save and how often it occurs |
+| `element_path` | Every element path in the save, how often it occurs and, from 1.225.0, how many bytes its elements take (a path's bytes hold its children's) |
 | `meta` | The source save's name, size and time, the schema's hash, the indexer's version |
 
 The schema is `python/phobos_modkit/games/rimworld/save-schema.toml`. Adding a table or column there is all it

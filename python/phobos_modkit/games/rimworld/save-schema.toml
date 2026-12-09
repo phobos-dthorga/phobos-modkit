@@ -601,6 +601,13 @@ path = "faction"
 [[table.column]]
 name = "name"
 path = "nameInt"
+# Where it starts and ends in the save, so a report can measure it (1.225.0, save sizes).
+[[table.column]]
+name = "start"
+offset = "start"
+[[table.column]]
+name = "end"
+offset = "end"
 
 # Every value with text inside a world object (an aircraft's flight path, a site's parts, a settlement's trader), with its
 # path inside the object through path_id.
@@ -637,6 +644,30 @@ index = true
 [[table.column]]
 name = "map"
 parent = "map"
+# Where it starts and ends in the save, so a report can measure it (1.225.0, save sizes).
+[[table.column]]
+name = "start"
+offset = "start"
+[[table.column]]
+name = "end"
+offset = "end"
+
+# Storage settings' filters (1.225.0, save sizes): each shelf, stockpile, storage group and storage building saves its whole
+# allow-list, so filters can be most of a large save. Each row is one filter with the thing holding it, when a thing does,
+# and where it starts and ends, so a mod's size can say how much of it is the game's own filters.
+[[table]]
+name = "storage_filter"
+match = ["**/storageSettings/filter", "**/settings/filter"]
+indexes = ["thing"]
+[[table.column]]
+name = "thing"
+parent = "thing"
+[[table.column]]
+name = "start"
+offset = "start"
+[[table.column]]
+name = "end"
+offset = "end"
 
 [[table]]
 name = "component_value"

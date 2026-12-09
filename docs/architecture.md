@@ -85,6 +85,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `files.py`, `textfile.py` | Link refusal, whole-tree reads, hashes, atomic writes; reading a file a program may still be writing |
 | `file_lock.py`, `build_lock.py` | A lock shared between runs of the kit; one build at a time per repository |
 | `game_folders.py`, `github.py` | Where games keep the player's files; GitHub read keyless, paced and cached |
+| `sizes.py`, `xml_parts.py` | Sizes in words, and columns of them that sort as numbers; what fills a large XML file by size, from xml-index's census: named parts from a game's data file, and paths a level at a time (1.225.0; RimWorld's `games/rimworld/save_parts.py` and `save-parts.json`) |
 
 ### Game-free tool families
 

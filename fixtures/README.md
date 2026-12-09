@@ -27,7 +27,8 @@ TargetMethod, two `harmony.Patch` calls (one through `AccessTools.TypeByName`), 
 
 ## RimWorld save
 
-`rimworld/Example.rws` follows the element paths of RimWorld 1.7.5000 saves: a colony map with things, a pawn with
+`rimworld/Example.rws` follows the element paths of RimWorld 1.7.5000 saves (from 1.225.0, a storage filter on the chunk and a
+stockpile zone with one, in the shape the game saves them; a chunk has none in the game): a colony map with things, a pawn with
 hediffs, traits, skills, inventory and apparel, a mod's saved dictionary and list on it (in the shape of a
 comp's `<keys>` and `<values>`), needs and remembered thoughts (its Food need has no level, as the game
 leaves out a level of 0), a corpse holding a pawn, world pawns alive and dead, factions and

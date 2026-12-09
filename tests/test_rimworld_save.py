@@ -20,6 +20,8 @@ from support import FIXTURES
 from phobos_modkit import native
 from phobos_modkit.games.rimworld import save as saves
 from phobos_modkit.games.rimworld import save_mods
+from phobos_modkit.games.rimworld import save_parts
+from phobos_modkit import xml_parts
 from phobos_modkit.games.rimworld import save_thing
 from phobos_modkit.games.rimworld import save_reports as reports
 from phobos_modkit.games.rimworld import save_thing
@@ -299,7 +301,7 @@ class Command(Folders):
         for args in (["schema"], ["things", "--list", "--held"], ["pawns", "--faction", "player"], ["world"],
                      ["world", "--name", "Raider*"], ["world", "--id", "3"], ["components"], ["components", "--class", "*Alarm"],
                      ["hediffs", "--pawn", "Annie"], ["find", "ChunkA*"], ["thing", "Human200", "--path", "*Values*", "--no-defs"],
-                     ["search", "Annie"],
+                     ["search", "Annie"], ["parts"], ["parts", "--under", "savegame/game/maps/li"],
                      ["sql", "SELECT 1"], ["index"]):
             code, text = self.run_main(*args)
             self.assertEqual(code, EXIT_OK, args)
@@ -366,7 +368,7 @@ class Command(Folders):
                                    (0, 'FactionDef', 'PlayerColony', 'colony', 1, 0), (0, 'FactionDef', 'Pirate', 'pirates', 1, 0),
                                    (5, 'ThoughtDef', 'Example_Fading', 'fading', 1, 0);""")
         with closing(saves.open_read_only(index)) as conn:
-            found, gone = save_mods.footprint(conn, defs, {"example": "Example Mod"})
+            found, gone, sized = save_mods.footprint(conn, defs, {"example": "Example Mod"})
             report = save_mods.mods_report(conn, defs, {"example": "Example Mod"}, active=40)
             one = save_mods.mods_report(conn, defs, {"example": "Example Mod"}, mod="Example Mod")
         # A kind counts for the mod that first defines it, not a later one that changes it.
@@ -403,13 +405,116 @@ class Command(Folders):
         self.assertEqual("mod", table.refs[0][0].kind)
         self.assertIn("**Removing it loses", one.lines[0])
         kinds = one.sections[0].blocks[0]
-        self.assertIn(("Health conditions", "craving", "Example_Addiction", "1"), kinds.rows)
-        self.assertEqual("def", kinds.refs[0][2].kind)
+        self.assertIn(("Health conditions", "craving", "Example_Addiction", "1", "", ""), kinds.rows)
+        craving = next(i for i, row in enumerate(kinds.rows) if row[2] == "Example_Addiction")
+        self.assertEqual("def", kinds.refs[craving][2].kind)
+        self.assertEqual("type", kinds.refs[0][2].kind, "kept state, biggest here, is linked to its class")
         self.assertEqual("Example Mod", save_mods.state_owner("Example.MapComponent_Alarm", {"example": "Example Mod"}))
         self.assertIsNone(save_mods.state_owner("Verse.GameComponent_Thing", {"verse": "Nobody"}))
         code, text = self.run_main("mods", "--no-defs", "--json")
         self.assertEqual(code, EXIT_OK, text)
         self.assertIn("could not be read", json.loads(text)["report"]["lines"][0])
+
+    def _sizes_defs(self):
+        defs = sqlite3.connect(":memory:")
+        defs.executescript("""CREATE TABLE mod (position INTEGER, name TEXT, package_id TEXT);
+            CREATE TABLE def (mod_position INTEGER, def_type TEXT, def_name TEXT, label TEXT, wins INTEGER, abstract INTEGER);
+            INSERT INTO mod VALUES (0, 'Core', 'ludeon.rimworld'), (5, 'Example Mod', 'example.mod');
+            INSERT INTO def VALUES (0, 'ThingDef', 'Human', 'human', 1, 0), (0, 'ThingDef', 'Steel', 'steel', 1, 0),
+                                   (0, 'ThingDef', 'ChunkA', 'chunk', 1, 0), (5, 'ThingDef', 'MealSimple', 'meal', 1, 0),
+                                   (0, 'WorldObjectDef', 'Settlement', 'settlement', 1, 0),
+                                   (5, 'WorldObjectDef', 'Example_Site', 'odd site', 1, 0);""")
+        return defs
+
+    def test_each_mods_size_counts_each_byte_once_with_storage_filters_apart(self):
+        self.run_main()
+        index = self.cache / saves.CACHE_FOLDER / "Example.sqlite"
+        defs = self._sizes_defs()
+        assemblies = {"example": "Example Mod"}
+        with closing(saves.open_read_only(index)) as conn:
+            found, _, sized = save_mods.footprint(conn, defs, assemblies)
+            whole = xml_parts.total(conn)
+            chunk_filter = conn.execute("""SELECT f."end" - f.start FROM storage_filter f JOIN thing t ON t.id = f.thing
+                                           WHERE t.def = 'ChunkA'""").fetchone()[0]
+            filters = conn.execute("SELECT COUNT(*) FROM storage_filter").fetchone()[0]
+            corpse = conn.execute("""SELECT "end" - start FROM thing WHERE def = 'Corpse_Human'""").fetchone()[0]
+            report = save_mods.mods_report(conn, defs, assemblies)
+            one = save_mods.mods_report(conn, defs, assemblies, mod="Example Mod")
+        self.assertTrue(sized)
+        core, example = found["RimWorld"], found["Example Mod"]
+        # Every byte counts once: the mods together hold no more than the save.
+        self.assertLessEqual(sum(m["bytes"] for m in found.values()), whole)
+        # A meal in a pawn's inventory counts in the pawn, and is said to be inside something.
+        self.assertEqual(1, example["held"][("things", "MealSimple")])
+        self.assertEqual(0, example["sizes"][("things", "MealSimple")])
+        self.assertGreater(example["all"][("things", "MealSimple")], 0)
+        # The dead pirate in the corpse counts in the corpse, for its base kind's mod.
+        self.assertEqual(1, core["held"][("people", "Human")])
+        self.assertEqual(corpse, core["sizes"][("things", "Corpse_Human")])
+        # The chunk's storage filter counts for its mod; a stockpile zone's filter belongs to no thing.
+        self.assertEqual(2, filters)
+        self.assertEqual(chunk_filter, core["filters"])
+        # Kept state and places on the world map count for their mod, less any thing inside them.
+        self.assertEqual({"Example.MapComponent_Alarm", "Example.WorldComponent_Wars"}, set(example["state_kinds"]))
+        self.assertGreater(example["sizes"][("places", "Example_Site")], 0)
+        table = report.sections[-1].blocks[0]
+        self.assertEqual(["Mod", "Size", "Share of the save", "Of it, storage filters"], table.headers[:4])
+        self.assertEqual("RimWorld", table.rows[0][0], "the biggest first")
+        self.assertIn("Size of the save", [f.label for f in report.facts])
+        data = {m["name"]: m for m in report.extra_data["mods"]}
+        self.assertEqual(core["bytes"], data["RimWorld"]["bytes"])
+        self.assertEqual(whole, report.extra_data["total"])
+        self.assertTrue(one.lines[1].startswith("It takes "))
+        kinds = one.sections[0].blocks[0]
+        self.assertEqual(["What", "Kind", "Saved as", "How many", "Size", "Size of one"], kinds.headers)
+        self.assertIn("Kept state", [r[0] for r in kinds.rows])
+        defs.close()
+
+    def test_an_older_index_without_offsets_still_reads_without_sizes(self):
+        self.run_main()
+        old = Path(self.tmp.name) / "old.sqlite"
+        shutil.copyfile(self.cache / saves.CACHE_FOLDER / "Example.sqlite", old)
+        with closing(sqlite3.connect(old)) as conn:
+            conn.execute("DROP TABLE storage_filter")
+            conn.commit()
+        defs = self._sizes_defs()
+        with closing(sqlite3.connect(old)) as conn:
+            report = save_mods.mods_report(conn, defs, {"example": "Example Mod"})
+        self.assertIn("This index has no sizes", " ".join(report.lines))
+        self.assertEqual("Mod", report.sections[-1].blocks[0].headers[0])
+        self.assertNotIn("Size", report.sections[-1].blocks[0].headers)
+        defs.close()
+
+    def test_a_kind_a_mod_makes_in_code_counts_for_it_while_it_is_active(self):
+        defs = sqlite3.connect(":memory:")
+        defs.executescript("""CREATE TABLE mod (position INTEGER, name TEXT, package_id TEXT);
+            CREATE TABLE def (mod_position INTEGER, def_type TEXT, def_name TEXT, label TEXT, wins INTEGER, abstract INTEGER);
+            INSERT INTO mod VALUES (0, 'Core', 'ludeon.rimworld'), (7, 'Hospitality', 'Orion.Hospitality');
+            INSERT INTO def VALUES (0, 'ThingDef', 'RoyalBed', 'royal bed', 1, 0);""")
+        find = save_mods.owner_finder(defs, ["ThingDef"])
+        self.assertEqual(("Hospitality", "Orion.Hospitality"), find("ThingDef", "RoyalBedGuest"))
+        self.assertIsNone(find("ThingDef", "SomethingElse"))
+        defs.execute("DELETE FROM mod WHERE position = 7")
+        self.assertIsNone(save_mods.owner_finder(defs, ["ThingDef"])("ThingDef", "RoyalBedGuest"),
+                          "with Hospitality gone, its guest beds are left behind")
+        defs.close()
+
+    def test_what_fills_the_save(self):
+        index, _ = saves.ensure(self.save, self.cache)
+        with closing(saves.open_read_only(index)) as conn:
+            report = save_parts.parts_report(conn)
+            deeper = save_parts.parts_report(conn, under="savegame/game/maps/li")
+            with self.assertRaises(xml_parts.PartsError):
+                save_parts.parts_report(conn, under="savegame/nowhere")
+        named = {row[0]: row for row in report.sections[0].blocks[0].rows}
+        self.assertIn("Storage filters", named)
+        self.assertEqual("2", named["Storage filters"][3])
+        self.assertEqual("Everything else", report.sections[0].blocks[0].rows[-1][0])
+        self.assertEqual("savegame/game", report.extra_data["under"])
+        self.assertIn("things", [row[0] for row in deeper.sections[1].blocks[0].rows])
+        # Every part the data file names reads as a pattern.
+        for part in xml_parts.load_parts(save_parts.PARTS_FILE):
+            self.assertTrue(part.paths and part.whose and part.about, part.name)
 
     def test_a_kind_a_patch_adds_whole_counts_for_that_mod_not_as_left_behind(self):
         self.run_main()
@@ -422,11 +527,11 @@ class Command(Folders):
             INSERT INTO def VALUES (0, 'ThingDef', 'Human', 'human', 1, 0);
             INSERT INTO patch_def VALUES (1, 6, 'ThingDef', 'Apparel_Parka', 'patched parka');""")
         with closing(saves.open_read_only(index)) as conn:
-            found, gone = save_mods.footprint(conn, defs)
+            found, gone, _ = save_mods.footprint(conn, defs)
             one = save_mods.mods_report(conn, defs, mod="Patcher")
         self.assertNotIn("Apparel_Parka", [g[1] for g in gone])
         self.assertEqual(1, found["Patcher"]["things"])
-        self.assertIn(("Things", "patched parka", "Apparel_Parka", "1"), one.sections[0].blocks[0].rows)
+        self.assertEqual(("Things", "patched parka", "Apparel_Parka", "1"), one.sections[0].blocks[0].rows[-1][:4])
         self.assertEqual(("patched parka", "Patcher", "pa.tcher"), save_thing.kind_of(defs, "Apparel_Parka"))
         defs.close()
         # An index without the table (before 1.185.0) still reads.

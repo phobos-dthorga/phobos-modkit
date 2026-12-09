@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.225.0] - 2026-12-10
+
+**Save sizes: how much room each mod takes, and what fills a save** (the owner's ask of 6 Dec 2026, "more fine-grained", for
+D'thorga Companion's Save explorer; all four slices in one release, their choice). `rimworld-save mods` gives each mod its size,
+its share of the save and how much of it is storage filters, biggest first, counting each byte once: a thing nothing holds counts
+for the mod behind its kind, a pawn's gear in the pawn, and kept state and places on the world map less any thing inside them.
+`--mod` opens one mod's kinds by size, with the size of one and its kept state by class. The new `parts` report names the save's
+biggest parts with whose each is and what it holds, then walks the save a level at a time. **On the owner's PG19 (367 MB) it found
+VFE Factory's 767 conveyors' storage filters were 154 MB, 42% of the save**, where the 6 Dec reading had put filters down to the
+game's shelves; all nine D'thorga mods together take 2.9 MB. Underneath: xml-index measures every element path in bytes, the save
+schema records where kept state, world places and storage filters start and end, and a game-free `xml_parts` and `sizes` serve any
+XML save. **Kinds a mod makes in code** count for it while it is active (`made-in-code.json`, loose end A): Hospitality's guest
+beds are no longer listed as left behind. Indexes made before this release rebuild on their next use. See
+[rimworld-save](docs/rimworld-save.md).
+
 ## [1.224.0] - 2026-12-09
 
 **Stored charge is never flattened by surprise: a new shared design rule** (owner, 9 Dec 2026, for every game). Where a battery is

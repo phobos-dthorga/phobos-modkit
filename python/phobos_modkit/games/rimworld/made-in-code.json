@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "about": "Kinds a mod makes in its code as the game loads, so no Def file or patch defines them (1.225.0, save sizes' loose end A): each counts for the mod that makes it, while that mod is active, rather than as left behind by a removed mod. savedAs is the name the save holds, * standing for any text; madeBy is the mod's package ID. Only kinds seen in real saves.",
+  "kinds": [
+    {
+      "savedAs": "*Guest",
+      "madeBy": "Orion.Hospitality",
+      "how": "Hospitality makes a guest version of each bed (RoyalBedGuest from RoyalBed), seen in the owner's PG13 and PG19, December 2026."
+    }
+  ]
+}

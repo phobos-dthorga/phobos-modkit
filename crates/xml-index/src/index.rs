@@ -73,6 +73,9 @@ struct Paths {
     nodes: Vec<(u32, u32, u32)>,
     node_ids: HashMap<(u32, u32), u32>,
     counts: Vec<u64>,
+    /// Bytes each path's elements take in the input, tags included: a path's bytes hold its children's, so the bytes of
+    /// one level's paths add up to no more than their parent's.
+    bytes: Vec<u64>,
     /// Tables whose patterns match each path, worked out on first sight.
     matches: Vec<Option<Vec<usize>>>,
 }
@@ -97,6 +100,7 @@ impl Paths {
         self.nodes.push((parent, name, depth));
         self.node_ids.insert((parent, name), id);
         self.counts.push(0);
+        self.bytes.push(0);
         self.matches.push(None);
         id
     }
@@ -137,6 +141,8 @@ struct Frame {
     captures: Vec<(usize, usize)>,
     text: String,
     opened: usize,
+    /// Where the element starts in the input, for its path's bytes.
+    start: u64,
 }
 
 struct Open {
@@ -212,7 +218,8 @@ fn create_tables(conn: &Connection, tables: &[Table]) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
          CREATE TABLE element_path (id INTEGER PRIMARY KEY, parent_id INTEGER, depth INTEGER NOT NULL,
-                                    name TEXT NOT NULL, path TEXT NOT NULL, count INTEGER NOT NULL);",
+                                    name TEXT NOT NULL, path TEXT NOT NULL, count INTEGER NOT NULL,
+                                    bytes INTEGER NOT NULL);",
     )?;
     for t in tables {
         let mut columns = vec!["id INTEGER PRIMARY KEY".to_string(), "path_id INTEGER NOT NULL".to_string()];
@@ -417,11 +424,20 @@ pub fn build<R: BufRead>(
                     opens.push(Open { table: t, id, path, depth, values: row });
                     opened += 1;
                 }
-                stack.push(Frame { name, path, children: Vec::new(), captures, text: String::new(), opened });
+                stack.push(Frame {
+                    name,
+                    path,
+                    children: Vec::new(),
+                    captures,
+                    text: String::new(),
+                    opened,
+                    start: before,
+                });
             }
 
             if end {
                 let frame = stack.pop().ok_or("the XML closes an element it never opened")?;
+                paths.bytes[frame.path as usize] += skipped + reader.buffer_position() - frame.start;
                 let text = frame.text.trim();
                 if !text.is_empty() {
                     for (oi, c) in frame.captures {
@@ -460,14 +476,22 @@ pub fn build<R: BufRead>(
             return Err("the file holds no XML elements".to_string());
         }
 
-        let mut insert = tx.prepare("INSERT INTO element_path VALUES (?1, ?2, ?3, ?4, ?5, ?6)").map_err(db)?;
+        let mut insert = tx.prepare("INSERT INTO element_path VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)").map_err(db)?;
         let mut full: Vec<String> = Vec::with_capacity(paths.nodes.len());
         for (id, &(parent, name, depth)) in paths.nodes.iter().enumerate() {
             let name = &paths.names[name as usize];
             let path = if parent == NO_PARENT { name.clone() } else { format!("{}/{name}", full[parent as usize]) };
             let parent = if parent == NO_PARENT { Value::Null } else { Value::Integer(parent as i64) };
             insert
-                .execute(rusqlite::params![id as i64, parent, depth, name, path, paths.counts[id] as i64])
+                .execute(rusqlite::params![
+                    id as i64,
+                    parent,
+                    depth,
+                    name,
+                    path,
+                    paths.counts[id] as i64,
+                    paths.bytes[id] as i64
+                ])
                 .map_err(db)?;
             full.push(path);
         }
@@ -723,6 +747,35 @@ mod tests {
         let total = rows(&conn, "SELECT SUM(count) FROM element_path");
         assert_eq!(total, vec![vec![Value::Integer(summary.elements as i64)]]);
         assert_eq!(rows(&conn, "SELECT value FROM meta WHERE key = 'source'"), vec![vec![text("test.xml")]]);
+    }
+
+    #[test]
+    fn the_census_measures_each_path_in_bytes() {
+        let (conn, _) = build_test(XML);
+        let root = rows(&conn, "SELECT bytes FROM element_path WHERE path = 'root'");
+        let start = XML.find("<root>").unwrap();
+        assert_eq!(
+            root,
+            vec![vec![Value::Integer((XML.len() - start) as i64)]],
+            "the root runs to the end of the file"
+        );
+        let things = rows(
+            &conn,
+            "SELECT SUM(\"end\" - start) FROM thing WHERE id IN (SELECT id FROM thing EXCEPT SELECT id FROM held)",
+        );
+        let census = rows(&conn, "SELECT bytes FROM element_path WHERE path = 'root/things/thing'");
+        let (Value::Integer(things), Value::Integer(census)) = (&things[0][0], &census[0][0]) else {
+            panic!("not numbers")
+        };
+        let reference = "<thing>Thing_Reference123</thing>".len() as i64;
+        assert_eq!(*census, things + reference, "a path's bytes are its elements' lengths, rows or not");
+        let wider = rows(
+            &conn,
+            "SELECT COUNT(*) FROM element_path c JOIN element_path p ON p.id = c.parent_id WHERE c.bytes > p.bytes",
+        );
+        assert_eq!(wider, vec![vec![Value::Integer(0)]], "no path is bigger than the one holding it");
+        let empty = rows(&conn, "SELECT bytes FROM element_path WHERE path = 'root/things/thing/questTags'");
+        assert_eq!(empty, vec![vec![Value::Integer("<questTags />".len() as i64)]], "an empty element counts its tag");
     }
 
     #[test]

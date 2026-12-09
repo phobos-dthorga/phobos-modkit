@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "about": "The named parts of a RimWorld save for the parts report (1.225.0): each a pattern seen taking room in real 1.7 saves (the owner's PG13 and PG19, December 2026), in the order they take their bytes; a part listed later gets only what earlier ones left. The words are the agent's, for the owner to revise.",
+  "parts": [
+    {
+      "name": "Storage filters",
+      "paths": ["**/storageSettings/filter", "**/settings/filter"],
+      "whose": "The building's mod",
+      "about": "Each building that stores or sorts items saves its full list of allowed items, a line for every item it may take, so each one grows with every mod that adds items. Shelves and stockpiles are the game's own; a mod's buildings that sort items, such as conveyors, carry one each too, and count in that mod's size."
+    },
+    {
+      "name": "Bills' ingredient lists",
+      "paths": ["**/ingredientFilter"],
+      "whose": "The game's own",
+      "about": "Each bill saves its own list of allowed ingredients."
+    },
+    {
+      "name": "Ingredients kept by machines",
+      "paths": ["**/cachedIngredients"],
+      "whose": "The machine's mod",
+      "about": "Some automated machines keep a record of the ingredients for what they make; it counts in the machine's mod's size."
+    },
+    {
+      "name": "People off the map",
+      "paths": ["savegame/game/world/worldPawns"],
+      "whose": "The game's own",
+      "about": "People the game keeps away from your maps: the dead it still remembers, people set aside until a story needs them, and the living elsewhere. The game chooses by itself which it keeps."
+    },
+    {
+      "name": "Kept state of the game and mods",
+      "paths": ["savegame/game/components", "savegame/game/world/components", "savegame/game/maps/li/components"],
+      "whose": "The game's and each mod's",
+      "about": "Records the game and mods keep for the whole game, the world or one map. Each mod's share is in its size."
+    },
+    {
+      "name": "History",
+      "paths": ["savegame/game/history"],
+      "whose": "The game's own",
+      "about": "The game's records of what has happened, and the graphs on its History tab."
+    },
+    {
+      "name": "The world map",
+      "paths": ["savegame/game/world/grid"],
+      "whose": "The game's own",
+      "about": "The world's tiles."
+    },
+    {
+      "name": "Ideoligions",
+      "paths": ["savegame/game/world/ideoManager"],
+      "whose": "The game's own",
+      "about": "Each ideoligion in the world, with its rules, roles and buildings."
+    },
+    {
+      "name": "Battle log",
+      "paths": ["savegame/game/battleLog"],
+      "whose": "The game's own",
+      "about": "Recent fights, for the combat log."
+    },
+    {
+      "name": "Quests",
+      "paths": ["savegame/game/questManager"],
+      "whose": "The game's own",
+      "about": "Quests on offer, under way and past."
+    },
+    {
+      "name": "Things on the maps",
+      "paths": ["savegame/game/maps/li/things"],
+      "whose": "Each thing's mod",
+      "about": "Every item, building, plant and person on your maps, apart from the parts above. Each mod's share is in its size."
+    },
+    {
+      "name": "Rest of the maps",
+      "paths": ["savegame/game/maps"],
+      "whose": "The game's own",
+      "about": "The maps' grids, zones, areas and the like."
+    },
+    {
+      "name": "Rest of the world",
+      "paths": ["savegame/game/world"],
+      "whose": "The game's own",
+      "about": "Factions, places on the world map and the rest of the world."
+    }
+  ]
+}

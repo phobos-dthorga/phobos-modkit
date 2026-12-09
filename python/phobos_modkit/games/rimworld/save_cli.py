@@ -7,6 +7,9 @@
     python -m phobos_modkit rimworld-save find ChunkA8061017       one thing and what holds it
     python -m phobos_modkit rimworld-save thing VVE_Dirtbike30494987 --path "*Phobos*"   everything one thing saved
     python -m phobos_modkit rimworld-save schema --under savegame/game/maps/li --depth 1
+    python -m phobos_modkit rimworld-save parts                       what fills the save, by size
+    python -m phobos_modkit rimworld-save parts --under savegame/game/maps/li/things   one part, a level deeper
+    python -m phobos_modkit rimworld-save mods --mod "Dubs Bad Hygiene"   one mod's kinds, by size
     python -m phobos_modkit rimworld-save grid --map 0                every grid layer of a map, counted
     python -m phobos_modkit rimworld-save grid --kind gas --render    one layer, with a text picture
     python -m phobos_modkit rimworld-save grid --at 120,85            every layer at one cell, and what stands there
@@ -48,6 +51,8 @@ from . import patched_defs
 from . import paths
 from . import perf
 from . import save_mods
+from . import save_parts
+from ... import xml_parts
 from . import atlas
 from . import game_art
 from . import planet
@@ -63,7 +68,7 @@ from ... import checks as check_engine
 from ...manifest import READS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
-REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "mods", "world", "components", "grid", "planet", "terrain",
+REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "mods", "parts", "world", "components", "grid", "planet", "terrain",
            "atlas", "mood", "diff", "checks", "sql")
 
 
@@ -115,6 +120,10 @@ def _parser():
                          ("--config", "the folder holding ModsConfig.xml, for reading Defs")):
         mo.add_argument(option, help=text)
     mo.add_argument("--no-defs", action="store_true", help="read no Defs: nothing is put down to a mod")
+    pa = sub.add_parser("parts", parents=[common], help="what fills the save, by size: its named parts and its paths a level "
+                                                       "at a time")
+    pa.add_argument("--under", default="", help="list the paths directly below this one (default: the first level with a "
+                                                "choice, below savegame/game)")
     se = sub.add_parser("search", parents=[common], help="anything whose ID, kind or name matches: things, people and "
                                                         "animals, kinds, places on the world map, parts of the save")
     se.add_argument("text", help="words or an ID, e.g. Steel or Sophie; * and ? are wildcards")
@@ -390,6 +399,11 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
         return reports.search(conn, args.text, top)
     if args.report == "mods":
         return _mods(conn, args, environ, settings_file, top)
+    if args.report == "parts":
+        try:
+            return save_parts.parts_report(conn, args.under, top)
+        except xml_parts.PartsError as problem:
+            raise saves.SaveError(str(problem)) from None
     if args.report == "grid":
         names, note = _names(args, environ, settings_file)
         try:
@@ -523,7 +537,9 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
     "hediffs": {"question": "What injuries and conditions does everyone have?"},
     "thing": {"question": "What has one thing saved: its comps' and mods' values?", "surface": "save"},
     "search": {"question": "Where is something in my save?", "surface": "save"},
-    "mods": {"question": "What has each mod left in my save, and is it safe to remove?", "surface": "save"},
+    "mods": {"question": "What has each mod left in my save, how much room does it take, and is it safe to remove?",
+             "surface": "save"},
+    "parts": {"question": "What fills my save, and which parts are biggest?", "surface": "save"},
     "diff": {"question": "What changed between two of my saves?", "surface": "save"},
     "world": {"question": "What is on the world map?"},
     "components": {"question": "What have mods stored in my save?"},

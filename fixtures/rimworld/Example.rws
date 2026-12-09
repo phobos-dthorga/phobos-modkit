@@ -458,8 +458,29 @@
             <pos>(40, 0, 40)</pos>
             <health>1250</health>
             <faction>Faction_1</faction>
+            <storageSettings>
+              <filter>
+                <allowedDefs>
+                  <li>Steel</li>
+                  <li>MealSimple</li>
+                </allowedDefs>
+              </filter>
+            </storageSettings>
           </thing>
         </things>
+        <zoneManager>
+          <allZones>
+            <li Class="Zone_Stockpile">
+              <settings>
+                <filter>
+                  <allowedDefs>
+                    <li>Steel</li>
+                  </allowedDefs>
+                </filter>
+              </settings>
+            </li>
+          </allZones>
+        </zoneManager>
       </li>
     </maps>
   </game>

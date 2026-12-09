@@ -10,13 +10,26 @@ The game's and the world's saved state
 
 Whether removing a mod is safe is read from what it has in the save, as far as the save shows: a mod that only adds code or
 changes others' Defs has nothing here and loses the save nothing, though removing it may still change how the game plays.
+
+How much room each mod takes (1.225.0, save sizes; the owner's choice of 6 Dec 2026): the bytes of each thing nothing holds,
+for the mod behind its kind, so a pawn's gear counts once, in the pawn; the bytes of each mod's kept state and places on the
+world map, less any thing inside them. A building's storage filter counts in the building's size, and is also said apart,
+since it is the game's way of saving a list of allowed items rather than anything the mod chose to keep.
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
+import fnmatch
+import json
+from pathlib import Path
 import sqlite3
 
+from ... import sizes
+from ... import xml_parts
 from ...report import Fact, Ref, Report, Section, Table
+
+MADE_IN_CODE = Path(__file__).with_name("made-in-code.json")
 
 # What the save holds, each read by the kind of Def it names: (key, words, Def type, query giving each def and how many).
 KINDS = (
@@ -32,6 +45,7 @@ KINDS = (
     ("factions", "Factions", "FactionDef", "SELECT def, COUNT(*) FROM faction WHERE def IS NOT NULL GROUP BY def"),
 )
 KIND_WORDS = {key: words for key, words, _, _ in KINDS}
+KIND_WORDS["state"] = "Kept state"
 ONE = {"things": "thing", "people": "person, animal or vehicle", "conditions": "health condition", "traits": "trait",
        "memories": "memory", "places": "place on the world map"}
 
@@ -122,6 +136,20 @@ def labels_of(defs, def_types):
     return labels
 
 
+def labels_by_name(defs, names):
+    """{def name: label} over every kind of Def, the winning definition's: for a kind a mod saves as its own kind of Def (a
+    vehicle's VehicleDef), whose label labels_of does not look in."""
+    if defs is None or not names:
+        return {}
+    names = sorted(names)
+    found = {}
+    for i in range(0, len(names), 500):
+        chunk = names[i:i + 500]
+        found.update(defs.execute(f"""SELECT def_name, label FROM def WHERE wins = 1 AND label IS NOT NULL
+                                       AND def_name IN ({",".join("?" * len(chunk))})""", chunk).fetchall())
+    return found
+
+
 def state_owner(cls, assemblies):
     """The mod a component's class belongs to, by its namespace against the mods' assembly names, or None. `assemblies` is
     {lower-case assembly stem: mod name}. A match by name, not a certainty."""
@@ -136,22 +164,122 @@ def state_owner(cls, assemblies):
     return hits[0] if len(set(hits)) == 1 else None
 
 
-def footprint(conn, defs, assemblies=None):
-    """({mod name: {"package", kind key: count, "defs": {(kind key, def name): count}}}, gone rows [(words, def, count)],
-    the game's own counts {kind key: count}). Kinds no installed mod defines are gone; with no Def index every kind is unknown and
-    nothing is put down to a mod."""
-    types = sorted({t for _, _, t, _ in KINDS})
-    owners = owners_of(defs, types)
+def made_in_code(defs, path=MADE_IN_CODE):
+    """[(pattern, (mod name, package ID))] for kinds an active mod makes in code (made-in-code.json), loose end A."""
+    if defs is None:
+        return []
+    rules = json.loads(Path(path).read_text(encoding="utf-8")).get("kinds", [])
+    active = {}
+    for name, package in defs.execute("SELECT name, package_id FROM mod ORDER BY position"):
+        active.setdefault((package or "").lower(), _mod_named(name, package))
+    return [(r["savedAs"], active[r["madeBy"].lower()]) for r in rules if r["madeBy"].lower() in active]
+
+
+def owner_finder(defs, def_types):
+    """A function (Def type, def name) -> (mod name, package ID) or None: the mod that first defines a kind, its base kind's for
+    an implied one, a match by name over every kind of Def, then a kind an active mod makes in code."""
+    owners = owners_of(defs, def_types)
     by_name = owners_by_name(defs)
-    mods = defaultdict(lambda: {"package": "", "defs": defaultdict(int)})
+    coded = made_in_code(defs)
+
+    def find(def_type, name):
+        owner = owners.get((def_type, name))
+        if owner is None and base_of(name):
+            owner = owners.get((def_type, base_of(name))) or by_name.get(base_of(name))
+        if owner is None:
+            owner = by_name.get(name)
+        if owner is None:
+            owner = next((mod for pattern, mod in coded if fnmatch.fnmatchcase(name, pattern)), None)
+        return owner
+    return find
+
+
+def _rows_or_none(conn, sql):
+    """The rows, or None from an index made before 1.225.0, whose tables have no offsets for this."""
+    try:
+        return conn.execute(sql).fetchall()
+    except sqlite3.OperationalError:
+        return None
+
+
+def _add_sizes(conn, mods, find, assemblies):
+    """Adds each mod's bytes to its entry: "bytes" (all it holds), "filters" (of them, storage filters), and per kind "sizes"
+    {(kind key, def): bytes of the ones nothing holds}, "all" {(kind key, def): bytes of every one} and "held" {(kind key,
+    def): how many sit inside another}; kept state by class in "state_kinds" {class: [count, bytes]}. False when the index has
+    no offsets (made before 1.225.0)."""
+    things = _rows_or_none(conn, """SELECT t.def, t.start, t."end",
+                                           t.holder IS NULL OR t.holder NOT IN (SELECT id FROM thing),
+                                           t.id IN (SELECT id FROM pawn)
+                                    FROM thing t WHERE t.def IS NOT NULL AND t.start IS NOT NULL""")
+    states = _rows_or_none(conn, 'SELECT class, start, "end" FROM component WHERE start IS NOT NULL')
+    places = _rows_or_none(conn, 'SELECT def, start, "end" FROM world_object WHERE start IS NOT NULL')
+    filters = _rows_or_none(conn, 'SELECT start, "end" FROM storage_filter')
+    if None in (things, states, places, filters):
+        return False
+    outer = []                                      # (start, end, owner, key, def) of each thing nothing holds
+    for name, start, end, top, person in things:
+        key = "people" if person else "things"
+        owner = find("ThingDef", name)
+        if owner is None:
+            continue
+        entry = mods[owner[0]]
+        entry["package"] = owner[1]
+        entry["all"][(key, name)] += end - start
+        if top:
+            entry["bytes"] += end - start
+            entry["sizes"][(key, name)] += end - start
+            outer.append((start, end, owner[0]))
+        else:
+            entry["held"][(key, name)] += 1
+    outer.sort()
+    starts = [o[0] for o in outer]
+    running = [0]
+    for start, end, _ in outer:
+        running.append(running[-1] + end - start)
+
+    def inside(start, end):
+        """Bytes of the things nothing holds that lie inside start..end, already counted for their own mods."""
+        return running[bisect_left(starts, end)] - running[bisect_left(starts, start)]
+
+    for cls, start, end in states:
+        mod = "RimWorld" if (cls or "").split(".", 1)[0].lower() in ("verse", "rimworld") else state_owner(cls, assemblies)
+        if mod is None or mod not in mods:
+            continue
+        size = end - start - inside(start, end)
+        mods[mod]["bytes"] += size
+        mods[mod]["state_kinds"].setdefault(cls, [0, 0])
+        mods[mod]["state_kinds"][cls][0] += 1
+        mods[mod]["state_kinds"][cls][1] += size
+    for name, start, end in places:
+        owner = find("WorldObjectDef", name)
+        if owner is None:
+            continue
+        size = end - start - inside(start, end)
+        mods[owner[0]]["bytes"] += size
+        mods[owner[0]]["sizes"][("places", name)] += size
+        mods[owner[0]]["all"][("places", name)] += size
+    for start, end in filters:
+        i = bisect_right(starts, start) - 1
+        if i >= 0 and outer[i][1] >= end:
+            mods[outer[i][2]]["filters"] += end - start
+    return True
+
+
+def _entry():
+    return {"package": "", "defs": defaultdict(int), "bytes": 0, "filters": 0, "sizes": defaultdict(int),
+            "all": defaultdict(int), "held": defaultdict(int), "state_kinds": {}}
+
+
+def footprint(conn, defs, assemblies=None):
+    """({mod name: {"package", kind key: count, "defs": {(kind key, def name): count}, and its sizes (_add_sizes)}}, gone
+    rows [(words, def, count)], whether sizes were read). Kinds no installed mod defines are gone; with no Def index every kind
+    is unknown and nothing is put down to a mod."""
+    find = owner_finder(defs, sorted({t for _, _, t, _ in KINDS}))
+    mods = defaultdict(_entry)
     gone = []
     for key, words, def_type, sql in KINDS:
         for name, count in conn.execute(sql):
-            owner = owners.get((def_type, name))
-            if owner is None and base_of(name):
-                owner = owners.get((def_type, base_of(name))) or by_name.get(base_of(name))
-            if owner is None:
-                owner = by_name.get(name)
+            owner = find(def_type, name)
             if owner is None:
                 if defs is not None:
                     gone.append((words, name, count))
@@ -164,7 +292,8 @@ def footprint(conn, defs, assemblies=None):
         mod = state_owner(cls, assemblies or {})
         if mod:
             mods[mod][STATE] = mods[mod].get(STATE, 0) + count
-    return dict(mods), gone
+    sized = defs is not None and _add_sizes(conn, mods, find, assemblies or {})
+    return dict(mods), gone, sized
 
 
 def verdict(entry, name=""):
@@ -190,25 +319,72 @@ def verdict(entry, name=""):
 COLUMNS = ("things", "people", "conditions", "traits", "memories", "places", "factions", STATE)
 HEADERS = ["Mod", "Things", "People, animals and vehicles", "Health conditions", "Traits", "Memories", "Places on the world map", "Factions",
            "Kept state", "What removing it would lose"]
+SIZE_HEADERS = ["Size", "Share of the save", "Of it, storage filters"]
+
+
+def _kinds_table(entry, defs):
+    """One mod's kinds, biggest first: its things, places and kept state with their size and the size of one, and the kinds
+    that live inside people (conditions, traits, memories), which have no size of their own."""
+    labels = labels_of(defs, sorted({t for _, _, t, _ in KINDS}))
+    types = {key: t for key, _, t, _ in KINDS}
+    rows = [(KIND_WORDS[key], labels.get((types[key], name)) or name, name, count, entry["sizes"].get((key, name)),
+             entry["all"].get((key, name)))
+            for (key, name), count in entry["defs"].items()]
+    rows += [(KIND_WORDS[STATE], cls, cls, count, size, size) for cls, (count, size) in entry["state_kinds"].items()]
+    rows.sort(key=lambda r: (-(r[4] or 0), -r[3], r[2]))
+    shown = rows[:TOP_DEFS]
+    named = labels_by_name(defs, {r[2] for r in shown if r[1] == r[2] and r[0] != KIND_WORDS[STATE]})
+    shown = [(r[0], named.get(r[2], r[1]), *r[2:]) for r in shown]
+    held_size = sizes.column([r[4] for r in shown])
+    one_size = sizes.column([None if r[5] is None else r[5] / r[3] for r in shown], middle=True)
+    return Table(["What", "Kind", "Saved as", "How many", "Size", "Size of one"],
+                 [(what, label, name, f"{count:,}", held_size[i], one_size[i])
+                  for i, (what, label, name, count, _, _) in enumerate(shown)], len(rows),
+                 refs=[{2: Ref("type" if r[0] == KIND_WORDS[STATE] else "def", r[2])} for r in shown])
+
+
+def _size_lines(entry, whole):
+    """What one mod's size is made of, in words."""
+    lines = [f"It takes {sizes.size(entry['bytes'])}, {sizes.share(entry['bytes'], whole)} of the save."]
+    if entry["filters"]:
+        lines.append(f"Of that, {sizes.size(entry['filters'])} is its buildings' storage filters: each building saves its "
+                     "full list of allowed items, as the game saves every storage filter.")
+    held = sum(entry["held"].values())
+    if held:
+        lines.append(f"{held:,} of its things sit inside something else (a person's gear, a container's contents) and count in "
+                     "the size of what holds them.")
+    return lines
 
 
 def mods_report(conn, defs, assemblies=None, mod=None, top=60, active=None):
-    """The report: each mod with what it has in the save, the kinds no installed mod defines, or one mod's kinds in full."""
-    found, gone = footprint(conn, defs, assemblies)
+    """The report: each mod with what it has in the save and the room it takes, the kinds no installed mod defines, or one
+    mod's kinds in full."""
+    found, gone, sized = footprint(conn, defs, assemblies)
+    whole = xml_parts.total(conn) if sized and xml_parts.has_bytes(conn) else 0
     report = Report("What each mod has in this save" if not mod else f"What {mod} has in this save")
     if defs is None:
         report.lines.append("The installed mods' Defs could not be read, so nothing is put down to a mod; run it again with the "
                             "game's folders named.")
-    ordered = sorted(found.items(), key=lambda kv: (-sum(kv[1].get(k, 0) for k in COLUMNS[:7]), kv[0]))
+    elif not sized:
+        report.lines.append("This index has no sizes: it was made by an older tool kit. Index the save again (--rebuild) to see "
+                            "how much room each mod takes.")
+    if whole:
+        ordered = sorted(found.items(), key=lambda kv: (-kv[1]["bytes"], kv[0]))
+    else:
+        ordered = sorted(found.items(), key=lambda kv: (-sum(kv[1].get(k, 0) for k in COLUMNS[:7]), kv[0]))
     report.facts = [Fact("Mods with something here", f"{len(found):,}"),
                     Fact("Kinds not in your mods now", f"{len(gone):,}")]
+    if whole:
+        report.facts.insert(0, Fact("Size of the save", sizes.size(whole)))
     if active is not None:
         report.facts.append(Fact("Active mods with nothing here", f"{max(active - len(found), 0):,}"))
     data_mods = []
     for name, entry in ordered:
         role, words = verdict(entry, name)
         data_mods.append({"name": name, "package": entry["package"], "role": role, "verdict": words,
-                          **{k: entry.get(k, 0) for k in COLUMNS}})
+                          **{k: entry.get(k, 0) for k in COLUMNS},
+                          **({"bytes": entry["bytes"], "share": round(100 * entry["bytes"] / whole, 3),
+                              "filterBytes": entry["filters"]} if whole else {})})
     if mod:
         entry = found.get(mod)
         if entry is None:
@@ -217,26 +393,35 @@ def mods_report(conn, defs, assemblies=None, mod=None, top=60, active=None):
         else:
             role, words = verdict(entry, mod)
             report.lines.append(f"**{words}**")
-            labels = labels_of(defs, sorted({t for _, _, t, _ in KINDS}))
-            types = {key: t for key, _, t, _ in KINDS}
-            rows = sorted(entry["defs"].items(), key=lambda kv: (-kv[1], kv[0]))
-            report.sections.append(Section("Its kinds in this save", [Table(
-                ["What", "Kind", "Saved as", "How many"],
-                [(KIND_WORDS[key], labels.get((types[key], name)) or name, name, f"{count:,}")
-                 for (key, name), count in rows[:TOP_DEFS]], len(rows),
-                refs=[{2: Ref("def", name)} for (key, name), _ in rows[:TOP_DEFS]])]))
+            if whole:
+                report.lines += _size_lines(entry, whole)
+            report.sections.append(Section("Its kinds in this save", [_kinds_table(entry, defs)]))
     else:
         report.lines.append("Each mod with what it has in this save, most first, and what removing it would lose, as far as the "
                             "save shows. A kind counts for the mod that first defines it, in a Def file or through a patch "
                             "that adds it whole; kept state is matched to a mod by name. A mod with nothing here loses the "
                             "save nothing.")
+        if whole:
+            report.lines.append("A mod's size is the room its things, places and kept state take, each counted once: a "
+                                "person's gear counts in the person. A building's storage filter counts in the building's size "
+                                "and is also shown apart, since it is the game's way of saving a list of allowed items.")
         if gone:
             report.sections.append(Section(f"Not in your mods now: what a removed mod left behind", [Table(
                 ["What", "Saved as", "How many"], [(w, n, f"{c:,}") for w, n, c in sorted(gone, key=lambda g: (-g[2], g[1]))[:top]],
                 len(gone), refs=[{1: Ref("def", n)} for w, n, c in sorted(gone, key=lambda g: (-g[2], g[1]))[:top]])]))
-        rows = [(m["name"], *(f"{m[k]:,}" if m[k] else "-" for k in COLUMNS), m["verdict"]) for m in data_mods[:top]]
+        shown = data_mods[:top]
+        counts = [[f"{m[k]:,}" if m[k] else "-" for k in COLUMNS] for m in shown]
+        if whole:
+            size_cells = sizes.column([m["bytes"] for m in shown])
+            filter_cells = sizes.column([m["filterBytes"] or None for m in shown])
+            rows = [(m["name"], size_cells[i], sizes.share(m["bytes"], whole), filter_cells[i], *counts[i], m["verdict"])
+                    for i, m in enumerate(shown)]
+            headers = [HEADERS[0], *SIZE_HEADERS, *HEADERS[1:]]
+        else:
+            rows = [(m["name"], *counts[i], m["verdict"]) for i, m in enumerate(shown)]
+            headers = HEADERS
         report.sections.append(Section("Each mod in this save", [Table(
-            HEADERS, rows, len(data_mods),
-            refs=[{0: Ref("mod", m["name"], package=m["package"])} for m in data_mods[:top]])]))
-    report.extra_data = {"mods": data_mods, "gone": [{"what": w, "def": n, "count": c} for w, n, c in gone], "mod": mod or ""}
+            headers, rows, len(data_mods), refs=[{0: Ref("mod", m["name"], package=m["package"])} for m in shown])]))
+    report.extra_data = {"mods": data_mods, "gone": [{"what": w, "def": n, "count": c} for w, n, c in gone], "mod": mod or "",
+                         **({"total": whole} if whole else {})}
     return report
