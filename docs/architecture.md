@@ -108,6 +108,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `installs.py`, `install_checks.py`, `backup_archive.py` | A repository's installed mods, their records and zipped backups, and what moving between them changes |
 | `packed.py` | Files kept compressed with zstd, checked before anything is let go: one file packed in place, or a store keeping each file once (1.149.0) |
 | `changes.py`, `history.py`, `makeup.py`, `pins.py`, `repos.py` | The code behind a changelog entry; products over time; what a repository is made of; kit pins; each repository against its remote |
+| `replay.py` | A repository's own rule run over a history, to tune its figures: joins the repository's inputs program and its rule runner, changes figures by name, reports states and sweeps ([replay](replay.md); RimWorld's past temperatures for it are `games/rimworld/climate.py`) |
 | `products.py` | Each mod, tool and program under one fixed ID, with every name it goes by, declared by its repository ([products](products.md)) |
 | `testpass.py`, `testpass_code.py`, `artaudit.py` | The in-game test list with its evidence and verdicts; every shipped image with its record |
 | `checks.py`, `checks_live.py` | Rules written as data that say when a game's saved or running state is wrong: a small safe language, judging and the report; save adapters read the values, and live checks ask the heap reader for every check at once from one snapshot ([checks](checks.md)) |

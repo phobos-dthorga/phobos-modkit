@@ -19,6 +19,7 @@
     python -m phobos_modkit rimworld-save planet --near 1234 --history "Autosave-*"   when it arrived, save by save
     python -m phobos_modkit rimworld-save terrain --near "Red Brook"  how high the land stands, at your places and around one
     python -m phobos_modkit rimworld-save atlas                       the whole world map, for a program to draw
+    python -m phobos_modkit rimworld-save climate                     how crops would have grown at each town, quadrum by quadrum
     python -m phobos_modkit rimworld-save diff Autosave-3             what changed since another save
     python -m phobos_modkit rimworld-save mood                        where the colony's mood suffers, and who may break
     python -m phobos_modkit rimworld-save mood --pawn Annie           one pawn's remembered events and needs
@@ -54,6 +55,7 @@ from . import save_mods
 from . import save_parts
 from ... import xml_parts
 from . import atlas
+from . import climate_reports
 from . import game_art
 from . import planet
 from . import planet_reports
@@ -69,7 +71,7 @@ from ...manifest import READS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "mods", "parts", "world", "components", "grid", "planet", "terrain",
-           "atlas", "mood", "diff", "checks", "sql")
+           "climate", "atlas", "mood", "diff", "checks", "sql")
 
 
 def _parser():
@@ -176,6 +178,18 @@ def _parser():
                                                           "at your places and around one")
     te.add_argument("--near", help="a world object's name, or a tile number: the heights in rings of tiles around it")
     te.add_argument("--hops", type=int, default=8, help="with --near: tiles out from the place (default 8)")
+    cl = sub.add_parser("climate", parents=[common], help="how the game's ordinary crop would have grown at each place on "
+                        "the world map, quadrum by quadrum since the game began: in the temperatures its tile really had, against "
+                        "the season's alone")
+    cl.add_argument("--def", dest="def_", default="Settlement", help="world object def or class (default Settlement); * and ? "
+                                                                     "are wildcards")
+    cl.add_argument("--faction", help="only a faction's places, by its name or def")
+    cl.add_argument("--hour", default="12", help="the hour of play each day's one sample is taken at, 0 to 23 (default 12), or "
+                                                 "own: each place's own number, so places are spread over the day")
+    cl.add_argument("--days", type=int, default=0, help="in the JSON, also each place's newest daily samples, this many: its "
+                                                        "temperatures and growth day by day (default none)")
+    cl.add_argument("--game", help="the RimWorld folder: the day-to-day weather is worked out with the installed game's own "
+                                   "noise table, read from its assembly")
     at = sub.add_parser("atlas", parents=[common], help="the whole world map for a program to draw: biomes, climate, "
                                                         "terrain, pollution, places, roads and rivers")
     for option, text in (("--game", "the RimWorld folder, for naming modded biomes, roads and places"),
@@ -430,6 +444,15 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
             raise saves.SaveError(str(problem)) from None
     if args.report == "atlas":
         return _atlas(conn, args, environ, settings_file, top)
+    if args.report == "climate":
+        if args.hour != "own" and not (args.hour.isdigit() and int(args.hour) < 24):
+            raise saves.SaveError("--hour takes 0 to 23, or own.")
+        cache = derived.folder(planet.CACHE_FOLDER, args.cache, environ, settings_file)
+        try:
+            return climate_reports.report_climate(conn, cache, paths.game_path(args.game, environ, settings_file), args.def_,
+                                                  args.faction, args.hour, top, days=max(0, args.days))
+        except planet.PlanetError as problem:
+            raise saves.SaveError(str(problem)) from None
     if args.report == "mood":
         return _mood(conn, args, environ, settings_file, top)
     if args.report == "checks":
@@ -547,6 +570,8 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
     "planet": {"question": "Where is the world map polluted?"},
     "terrain": {"question": "How high do my places stand, and how rough is the land around them?"},
     "atlas": {"question": "What does my world look like?", "surface": "globe"},
+    "climate": {"question": "How would crops have grown at each town, quadrum by quadrum?",
+                "note": "reads the installed game's assembly for its noise table"},
     "mood": {"question": "Where is my colony's mood suffering?"},
     "checks": {"question": "Is anything in my save in a state it should never be?", "waits": "waiting"},
 }}

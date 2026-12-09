@@ -4,6 +4,31 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.227.0] - 2026-12-10
+
+A rule's figures could only be tuned by playing: phobos-rimworld's living economy calls booms and recessions from measured
+harvests, and nobody could see what its thresholds would do over years of a world. Now a repository's real rule can be run over
+a save's whole past, and a figure changed and run again.
+
+### Added
+
+- **`replay`: a repository's own rule run over a history** (`docs/replay.md`). `replay run NAME --root REPO` joins two programs
+  the repository names in `config/replays.json`, one that prints the history and one that runs the real rule over it, and
+  reports each place's state period by period: shares, places that never changed, changes of state, the whole and each group,
+  causes, and a chart. `--set NAME=NUMBER` changes a figure, `--sweep NAME=A,B,C` gives a line of results a value, `--keep` and
+  `--inputs` keep a history and run one changed by hand. The rule is never written a second time, and nothing in it names a game.
+- **`rimworld-save climate`: how crops would have grown at each place, quadrum by quadrum since the game began**, in the
+  temperatures its tile really had against the season's alone. RimWorld seeds a tile's day-to-day weather by the tile's number
+  only, so any past day is worked out again exactly (`games/rimworld/climate.py`: the season's cosine, the weather's noise, the
+  ordinary crop's growth by temperature). The noise table is read from the installed game's assembly, found by its shape, and no
+  copy is kept. `--hour own` samples each place at its own hour, `--days N` adds the newest daily samples to the JSON. Checked on
+  the owner's save of 10 December 2026: for 469 towns, the growth sums the game itself had saved agree with these.
+
+### What a next game would need
+
+- For `replay`: its own inputs program and rule runner, and a `config/replays.json`. For past weather: its own adapter, if the
+  game's weather can be worked out again at all.
+
 ## [1.226.2] - 2026-12-10
 
 ### Fixed

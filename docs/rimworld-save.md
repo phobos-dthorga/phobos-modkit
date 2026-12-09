@@ -32,6 +32,9 @@ instead of the 300 MB file.
   each taking its bytes in the order `save-parts.json` lists them. **A building's storage filter counts in the building's
   size**, and is also said apart: on the owner's PG19 (367 MB, December 2026), 154 MB of it was VFE Factory's 767 conveyors'
   filters, each building saving its full list of allowed items.
+- **`climate` works out past weather again, exactly** (1.227.0): a tile's day-to-day weather is seeded by the tile's number alone,
+  so every day of a world's past can be recomputed. It reads the noise table from the installed game's own assembly (`--game`)
+  and keeps no copy. **Not in it**: past world-wide conditions (a volcanic winter, toxic fallout), which a save does not keep.
 
 ## Examples
 
@@ -54,6 +57,7 @@ python -m phobos_modkit rimworld-save components --class "*RimPacts*" --path "de
 python -m phobos_modkit rimworld-save planet --near "Red Brook"      pollution on the world map, patch by patch and around one place
 python -m phobos_modkit rimworld-save planet --near 1234 --history   when it arrived, save by save
 python -m phobos_modkit rimworld-save terrain --near "Red Brook"     how high the land stands, at your places and around one
+python -m phobos_modkit rimworld-save climate --faction "Ryūmon*"    how crops would have grown at each town, quadrum by quadrum
 python -m phobos_modkit rimworld-save diff Autosave-12               what changed since an earlier save
 python -m phobos_modkit rimworld-save diff PG2 --component "*RimPacts*"   the same, one mod's state only
 python -m phobos_modkit rimworld-save mood                           where the colony's mood suffers, and who may break
@@ -85,6 +89,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `grid` | A map's grids: terrain, roofs, gas, fog, snow, pollution, deep resources. | reads only |
 | `planet` | Pollution on the world map: patch by patch, around a place, against another save, or across saves. | reads only |
 | `terrain` | How high the land stands and how rough it is: across the world, at your places and around one. | reads only |
+| `climate` | How the game's ordinary crop would have grown at each place on the world map, quadrum by quadrum since the game began: in the temperatures its tile really had, against the season's alone. Reads the installed game's assembly for its noise table. | reads only |
 | `atlas` | The whole world map for a program to draw: biomes, climate, terrain, pollution, places, roads and rivers. | reads only |
 | `mood` | Where the colony's mood suffers: who may break, what hurts and helps most, low needs and addictions. | reads only |
 | `diff` | What changed between this save and another. | reads only |
@@ -158,6 +163,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--history PATTERN` | `planet` | with `--near`: every save of this world by in-game day, optionally only saves matching a pattern such as Autosave-\* |  |
 | `--near VALUE` | `terrain` | a world object's name, or a tile number: the heights in rings of tiles around it |  |
 | `--hops N` | `terrain` | with `--near`: tiles out from the place (default 8) | `8` |
+| `--def VALUE` | `climate` | world object def or class (default Settlement); \* and ? are wildcards | `Settlement` |
+| `--faction VALUE` | `climate` | only a faction's places, by its name or def |  |
+| `--hour VALUE` | `climate` | the hour of play each day's one sample is taken at, 0 to 23 (default 12), or own: each place's own number, so places are spread over the day | `12` |
+| `--days N` | `climate` | in the JSON, also each place's newest daily samples, this many: its temperatures and growth day by day (default none) | `0` |
+| `--game VALUE` | `climate` | the RimWorld folder: the day-to-day weather is worked out with the installed game's own noise table, read from its assembly |  |
 | `--game VALUE` | `atlas` | the RimWorld folder, for naming modded biomes, roads and places |  |
 | `--no-defs` | `atlas` | read no Defs: name only the game's own biomes, roads and rivers |  |
 | `--who VALUE` | `mood` | whose mood: all (default), colonists, slaves or prisoners | `all` |
