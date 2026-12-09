@@ -6,6 +6,8 @@ see [the safety rule](#the-safety-rule).
 
 Decided on 10 Dec 2026: a Hyper-V VM, the full mod builds, and running while the owner plays (below).
 
+**The steps, command by command: [self-hosted-runner-setup.md](self-hosted-runner-setup.md).**
+
 Labels: **owner's choice** is something the owner has decided; **agent choice** is a default the owner can change.
 
 ## Read this first
