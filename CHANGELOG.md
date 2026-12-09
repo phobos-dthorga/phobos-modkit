@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.228.0] - 2026-12-10
+
+How long a state lasts matters as much as when it starts: in phobos-rimworld a recession's length decides when another mod may
+start a world war, and the replay's report gave only counts.
+
+### Added
+
+- **`replay` says how long each state lasts**: how many times the whole and the places entered each state, the usual and the
+  longest stay in periods, and each of the whole's stays in order. A sweep's line gives the whole's stays too, and `--json` has
+  them as `stays` and `wholeStays`.
+
 ## [1.227.0] - 2026-12-10
 
 A rule's figures could only be tuned by playing: phobos-rimworld's living economy calls booms and recessions from measured

@@ -82,6 +82,12 @@ class Parts(unittest.TestCase):
         self.assertEqual(replay.flips([0, None, 0, 2, 2, None, 0]), 2)
         self.assertEqual(replay.counts([0, 2, None, 2, 7], 3), [1, 0, 2])
 
+    def test_stays_in_a_state_are_measured_in_periods(self):
+        self.assertEqual(replay.spells([0, 2, 2, 0, None, 2, 1, 1, 1], 3), [[1, 1], [3], [2, 1]])
+        found = replay.summary(answer({"dim": 2}))
+        self.assertEqual(found["stays"][2], {"times": 1, "middle": 1, "longest": 1})
+        self.assertEqual(found["wholeStays"][2]["times"], 0)
+
     def test_a_run_in_a_few_figures(self):
         found = replay.summary(answer({"dim": 2}))
         self.assertEqual((found["still"], found["places"], found["flips"], found["whole"]), (1, 2, 1.0, [4, 0, 0]))
@@ -116,6 +122,8 @@ class Commands(Repository):
         self.assertIn("| Hall lamp | Hall | 2 | 0 | 1 | 2 | -20.0% | +0.0% | Draught |", text)
         self.assertIn("| House | 4 | 0 | 0 | 0 | -50.0% | +0.0% |", text)
         self.assertIn("| glow | 0.50 |", text)
+        self.assertIn("## How long each state lasts, in months", text)
+        self.assertIn("| Dim | 0 | - | - | - | 1 | 1 | 1 |", text)
         self.assertIn("Made up.", text)
 
     def test_a_sweep_gives_a_line_a_value(self):
@@ -124,6 +132,7 @@ class Commands(Repository):
         self.assertEqual(sum(command == ["runner"] for command, _ in run.calls), 2)
         self.assertIn("| 1 | 100.0% | 0.0% | 0.0% | 2 of 2 |", text)
         self.assertIn("| 2 | 85.7% | 0.0% | 14.3% | 1 of 2 |", text)
+        self.assertIn("| never / never |", text)
 
     def test_a_kept_history_is_run_without_the_inputs_program(self):
         kept = self.root / "kept.json"

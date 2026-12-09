@@ -142,6 +142,26 @@ def flips(states):
     return sum(a != b for a, b in zip(seen, seen[1:]))
 
 
+def spells(states, kinds):
+    """How long a series stayed in each state, each stay's length in periods: [[lengths] for each state]. A period it was not
+    measured in ends a stay."""
+    found = [[] for _ in range(kinds)]
+    current, length = None, 0
+    for state in [*states, None]:
+        if state == current and state is not None:
+            length += 1
+            continue
+        if current is not None and 0 <= current < kinds:
+            found[current].append(length)
+        current, length = state, 1
+    return found
+
+
+def _middle(lengths):
+    ordered = sorted(lengths)
+    return ordered[(len(ordered) - 1) // 2] if ordered else None
+
+
 def counts(states, kinds):
     found = [0] * kinds
     for state in states:
@@ -185,9 +205,17 @@ def summary(result):
         changes += flips(place["states"])
     measured = sum(total)
     whole = result.get("whole") or {"states": []}
+    stays = [[] for _ in range(kinds)]
+    for place in places:
+        for k, lengths in enumerate(spells(place["states"], kinds)):
+            stays[k] += lengths
+    whole_stays = spells(whole["states"], kinds)
     return {"shares": [n / measured if measured else 0.0 for n in total], "still": still, "places": len(places),
             "flips": changes / len(places) if places else 0.0, "whole": counts(whole["states"], kinds),
-            "wholeFlips": flips(whole["states"])}
+            "wholeFlips": flips(whole["states"]),
+            "stays": [{"times": len(s), "middle": _middle(s), "longest": max(s, default=0)} for s in stays],
+            "wholeStays": [{"times": len(s), "middle": _middle(s), "longest": max(s, default=0), "lengths": s}
+                           for s in whole_stays]}
 
 
 def spread(values):
@@ -235,6 +263,17 @@ def report_run(replay, inputs, result, figures, place_filter=None, top=30):
         report.section(f"The {replay['whole']} and each {replay['group']}", Table(
             ["Name", *(f"{s} {replay['period']}s" for s in states), "Changes of state", "Furthest below trend", "Furthest above"],
             rows[:top + 1]))
+
+    if kinds > 1:
+        rows = []
+        for k in range(1, kinds):
+            ours, theirs = found["wholeStays"][k], found["stays"][k]
+            rows.append([states[k], ours["times"], ours["middle"] if ours["times"] else "-", ours["longest"] if ours["times"] else "-",
+                         ", ".join(str(n) for n in ours["lengths"]) or "-", theirs["times"],
+                         theirs["middle"] if theirs["times"] else "-", theirs["longest"] if theirs["times"] else "-"])
+        report.section(f"How long each state lasts, in {replay['period']}s", Table(
+            ["State", f"Times, the {replay['whole']}", "Usual length", "Longest", "Each, oldest first",
+             f"Times, all {replay['place']}s", "Usual length", "Longest"], rows))
 
     by_period = [counts([p["states"][i] for p in places], kinds) for i in range(len(periods))]
     shown = list(range(len(periods)))[-top:]
@@ -301,11 +340,12 @@ def report_sweep(replay, inputs, name, runs):
     for value, result in runs:
         found = summary(result)
         rows.append([_format(value), *(f"{share * 100:.1f}%" for share in found["shares"]), f"{found['still']:,} of {found['places']:,}",
-                     f"{found['flips']:.1f}", " / ".join(str(n) for n in found["whole"]), found["wholeFlips"]])
+                     f"{found['flips']:.1f}", " / ".join(str(n) for n in found["whole"]), found["wholeFlips"],
+                     " / ".join(f"{s['times']}x, longest {s['longest']}" if s["times"] else "never" for s in found["wholeStays"][1:])])
     report.section(f"By {name}", Table(
         [name, *(f"{s}, of {replay['place']}-{replay['period']}s" for s in states), f"Never left {states[0]}",
          f"Changes of state a {replay['place']}", f"The {replay['whole']}'s {replay['period']}s: " + " / ".join(states),
-         f"The {replay['whole']}'s changes"], rows))
+         f"The {replay['whole']}'s changes", f"The {replay['whole']}'s stays: " + " / ".join(states[1:])], rows))
     return report
 
 

@@ -105,12 +105,14 @@ A runner refuses a figure it does not know by ending with an error and saying wh
 ## Outputs
 
 A run's report gives, in order: the share of every place's periods in each state, and how many places never left the ordinary
-one; the figures changed; the whole and each group (periods in each state, changes of state, furthest from trend); the places in
+one; the figures changed; **how long each state lasts** (1.228.0: how many times the whole and the places entered each
+state, the usual and longest stay, and each of the whole's stays in order); the whole and each group (periods in each state, changes of state, furthest from trend); the places in
 each state period by period, as a table and a chart; the places that changed state most, with their commonest cause; the causes
 counted; and the spread of each other series. A sweep's report gives one line a value.
 
 With `--json` ([common options](common-options.md)), a run's `data` holds `replay`, `periods`, `result` (the runner's whole
-answer), and the summary: `shares`, `still`, `places`, `flips`, `whole`, `wholeFlips`. A sweep's holds `figure` and `runs`, each
+answer), and the summary: `shares`, `still`, `places`, `flips`, `whole`, `wholeFlips`, and `stays` and `wholeStays` (for each state: `times`, `middle`, `longest`; the whole's also
+`lengths`). A sweep's holds `figure` and `runs`, each
 `{value, figures}` with the same summary.
 
 ## Effects
