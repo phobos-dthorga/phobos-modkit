@@ -2,6 +2,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -191,6 +193,67 @@ class Runner(unittest.TestCase):
         self.assertIn("1 of 2 steps passed, 1 with a note", text)
         self.assertIn("## Note: pictures (never fails the gate)", text)
         self.assertIn("Pictures kit: stale", text)
+
+    def inputs_gate(self, code="pass"):
+        (self.root / "data").mkdir(exist_ok=True)
+        (self.root / "data" / "a.txt").write_text("one", encoding="utf-8")
+        tally = (self.root / "ran.txt").as_posix()
+        self.write([{"name": "One", "steps": [
+            {"name": "slow", "inputs": ["data/*.txt"], "run": script(f"open({tally!r}, 'a').write('x'); {code}")}]}])
+        env = dict(self.env, PHOBOS_MODKIT_CACHE=str(self.root / "cache"))
+
+        def gate(*extra):
+            out = io.StringIO()
+            code_ = main(["--root", str(self.root), "--no-redact", *extra], out=out, environ=env)
+            return code_, out.getvalue(), (self.root / "ran.txt").read_text(encoding="utf-8").count("x")
+        return gate
+
+    def test_a_step_with_unchanged_inputs_passes_without_running(self):
+        gate = self.inputs_gate()
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        code, text, ran = gate()
+        self.assertEqual((code, ran), (EXIT_OK, 1))
+        self.assertIn("Not run again, their inputs unchanged since they last passed: slow", text)
+        (self.root / "data" / "a.txt").write_text("two", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 2))         # an input changed
+        (self.root / "data" / "b.txt").write_text("new", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 3))         # a new input
+        self.assertEqual(gate()[::2], (EXIT_OK, 3))
+        self.assertEqual(gate("--fresh")[::2], (EXIT_OK, 4))
+        self.assertEqual(gate()[::2], (EXIT_OK, 4))         # --fresh still remembers the pass
+
+    def test_a_failed_step_is_never_remembered(self):
+        gate = self.inputs_gate("import sys; sys.exit(1)")
+        self.assertEqual(gate()[::2], (EXIT_FAILED, 1))
+        self.assertEqual(gate()[::2], (EXIT_FAILED, 2))
+
+    def test_a_changed_command_runs_again(self):
+        gate = self.inputs_gate()
+        gate()
+        config = json.loads((self.root / "config" / "gate.json").read_text(encoding="utf-8"))
+        config["stages"][0]["steps"][0]["run"][-1] += "; pass"
+        (self.root / "config" / "gate.json").write_text(json.dumps(config), encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 2))
+
+    @unittest.skipUnless(shutil.which("git"), "git is not on the PATH")
+    def test_in_a_repository_files_git_ignores_are_not_inputs(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        (self.root / ".gitignore").write_text("data/obj/\n", encoding="utf-8")
+        gate = self.inputs_gate()
+        self.write([{"name": "One", "steps": [{"name": "slow", "inputs": ["data/**"],
+                                               "run": script(f"open({(self.root / 'ran.txt').as_posix()!r}, 'a').write('x')")}]}])
+        (self.root / "data" / "obj").mkdir()
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        (self.root / "data" / "obj" / "made.cs").write_text("built", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))        # ignored build output
+        (self.root / "data" / "sub").mkdir()
+        (self.root / "data" / "sub" / "new.cs").write_text("written", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 2))        # a new file git does not ignore
+
+    def test_inputs_must_be_a_list_of_patterns(self):
+        self.write([{"name": "One", "steps": [{"name": "slow", "inputs": "data/*.txt", "run": ["x"]}]}])
+        with self.assertRaises(GateError):
+            load(self.root, environ=self.env)
 
     def test_select_by_wildcard(self):
         self.write([{"name": "One", "steps": [{"name": "build a", "run": ["x"]}, {"name": "build b", "run": ["x"]},

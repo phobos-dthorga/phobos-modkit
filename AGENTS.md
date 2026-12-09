@@ -158,9 +158,12 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   cargo clippy --locked --all-targets -- -D warnings
   cargo test --locked
   cargo build --release --locked
-  PHOBOS_REQUIRE_NATIVE=1 python -W error -m unittest discover -s tests
+  PHOBOS_REQUIRE_NATIVE=1 python -m phobos_modkit python-tests --root .. -W error   (from python/; each test file on its own)
   cd python && python -m phobos_modkit command-docs
   ```
+
+  The gate runs the Python tests with `python-tests`, a test file to a process and several at once (1.226.0); CI runs them in one
+  process with `unittest discover`, so both ways stay working.
 
   Run the Python tests on the oldest supported Python too when syntax or the standard library is involved, for
   example `uv run --no-project --python 3.14 python -m unittest discover -s tests`.

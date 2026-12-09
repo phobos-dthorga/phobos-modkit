@@ -4,10 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import support  # noqa: F401  (the package on the import path)
 from phobos_modkit.games.rimworld import programs
 from phobos_modkit.games.rimworld.textures import DEFAULT_TODDS, default_todds, standalone_todds, todds_path
 
-import support
 
 
 class ToddsLookup(unittest.TestCase):

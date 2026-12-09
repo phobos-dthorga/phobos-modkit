@@ -265,17 +265,30 @@ def settings_reader(game):
     return getattr(module, "mod_settings", None)
 
 
-def settings_table(root, options, config):
+def read_settings(root, options, cache=None):
+    """The game adapter's settings read for one mod, or None when no adapter reads them. With a cache (a dict kept for one run), each
+    mod's settings are read once however many tables show them: reading them parses the mod's whole C# source (1.226.0)."""
+    reader = settings_reader(options.get("game"))
+    if reader is None:
+        return None
+    if cache is None:
+        return reader(Path(root), options)
+    key = json.dumps(options, sort_keys=True, default=str)
+    if key not in cache:
+        cache[key] = reader(Path(root), options)
+    return cache[key]
+
+
+def settings_table(root, options, config, cache=None):
     """One mod's settings, as its game's adapter reads them from the mod's own files."""
     game = options.get("game")
     lines = [_note(config, "the mod's source code and language files"), ""]
-    reader = settings_reader(game)
-    if reader is None:
+    read = read_settings(root, options, cache)
+    if read is None:
         lines += [f"No game adapter reads {game or 'this game'}'s mod settings yet, so this table cannot be made. A next game needs "
                   "a `mod_settings(root, options)` in its adapter (phobos-modkit's `games/<game>/mod_settings.py`) that returns "
                   "each setting's label, description, default, page and section from the mod's own files (`docs/doc-tables.md`)."]
         return lines, {"game": game, "adapter": False, "settings": [], "unresolved": []}
-    read = reader(Path(root), options)
     shown = [s for s in read.settings if s.shown]
     hidden = [s for s in read.settings if not s.shown]
     pages = {s.page for s in shown}
@@ -368,7 +381,7 @@ def facts_reader(game):
     return getattr(module, "def_facts", None)
 
 
-def cells_table(root, options, config, body, cache=None):
+def cells_table(root, options, config, body, cache=None, settings_cache=None):
     """A hand-written table's bound cells, filled from the game's data files or from the mods' settings (fact_cells)."""
     if options.get("source") == "settings":
         settings, mods = [], options.get("mods")
@@ -376,9 +389,9 @@ def cells_table(root, options, config, body, cache=None):
             given = entry.get("options") or {}
             if entry.get("kind") != "mod-settings" or (mods and given.get("mod") not in mods):
                 continue
-            reader = settings_reader(given.get("game"))
-            if reader is not None:
-                settings += reader(Path(root), given).settings
+            read = read_settings(root, given, settings_cache)
+            if read is not None:
+                settings += read.settings
         source = fact_cells.settings_source(settings)
     else:
         reader = facts_reader(options.get("game"))
@@ -467,7 +480,7 @@ def plan(root, config=None):
     root = Path(root)
     config = load_config(root) if config is None else config
     problems, docs, data = [], {}, []
-    seen, cache = set(), {}
+    seen, cache, settings_cache = set(), {}, {}
     for entry in config.get("tables", []):
         kind, doc = entry.get("kind"), entry.get("doc")
         if kind not in BUILDERS:
@@ -499,7 +512,8 @@ def plan(root, config=None):
                         problems.append(f"{doc.path}: no table whose heading row starts `{options.get('find')}` for "
                                         f"`{key_of(entry)}`; wrap it in the marks or give `find`")
                         continue
-                body, found = cells_table(root, options, config, fact_cells.current_body(text, key_of(entry)), cache)
+                body, found = cells_table(root, options, config, fact_cells.current_body(text, key_of(entry)), cache,
+                                          settings_cache)
                 data.append({"doc": doc.path, "table": key_of(entry)[len("table "):], "kind": entry["kind"], "found": found})
                 problems += [f"{doc.path}, {key_of(entry)[len('table '):]}: {p}" for p in found["problems"]]
                 if body is not None:
@@ -507,7 +521,10 @@ def plan(root, config=None):
                 if text != was:
                     doc.stale.append(key_of(entry))
                 continue
-            body, found = BUILDERS[entry["kind"]](root, entry.get("options") or {}, config)
+            if entry["kind"] == "mod-settings":
+                body, found = settings_table(root, entry.get("options") or {}, config, settings_cache)
+            else:
+                body, found = BUILDERS[entry["kind"]](root, entry.get("options") or {}, config)
             data.append({"doc": doc.path, "table": key_of(entry)[len("table "):], "kind": entry["kind"], "found": found})
             if body is None:    # a game-version table where the game is not found: kept as written
                 if key_of(entry) not in blocks.keys(text):

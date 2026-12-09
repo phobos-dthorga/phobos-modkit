@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 
+import support  # noqa: F401  (the package on the import path)
 from phobos_modkit import __version__, dotnet_tools, file_lock, native
 
 

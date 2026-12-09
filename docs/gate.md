@@ -14,6 +14,9 @@ at the owner's request for tools that keep agent sessions lean.
   Open that file only when the summary is not enough.
 - **A failed stage stops the stages after it** (tests are pointless when the builds failed); `--keep-going` runs
   them anyway. Steps inside a stage all run.
+- **A slow step can name its inputs, and then runs only when they change** (`inputs`, 1.226.0): when its files and its command
+  are as they were at its last passing run, it passes without running, and the report names it under "Not run again".
+  `--fresh` runs every step. A clone with no runs remembered, CI's included, runs everything.
 - **A step whose program is missing is skipped, and says so** ("requires"), so a machine without Rust can still run
   the Python checks. The report lists what was skipped and why.
 
@@ -24,6 +27,7 @@ python -m phobos_modkit gate                       every step
 python -m phobos_modkit gate --list                the steps, expanded, without running them
 python -m phobos_modkit gate --only "test *"       only steps whose name matches; --skip leaves them out
 python -m phobos_modkit gate --verbose             a row for every step, with its time
+python -m phobos_modkit gate --fresh               every step, even those whose inputs are unchanged since they passed
 python -m phobos_modkit gate --json                the same report as JSON
 ```
 
@@ -45,6 +49,7 @@ Effect: runs other programs. Builds the repository and runs its tests.
 | `--skip PATTERN` | leave out matching steps; repeatable |  |
 | `--jobs N` | lanes run at once (default up to 4) | `4` |
 | `--keep-going` | run later stages even when a stage failed |  |
+| `--fresh` | run every step, even one whose inputs are unchanged since it last passed |  |
 | `--list` | show the steps, expanded, without running them |  |
 | `--verify-staged` | run nothing: exit 0 only when a full passing run saw every staged file as it is staged (a pre-commit hook) |  |
 | `--verbose` | list every step, not only the failed ones |  |
@@ -83,6 +88,7 @@ Effect: runs other programs. Builds the repository and runs its tests.
 | `timeout` | Seconds before the step is stopped (default 1800) |
 | `advisory` | `true` for a step that reports and never fails (1.187.0): an error exit shows its last lines under "Note" in the report, the step counts as "noted", and the gate still passes. For a report the owner wants to see at every run, such as [pictures](pictures.md) older than their code |
 | `holds` | A lock the step's lane holds while it runs, by name, such as `build` (1.103.0): the lane waits while another tool builds the same repository (an install script, another session's gate) and fails, naming the holder, after 15 minutes. Give every step that builds into the repository's own output folders `"holds": "build"`; see [the build lock](#the-build-lock) |
+| `inputs` | Glob patterns of the files the step reads, relative to the root, such as `["src/**/*.cs", "docs/reference/**"]` (1.226.0). The step runs only when one of them, a new one, or the step's own `run`, `cwd`, `env` or `inputs` changed since its last passing run; otherwise it passes saying its inputs are unchanged. In a git repository the files are those git tracks or would track, so ignored build output never counts. **List everything the step reads**, its own script included: a file left out is a change the gate cannot see. Fingerprints are kept in the kit's cache folder, `gate-inputs/`; a failed run is never remembered. For a step slow enough to matter and whose inputs are few and known, such as a documentation site's build |
 
 Placeholders work in `name`, `run`, `cwd` and `env`: `{python}` (the interpreter running the gate), `{root}`,
 `{cargo_target}` (where the kit's Rust tools build, outside any repository), `{env:NAME}`; and in an `each` step

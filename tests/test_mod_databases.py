@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import support  # noqa: F401  (the package on the import path)
 from phobos_modkit import mod_databases
 from phobos_modkit import mod_list_cli as cli
 from phobos_modkit import mod_sort
@@ -15,7 +16,6 @@ from phobos_modkit.games.rimworld.mod_list import RimWorld
 from phobos_modkit.github import GitHubError
 from phobos_modkit.mod_databases import Database
 
-import support
 from test_mod_list import FakeRimWorld
 
 RULES = {"rules": {"example.hostel": {"loadAfter": {"example.market": {"comment": ["the community says so"]}}}}}

@@ -415,14 +415,8 @@ def fact(read, name, wanted):
     raise KeyError(wanted)
 
 
-def def_facts(root, options):
-    """FactsRead over the Defs in options' folders (default `mods`): each Def's type, label and file, and a fact function."""
-    key = (str(Path(root).resolve()), tuple(options.get("folders") or ["mods"]), tuple(options.get("with") or ()))
-    cache = options.get("_cache", {})    # one read per set of mods for a whole doc-tables run, however many tables use it
-    if key not in cache:
-        cache[key] = read_defs(root, list(key[1]), key[2])
-    read = cache[key]
-    nodes = NODE in (options.get("types") or ())    # a tree's nodes are things only to a table that asks for them
+def _items_of(read, nodes):
+    """Each Def's (type, label, file) by the name a table calls it, merged as the game holds it; a tree's nodes only with nodes."""
     items, counts = {}, {}
     for def_type, name in read.defs:
         counts[name] = counts.get(name, 0) + 1
@@ -435,5 +429,18 @@ def def_facts(root, options):
     for name, ops in read.ops.items():
         if name not in counts:
             items[name] = (ops[0][0], "", "")
-    return FactsRead(items=items, fact=lambda name, wanted: fact(read, name, wanted), facts=dict(FACTS),
+    return items
+
+
+def def_facts(root, options):
+    """FactsRead over the Defs in options' folders (default `mods`): each Def's type, label and file, and a fact function."""
+    key = (str(Path(root).resolve()), tuple(options.get("folders") or ["mods"]), tuple(options.get("with") or ()))
+    cache = options.get("_cache", {})    # one read per set of mods for a whole doc-tables run, however many tables use it
+    if key not in cache:
+        cache[key] = read_defs(root, list(key[1]), key[2])
+    read = cache[key]
+    nodes = NODE in (options.get("types") or ())    # a tree's nodes are things only to a table that asks for them
+    if (key, "items", nodes) not in cache:          # every Def merged once a run, not once a table (1.226.0)
+        cache[(key, "items", nodes)] = _items_of(read, nodes)
+    return FactsRead(items=dict(cache[(key, "items", nodes)]), fact=lambda name, wanted: fact(read, name, wanted), facts=dict(FACTS),
                      unresolved=list(read.unresolved))

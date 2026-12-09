@@ -89,6 +89,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`power-cut`](docs/power-cut.md) | any | after a power cut, which files came back empty or full of zero bytes, and how each comes back |
 | [`products`](docs/products.md) | any | each mod, tool and program under one fixed ID, with every name it goes by, and what is installed |
 | [`programs`](docs/programs.md) | any | which other programs the tools use, whether each is on this PC, and where to get it |
+| [`python-tests`](docs/python-tests.md) | any | a repository's Python tests, a test file to a process, several at once |
 | [`records`](docs/records.md) | any | a copy of D'thorga Companion's own records in a folder of your choosing, and how old the newest is |
 | [`release`](docs/release.md) | any | changelog checks, version constants kept in step, history screen |
 | [`repos`](docs/repos.md) | any | each repository's commits not pushed, files changed, and whether GitHub's checks passed for its last push |

@@ -4,6 +4,33 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.226.0] - 2026-12-10
+
+**Faster gates: slow steps run only when their files change, and doc tables read each mod once** (the owner's ask of 10 Dec
+2026: "Whatever is taking the longest after every commit"). On phobos-rimworld's gate of about 220 s, three steps of about two
+minutes each set the pace; this release gives a repository what it needs to cut all three.
+
+### Added
+
+- **`python-tests` runs a repository's Python tests a file to a process, several at once**, and sums them up in unittest's own
+  words, so a gate step's parser reads it unchanged: phobos-rimworld's fell from 131 s to 44 s. This kit's own gate now uses it.
+  See [python-tests](docs/python-tests.md).
+- **A gate step can name its `inputs`**, glob patterns of the files it reads: it then runs only when one of them, or its command,
+  changed since its last passing run, and otherwise passes saying so. Files are listed with git, so ignored build output never
+  counts; fingerprints stay in the kit's cache folder, and a failed run is never remembered. `gate --fresh` runs every step. See
+  [the gate](docs/gate.md).
+
+### Changed
+
+- **`doc-tables` reads each mod's settings and Defs once a run**, not once a table: phobos-rimworld's run fell from 113 s to 19 s,
+  with the same tables. Reading a mod's settings also no longer searches the whole text before each call for its name, which took
+  time growing with the square of each file's length.
+
+### Fixed
+
+- **Nine of this kit's test files passed only when run after another one**: they never imported `support`, which puts the kit on
+  the import path, and relied on an earlier file having done it. Each now imports it, so it passes on its own.
+
 ## [1.225.1] - 2026-12-10
 
 **A version written as paragraphs has its entries again** (the owner's screen note of 10 Dec 2026 on D'thorga Companion's Changes

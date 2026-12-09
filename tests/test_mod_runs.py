@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import support  # noqa: F401  (the package on the import path)
 from phobos_modkit import mod_list as core
 from phobos_modkit import mod_list_cli as cli
 from phobos_modkit import mod_lists, mod_runs

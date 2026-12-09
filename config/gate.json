@@ -18,10 +18,11 @@
     {
       "name": "Python",
       "steps": [
-        {"name": "python tests", "parser": "unittest", "env": {"PHOBOS_REQUIRE_NATIVE": "1"},
-         "run": ["{python}", "-W", "error", "-m", "unittest", "discover", "-s", "tests"]},
-        {"name": "python 3.14 tests", "parser": "unittest", "requires": "uv", "env": {"PHOBOS_REQUIRE_NATIVE": "1"},
-         "run": ["uv", "run", "--no-project", "--python", "3.14", "python", "-W", "error", "-m", "unittest", "discover", "-s", "tests"]},
+        {"name": "python tests", "parser": "unittest", "cwd": "python", "env": {"PHOBOS_REQUIRE_NATIVE": "1"},
+         "run": ["{python}", "-m", "phobos_modkit", "python-tests", "--root", "{root}", "-W", "error"]},
+        {"name": "python 3.14 tests", "parser": "unittest", "requires": "uv", "cwd": "python", "env": {"PHOBOS_REQUIRE_NATIVE": "1"},
+         "run": ["uv", "run", "--no-project", "--python", "3.14", "python", "-m", "phobos_modkit", "python-tests", "--root", "{root}",
+                 "-W", "error"]},
         {"name": "command docs", "cwd": "python",
          "run": ["{python}", "-m", "phobos_modkit", "command-docs", "--root", "{root}"]}
       ]

@@ -71,6 +71,7 @@
     "bundle": "docs/bundle.md",
     "doc-tables": "docs/doc-tables.md",
     "gate": "docs/gate.md",
+    "python-tests": "docs/python-tests.md",
     "mcp": "docs/mcp.md",
     "lsp": "docs/editors.md",
     "manifest": "docs/manifest.md"

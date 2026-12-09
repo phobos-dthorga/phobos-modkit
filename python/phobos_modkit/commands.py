@@ -66,6 +66,7 @@ _REST = {
     "bundle": (".bundle_cli", "a script and the kit modules it imports as one file that runs with Python alone, for people without the kit"),
     "doc-tables": (".doc_tables", "tables in a repository's own docs filled from its files: projects, Harmony patches, mod requirements, settings, and the fact columns and cells of hand-written tables"),
     "gate": (".gate.cli", "run a repository's checks before a commit and report only what failed"),
+    "python-tests": (".python_tests", "a repository's Python tests, a test file to a process, several at once"),
     "mcp": (".mcp", "the kit's read-only reports offered to AI programs over the Model Context Protocol, and how to set one up"),
     "lsp": (".lsp_cli", "the kit's knowledge inside an editor (VS Code, Visual Studio) through the Language Server Protocol, "
                         "and whether it has what it needs"),

@@ -17,6 +17,9 @@ config/gate.json:
 A step may say it "holds" a lock by name ("holds": "build", 1.103.0): its lane then runs inside the repository's lock of that name
 (build_lock), so a gate and another tool building the same projects into the same folders never build at once; the second waits.
 
+A step may name its "inputs" (glob patterns of the files it reads, 1.226.0): it then runs only when one of them, or its command,
+changed since its last passing run, and otherwise passes saying its inputs are unchanged (inputs.py).
+
 Placeholders in a step's name, run, cwd and env: {python} (this interpreter), {root}, {cargo_target} (where the kit's
 Rust tools build), {env:NAME}; and for an "each" step {path} (relative, forward slashes), {name}, {stem} and {dir}.
 A step whose "requires" program is not on the PATH is skipped and says so. A failed stage stops the stages after it,
@@ -37,6 +40,7 @@ import sys
 import time
 
 from .. import build_lock, native
+from . import inputs as inputs_module
 from .parsers import PARSERS, Parsed
 
 CONFIG = "config/gate.json"
@@ -61,6 +65,7 @@ class Step:
     timeout: int = DEFAULT_TIMEOUT
     holds: str = ""                   # a lock the step's lane holds while it runs (build_lock; 1.103.0)
     advisory: bool = False            # an error exit is a note in the report, never a failure (1.187.0)
+    inputs: tuple = ()                # glob patterns of the files it reads: run again only when they change (1.226.0)
 
 
 @dataclass
@@ -71,6 +76,8 @@ class Result:
     parsed: Parsed = field(default_factory=Parsed)
     reason: str = ""                  # why a step was skipped
     log: str = ""                     # where a failed step's full output was kept
+    fingerprint: str = ""             # its inputs' fingerprint when it has inputs (1.226.0)
+    unchanged: bool = False           # passed without running: the same inputs passed before
 
 
 def substitute(value, values, environ):
@@ -106,6 +113,9 @@ def load(root, config=CONFIG, environ=None):
                 raise GateError(f"{config}: every step needs a name and a run list ({spec!r})")
             if spec.get("parser", "text") not in PARSERS:
                 raise GateError(f"{config}: unknown parser {spec['parser']!r}; one of {', '.join(sorted(PARSERS))}")
+            given = spec.get("inputs", [])
+            if not isinstance(given, list) or not all(isinstance(p, str) and p for p in given):
+                raise GateError(f"{config}: a step's inputs are a list of glob patterns ({spec['name']!r})")
             patterns = spec.get("each")
             patterns = [patterns] if isinstance(patterns, str) else patterns
             matches = [None]
@@ -128,7 +138,8 @@ def load(root, config=CONFIG, environ=None):
                     requires=spec.get("requires", ""),
                     timeout=int(spec.get("timeout", DEFAULT_TIMEOUT)),
                     holds=str(spec.get("holds", "")),
-                    advisory=bool(spec.get("advisory", False))))
+                    advisory=bool(spec.get("advisory", False)),
+                    inputs=tuple(substitute(p, values, environ) for p in given)))
         stages.append((stage_name, steps))
     return stages
 
@@ -146,9 +157,23 @@ def _log_name(step):
     return re.sub(r"[^A-Za-z0-9._-]+", "-", step.name).strip("-")[:80] + ".txt"
 
 
-def run_step(step, root, environ, logs=None, which=shutil.which, runner=subprocess.run, clock=time.monotonic):
+def run_step(step, root, environ, logs=None, which=shutil.which, runner=subprocess.run, clock=time.monotonic, remembered=None,
+             git=subprocess.run):
     if step.requires and not which(step.requires):
         return Result(step, "skipped", reason=f"{step.requires} is not on the PATH")
+    fingerprint = ""
+    if step.inputs and remembered is not None:
+        fingerprint = inputs_module.fingerprint(root, step, git)
+        before = remembered.get(step.name) or {}
+        if before.get("fingerprint") == fingerprint:
+            return Result(step, "passed", parsed=Parsed(summary=f"inputs unchanged since its pass at {before.get('at', '?')}"),
+                          fingerprint=fingerprint, unchanged=True)
+    result = _run_step(step, root, environ, logs, runner, clock)
+    result.fingerprint = fingerprint
+    return result
+
+
+def _run_step(step, root, environ, logs, runner, clock):
     env = dict(environ)
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("DOTNET_CLI_UI_LANGUAGE", "en")

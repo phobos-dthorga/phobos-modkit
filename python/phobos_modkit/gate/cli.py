@@ -11,7 +11,7 @@ import subprocess
 
 from .. import cache
 from ..report import Bullets, Code, Report, Table, envelope_text, home_redactor, render_markdown
-from . import stamp
+from . import inputs, stamp
 from .runner import CONFIG, GateError, load, run, select
 from ..manifest import RUNS
 
@@ -29,6 +29,8 @@ def build_parser():
     parser.add_argument("--skip", action="append", default=[], metavar="PATTERN", help="leave out matching steps; repeatable")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="lanes run at once (default up to 4)")
     parser.add_argument("--keep-going", action="store_true", help="run later stages even when a stage failed")
+    parser.add_argument("--fresh", action="store_true",
+                        help="run every step, even one whose inputs are unchanged since it last passed")
     parser.add_argument("--list", action="store_true", help="show the steps, expanded, without running them")
     parser.add_argument("--verify-staged", action="store_true",
                         help="run nothing: exit 0 only when a full passing run saw every staged file as it is staged (a pre-commit hook)")
@@ -71,6 +73,10 @@ def result_report(results, seconds, verbose=False):
             + f" in {seconds:.0f} s")
     tests = totals_line(results)
     report.lines.append(line + (f"; tests run: {tests}." if tests else "."))
+    unchanged = [r.step.name for r in results if r.unchanged]
+    if unchanged:
+        report.lines.append(f"Not run again, their inputs unchanged since they last passed: {', '.join(unchanged)} "
+                            "(`--fresh` runs them).")
     for r in failed:
         problems = r.parsed.problems
         shown = problems[:PROBLEMS_PER_STEP]
@@ -149,8 +155,21 @@ def main(argv=None, out=None, environ=None, runner=None, which=None, git=subproc
             before = _state(root, git) if full else None
             started = time.monotonic()
             logs = cache.folder("gate-logs", environ=environ) / root.name
+            remembered_at = inputs.state_file(root, environ)
+            remembered = inputs.load(remembered_at)
+            options["remembered"] = {} if args.fresh else dict(remembered)
+            if git is not subprocess.run:
+                options["git"] = git
             results = run(stages, root, environ, args.jobs, args.keep_going, logs, **options)
+            try:
+                inputs.save(remembered_at, remembered, results)
+            except OSError as error:
+                report_note = f"Could not remember which steps' inputs passed: {error}"
+            else:
+                report_note = ""
             report = result_report(results, time.monotonic() - started, args.verbose)
+            if report_note:
+                report.lines.append(report_note)
             code = EXIT_FAILED if any(r.state == "failed" for r in results) else EXIT_OK
             if code == EXIT_OK and before is not None:
                 after = _state(root, git)

@@ -442,6 +442,32 @@ class Command(unittest.TestCase):
         self.assertEqual(code, doc_tables.EXIT_OK)
         self.assertIn("No game adapter reads project-zomboid's mod settings yet", self.repo.text("mods/Core/README.md"))
 
+    def test_each_mods_settings_are_read_once_a_run(self):
+        config = json.loads(self.repo.text("config/doc-tables.json"))
+        wanted = {json.dumps(e["options"], sort_keys=True) for e in config["tables"] if e["kind"] == "mod-settings"}
+        with mock.patch.object(rimworld_settings, "mod_settings", wraps=rimworld_settings.mod_settings) as reader:
+            code, _ = self.repo.run("--write")
+            self.repo.run()
+        self.assertEqual(code, doc_tables.EXIT_OK)
+        self.assertEqual(reader.call_count, 2 * len(wanted))     # once a run for each mod, however many tables show it
+
+    def test_read_settings_keeps_one_read_for_the_same_options(self):
+        calls = []
+        with mock.patch.object(doc_tables, "settings_reader", return_value=lambda root, options: calls.append(options) or len(calls)):
+            cache = {}
+            first = doc_tables.read_settings(".", {"game": "rimworld", "mod": "mods/A"}, cache)
+            again = doc_tables.read_settings(".", {"mod": "mods/A", "game": "rimworld"}, cache)
+            other = doc_tables.read_settings(".", {"game": "rimworld", "mod": "mods/B"}, cache)
+            uncached = doc_tables.read_settings(".", {"game": "rimworld", "mod": "mods/A"})
+        self.assertEqual((first, again, other, uncached), (1, 1, 2, 3))
+
+    def test_call_names_are_found_near_and_far(self):
+        near = "Widgets.CheckboxLabeled ("
+        self.assertEqual(rimworld_settings._call_name(near, len(near) - 1), "CheckboxLabeled")
+        far = "x = Make<" + "Thing, " * 100 + "Other>("     # the name starts beyond the search's usual reach
+        self.assertEqual(rimworld_settings._call_name(far, len(far) - 1), "Make")
+        self.assertIsNone(rimworld_settings._call_name("(", 0))
+
     def test_written_values(self):
         enums = {"Shelter": ["AnyRoof", "ThickRoof"]}
         constants = {"Budget.DefaultMs": "12f", "DefaultMs": "12f", "AnyRoof": "new()"}

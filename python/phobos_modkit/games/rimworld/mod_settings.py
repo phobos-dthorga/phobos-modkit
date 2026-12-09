@@ -312,6 +312,20 @@ def _lines(text):
     return starts
 
 
+CALL_NAME = re.compile(r"(\w+)\s*(?:<[^<>()]*>)?\s*$")
+CALL_NAME_REACH = 400   # characters before a "(" searched for its call's name; the whole text only when a name could run past them
+
+
+def _call_name(code, index):
+    """The name of the call whose "(" is at index (generic arguments skipped), or None. Searches the text just before it, not all of
+    it: the whole text made reading a mod's settings take time growing with the square of each file's length (1.226.0)."""
+    start = max(0, index - CALL_NAME_REACH)
+    found = CALL_NAME.search(code, start, index)
+    if start > 0 and (found.start() == start if found else code[start:index].rstrip().endswith(">")):
+        found = CALL_NAME.search(code, 0, index)      # the name, or its generic arguments, may begin before the window
+    return found.group(1) if found else None
+
+
 def _enclosing_call(code, at):
     """(index of the "(" of the call whose argument list holds offset at, the call's name), or (-1, None)."""
     depth = 0
@@ -323,8 +337,8 @@ def _enclosing_call(code, at):
             if depth == 0:
                 if char != "(":
                     return -1, None
-                name = re.search(r"(\w+)\s*(?:<[^<>()]*>)?\s*$", code[:index])
-                return index, (name.group(1) if name and name.group(1) not in NOT_CALLS else None)
+                name = _call_name(code, index)
+                return index, (name if name not in NOT_CALLS else None)
             depth -= 1
         elif char == ";" and depth == 0:
             return -1, None
