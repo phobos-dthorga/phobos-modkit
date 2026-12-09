@@ -160,6 +160,8 @@ on sight. The lock files live in the kit's cache (`locks/`), one per repository 
 
 ## Limits
 
+- The gate runs on the PC before a commit; GitHub's checks after a push run on GitHub's machines. Running those on the owner's PC
+  instead, once the repositories are private, is planned in [self-hosted-runner.md](self-hosted-runner.md).
 - Lanes share the machine: four lanes of builds would compete for the same processor. Give heavy steps one lane.
 - The parsers read console output, which tools may change between versions; a change shows as a failed step whose
   problems are the output's tail rather than tidy lines. The fix is the parser, here.
