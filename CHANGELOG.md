@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.226.2] - 2026-12-10
+
+### Fixed
+
+- **A gate step's inputs missed a submodule moving to another commit**: git lists a submodule as one entry, which was read as a
+  missing file every time. It now counts by the commit it has checked out, so a pin moved runs the step again.
+
 ## [1.226.1] - 2026-12-10
 
 ### Fixed

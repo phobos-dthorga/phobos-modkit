@@ -6,7 +6,8 @@ environment. When the last passing run of that step had the same fingerprint, th
 failed or noted run is never remembered, so a step that failed always runs again.
 
 Files are listed with git where the root is a repository (tracked files, and new ones git does not ignore), so build output such
-as obj/ never counts; elsewhere, with the patterns as globs. The fingerprints live in the kit's cache folder, outside the
+as obj/ never counts; elsewhere, with the patterns as globs. A submodule is one entry to git, so name its folder itself (not
+files inside it): it counts by the commit it has checked out (1.226.2). The fingerprints live in the kit's cache folder, outside the
 repository, one file for each repository folder; a clone with none, CI's included, runs every step. `gate --fresh` runs every
 step whatever was remembered.
 """
@@ -52,11 +53,23 @@ def fingerprint(root, step, git=subprocess.run):
     whole.update(json.dumps([step.run, step.cwd, sorted(step.env.items()), list(step.inputs)]).encode("utf-8"))
     for name in files(root, step.inputs, git):
         whole.update(b"\0" + name.encode("utf-8") + b"\0")
+        path = Path(root) / name
+        if path.is_dir():                 # a submodule, which git lists as one entry: it counts by the commit checked out
+            whole.update(b"submodule " + _checked_out(path, git).encode("utf-8"))
+            continue
         try:
-            whole.update(hashlib.sha256((Path(root) / name).read_bytes()).digest())
+            whole.update(hashlib.sha256(path.read_bytes()).digest())
         except OSError:
             whole.update(b"missing")      # listed by git, gone from the folder: a change like any other
     return whole.hexdigest()
+
+
+def _checked_out(folder, git):
+    try:
+        done = git(["git", "-C", str(folder), "rev-parse", "HEAD"], capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else "unknown"
 
 
 def state_file(root, environ=None):

@@ -8,9 +8,10 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (the package on the import path)
-from phobos_modkit.gate import parsers
+from phobos_modkit.gate import inputs, parsers
 from phobos_modkit.gate.cli import EXIT_FAILED, EXIT_OK, EXIT_USAGE, main
 from phobos_modkit.gate.runner import GateError, load, run, select
 
@@ -250,6 +251,28 @@ class Runner(unittest.TestCase):
         (self.root / "data" / "sub").mkdir()
         (self.root / "data" / "sub" / "new.cs").write_text("written", encoding="utf-8")
         self.assertEqual(gate()[::2], (EXIT_OK, 2))        # a new file git does not ignore
+
+    @unittest.skipUnless(shutil.which("git"), "git is not on the PATH")
+    def test_a_submodule_counts_by_the_commit_it_has_checked_out(self):
+        sub = self.root / "external" / "kit"
+        sub.mkdir(parents=True)
+        quiet = {"capture_output": True, "check": True}
+        subprocess.run(["git", "init", "-q", str(sub)], **quiet)
+        for key, value in (("core.fsmonitor", "false"), ("user.name", "Test"), ("user.email", "test@example.invalid")):
+            subprocess.run(["git", "-C", str(sub), "config", key, value], **quiet)
+
+        def commit(text):
+            (sub / "a.txt").write_text(text, encoding="utf-8")
+            subprocess.run(["git", "-C", str(sub), "add", "a.txt"], **quiet)
+            subprocess.run(["git", "-C", str(sub), "commit", "-q", "-m", text], **quiet)
+        self.write([{"name": "One", "steps": [{"name": "site", "inputs": ["external/kit"], "run": ["x"]}]}])
+        step = load(self.root, environ=self.env)[0][1][0]
+        commit("one")
+        with mock.patch.object(inputs, "files", return_value=["external/kit"]):   # git lists a submodule as this one entry
+            first = inputs.fingerprint(self.root, step)
+            self.assertEqual(inputs.fingerprint(self.root, step), first)
+            commit("two")
+            self.assertNotEqual(inputs.fingerprint(self.root, step), first)
 
     def test_inputs_must_be_a_list_of_patterns(self):
         self.write([{"name": "One", "steps": [{"name": "slow", "inputs": "data/*.txt", "run": ["x"]}]}])
