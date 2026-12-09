@@ -184,6 +184,16 @@ def sample_ticks(ticks_game, game_start, hour):
     return [h * TICKS_PER_HOUR + game_start for h in range(hour % 24, hours + 1, 24)]
 
 
+def daily(climate, tile, ticks):
+    """A tile's daily samples by quadrum: {quadrum: [[the season's degrees, the real degrees], ...]}, a day each, rounded to a tenth.
+    A repository's own rule can then work out from them whatever it measures by the day, such as a frost's harm."""
+    record = {}
+    for tick in ticks:
+        season = climate.seasonal(tile, tick)
+        record.setdefault(tick // TICKS_PER_QUADRUM, []).append([round(season, 1), round(season + climate.variation(tile, tick), 1)])
+    return record
+
+
 def growing(climate, tile, ticks):
     """A tile's growing record by quadrum from its daily samples: {quadrum: [days, growth in the temperatures it really had,
     growth by the season alone]}, each growth the sum over the days of plant_growth."""

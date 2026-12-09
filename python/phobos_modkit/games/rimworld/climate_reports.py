@@ -34,11 +34,11 @@ def ratio(real, season):
     return 1.0 if season < 0.5 else real / season
 
 
-def gather(conn, cache, game, def_="Settlement", faction=None, hour="12", gradients=None, days=0):
+def gather(conn, cache, game, def_="Settlement", faction=None, hour="12", gradients=None, days=0, every_day=False):
     """The growing record of every matching place: (quadrums, places, game facts). quadrums: [{index, label}]; each place: {id,
     name, faction, factionName, factionDef, tile, average, swing, days, real, season}, the last three one figure a quadrum; with
     days, each also has lastDays: its newest daily samples as [tick, the season's degrees, the real degrees, growth by the
-    season, real growth]."""
+    season, real growth]; with every_day, each also has daily: for every quadrum, its days' [season's degrees, real degrees]."""
     row = conn.execute("SELECT ticks_game, game_start_abs_tick, starting_year FROM game").fetchone()
     temperatures = planet.layer_from_index(conn, "tileTemperature", "H")
     if row is None or row[0] is None or temperatures is None:
@@ -67,6 +67,9 @@ def gather(conn, cache, game, def_="Settlement", faction=None, hour="12", gradie
                       "tile": tile, "average": round(model.average(tile), 1), "swing": round(abs(model._tile(tile)[1]), 1),
                       "days": [c[0] for c in cells], "real": [round(c[1], 4) for c in cells],
                       "season": [round(c[2], 4) for c in cells]})
+        if every_day:
+            by_day = climate.daily(model, tile, by_hour[at])
+            found[-1]["daily"] = [by_day.get(q["index"], []) for q in quadrums]
         if days > 0:
             found[-1]["lastDays"] = [
                 [tick, round(season, 3), round(real, 3), round(climate.plant_growth(season), 4), round(climate.plant_growth(real), 4)]
@@ -76,9 +79,9 @@ def gather(conn, cache, game, def_="Settlement", faction=None, hour="12", gradie
     return quadrums, found, facts
 
 
-def report_climate(conn, cache, game, def_="Settlement", faction=None, hour="12", top=30, gradients=None, days=0):
+def report_climate(conn, cache, game, def_="Settlement", faction=None, hour="12", top=30, gradients=None, days=0, every_day=False):
     """How crops would have grown at each place, quadrum by quadrum, since the game began."""
-    quadrums, found, facts = gather(conn, cache, game, def_, faction, hour, gradients, days)
+    quadrums, found, facts = gather(conn, cache, game, def_, faction, hour, gradients, days, every_day)
     report = Report("Climate: how crops would have grown at each place, quadrum by quadrum")
     report.extra_data = {"quadrums": quadrums, "places": found, "game": facts}
     if not found:

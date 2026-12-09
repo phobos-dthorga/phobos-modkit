@@ -167,6 +167,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--faction VALUE` | `climate` | only a faction's places, by its name or def |  |
 | `--hour VALUE` | `climate` | the hour of play each day's one sample is taken at, 0 to 23 (default 12), or own: each place's own number, so places are spread over the day | `12` |
 | `--days N` | `climate` | in the JSON, also each place's newest daily samples, this many: its temperatures and growth day by day (default none) | `0` |
+| `--daily` | `climate` | in the JSON, also every day of every quadrum: the season's degrees and the real ones, a pair a day, so a rule that works by the day (a frost's harm) can be run over the whole past |  |
 | `--game VALUE` | `climate` | the RimWorld folder: the day-to-day weather is worked out with the installed game's own noise table, read from its assembly |  |
 | `--game VALUE` | `atlas` | the RimWorld folder, for naming modded biomes, roads and places |  |
 | `--no-defs` | `atlas` | read no Defs: name only the game's own biomes, roads and rivers |  |

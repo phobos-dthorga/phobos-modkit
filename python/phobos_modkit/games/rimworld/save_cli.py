@@ -188,6 +188,9 @@ def _parser():
                                                  "own: each place's own number, so places are spread over the day")
     cl.add_argument("--days", type=int, default=0, help="in the JSON, also each place's newest daily samples, this many: its "
                                                         "temperatures and growth day by day (default none)")
+    cl.add_argument("--daily", action="store_true", help="in the JSON, also every day of every quadrum: the season's degrees and "
+                                                         "the real ones, a pair a day, so a rule that works by the day (a frost's "
+                                                         "harm) can be run over the whole past")
     cl.add_argument("--game", help="the RimWorld folder: the day-to-day weather is worked out with the installed game's own "
                                    "noise table, read from its assembly")
     at = sub.add_parser("atlas", parents=[common], help="the whole world map for a program to draw: biomes, climate, "
@@ -450,7 +453,8 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
         cache = derived.folder(planet.CACHE_FOLDER, args.cache, environ, settings_file)
         try:
             return climate_reports.report_climate(conn, cache, paths.game_path(args.game, environ, settings_file), args.def_,
-                                                  args.faction, args.hour, top, days=max(0, args.days))
+                                                  args.faction, args.hour, top, days=max(0, args.days),
+                                                  every_day=args.daily)
         except planet.PlanetError as problem:
             raise saves.SaveError(str(problem)) from None
     if args.report == "mood":

@@ -125,6 +125,16 @@ class OnTheFixture(unittest.TestCase):
             self.assertEqual(place["lastDays"][-1][0] % climate.TICKS_PER_HOUR, game["gameStartAbsTick"] % climate.TICKS_PER_HOUR)
         self.assertEqual(game["ticksGame"], 3720000)
 
+    def test_every_day_can_be_given_for_a_rule_that_works_by_the_day(self):
+        quadrums, places, _ = self.gather(hour="own", every_day=True)
+        for place in places:
+            self.assertEqual(len(place["daily"]), len(quadrums))
+            self.assertEqual([len(days) for days in place["daily"]], place["days"])
+            for season, real in (pair for days in place["daily"] for pair in days):
+                self.assertLess(abs(real - season), climate.VARIATION_DEGREES * 2.2)
+        _, plain, _ = self.gather(hour="own")
+        self.assertNotIn("daily", plain[0])
+
     def test_one_faction_can_be_asked_for(self):
         _, places, _ = self.gather(faction="*Raider*")
         self.assertLessEqual(len(places), 1)

@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.230.0] - 2026-12-10
+
+phobos-rimworld's living economy now counts a killing frost, which harms a crop by the night, not by the quadrum; its replay needs
+every day of a save's past to run that rule, and the climate report gave only the quadrum's sums.
+
+### Added
+
+- **`rimworld-save climate --daily`: every day of every quadrum**, the season's degrees and the real ones, a pair a day, in the
+  JSON's `daily`. A repository's own rule can work out from them whatever it measures by the day; the kit adds no rule of its own.
+
+### What a next game would need
+
+- Nothing new: a game's own climate adapter gives its days the same way, if it has one.
+
 ## [1.229.0] - 2026-12-10
 
 A replay's report showed only its last 30 periods, as tables, and only while a session ran it. The owner wants to see a world's
