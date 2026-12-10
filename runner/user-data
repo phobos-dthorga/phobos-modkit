@@ -1,0 +1,42 @@
+#cloud-config
+# Ubuntu's unattended install for the runner VM (docs/self-hosted-runner-setup.md).
+# create-vm.ps1 puts this file on a small disk labelled CIDATA, where the installer finds it.
+autoinstall:
+  version: 1
+  locale: en_AU.UTF-8
+  keyboard:
+    layout: us
+  timezone: Australia/Melbourne
+  network:
+    version: 2
+    ethernets:
+      lan:
+        match:
+          driver: hv_netvsc
+        addresses: [192.168.250.10/24]
+        routes:
+          - to: default
+            via: 192.168.250.1
+        nameservers:
+          addresses: [1.1.1.1, 9.9.9.9]
+  storage:
+    layout:
+      name: direct
+      match:
+        size: largest
+  identity:
+    hostname: dthorga-runner
+    username: owner
+    # A hash of a random password nobody knows: late-commands below clear it, and the
+    # owner chooses their own at the first login on the console.
+    password: "$6$YQ0Z2MxutvdlxsO8$kMUjrRaaJ8RbeOGJporE9C2PTXKuaoocSx8U26kTjHAIhIB.0nb0kJ/lxK26vFYkQCZAZrkZIWZdzmxuei8YE/"
+  ssh:
+    install-server: false
+  updates: all
+  late-commands:
+    - curtin in-target -- passwd -d owner
+    - curtin in-target -- chage -d 0 owner
+  user-data:
+    # Runs once, at the first start after the install: the tools, from this kit's public repository.
+    runcmd:
+      - [sh, -c, "curl -fsSL https://raw.githubusercontent.com/phobos-dthorga/phobos-modkit/main/runner/setup.sh -o /root/setup.sh && bash /root/setup.sh > /var/log/dthorga-runner-setup.log 2>&1"]
