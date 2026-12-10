@@ -6,6 +6,9 @@ period by period, how often it changed, and what a different figure would have m
     python -m phobos_modkit replay run NAME --root REPO --set gap=0.08   with one figure changed
     python -m phobos_modkit replay run NAME --root REPO --sweep gap=0.02,0.05,0.08    one line of results a value
     python -m phobos_modkit replay history                               the last run, over its whole history, as pictures
+    python -m phobos_modkit replay figures NAME --root REPO              every figure: the rule's, the owner's, a slider's steps
+    python -m phobos_modkit replay compare NAME --root REPO --set gap=0.08   the figures in use now against changed ones
+    python -m phobos_modkit replay own NAME --root REPO --set gap=0.08 --write   keep a figure as the owner's own
 
 **The rule itself is never written here.** A repository names two programs of its own in config/replays.json: one prints the
 history (places, periods and what was measured at each), the other runs the real rule over a history handed to it and prints what
@@ -61,10 +64,27 @@ def load(root):
         for key in ("inputs", "runner"):
             if not isinstance(entry.get(key), list) or not all(isinstance(word, str) for word in entry[key]) or not entry[key]:
                 raise ReplayError(f"{CONFIG}: replay {entry['name']} needs {key}, a command as a list of words.")
+        own = entry.get("own") or []
+        if not isinstance(own, list) or not all(isinstance(word, str) for word in own):
+            raise ReplayError(f"{CONFIG}: replay {entry['name']}'s own is a command as a list of words.")
         found.append({"name": entry["name"], "title": entry.get("title", entry["name"]), "inputs": entry["inputs"],
                       "runner": entry["runner"], "build": entry.get("build") or [], "place": entry.get("place", "place"),
                       "period": entry.get("period", "period"), "group": entry.get("group", "group"),
-                      "whole": entry.get("whole", "whole")})
+                      "whole": entry.get("whole", "whole"), "own": own, "figures": _offered(entry)})
+    return found
+
+
+def _offered(entry):
+    """The figures a replay offers to change, from its config (1.231.0): [{name, label, about, steps}], steps the round values a
+    slider stops at, least first. Figures it does not list can still be changed by name; they get no slider."""
+    found = []
+    for each in entry.get("figures") or []:
+        steps = each.get("steps") if isinstance(each, dict) else None
+        if not isinstance(each, dict) or not each.get("name") or not isinstance(steps, list) or len(steps) < 2 \
+                or not all(isinstance(s, (int, float)) and not isinstance(s, bool) for s in steps):
+            raise ReplayError(f"{CONFIG}: replay {entry['name']}: every offered figure needs a name and two steps or more.")
+        found.append({"name": str(each["name"]), "label": str(each.get("label") or each["name"]),
+                      "about": str(each.get("about") or ""), "steps": sorted(float(s) for s in steps)})
     return found
 
 
@@ -143,6 +163,198 @@ def parse_sweep(text):
     if not sep or not name.strip() or not numbers:
         raise ReplayError(f"--sweep takes NAME=NUMBER,NUMBER,..., not {text!r}.")
     return name.strip(), numbers
+
+
+# ---- Figures, the owner's own, and two runs side by side (1.231.0) ----
+
+EMPTY = {"periods": [], "places": []}
+
+
+def rule_figures(replay, root, run=subprocess.run):
+    """The rule's own figures by name, from the runner asked over an empty history: nothing is gathered."""
+    result = _json(_run(replay["runner"], root, json.dumps({"figures": {}, "inputs": EMPTY}), run=run), "The runner")
+    defaults = result.get("defaults") or result.get("figures") or {}
+    return {str(k): float(v) for k, v in defaults.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+
+def own(replay, root, changes=None, remove=(), run=subprocess.run):
+    """The owner's own figures through the repository's `own` program: {path, text, figures}. Handed {"figures": changes,
+    "remove": names}, it answers the file it would write with them, relative to the repository, and the figures in it; handed
+    nothing to change, the file as it stands. None when the replay names no such program."""
+    if not replay["own"]:
+        return None
+    found = _json(_run(replay["own"], root, json.dumps({"figures": changes or {}, "remove": list(remove)}), run=run),
+                  "The own program")
+    path = str(found.get("path") or "")
+    parts = Path(path).parts
+    if not path or Path(path).is_absolute() or ".." in parts or any(p.startswith(".") for p in parts) or ":" in path:
+        raise ReplayError(f"The own program named {path!r}: it must be a path inside the repository, with no folder starting "
+                          "with a dot.")
+    figures = found.get("figures") or {}
+    if not isinstance(figures, dict) or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in figures.values()):
+        raise ReplayError("The own program's figures must be numbers by name.")
+    return {"path": path, "text": str(found.get("text") or ""), "figures": {str(k): float(v) for k, v in figures.items()}}
+
+
+def outside(replay, figures):
+    """[(name, value, least, most)] of the figures set outside their offered steps: past what anyone swept."""
+    found = []
+    for offer in replay["figures"]:
+        value = figures.get(offer["name"])
+        if value is not None and not offer["steps"][0] <= value <= offer["steps"][-1]:
+            found.append((offer["name"], value, offer["steps"][0], offer["steps"][-1]))
+    return found
+
+
+def figure_rows(replay, defaults, owned):
+    """Each figure as a page would offer it: offered ones first, in the config's order, then the rest by name."""
+    offered = {o["name"]: o for o in replay["figures"]}
+    names = [o["name"] for o in replay["figures"] if o["name"] in defaults] + sorted(n for n in defaults if n not in offered)
+    rows = []
+    for name in names:
+        offer = offered.get(name, {})
+        rows.append({"name": name, "label": offer.get("label", name), "about": offer.get("about", ""), "default": defaults[name],
+                     "own": owned.get(name), "now": owned.get(name, defaults[name]), "steps": offer.get("steps", []),
+                     "offered": name in offered})
+    return rows
+
+
+def turned(kept, changed, inputs):
+    """Period by period, the places whose state differs between two runs of one history: [[{key, name, group, from, to}]]."""
+    names = {p.get("key"): p for p in inputs["places"]}
+    theirs = {p.get("key"): p for p in changed.get("places", [])}
+    found = [[] for _ in inputs["periods"]]
+    for place in kept.get("places", []):
+        other = theirs.get(place.get("key"))
+        if not other:
+            continue
+        for i, (a, b) in enumerate(zip(place["states"], other["states"])):
+            if a != b and a is not None and b is not None:
+                info = names.get(place.get("key"), {})
+                found[i].append({"key": place.get("key"), "name": info.get("name", place.get("key")), "group": info.get("group", ""),
+                                 "from": a, "to": b})
+    return found
+
+
+def _at(series, key, i):
+    values = series.get(key) or []
+    return values[i] if i < len(values) else None
+
+
+def compare_data(replay, inputs, kept, changed, base, figures):
+    """The two runs as data, for a page: each period's counts and whole in both, and what turned."""
+    kinds = len(kept["states"])
+    places_a, places_b = kept.get("places", []), changed.get("places", [])
+    moved = turned(kept, changed, inputs)
+    whole_a, whole_b = kept.get("whole") or {}, changed.get("whole") or {}
+    periods = []
+    for i, name in enumerate(inputs["periods"]):
+        periods.append({"period": name, "kept": counts([p["states"][i] for p in places_a], kinds),
+                        "changed": counts([p["states"][i] for p in places_b], kinds),
+                        "wholeKept": _at(whole_a, "states", i), "wholeChanged": _at(whole_b, "states", i),
+                        "gapKept": gap(_at(whole_a, "values", i), _at(whole_a, "trends", i)),
+                        "gapChanged": gap(_at(whole_b, "values", i), _at(whole_b, "trends", i)),
+                        "turned": moved[i]})
+    return {"replay": replay["name"], "states": kept["states"], "base": base, "figures": figures,
+            "defaults": kept.get("defaults", {}),
+            "outside": [{"name": n, "value": v, "least": lo, "most": hi} for n, v, lo, hi in outside(replay, {**base, **figures})],
+            "kept": summary(kept), "changed": summary(changed), "periods": periods,
+            "turnedPlaces": len({t["key"] for each in moved for t in each})}
+
+
+def _outside_lines(replay, figures):
+    return [f"**{name} at {_format(value)} is outside the range anyone swept** ({_format(lo)} to {_format(hi)}): nothing says how "
+            "the rule behaves there." for name, value, lo, hi in outside(replay, figures)]
+
+
+def report_compare(replay, inputs, data, top=30):
+    states, place, period = data["states"], replay["place"], replay["period"]
+    report = Report(f"Replay: {replay['title']}, two runs side by side")
+    report.facts = [Fact(str(label), str(value)) for label, value in inputs.get("facts", [])]
+    report.lines.append("The same history twice: the **kept** run, at the figures in use now"
+                        + (" (the rule's own, with the owner's kept ones)" if data["base"] else " (the rule's own)")
+                        + ", and the **changed** run. " + f"{data['turnedPlaces']:,} {place}s were in another state in at least one "
+                        + f"{period}.")
+    report.lines += [str(note) for note in inputs.get("notes", [])]
+    report.lines += _outside_lines(replay, {**data["base"], **data["figures"]})
+    defaults = data["defaults"]
+    rows = [[name, _format(defaults.get(name, 0)), _format(data["base"].get(name, defaults.get(name, 0))), _format(value)]
+            for name, value in sorted(data["figures"].items())]
+    if rows:
+        report.section("Figures changed", Table(["Figure", "The rule's own", "Kept run", "Changed run"], rows))
+    report.section("Both runs in a few figures", Table(
+        ["Run", *(f"{s}, of {place}-{period}s" for s in states), f"Never left {states[0]}", f"Changes of state a {place}"],
+        [[label, *(f"{share * 100:.1f}%" for share in found["shares"]), f"{found['still']:,} of {found['places']:,}",
+          f"{found['flips']:.1f}"] for label, found in (("Kept", data["kept"]), ("Changed", data["changed"]))]))
+    shown = data["periods"][-top:]
+
+    def state(k):
+        return "-" if k is None else states[k]
+    report.section(f"{period.capitalize()} by {period}", Table(
+        [period.capitalize(), *(f"{s}, kept / changed" for s in states[1:]), f"The {replay['whole']}, kept",
+         f"The {replay['whole']}, changed", f"{place.capitalize()}s that turned"],
+        [[p["period"], *(f"{p['kept'][k]} / {p['changed'][k]}" for k in range(1, len(states))), state(p["wholeKept"]),
+          state(p["wholeChanged"]), len(p["turned"])] for p in shown]),
+        Chart(f"{place.capitalize()}s out of {states[0]}, both runs",
+              f"How many {place}s were in each state but {states[0]}, {period} by {period}, in the kept run and the changed one.",
+              [p["period"] for p in shown],
+              [ChartSeries(f"{states[k]}, {label}", [p[label][k] for p in shown],
+                           STATE_ROLES[(2 * (k - 1) + j + 1) % len(STATE_ROLES)])
+               for k in range(1, len(states)) for j, label in enumerate(("kept", "changed"))],
+              kind="line", value_label=period.capitalize()))
+    tally = {}
+    for p in data["periods"]:
+        for t in p["turned"]:
+            row = tally.setdefault(t["key"], {"name": t["name"], "group": t["group"], "n": 0, "ways": {}})
+            row["n"] += 1
+            way = f"{states[t['from']]} to {states[t['to']]}"
+            row["ways"][way] = row["ways"].get(way, 0) + 1
+    if tally:
+        ranked = sorted(tally.values(), key=lambda r: (-r["n"], str(r["name"])))[:top]
+        report.section(f"The {place}s that turned most", Table(
+            [place.capitalize(), replay["group"].capitalize(), f"{period.capitalize()}s in another state", "How"],
+            [[r["name"], r["group"], r["n"], ", ".join(f"{w} ({n})" for w, n in sorted(r["ways"].items(), key=lambda x: (-x[1], x[0])))]
+             for r in ranked]))
+    else:
+        report.lines.append(f"No {place} was in another state in any {period}.")
+    return report
+
+
+def report_figures(replay, rows, owned):
+    report = Report(f"Replay: {replay['title']}, its figures")
+    report.lines.append("Each figure the rule has, at its own value and, where the owner kept one, theirs. An offered figure has "
+                        "steps, the round values a page's slider stops at; its least and most are the range swept so far.")
+    if owned:
+        report.lines.append(f"The owner's own figures are kept in {owned['path']}.")
+    elif replay["own"]:
+        report.lines.append("The owner has kept no figure of their own.")
+    report.lines += _outside_lines(replay, {r["name"]: r["own"] for r in rows if r["own"] is not None})
+    report.section("Figures", Table(["Figure", "Label", "The rule's own", "The owner's", "Steps"],
+                                    [[r["name"], r["label"], _format(r["default"]), "-" if r["own"] is None else _format(r["own"]),
+                                      ", ".join(_format(s) for s in r["steps"]) or "-"] for r in rows]))
+    return report
+
+
+def report_own(replay, found, write, written):
+    report = Report(f"Replay: {replay['title']}, the owner's own figures")
+    report.lines.append(f"Written to {found['path']}." if written else
+                        f"It would be written to {found['path']}." + ("" if write else " Add --write to write it."))
+    report.lines += _outside_lines(replay, found["figures"])
+    if found["figures"]:
+        report.section("Kept figures", Table(["Figure", "Value"], [[n, _format(v)] for n, v in sorted(found["figures"].items())]))
+    else:
+        report.lines.append("No figure of the owner's own is kept: the rule's own are used.")
+    return report
+
+
+def write_own(root, found):
+    """Writes the owner's own file inside the repository. Returns its path."""
+    target = (Path(root) / found["path"]).resolve()
+    if Path(root).resolve() not in target.parents:
+        raise ReplayError(f"{found['path']} is not inside the repository.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(found["text"], encoding="utf-8", newline="\n")
+    return target
 
 
 # ---- What a run shows ----
@@ -558,6 +770,27 @@ def _parser():
     r.add_argument("--keep", metavar="FILE", help="also write the history gathered to this file")
     r.add_argument("--place", help="in the table of places, only those whose name matches; * and ? are wildcards")
     r.add_argument("--top", type=int, default=30, help="rows in each table, and periods shown (default 30)")
+    f = sub.add_parser("figures", parents=[common], help="the rule's figures: each at the rule's own value and the owner's, with the "
+                                                         "round steps a page's slider stops at and the range swept so far")
+    f.add_argument("name", help="the replay's name, as list gives it")
+    c = sub.add_parser("compare", parents=[common], help="the same history run twice, at the figures in use now and with some "
+                                                         "changed: period by period, and which places turned")
+    c.add_argument("name", help="the replay's name, as list gives it")
+    c.add_argument("--set", action="append", default=[], metavar="NAME=NUMBER", help="a figure changed in the second run "
+                                                                                     "(repeatable)")
+    c.add_argument("--rule-own", action="store_true", help="run the first at the rule's own figures, leaving out the owner's")
+    c.add_argument("--pass", dest="passed", action="append", default=[], metavar="WORDS",
+                   help="words handed on to the repository's inputs program, in one quoted piece (repeatable)")
+    c.add_argument("--inputs", metavar="FILE", help="read the history from this JSON file instead of running the inputs program")
+    c.add_argument("--keep", metavar="FILE", help="also write the history gathered to this file")
+    c.add_argument("--top", type=int, default=30, help="rows in each table, and periods shown (default 30)")
+    o = sub.add_parser("own", parents=[common], help="the owner's own figures, kept in a file of the repository's choosing that "
+                                                     "its game reads: shown, or with --set and --write, changed")
+    o.add_argument("name", help="the replay's name, as list gives it")
+    o.add_argument("--set", action="append", default=[], metavar="NAME=NUMBER", help="a figure to keep as the owner's own "
+                                                                                     "(repeatable)")
+    o.add_argument("--remove", action="append", default=[], metavar="NAME", help="a figure to give back to the rule (repeatable)")
+    o.add_argument("--write", action="store_true", help="write the file; default only shows what it would hold")
     h = sub.add_parser("history", parents=[common], help="the latest run of a replay over its whole history, as pictures: the "
                                                          "whole against its trend, each time it left its ordinary state and why, "
                                                          "and each group")
@@ -602,6 +835,46 @@ def main(argv=None, out=None, run=subprocess.run):
             if replay is None:
                 raise ReplayError(f"No replay is named {args.name}" + (": " + ", ".join(r["name"] for r in replays) + "."
                                                                         if replays else f"; this repository has no {CONFIG}."))
+        if args.report == "figures":
+            build(replay, root, run)
+            owned = own(replay, root, run=run)
+            rows = figure_rows(replay, rule_figures(replay, root, run), owned["figures"] if owned else {})
+            report = report_figures(replay, rows, owned)
+            data = {"replay": replay["name"], "figures": rows, "own": owned and owned["path"],
+                    "keeps": bool(replay["own"])}
+        elif args.report == "own":
+            if not replay["own"]:
+                raise ReplayError(f"Replay {replay['name']} names no own program in {CONFIG}: the owner's figures cannot be kept.")
+            changes = parse_figures(args.set)
+            if changes:
+                build(replay, root, run)
+                unknown = sorted(set(changes) - set(rule_figures(replay, root, run)))
+                if unknown:
+                    raise ReplayError("The rule has no figure named " + ", ".join(unknown) + ".")
+            found = own(replay, root, changes, args.remove, run)
+            written = bool(args.write and (changes or args.remove))
+            if written:
+                write_own(root, found)
+            report = report_own(replay, found, args.write, written)
+            data = {"replay": replay["name"], "path": found["path"], "figures": found["figures"], "text": found["text"],
+                    "written": written, "outside": [{"name": n, "value": v, "least": lo, "most": hi}
+                                                    for n, v, lo, hi in outside(replay, found["figures"])]}
+        elif args.report == "compare":
+            changes = parse_figures(args.set)
+            if args.inputs:
+                inputs = _json(Path(args.inputs).read_text(encoding="utf-8"), args.inputs)
+            else:
+                inputs = gather(replay, root, [word for piece in args.passed for word in shlex.split(piece)], run)
+            if args.keep:
+                Path(args.keep).write_text(json.dumps(inputs), encoding="utf-8")
+            build(replay, root, run)
+            owned = None if args.rule_own else own(replay, root, run=run)
+            base = owned["figures"] if owned else {}
+            kept = play(replay, root, inputs, base, run)
+            changed = play(replay, root, inputs, {**base, **changes}, run)
+            data = compare_data(replay, inputs, kept, changed, base, changes)
+            report = report_compare(replay, inputs, data, max(1, args.top))
+        elif args.report == "run":
             figures = parse_figures(args.set)
             sweep = parse_sweep(args.sweep) if args.sweep else None
             if args.inputs:
@@ -640,4 +913,10 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                                                          "the one file you name, and the run is kept in the kit's cache for history"},
                         "history": {"question": "What has the latest replay's world been through?", "scope": "machine",
                                     "note": "reads the run kept in the kit's cache; needs no repository"},
-                        "list": {"note": "needs a repository with config/replays.json"}}}
+                        "list": {"note": "needs a repository with config/replays.json"},
+                        "figures": {"effect": RUNS, "note": "runs the replay's build, its runner over an empty history and its own "
+                                                            "program, which only answers"},
+                        "compare": {"effect": RUNS, "note": "runs the two programs the repository names for the replay, and its own "
+                                                            "program; --keep writes the one file you name"},
+                        "own": {"effect": RUNS, "note": "runs the replay's own program, which only answers; --write writes the one "
+                                                        "file it names, inside the repository"}}}

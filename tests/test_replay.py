@@ -56,6 +56,24 @@ class StandIn:
         return Done()
 
 
+class Owned(StandIn):
+    """As StandIn, with an own program that keeps dim at 5 and answers the file it would write."""
+
+    def __init__(self, path="own/lamps.json"):
+        super().__init__()
+        self.path = path
+
+    def __call__(self, command, cwd=None, input=None, **kw):
+        if command == ["own-it"]:
+            self.calls.append((command, input))
+            asked = json.loads(input)
+            figures = {"dim": 5.0, **asked["figures"]}
+            for name in asked["remove"]:
+                figures.pop(name, None)
+            return Done(json.dumps({"path": self.path, "figures": figures, "text": json.dumps(figures)}))
+        return super().__call__(command, cwd, input, **kw)
+
+
 class Repository(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -208,6 +226,69 @@ class Commands(Repository):
         self.assertEqual((found["history"]["effect"], found["history"]["scope"]), ("reads", "machine"))
         self.assertTrue(found["history"]["question"])
         self.assertFalse(any(o["required"] for o in found["history"]["options"]))
+
+    def test_figures_list_the_rule_s_own_the_owner_s_and_the_steps(self):
+        self.offer()
+        code, text, run = self.run_it("figures", "lamps", "--json", run=Owned())
+        found = json.loads(text)["data"]
+        self.assertEqual(code, replay.EXIT_OK)
+        self.assertFalse(any("inputs.py" in command for command, _ in run.calls))
+        self.assertEqual(json.loads(next(i for c, i in run.calls if c == ["runner"]))["inputs"], replay.EMPTY)
+        row = found["figures"][0]
+        self.assertEqual((row["name"], row["default"], row["own"], row["now"], row["steps"]), ("dim", 1.0, 5.0, 5.0, [1.0, 2.0, 3.0]))
+        self.assertEqual(found["own"], "own/lamps.json")
+        self.assertIn("**dim at 5 is outside the range anyone swept** (1 to 3)", self.run_it("figures", "lamps", run=Owned())[1])
+
+    def test_compare_runs_the_kept_figures_against_the_changed_ones(self):
+        self.offer()
+        code, text, run = self.run_it("compare", "lamps", "--set", "dim=2", "--rule-own", "--json")
+        found = json.loads(text)["data"]
+        self.assertEqual(code, replay.EXIT_OK)
+        sent = [json.loads(i)["figures"] for c, i in run.calls if c == ["runner"]]
+        self.assertEqual(sent, [{}, {"dim": 2.0}])
+        self.assertEqual(found["turnedPlaces"], 1)
+        feb = found["periods"][1]
+        self.assertEqual((feb["kept"], feb["changed"]), ([2, 0, 0], [1, 0, 1]))
+        self.assertEqual(feb["turned"], [{"key": "b", "name": "Hall lamp", "group": "Hall", "from": 0, "to": 2}])
+        text = self.run_it("compare", "lamps", "--set", "dim=2", "--rule-own")[1]
+        self.assertIn("| Feb | 0 / 0 | 0 / 1 | Lit | Lit | 1 |", text)
+        self.assertIn("| Hall lamp | Hall | 1 | Lit to Dim (1) |", text)
+
+    def test_compare_starts_from_the_owner_s_own_figures(self):
+        self.offer()
+        code, text, run = self.run_it("compare", "lamps", "--set", "dim=4", "--json", run=Owned())
+        sent = [json.loads(i)["figures"] for c, i in run.calls if c == ["runner"]]
+        self.assertEqual((code, sent), (replay.EXIT_OK, [{"dim": 5.0}, {"dim": 4.0}]))
+        self.assertEqual(json.loads(text)["data"]["outside"][0]["value"], 4.0)
+
+    def test_own_shows_then_writes_only_inside_the_repository(self):
+        self.offer()
+        code, text, _ = self.run_it("own", "lamps", "--set", "dim=2", run=Owned())
+        self.assertEqual(code, replay.EXIT_OK)
+        self.assertIn("Add --write to write it.", text)
+        self.assertFalse((self.root / "own").exists())
+        code, text, _ = self.run_it("own", "lamps", "--set", "dim=2", "--write", run=Owned())
+        self.assertEqual(json.loads((self.root / "own/lamps.json").read_text(encoding="utf-8")), {"dim": 2.0})
+        self.assertEqual(self.run_it("own", "lamps", "--set", "nope=2", "--write", run=Owned())[0], replay.EXIT_FAILED)
+        self.assertEqual(self.run_it("own", "lamps", "--set", "dim=2", "--write", run=Owned("../away.json"))[0],
+                         replay.EXIT_FAILED)
+        self.assertEqual(self.run_it("own", "lamps", "--set", "dim=2", "--write", run=Owned(".git/x"))[0], replay.EXIT_FAILED)
+
+    def test_own_needs_an_own_program(self):
+        self.assertEqual(self.run_it("own", "lamps")[0], replay.EXIT_FAILED)
+        self.assertEqual(json.loads(self.run_it("figures", "lamps", "--json")[1])["data"]["keeps"], False)
+
+    def offer(self):
+        config = json.loads(json.dumps(CONFIG))
+        config["replays"][0]["own"] = ["own-it"]
+        config["replays"][0]["figures"] = [{"name": "dim", "label": "Dimness", "steps": [3, 1, 2]}]
+        (self.root / replay.CONFIG).write_text(json.dumps(config), encoding="utf-8")
+
+    def test_an_offered_figure_needs_steps(self):
+        (self.root / replay.CONFIG).write_text(json.dumps({"replays": [{**CONFIG["replays"][0], "figures": [{"name": "dim"}]}]}),
+                                               encoding="utf-8")
+        with self.assertRaises(replay.ReplayError):
+            replay.load(self.root)
 
     def test_a_config_without_its_commands_is_refused(self):
         (self.root / replay.CONFIG).write_text(json.dumps({"replays": [{"name": "x", "inputs": []}]}), encoding="utf-8")

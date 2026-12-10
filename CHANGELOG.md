@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.231.0] - 2026-12-10
+
+The owner wants to tune phobos-rimworld's living economy over their own save without a session: sliders, the run in use beside a
+changed one, and a figure kept as their own, as a D'thorga Companion plugin. A page needs the figures, a comparison and a way to keep
+one, from any repository with a replay.
+
+### Added
+
+- **`replay figures`: every figure a replay's rule has**, at the rule's own value and the owner's, with the round steps a slider stops
+  at. A replay's config may now offer figures (`figures`: a name, a label, a line about it and its steps); their least and most are the
+  range swept so far, and a figure set outside it is warned of. It asks the runner over an empty history, so it reads no save.
+- **`replay compare`: one history run twice**, at the figures in use now and with some changed: both runs' shares, period by period
+  the places in each state and the whole's state in each, and which places turned and how.
+- **`replay own`: the owner's own figures**, kept in a file the repository chooses and its game reads, through a program the replay
+  names (`own`), which answers the file and writes nothing. `--write` writes it, inside the repository only; a figure the rule does
+  not have is refused.
+
+### What a next game would need
+
+- A replay of its own, and an `own` program if it has figures a player may keep: the kit names no game.
+
 ## [1.230.0] - 2026-12-10
 
 phobos-rimworld's living economy now counts a killing frost, which harms a crop by the night, not by the quadrum; its replay needs
