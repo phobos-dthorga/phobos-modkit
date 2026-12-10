@@ -25,7 +25,9 @@ START = ("import runpy, sys\n"
          "sys.argv = [program] + sys.argv[4:]\n"
          "runpy.run_path(program, run_name='__main__')\n")
 ALWAYS = ("SystemRoot", "SystemDrive", "windir", "TEMP", "TMP", "TMPDIR")
-FOR_PROGRAMS = ("PATH", "PATHEXT", "ComSpec", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "HOME")
+FOR_PROGRAMS = ("PATH", "PATHEXT", "ComSpec", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "HOME",
+                # Windows' own program folders (1.231.2): .NET's build tools look them up, and fail without them.
+                "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "CommonProgramFiles")
 TIME_LIMIT = 5 * 60
 MAX_ANSWER = 32 * 1024 * 1024
 MAX_INPUT = 64 * 1024

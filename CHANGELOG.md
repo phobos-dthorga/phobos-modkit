@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.231.2] - 2026-12-10
+
+### Fixed
+
+- **`plugins try` hands a plugin allowed to run programs Windows' own program folders too** (`ProgramFiles`, `ProgramFiles(x86)`,
+  `ProgramW6432`, `ProgramData`, `CommonProgramFiles`), as D'thorga Companion 0.170.0 does: without them `dotnet build` stops at once
+  with "Value cannot be null", so a plugin running a repository's .NET rule could not be tried.
+
 ## [1.231.1] - 2026-12-10
 
 ### Fixed
