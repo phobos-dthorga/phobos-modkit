@@ -30,7 +30,9 @@ powershell -ExecutionPolicy Bypass -File "<the phobos-modkit folder>\runner\crea
   memory from 2 to 24 GB as it needs; Secure Boot set for Linux; starting from its disk first, so the installer runs only once;
   starts and stops with Windows, with no automatic snapshots; **no file copying between it and Windows**;
 - **kept out of the home network** (agent choice): Hyper-V itself refuses its packets to any private address, so even a VM whose
-  own settings were changed cannot reach this PC's shares, the router's pages or other machines at home;
+  own settings were changed cannot reach this PC's shares, the router's pages or other machines at home. Its one exception is
+  its gateway, `192.168.250.1`, through which it reaches the internet (without it the installer waits for ever: found on the
+  owner's first run, 10 Dec 2026);
 - starts it, and opens its window.
 
 ## 2. The install (in the VM's window)

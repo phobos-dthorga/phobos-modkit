@@ -70,6 +70,9 @@ Say "Keeping it out of the home network: Hyper-V refuses its packets to any priv
 foreach ($range in "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16") {
     Add-VMNetworkAdapterAcl -VMName $Name -RemoteIPAddress $range -Direction Both -Action Deny
 }
+# Except its gateway, through which every packet to the internet goes (the narrower rule wins).
+# Without it the installer waits for the internet for ever (owner's first run, 10 Dec 2026).
+Add-VMNetworkAdapterAcl -VMName $Name -RemoteIPAddress "$Net.1/32" -Direction Both -Action Allow
 
 Say "Starting it; its window opens"
 Start-VM -Name $Name
