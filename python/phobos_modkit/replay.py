@@ -838,6 +838,7 @@ def main(argv=None, out=None, run=subprocess.run):
         if args.report == "figures":
             build(replay, root, run)
             owned = own(replay, root, run=run)
+            owned = owned if owned and owned["figures"] else None
             rows = figure_rows(replay, rule_figures(replay, root, run), owned["figures"] if owned else {})
             report = report_figures(replay, rows, owned)
             data = {"replay": replay["name"], "figures": rows, "own": owned and owned["path"],

@@ -278,6 +278,17 @@ class Commands(Repository):
         self.assertEqual(self.run_it("own", "lamps")[0], replay.EXIT_FAILED)
         self.assertEqual(json.loads(self.run_it("figures", "lamps", "--json")[1])["data"]["keeps"], False)
 
+    def test_figures_say_no_own_file_while_it_keeps_nothing(self):
+        self.offer()
+        class Nothing(Owned):
+            def __call__(self, command, cwd=None, input=None, **kw):
+                if command == ["own-it"]:
+                    return Done(json.dumps({"path": "own/lamps.json", "figures": {}, "text": ""}))
+                return super().__call__(command, cwd, input, **kw)
+        code, text, _ = self.run_it("figures", "lamps", run=Nothing())
+        self.assertIn("The owner has kept no figure of their own.", text)
+        self.assertNotIn("are kept in", text)
+
     def offer(self):
         config = json.loads(json.dumps(CONFIG))
         config["replays"][0]["own"] = ["own-it"]

@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.231.1] - 2026-12-10
+
+### Fixed
+
+- **`replay figures` no longer says the owner's figures are kept in a file while it keeps none**: it says the owner has kept no
+  figure of their own, as it should.
+
 ## [1.231.0] - 2026-12-10
 
 The owner wants to tune phobos-rimworld's living economy over their own save without a session: sliders, the run in use beside a
