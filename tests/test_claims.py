@@ -8,7 +8,7 @@ import threading
 import unittest
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import claims, records, screen_notes
+from phobos_modkit import claims, products, records, screen_notes
 
 NOW = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
 
@@ -36,6 +36,61 @@ class ClaimsTests(unittest.TestCase):
         self.assertIn("session-a", str(refused.exception))
         claims.take(self.board, "phobos-modkit 1.44.0", "session-a")
         self.assertEqual(len(claims.read_board(self.board)), 1)
+
+    def known(self):
+        framework = products.Product("rimworld-framework", "mod", ("D'thorga Framework",), "mods/PhobosFramework/CHANGELOG.md",
+                                     "PhobosFramework", ("PhobosDthorga.Framework",), repository="phobos-rimworld")
+        radio = products.Product("rimworld-radio-framework", "mod", ("D'thorga Radio Framework",), "mods/PhobosRadioFramework/CHANGELOG.md",
+                                 "PhobosRadioFramework", ("PhobosDthorga.RadioFramework",), repository="phobos-rimworld")
+        kit = products.Product("phobos-modkit", "tool", ("Phobos ModKit",), "CHANGELOG.md", repository="phobos-modkit")
+        return claims.Known.of({"phobos-rimworld": [framework, radio], "phobos-modkit": [kit]})
+
+    def test_a_version_clashes_with_the_same_product_worded_another_way(self):
+        known = self.known()
+        for a, b in [("PhobosFramework 0.608.0", "phobos-rimworld Framework 0.608.0"),
+                     ("D'thorga Framework 0.608.0", "PhobosDthorga.Framework v0.608.0"),
+                     ("PhobosRadioFramework 0.396.0", "phobos-rimworld Radio Framework 0.396.0"),
+                     ("phobos-modkit 1.232.0", "Phobos ModKit 1.232.0")]:
+            self.assertTrue(claims.clash(a, b, known), (a, b))
+        for a, b in [("PhobosFramework 0.608.0", "PhobosRadioFramework 0.608.0"),
+                     ("PhobosFramework 0.608.0", "PhobosFramework 0.609.0"),
+                     ("satellite kit slice 4B", "satellite kit slice 5")]:
+            self.assertFalse(claims.clash(a, b, known), (a, b))
+        # With no products known, words still decide, as before.
+        self.assertFalse(claims.clash("PhobosFramework 0.608.0", "phobos-rimworld Framework 0.608.0"))
+
+    def test_rows_clash_when_a_number_is_in_both(self):
+        known = self.known()
+        self.assertTrue(claims.clash("test row 2246", "phobos-rimworld test rows 2246-2247", known))
+        self.assertTrue(claims.clash("rows 12, 14 to 16", "row 15"))
+        self.assertFalse(claims.clash("test row 2245", "phobos-rimworld test rows 2246-2247", known))
+        self.assertFalse(claims.clash("phobos-modkit row 12", "phobos-rimworld row 12", known))
+
+    def test_a_claim_worded_another_way_is_refused_and_named(self):
+        known = self.known()
+        claims.take(self.board, "PhobosFramework 0.608.0", "session-a", known=known)
+        with self.assertRaises(claims.ClaimError) as refused:
+            claims.take(self.board, "phobos-rimworld Framework 0.608.0", "session-b", known=known)
+        self.assertIn("session-a", str(refused.exception))
+        self.assertIn("worded another way", str(refused.exception))
+        claims.take(self.board, "phobos-rimworld Framework 0.608.0", "session-a", known=known)
+        claims.take(self.board, "PhobosRadioFramework 0.608.0", "session-b", known=known)
+        self.assertEqual(len(claims.read_board(self.board)), 3)
+
+    def test_the_command_line_reads_the_products_on_the_games_list(self):
+        repository = Path(self.temp.name) / "phobos-rimworld"
+        (repository / "config").mkdir(parents=True)
+        (repository / "config" / "products.json").write_text(json.dumps({"schemaVersion": 1, "products": [
+            {"id": "rimworld-framework", "kind": "mod", "names": ["D'thorga Framework"], "changelog": "mods/PhobosFramework/CHANGELOG.md",
+             "folder": "PhobosFramework"}]}), encoding="utf-8")
+        games = Path(self.temp.name) / "games.json"
+        games.write_text(json.dumps({"root": self.temp.name, "games": [{"id": "rimworld", "repositories": ["phobos-rimworld"]}]}),
+                         encoding="utf-8")
+        self.environ["PHOBOS_COMPANION_GAMES"] = str(games)
+        self.assertEqual(self.run_cli("take", "PhobosFramework 0.608.0", "--by", "session-a")[0], claims.EXIT_OK)
+        code, out = self.run_cli("take", "phobos-rimworld Framework 0.608.0", "--by", "session-b", "--json")
+        self.assertEqual(code, claims.EXIT_REFUSED)
+        self.assertIn("session-a", out)
 
     def test_release_by_its_holder_by_force_or_everything(self):
         claims.take(self.board, "row 237", "session-a")

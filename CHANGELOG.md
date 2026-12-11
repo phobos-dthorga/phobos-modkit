@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.232.0] - 2026-12-11
+
+Two sessions took the same version of one mod on the claims board, worded "PhobosFramework 0.608.0" and "phobos-rimworld Framework
+0.608.0", and the board let both stand. The owner asked for it to match both wordings.
+
+### Changed
+
+- **The claims board refuses a claim that names a held thing another way**, and says it is the same thing worded another way. A
+  version clashes with a held one of the same number whose words name the same product by any name the products of the repositories on
+  the games list give it: its ID, a name it has or had, its folder or a package ID ("PhobosFramework", "D'thorga Framework",
+  "phobos-rimworld Framework"). A repository's name before them narrows it to that repository. Test rows clash when a number is in
+  both ("test row 2246" and "rows 2246-2247"), unless they name different repositories. Anything else still matches by its words.
+  With no games list to read, the board matches by words alone, as before.
 ## [1.231.2] - 2026-12-10
 
 ### Fixed

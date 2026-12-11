@@ -6,7 +6,14 @@
     claims release --all --by SESSION                   lets go of everything a session holds
 
 WHAT is a few plain words naming the thing: "phobos-modkit 1.44.0", "phobos-rimworld row 237", "D'thorga Framework 0.174.0".
-Two claims are the same thing when their words match, ignoring case and spacing. A session names itself as other sessions
+Two claims are the same thing when their words match, ignoring case and spacing. Since 1.232.0 (the owner's word of 11 Dec 2026,
+after "PhobosFramework 0.608.0" and "phobos-rimworld Framework 0.608.0" were both taken) two claims also clash when they could mean
+the same thing worded differently:
+- a version: the same number, and words that name the same product by any name it has (its ID, a name it has or had, its folder,
+  a package ID), from the products of every repository on the games list. A repository's name before them narrows it to that
+  repository's products; words that could name several products clash with each of them.
+- test rows: "row 2245", "rows 2246-2247" and "rows 12, 14 to 16" clash when a number is in both, unless they name different
+  repositories. A session names itself as other sessions
 address it (phobos-rimworld-11). A claim never expires by itself: one older than a day is shown as old, so a session that ended
 without letting go is easy to see, and --force lets another session take it over.
 
@@ -17,10 +24,12 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 from . import file_lock
@@ -50,6 +59,104 @@ def board_file(environ=None):
 def same_thing(words):
     """What makes two claims the same: their words, ignoring case and spacing."""
     return " ".join(str(words).split()).casefold()
+
+
+_VERSION = re.compile(r"(?<![\w.])v?(\d+\.\d+(?:\.\d+)*)(?![\w.])", re.IGNORECASE)
+_ROWS = re.compile(r"\brows?\b(.*)", re.IGNORECASE)
+_ROW_SPAN = re.compile(r"(\d+)\s*(?:-|\u2013|to)\s*(\d+)|(\d+)", re.IGNORECASE)
+_NOISE = {"phobos", "dthorga", "test", "version"}
+MAX_SPAN = 1000
+
+
+def _plain(words):
+    """Words as a tuple of plain parts: CamelCase and punctuation split, case and apostrophes ignored, the brand's prefixes left out
+    ("PhobosRadioFramework", "D'thorga Radio Framework" and "radio-framework" are all (radio, framework))."""
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", re.sub(r"['\u2019]", "", str(words)))
+    return tuple(part for part in (t.casefold() for t in re.split(r"[^0-9A-Za-z]+", text) if t) if part not in _NOISE)
+
+
+@dataclass(frozen=True)
+class Known:
+    """What the board knows of names: each repository's name and its products' plain names, to tell when two wordings mean one thing."""
+    repositories: tuple = ()      # (repository folder name, its plain parts)
+    products: tuple = ()          # (product ID, its repository's folder name, frozenset of its names as plain parts run together)
+
+    @staticmethod
+    def of(repository_products):
+        """From {repository folder name: [Product, ...]}."""
+        repositories = tuple((name, _plain(name)) for name in repository_products)
+        products = tuple((p.id, name, frozenset("".join(_plain(v)) for v in p.known_as()))
+                         for name, found in repository_products.items() for p in found)
+        return Known(repositories, products)
+
+
+def _inside(part, whole):
+    return bool(part) and any(whole[i:i + len(part)] == part for i in range(len(whole) - len(part) + 1))
+
+
+@dataclass(frozen=True)
+class _Key:
+    words: str
+    version: str | None
+    products: frozenset
+    repositories: frozenset | None
+    rows: frozenset
+
+
+def _key(what, known):
+    """What a claim's words mean: its version and the products it could be of, and its rows."""
+    text = str(what)
+    found = _VERSION.search(text)
+    version = found.group(1) if found else None
+    rest = _VERSION.sub(" ", text)
+    parts = _plain(rest)
+    repositories = frozenset(name for name, plain in known.repositories if _inside(plain, parts))
+    products = frozenset()
+    if version:
+        product_parts = parts
+        for name, plain in known.repositories:
+            if name in repositories:
+                product_parts = tuple(p for i, p in enumerate(product_parts)
+                                      if not any(product_parts[j:j + len(plain)] == plain and j <= i < j + len(plain)
+                                                 for j in range(len(product_parts))))
+        # Run together, so "ModKit" and "modkit" are one name; a claim naming only a repository names the product called so.
+        wanted = "".join(product_parts) or "".join(parts)
+        products = frozenset(identity for identity, repository, plains in known.products
+                             if wanted in plains and (not repositories or repository in repositories))
+    rows = set()
+    tail = _ROWS.search(rest)
+    if tail:
+        for low, high, one in _ROW_SPAN.findall(tail.group(1)):
+            if one:
+                rows.add(int(one))
+            elif int(high) >= int(low) and int(high) - int(low) <= MAX_SPAN:
+                rows.update(range(int(low), int(high) + 1))
+    return _Key(same_thing(text), version, products, repositories or None, frozenset(rows))
+
+
+def clash(a, b, known=None):
+    """Whether two claims' words could mean the same thing: the same words; the same version of a product named either way; or a test
+    row in both, in the same repository or one not named."""
+    known = known or Known()
+    first, second = _key(a, known), _key(b, known)
+    if first.words == second.words:
+        return True
+    if first.version and first.version == second.version and first.products & second.products:
+        return True
+    if first.rows & second.rows:
+        return first.repositories is None or second.repositories is None or bool(first.repositories & second.repositories)
+    return False
+
+
+def known_names(environ=None):
+    """Every repository on the games list and its products, for clash; nothing when the list cannot be read, so the board still
+    matches by words."""
+    from . import games_list, products
+    try:
+        folders = games_list.repositories(games_list.games_file(environ=environ))
+    except (games_list.GamesListError, OSError, ValueError):
+        return Known()
+    return Known.of({Path(folder).name: products.load_or_none(folder) or [] for folder in folders})
 
 
 def _now(now=None):
@@ -111,16 +218,20 @@ def _check_words(what, by):
     return what, by
 
 
-def take(path, what, by, note=None, now=None, force=False):
-    """Holds a thing for a session; the same session taking it again refreshes it. Returns the claim."""
+def take(path, what, by, note=None, now=None, force=False, known=None):
+    """Holds a thing for a session; the same session taking it again refreshes it. Refused while another session holds the same thing
+    or one that clashes with it (clash, with what known says of names). Returns the claim."""
     what, by = _check_words(what, by)
     note = " ".join(str(note or "").split())[:MAX_NOTE] or None
     with _locked(path):
         claims = read_board(path)
         key = same_thing(what)
         held = next((c for c in claims if same_thing(c["what"]) == key), None)
+        if (held is None or held["by"] == by) and not force:
+            held = next((c for c in claims if c["by"] != by and clash(c["what"], what, known)), held)
         if held and held["by"] != by and not force:
-            raise ClaimError(f"{held['what']} is held by {held['by']} since {held.get('taken', '?')}; ask them, or use --force "
+            same = "" if same_thing(held["what"]) == key else f", which is {what} worded another way"
+            raise ClaimError(f"{held['what']} is held by {held['by']} since {held.get('taken', '?')}{same}; ask them, or use --force "
                              "if that session has ended")
         claims = [c for c in claims if same_thing(c["what"]) != key]
         claim = {"what": what, "by": by, "taken": _now(now).isoformat(timespec="seconds")}
@@ -192,7 +303,7 @@ def main(argv=None, out=None, environ=None):
 
     try:
         if args.report == "take":
-            claim = take(path, args.what, args.by, args.note, force=args.force)
+            claim = take(path, args.what, args.by, args.note, force=args.force, known=known_names(environ))
             answer(Report(f"Claimed: {claim['what']}, by {claim['by']}"), {"ok": True, "claim": claim})
             return EXIT_OK
         if args.report == "release":
