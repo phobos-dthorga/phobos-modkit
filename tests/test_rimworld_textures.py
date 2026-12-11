@@ -3,6 +3,8 @@ a stand-in, so nothing is encoded and no real install is read."""
 import io
 import json
 import os
+import struct
+import zlib
 from pathlib import Path
 import tempfile
 import time
@@ -20,6 +22,24 @@ def write(path, when):
     os.utime(path, (when, when))
 
 
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def png(path, when, damage=False):
+    """A whole 1x1 PNG written by hand; with damage, one byte of its picture data changed and its checksum left as it was."""
+    data = bytearray(zlib.compress(b"\x00\x00\x00\x00\x00"))
+    whole = chunk(b"IDAT", bytes(data))
+    if damage:
+        data[2] ^= 0xFF
+        whole = whole[:8] + bytes(data) + whole[-4:]
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(textures.PNG_SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)) + whole
+                     + chunk(b"IEND", b""))
+    os.utime(path, (when, when))
+
+
 def sample_mod(folder):
     now = time.time()
     write(folder / "Textures" / "Fresh.png", now - 3600)
@@ -28,12 +48,33 @@ def sample_mod(folder):
     write(folder / "Textures" / "Changed.dds", now - 86_400)
     write(folder / "Textures" / "Close.png", now - 30)                 # written a moment after its .dds by a download
     write(folder / "Textures" / "Close.dds", now - 60)
-    write(folder / "1.7" / "Textures" / "Things" / "New.png", now)     # never encoded
+    png(folder / "1.7" / "Textures" / "Things" / "New.png", now)       # never encoded
     write(folder / "Textures" / "Gone.dds", now)                       # its picture was removed
     write(folder / "About" / "Preview.png", now)                       # not under Textures: never read
 
 
 class CheckTests(unittest.TestCase):
+    def test_a_picture_todds_cannot_read_is_broken_not_never_encoded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now = time.time()
+            png(Path(tmp) / "Textures" / "Whole.png", now)
+            png(Path(tmp) / "Textures" / "Damaged.png", now, damage=True)
+            write(Path(tmp) / "Textures" / "NotAPicture.png", now)
+            found = textures.check_folder(tmp)
+            self.assertEqual(found.missing, ["Textures/Whole.png"])
+            self.assertEqual(found.broken, ["Textures/Damaged.png", "Textures/NotAPicture.png"])
+
+    def test_a_picture_with_no_end_or_cut_short_is_not_whole(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Cut.png"
+            png(path, time.time())
+            self.assertTrue(textures.readable_png(path))
+            whole = path.read_bytes()
+            path.write_bytes(whole[:-12])                                  # IEND gone
+            self.assertFalse(textures.readable_png(path))
+            path.write_bytes(whole[:30])                                   # cut inside a chunk
+            self.assertFalse(textures.readable_png(path))
+
     def test_stale_missing_and_left_over_are_told_apart(self):
         with tempfile.TemporaryDirectory() as tmp:
             sample_mod(Path(tmp))
@@ -216,6 +257,17 @@ class CliTests(unittest.TestCase):
             self.assertEqual(answer["data"]["totals"]["staleMods"], 1)
             self.assertEqual([m["name"] for m in answer["data"]["mods"]], ["Sample Mod"])
             self.assertIn("would show old pictures", answer["report"]["title"])
+
+    def test_status_lists_a_broken_picture_without_asking_for_an_encode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            png(Path(tmp) / "c" / "Textures" / "Sign.png", time.time(), damage=True)
+            code, answer = self.run_cli(["status"], [installed(Path(tmp) / "c", "Broken Sign", "test.sign")])
+            self.assertEqual(code, 0)
+            self.assertEqual(answer["data"]["totals"]["missingMods"], 0)
+            self.assertEqual(answer["data"]["totals"]["broken"], 1)
+            self.assertEqual(answer["data"]["mods"][0]["brokenPaths"], ["Textures/Sign.png"])
+            self.assertEqual(answer["report"]["title"], "Textures: in step")
+            self.assertIn("Broken pictures: nothing to encode", [s["heading"] for s in answer["report"]["sections"]])
 
     def test_encode_runs_rimsorts_preset_on_each_named_mod(self):
         with tempfile.TemporaryDirectory() as tmp:

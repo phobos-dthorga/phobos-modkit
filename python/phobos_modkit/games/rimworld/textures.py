@@ -6,6 +6,9 @@ the same name beside it is skipped, and the .dds is loaded instead, without comp
 - **stale**: a .png newer than its .dds (an update changed the picture after it was encoded): the game shows the old picture.
 - **missing**: a .png with no .dds: the right picture, loaded more slowly and held in more memory.
 - **left over**: a .dds whose .png is gone: still loaded under its name; usually harmless, and never touched here.
+- **broken** (1.232.1): a .png with no .dds that is not a whole PNG (a chunk fails its checksum, or its picture data will not
+  unpack). todds cannot read it ("PNG Decoding error"), so no encode ever makes its .dds, and it is told apart from "missing" so it
+  never waits for one. Only pictures with no .dds are read whole; it is the mod's author's to fix.
 
 Only paths containing "Textures" are read, as RimSort's own todds preset does. Dates are file modification times; a .png counts as
 newer only by more than SLACK_SECONDS, so files a download wrote moments apart are not flagged (agent default). Encoding runs todds
@@ -23,8 +26,10 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import struct
 import subprocess
 import threading
+import zlib
 
 from ... import cache
 from ...paths import resolve
@@ -78,11 +83,45 @@ class Freshness:
     missing: list = field(default_factory=list)     # relative paths of .png files with no .dds
     left_over: list = field(default_factory=list)   # relative paths of .dds files with no .png
     unpacked: list = field(default_factory=list)    # relative paths of .dds files Waylith unpacks and encode would shorten
+    broken: list = field(default_factory=list)      # relative paths of .png files with no .dds that todds cannot read (1.232.1)
     shipped: list = field(default_factory=list)     # relative paths of .dds files Waylith unpacks that the Workshop item ships itself
 
     @property
     def needs_encoding(self):
         return bool(self.stale or self.missing or self.unpacked)
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+UNPACK_STEP = 1 << 20     # picture data is unpacked a mebibyte at a time and thrown away: only whether it unpacks matters
+
+
+def readable_png(path):
+    """Whether a file is a whole PNG, as a decoder such as todds' needs it (1.232.1): the signature, every chunk's checksum up to
+    IEND, and picture data (IDAT) that unpacks to its end. Reads the whole file, so it is asked only of pictures with no .dds."""
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return False
+    if not data.startswith(PNG_SIGNATURE):
+        return False
+    at, unpacker, seen_data = len(PNG_SIGNATURE), zlib.decompressobj(), False
+    try:
+        while at + 12 <= len(data):
+            length, kind = struct.unpack(">I4s", data[at:at + 8])
+            body = data[at + 8:at + 8 + length]
+            if len(body) != length or data[at + 8 + length:at + 12 + length] != struct.pack(">I", zlib.crc32(kind + body)):
+                return False
+            if kind == b"IDAT":
+                seen_data, rest = True, body
+                while rest and not unpacker.eof:
+                    unpacker.decompress(rest, UNPACK_STEP)
+                    rest = unpacker.unconsumed_tail
+            elif kind == b"IEND":
+                return seen_data and unpacker.eof
+            at += 12 + length
+    except zlib.error:
+        return False
+    return False
 
 
 def texture_files(folder):
@@ -125,7 +164,7 @@ def check_folder(folder, slack=SLACK_SECONDS, headers=None, shipped=None):
     found = Freshness(pictures=len(pictures), unpacked=sorted(unpacked), shipped=sorted(author))
     for stem, (mtime, relative) in sorted(pictures.items(), key=lambda item: item[1][1]):
         if stem not in encoded:
-            found.missing.append(relative)
+            (found.missing if readable_png(Path(folder) / relative) else found.broken).append(relative)
         elif mtime > encoded[stem][0] + slack:
             found.stale.append(relative)
     found.left_over = sorted(relative for stem, (_, relative) in encoded.items() if stem not in pictures)

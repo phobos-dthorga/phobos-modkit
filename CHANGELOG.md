@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.232.1] - 2026-12-11
+
+### Fixed
+
+- **A broken picture no longer waits for an encode that can never happen.** `rimworld-textures status` reads each picture that has
+  no .dds, and lists one that is not a whole PNG under "Broken pictures: nothing to encode" (`broken`), instead of as never encoded:
+  todds cannot read it, so no encode ever makes its .dds. Found from the owner's report: RimSimManagementFramework's damaged 1x1
+  `CustomSignBase.png` kept D'thorga Companion's Mods page asking for an encode.
+
 ## [1.232.0] - 2026-12-11
 
 Two sessions took the same version of one mod on the claims board, worded "PhobosFramework 0.608.0" and "phobos-rimworld Framework

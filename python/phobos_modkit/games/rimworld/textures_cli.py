@@ -81,10 +81,10 @@ def shipped_by(mod, environ=None):
 def _mod_data(mod, fresh):
     return {"name": mod.name, "packageId": mod.package_id, "folder": str(mod.folder), "folderName": mod.folder.name,
             "source": mod.source, "pictures": fresh.pictures, "stale": len(fresh.stale), "missing": len(fresh.missing),
-            "leftOver": len(fresh.left_over), "unpacked": len(fresh.unpacked), "shippedUnpacked": len(fresh.shipped),
+            "leftOver": len(fresh.left_over), "unpacked": len(fresh.unpacked), "shippedUnpacked": len(fresh.shipped), "broken": len(fresh.broken),
             "stalePaths": fresh.stale[:textures.SAMPLE_PATHS],
             "missingPaths": fresh.missing[:textures.SAMPLE_PATHS], "leftOverPaths": fresh.left_over[:textures.SAMPLE_PATHS],
-            "unpackedPaths": fresh.unpacked[:textures.SAMPLE_PATHS]}
+            "unpackedPaths": fresh.unpacked[:textures.SAMPLE_PATHS], "brokenPaths": fresh.broken[:textures.SAMPLE_PATHS]}
 
 
 def status(mods, running, todds, everything=False, top=40, now=None, progress=None, headers=None):
@@ -129,6 +129,13 @@ def status(mods, running, todds, everything=False, top=40, now=None, progress=No
                        Table(columns, [cells(r) for r in unpacked[:top]], total=len(unpacked)))
     if everything:
         report.section("Every active mod", Table(columns, [cells(r) for r in rows[:top]], total=len(rows)))
+    broken = [r for r in rows if r["broken"]]
+    if broken:    # 1.232.1: todds cannot read them, so encoding never makes their .dds; they are not counted as never encoded
+        report.section("Broken pictures: nothing to encode", Bullets(
+            [f"{r['name']}: {', '.join(r['brokenPaths'])}" + (f" and {r['broken'] - len(r['brokenPaths']):,} more"
+                                                             if r["broken"] > len(r["brokenPaths"]) else "") for r in broken[:top]]
+            + ["These files are not whole PNGs (a checksum fails, or the picture data will not unpack), so todds cannot read "
+               "them and no encode makes their .dds. The game may show them blank or not at all; they are the mod's author's to fix."]))
     left = [r for r in rows if r["leftOver"]]
     if left:
         report.section("Left over", Bullets([f"{len(left):,} mods hold .dds files whose .png is gone ({sum(r['leftOver'] for r in left):,} "
@@ -138,9 +145,9 @@ def status(mods, running, todds, everything=False, top=40, now=None, progress=No
             "totals": {"mods": len(rows), "pictures": sum(r["pictures"] for r in rows), "staleMods": len(stale),
                        "missingMods": len(missing), "unpackedMods": len(unpacked), "stale": sum(r["stale"] for r in rows),
                        "missing": sum(r["missing"] for r in rows), "unpacked": sum(r["unpacked"] for r in rows),
-                       "leftOver": sum(r["leftOver"] for r in rows)},
+                       "leftOver": sum(r["leftOver"] for r in rows), "broken": sum(r["broken"] for r in rows)},
             "headersReadNow": headers.read_now,
-            "mods": rows if everything else [r for r in rows if r["stale"] or r["missing"] or r["unpacked"] or r["leftOver"]]}
+            "mods": rows if everything else [r for r in rows if r["stale"] or r["missing"] or r["unpacked"] or r["leftOver"] or r["broken"]]}
     return report, data
 
 
