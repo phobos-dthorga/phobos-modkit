@@ -121,6 +121,28 @@ class BBCode(unittest.TestCase):
             self.assertEqual(notes.page_problems(project, "M", "T", "1.0.0", page),
                              ["the picture workshop/M/images/gone.png is not in the repository"])
 
+    def test_a_pages_own_pictures_are_named_by_their_file_and_no_other(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from phobos_modkit.steam.publish import notes
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "repo"
+            (root / "workshop" / "M" / "images").mkdir(parents=True)
+            (root / "workshop" / "M" / "images" / "here.png").write_bytes(b"png")
+            (root / "workshop" / "M" / "page.bbcode").write_text("x", encoding="utf-8")
+            (Path(folder) / "outside.png").write_bytes(b"png")
+            base = "https://raw.example.com/repo/main/"
+            project = SimpleNamespace(root=root, layout={"imageBase": base})
+            addresses = [f"{base}workshop/M/images/here.png", f"{base}workshop/M/images/gone.png", f"{base}../outside.png",
+                         f"{base}workshop/M/page.bbcode", "https://elsewhere.example.com/x.png"]
+            page = "\n".join(f"[img]{a}[/img]" for a in addresses)
+            self.assertEqual(notes.page_pictures(project, page),
+                             [{"address": addresses[0], "path": "workshop/M/images/here.png"}]
+                             + [{"address": a, "path": None} for a in addresses[1:]])
+            self.assertEqual(notes.page_pictures(SimpleNamespace(root=root, layout={}), page),
+                             [{"address": a, "path": None} for a in addresses])
+
 
 class Vdf(unittest.TestCase):
     def test_quoting_and_reading_back(self):

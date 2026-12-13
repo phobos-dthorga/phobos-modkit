@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.233.0] - 2026-12-13
+
+### Added
+
+- **steam-publish page names each picture's file.** Its answer gains `pictures`: every [img] address on the page, in order, with
+  the repository file it is served from, or none when it is not under the layout's imageBase, not a picture, missing or outside the
+  repository. D'thorga Companion's Publish preview showed every picture as its bare address (the owner's screen note of 7 Dec 2026);
+  this lets it show the file instead, fetching nothing. Read on phobos-rimworld (all 31 pictures on its ten pages named) and
+  phobos-ostranauts (no imageBase, no pictures).
+
 ## [1.232.1] - 2026-12-11
 
 ### Fixed

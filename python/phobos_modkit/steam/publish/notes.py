@@ -57,6 +57,26 @@ def page_problems(project, mod, title, version, text):
     return problems
 
 
+PICTURE_KINDS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
+
+
+def page_pictures(project, text):
+    """Each picture on a page, in order, with the repository file it is served from, or None (1.233.0, for a preview that shows a
+    page's own pictures without fetching anything): only an address under the layout's imageBase whose file is a picture by its
+    name and lies inside the repository, so a program may hand over the listed file and nothing else."""
+    base = project.layout.get("imageBase")
+    root = project.root.resolve()
+    found = []
+    for address in bbcode.images(text):
+        path = None
+        if base and address.startswith(base):
+            candidate = (project.root / address[len(base):]).resolve()
+            if candidate.is_relative_to(root) and candidate.suffix.lower() in PICTURE_KINDS and candidate.is_file():
+                path = candidate.relative_to(root).as_posix()
+        found.append({"address": address, "path": path})
+    return found
+
+
 def check_page(project, mod, title, version, text):
     problems = page_problems(project, mod, title, version, text)
     if problems:

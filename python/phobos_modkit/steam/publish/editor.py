@@ -1,6 +1,7 @@
 """What a program's Publish page reads and writes (1.99.0, for D'thorga Companion). Game-free.
 
-- `page`: a mod's Workshop page as text, with every problem the checks find, its size and budget; `--check` checks a text
+- `page`: a mod's Workshop page as text, with every problem the checks find, its size and budget, and each picture with the
+  repository file it is served from (1.233.0); `--check` checks a text
   without writing; `--write` saves it, only when it has no problems.
 - `show`: everything one mod's card shows: the change note Steam would get next, the tags and Required items it would set,
   blockers, sizes, the item and what was last sent, and each upload's receipt, newest first.
@@ -34,7 +35,8 @@ def page_info(project, mod, text=None):
     text = text.replace("\r\n", "\n")
     return {"mod": mod, "path": project.rel(path), "exists": exists, "text": text, "title": info.title,
             "version": info.version, "bytes": len(text.encode("utf-8")), "budget": project.layout["pageMaxBytes"],
-            "problems": notes.page_problems(project, mod, info.title, info.version, text)}
+            "problems": notes.page_problems(project, mod, info.title, info.version, text),
+            "pictures": notes.page_pictures(project, text)}
 
 
 def page_write(project, mod, text):
