@@ -4,6 +4,26 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.242.0] - 2026-12-14
+
+### Added
+
+- **`workshop-cards check` says which Workshop page pictures no longer match their card lists**, card by card (step 2 of the
+  owner's Pictures tab plan, 14 Dec 2026): a picture never drawn or with no record, one edited by hand, a source missing or changed
+  since drawing, a card now naming other files or other words, a counted figure that moved, and a picture no card names, each
+  called out of date; a blank tile, and the mod's versions dated after the drawing day, as hints. With no `--list` it reads every
+  `cards.json` in the repository. A report, never a gate failure. Its first run over phobos-rimworld's 10 lists found the 35 blank
+  tiles, and no picture out of date.
+- **A fact can be counted from the repository** (`count`: files matching a glob, or a pattern's matches in them): with no `figure`
+  it is drawn as the count, and with one, `check` holds the figure to it.
+- **A card list may name its mod's `changelog`**, for the versions since drawing.
+
+### Changed
+
+- **A picture's record keeps the date drawn, the SHA-256 of its card's entry and any counted figures**, so `check` can see the card
+  and its counts move. `--date` defaults to today. Records written before this are read, and their cards counted as untracked
+  until drawn again.
+
 ## [1.241.0] - 2026-12-14
 
 ### Added

@@ -1,15 +1,22 @@
-# workshop-cards: a mod's Workshop page pictures, drawn from its card list
+# workshop-cards: a mod's Workshop page pictures, drawn from its card list, and which no longer match it
 
-Draws the pictures in a mod's Workshop description (a header scene, feature grids, a facts card) from a card list, with every word
-laid on by script and never generated, and writes a record beside each naming its sources by SHA-256. Read by a person or an
-agent redrawing a page; D'thorga Companion's Publish page will call it from its Pictures tab.
+`draw` makes the pictures in a mod's Workshop description (a header scene, feature grids, a facts card) from a card list, with every
+word laid on by script and never generated, and writes a record beside each naming its sources by SHA-256. `check` reads those
+records against the card lists and says, card by card, what has moved since each picture was drawn. Read by a person or an agent
+redrawing a page; D'thorga Companion's Publish page will call both from its Pictures tab.
 
 ## Read this first
 
 - **Drawing writes into the list's own folder** (its `folder`, `images` by default), replacing pictures of the same name. To look
   first, give `--out` a folder of your own: nothing in the repository changes.
-- **Every path in a card list is the repository's own**, relative to `--root`. A list outside the repository is refused, and so is
-  a card whose source is missing; nothing is drawn until every list given is whole.
+- **Every path in a card list is the repository's own**, relative to `--root`. `draw` refuses a list outside the repository, and a
+  card whose source is missing; nothing is drawn until every list given is whole. `check` reports a missing source instead.
+- **`check` is a report, never a gate failure**, and exits 0 whatever it finds. "Out of date" means the picture would change if drawn
+  again; **a blank tile and versions since drawing are hints**, counted but not called out of date.
+- **"Versions since" needs the list's `changelog`**, the mod's changelog in the repository's release format; without it the check
+  cannot see time pass. It counts versions dated *after* the drawing day, so one released the same day is not counted.
+- **A changed card is seen only in pictures drawn from 1.242.0 on**, whose records keep the SHA-256 of the card's entry. Older
+  records are counted as untracked until drawn again.
 - **A paint tile's mask works as RimWorld's do**: red takes the first colour, green the second, and the rest of the picture keeps its
   own. A game whose masks work another way needs a mask kind added here.
 - **Words inside a picture cannot be searched or translated**, so a page carries each grid's and facts card's words as text too.
@@ -24,6 +31,8 @@ agent redrawing a page; D'thorga Companion's Publish page will call it from its 
 python -m phobos_modkit workshop-cards draw --root REPO --list workshop/PhobosWeather/cards.json      draw one mod's pictures in place
 python -m phobos_modkit workshop-cards draw --root REPO --list LIST --out K:/look/weather             draw them somewhere else to look first
 python -m phobos_modkit workshop-cards draw --root REPO --list A/cards.json --list B/cards.json --json  draw two lists, JSON for a program
+python -m phobos_modkit workshop-cards check --root REPO                                              every card list in the repository: what is out of date
+python -m phobos_modkit workshop-cards check --root REPO --list workshop/PhobosWeather/cards.json --json  one list, for a program
 ```
 
 ## Reports and options
@@ -34,13 +43,16 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `draw` | Draws every card of a list, each with its record. Writes each card's picture and record into the list's folder, or into `--out`. | writes |
+| `check` | Which pictures no longer match their card lists, card by card. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--root VALUE` | all | the repository the card list and its sources are in (default: this folder) | `.` |
-| `--list VALUE` | all | a card list, relative to the repository (repeatable). Required. |  |
-| `--out VALUE` | all | draw into this folder instead of each list's own (to look before accepting) |  |
-| `--date VALUE` | all | the date the records give (default: none) |  |
+| `--root VALUE` | `draw` | the repository the card list and its sources are in (default: this folder) | `.` |
+| `--list VALUE` | `draw` | a card list, relative to the repository (repeatable). Required. |  |
+| `--out VALUE` | `draw` | draw into this folder instead of each list's own (to look before accepting) |  |
+| `--date VALUE` | `draw` | the date the records give, YYYY-MM-DD (default: today) |  |
+| `--root VALUE` | `check` | the repository the card lists are in (default: this folder) | `.` |
+| `--list VALUE` | `check` | a card list, relative to the repository (repeatable; default: every cards.json in it) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -55,7 +67,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `folder` | Where the pictures go, beside the list (default `images`) |
 | `crest` | The house crest for header cards, a repository path |
 | `made` | The opening of every record (a card's own `made` wins) |
+| `changelog` | The mod's changelog, a repository path, for `check`'s versions since drawing (optional) |
 | `cards` | The cards, drawn in order; each has a `name` (its file name) and a `layout` |
+
+`check` with no `--list` reads every `cards.json` in the repository, outside hidden folders, `external/` and `node_modules/`.
 
 ### The layouts
 
@@ -65,7 +80,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `section` | `source`, `headline` | `line` | 1270 x 400 JPEG: the scene with the headline and line at the bottom left |
 | `shot` | `source` | `box` (left, top, right, bottom), `headline`, `line` | PNG 1270 wide: a screenshot, cropped, with a band above for the headline |
 | `grid` | `headline`, `tiles` | `line`, `columns` (3) | PNG 1270 wide: tiles of a picture, a label and a line, 250 high each |
-| `facts` | `headline`, `facts` (`figure`, `label`) | `line`, `columns` (4) | PNG 1270 wide: big brass figures with a label under each |
+| `facts` | `headline`, `facts` | `line`, `columns` (4) | PNG 1270 wide: big brass figures with a label under each |
 
 1270 is twice the width Steam draws a description's picture at (about 635), so pictures stay sharp on dense screens.
 
@@ -78,32 +93,71 @@ A tile has a `label` and may have a `line`, and one of:
   `components` (each a `path`, a `centre` and a `size` as fractions of the picture, and an optional `rotate` in degrees; the picture
   grows to fit a part past its edge) and `references` (files the tile was placed from, recorded but not drawn).
 
-A tile with neither shows its words only.
+A tile with neither shows its words only, and `check` names it as a blank tile.
+
+### A fact
+
+A fact has a `label`, and a `figure`, a `count`, or both:
+
+- `figure`: the words drawn, typed by hand ("200", "3 days"). Nothing can check a typed figure on its own.
+- `count`: `{"files": GLOB}` counts the repository's files matching the glob; `{"files": GLOB, "pattern": REGEX}` counts the
+  pattern's matches in them (read as UTF-8, `^` and `$` at each line). With no `figure`, `draw` draws the count and its record keeps
+  it, so `check` sees the count move; with a `figure` too, `check` holds the figure to the count. A glob outside the repository is
+  refused.
 
 ## Outputs
 
-Each card makes `<name>.png` or `<name>.jpg` and `<name>.record.md` in the list's folder (or `--out`). The record names the layout,
-the card list, each source with its SHA-256, and the picture's own SHA-256.
+### draw
+
+Each card makes `<name>.png` or `<name>.jpg` and `<name>.record.md` in the list's folder (or `--out`). The record names the date
+drawn, the layout, the card list, the SHA-256 of the card's entry, any counted figures, each source with its SHA-256, and the
+picture's own SHA-256.
 
 The JSON envelope's `data`: `ok`, and `lists`, each with `list` and `pictures`. A picture has `card`, `layout`, `file`, `width`,
-`height`, `bytes`, `sha256` and `sources` (each a `path` and its `sha256`). A refusal gives `ok: false`, `refusal` and `drawn` (the
-lists drawn before it, none while every list is checked first).
+`height`, `bytes`, `sha256`, `cardSha256`, `counted` ({label: figure}) and `sources` (each a `path` and its `sha256`). A refusal
+gives `ok: false`, `refusal` and `drawn` (the lists drawn before it, none while every list is checked first).
+
+### check
+
+The title gives the pictures out of date and the tiles without a picture; then a table per list of each card's findings.
+
+| Finding | Out of date? | Means |
+| --- | --- | --- |
+| `never-drawn` | yes | The card has no picture |
+| `no-record` | yes | A picture with no record, so nothing says what it was drawn from |
+| `edited-after-drawing` | yes | The picture is not the one its record names |
+| `source-missing` | yes | A file the card names is not in the repository |
+| `source-changed` | yes | A source's SHA-256 is not the recorded one: the picture shows an older version of it |
+| `sources-differ` | yes | The card now names other files than it was drawn from |
+| `words-changed` | yes | The card's entry is not the one drawn (records from 1.242.0 on) |
+| `count-differs` | yes | A counted figure moved, or a typed figure no longer matches its count |
+| `no-card` | yes | A picture in the folder that no card names (left from a card removed or renamed) |
+| `empty-tile` | no, a hint | A grid tile with no picture |
+| `versions-since` | no, a hint | The mod's versions dated after the drawing day, and the newest |
+
+The JSON envelope's `data`: `ok`, `totals` (`pictures`, `stale`, `emptyTiles`, `typedFigures`, `untrackedWords`) and `lists`, each
+with `list`, `changelog`, `typedFigures`, `untrackedWords` and `cards`. A card has `card` (null for `no-card`), `layout`, `file`,
+`drawn` (the record's date), `stale` and `findings` (each a `kind` and its `detail`).
 
 ## Effects
 
-Reads the card lists and their sources in the repository; writes pictures and records only into each list's folder, or `--out`.
-Runs nothing else and fetches nothing online.
+`draw` reads the card lists and their sources in the repository, and writes pictures and records only into each list's folder, or
+`--out`. `check` only reads: the card lists, their sources, the pictures, their records and the changelogs named. Neither runs
+anything else or fetches anything online.
 
 ## Failures and exit codes
 
 | Exit | When | What to do |
 | --- | --- | --- |
-| 0 | Every card drawn | |
+| 0 | `draw`: every card drawn. `check`: always, whatever it finds | |
 | 2 | The command line was wrong | See `--help` |
-| 3 | A list was refused: unreadable, not JSON, outside the repository, a card with no name or a name used twice, an unknown layout, a field a layout needs left out, a source not in the repository or not a picture; or `--out` with more than one list | Mend the list; the refusal names the card and the field |
+| 3 | A list was refused: unreadable, not JSON, outside the repository, a card with no name or a name used twice, an unknown layout, a field a layout needs left out, a fact with no figure or count, a count that can't be read; for `draw` also a source not in the repository or not a picture, or `--out` with more than one list | Mend the list; the refusal names the card and the field |
 
 ## Limits
 
-- **It does not know whether a card is still true**: a figure typed into a facts card, or a feature since added, is not checked.
+- **A typed figure is not checked**, and a feature added to a mod is not seen until a card names it: "versions since" is the hint
+  that one may be missing.
+- **A source is followed by its file**: a change to the game's own art, or to a picture outside the repository, is not seen.
 - **Mask kinds**: only the red-and-green two-colour mask. A next game with masks of another kind adds one here, as data in its tiles.
-- **Every game**: nothing in it names a game. A next game needs only its own card lists, sources and, for a header, a crest.
+- **Every game**: nothing in it names a game. A next game needs only its own card lists, sources, a changelog in the release format
+  and, for a header, a crest.

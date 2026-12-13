@@ -110,8 +110,10 @@ class WorkshopCardsTests(unittest.TestCase):
         for cards, words in (([{"name": "a", "layout": "poster"}], "is not one of"),
                              ([{"name": "a", "layout": "grid", "headline": "H"}], "needs tiles"),
                              ([{"layout": "facts"}], "has no name"),
-                             ([{"name": "a", "layout": "facts", "headline": "H", "facts": [1]},
-                               {"name": "a", "layout": "facts", "headline": "H", "facts": [1]}], "two cards are named a")):
+                             ([{"name": "a", "layout": "facts", "headline": "H", "facts": [{"label": "x"}]}], "a figure or a count"),
+                             ([{"name": "a", "layout": "facts", "headline": "H", "facts": [{"label": "x", "count": {"files": "../up"}}]}], "stay inside"),
+                             ([{"name": "a", "layout": "facts", "headline": "H", "facts": [{"figure": "1", "label": "x"}]},
+                               {"name": "a", "layout": "facts", "headline": "H", "facts": [{"figure": "1", "label": "x"}]}], "two cards are named a")):
             code, data = self.run_main("--list", self.write(cards, crest=False))
             self.assertEqual(code, workshop_cards.EXIT_REFUSED, cards)
             self.assertIn(words, data["data"]["refusal"])

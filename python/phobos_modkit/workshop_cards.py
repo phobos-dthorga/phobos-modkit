@@ -2,6 +2,7 @@
 
     workshop-cards draw --root REPO --list workshop/Mod/cards.json             draw every card into the list's own folder
     workshop-cards draw --root REPO --list LIST --out DIR                      draw them somewhere else, to look first
+    workshop-cards check --root REPO [--list LIST ...]                         which pictures no longer match their card lists (1.242.0)
 
 Moved from phobos-rimworld's scripts/art/workshop_cards.py (the owner's cards of 14 Dec 2026: the full Pictures tab in D'thorga
 Companion, the drawer in the kit first, Pillow allowed kit-wide). The owner's choice of 30 Nov 2026 for Workshop pages: pictures
@@ -40,13 +41,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
+from datetime import date as calendar
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
 
-from .manifest import WRITES
-from .report import Bullets, Report, envelope_text, home_redactor, keep, render_markdown
+from .manifest import READS, WRITES
+from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
 
@@ -81,6 +84,35 @@ class CardError(ValueError):
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def card_hash(card) -> str:
+    """The SHA-256 of a card's entry in its list, keys sorted, so a record can tell whether the card's words changed."""
+    return hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def count_files(root, count) -> int:
+    """A facts figure counted from the repository: the files matching `files` (a glob below the repository), or with `pattern`
+    (a regular expression) the times it matches in them, read as UTF-8."""
+    if not isinstance(count, dict) or not isinstance(count.get("files"), str) or not count["files"].strip():
+        raise CardError("a count names its files with a glob, as {\"files\": \"mods/Mod/Defs/**/*.xml\"}")
+    if Path(count["files"]).is_absolute() or ".." in Path(count["files"]).parts:
+        raise CardError(f"a count's files stay inside the repository: {count['files']}")
+    try:
+        pattern = re.compile(count["pattern"], re.MULTILINE) if count.get("pattern") else None
+    except re.error as error:
+        raise CardError(f"a count's pattern is not a regular expression: {error}") from None
+    files = sorted(path for path in Path(root).glob(count["files"]) if path.is_file())
+    if pattern is None:
+        return len(files)
+    return sum(len(pattern.findall(path.read_text(encoding="utf-8", errors="replace"))) for path in files)
+
+
+def figure_of(root, fact) -> str:
+    """The figure a facts card shows: the counted one when the fact has a count and no figure of its own."""
+    if fact.get("figure"):
+        return str(fact["figure"])
+    return str(count_files(root, fact["count"]))
 
 
 def font(names, size):
@@ -134,9 +166,14 @@ def words(draw, at, text, size, bold=True, fill=INK, anchor="ls"):
 
 
 class Cards:
-    """One card list, read against its repository: every path checked before anything is drawn."""
+    """One card list, read against its repository: every path checked before anything is drawn.
 
-    def __init__(self, root, listing):
+    With strict=False (for `check`), a missing file is kept in `missing` as (card name, path) instead of refusing the list; a
+    list that is not whole in its structure is refused either way."""
+
+    def __init__(self, root, listing, strict=True):
+        self.strict = strict
+        self.missing = []
         self.root = Path(root).resolve()
         self.listing = (self.root / listing).resolve() if not Path(listing).is_absolute() else Path(listing).resolve()
         try:
@@ -151,7 +188,7 @@ class Cards:
             self.name = self.listing.relative_to(self.root).as_posix()
         except ValueError:
             raise CardError(f"{listing} is not inside the repository {self.root}") from None
-        self.crest = self.path(self.spec["crest"], "the crest") if self.spec.get("crest") else None
+        self.crest = self.path(self.spec["crest"], "the crest", "") if self.spec.get("crest") else None
         names = set()
         for index, card in enumerate(self.spec["cards"]):
             where = f"card {index + 1}" + (f" ({card['name']})" if isinstance(card, dict) and card.get("name") else "")
@@ -165,13 +202,21 @@ class Cards:
             missing = [field for field in NEEDS[card["layout"]] if not card.get(field)]
             if missing:
                 raise CardError(f"{where} ({card['layout']}) needs {', '.join(missing)}")
+            if card["layout"] == "facts":
+                for fact in card["facts"]:
+                    if not isinstance(fact, dict) or not fact.get("label") or not (fact.get("figure") or fact.get("count")):
+                        raise CardError(f"{where}: each fact needs a label, and a figure or a count")
+                    if fact.get("count"):
+                        count_files(self.root, fact["count"])  # A count that can't be read is refused here.
             for source in self.sources(card):
-                self.path(source, where)
+                self.path(source, where, card["name"])
 
-    def path(self, relative, where):
+    def path(self, relative, where, card):
         found = self.root / relative
         if not found.is_file():
-            raise CardError(f"{where}: {relative} is not in the repository")
+            if self.strict:
+                raise CardError(f"{where}: {relative} is not in the repository")
+            self.missing.append((card, relative))
         return found
 
     def sources(self, card):
@@ -348,7 +393,7 @@ def facts(cards, card):
     for index, fact in enumerate(items):
         middle = 34 + (index % columns) * width + width // 2
         y = TOP + (index // columns) * FACT_HEIGHT
-        words(draw, (middle, y + 86), fact["figure"], 72, fill=ACCENT, anchor="ms")
+        words(draw, (middle, y + 86), figure_of(cards.root, fact), 72, fill=ACCENT, anchor="ms")
         words(draw, (middle, y + 130), fact["label"], 26, bold=False, fill=SUB_INK, anchor="ms")
     return image
 
@@ -358,16 +403,27 @@ DRAW = {"header": header, "section": section, "shot": shot, "grid": grid, "facts
 RECORD = """# {name}
 
 **{made}** Laid out by script (phobos-modkit `workshop-cards draw`, {date}) for a Workshop page, from `{list}`: layout `{layout}`. Its
-words were laid on by script, never generated. Sources:
+words were laid on by script, never generated. Its card in the list: SHA-256 `{card}`.{counted} Sources:
 
 {sources}
 - `{file}`: SHA-256 `{sha}`
 """
+COUNTED_LINE = "Counted figures, as drawn: "  # Then the figures as one line of JSON, {label: figure}, so `check` sees a count move.
+
+
+def counted_figures(cards, card):
+    """{label: figure} of a facts card's figures that come from a count and not from the card's own words."""
+    if card["layout"] != "facts":
+        return {}
+    return {fact["label"]: figure_of(cards.root, fact) for fact in card["facts"] if fact.get("count") and not fact.get("figure")}
 
 
 def draw(root, listing, out=None, date=""):
-    """Draw every card of a list; returns one entry per picture written: its card, file, size, hash and sources."""
+    """Draw every card of a list; returns one entry per picture written: its card, file, size, hash and sources.
+
+    The records give `date` (YYYY-MM-DD), today's when none is given, so `check` can count the versions since."""
     cards = Cards(root, listing)
+    date = date or calendar.today().isoformat()
     folder = Path(out) if out else cards.listing.parent / cards.spec.get("folder", "images")
     folder.mkdir(parents=True, exist_ok=True)
     written = []
@@ -384,12 +440,15 @@ def draw(root, listing, out=None, date=""):
             sources.append({"path": cards.spec["crest"], "sha256": sha(cards.crest)})
         lines = [f"- `{s['path']}`: SHA-256 `{s['sha256']}`" for s in sources] or ["- none: drawn from the words in the card list"]
         digest = sha(target)
+        counted = counted_figures(cards, card)
         target.with_suffix(".record.md").write_text(RECORD.format(
             name=card["name"], made=card.get("made") or cards.spec.get("made") or "Made from the sources below.",
-            date=date or "drawn again at each release", list=cards.name, layout=layout, sources="\n".join(lines),
+            date=date, list=cards.name, layout=layout, card=card_hash(card), sources="\n".join(lines),
+            counted=("\n" + COUNTED_LINE + json.dumps(counted, ensure_ascii=False) + "\n") if counted else "",
             file=target.name, sha=digest), encoding="utf-8", newline="\n")
         written.append({"card": card["name"], "layout": layout, "file": str(target), "width": image.width, "height": image.height,
-                        "bytes": target.stat().st_size, "sha256": digest, "sources": sources})
+                        "bytes": target.stat().st_size, "sha256": digest, "cardSha256": card_hash(card), "counted": counted,
+                        "sources": sources})
     return written
 
 
@@ -402,10 +461,49 @@ def _parser():
     d.add_argument("--list", required=True, action="append", dest="lists",
                    help="a card list, relative to the repository (repeatable)")
     d.add_argument("--out", help="draw into this folder instead of each list's own (to look before accepting)")
-    d.add_argument("--date", default="", help="the date the records give (default: none)")
-    d.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
-    d.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    d.add_argument("--date", default="", help="the date the records give, YYYY-MM-DD (default: today)")
+    c = sub.add_parser("check", help="which pictures no longer match their card lists, card by card")
+    c.add_argument("--root", default=".", help="the repository the card lists are in (default: this folder)")
+    c.add_argument("--list", action="append", dest="lists", default=[],
+                   help="a card list, relative to the repository (repeatable; default: every cards.json in it)")
+    for parser in (d, c):
+        parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+        parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
+
+
+def _check(args, write):
+    from . import workshop_cards_check as checking
+
+    lists = args.lists or checking.find_lists(args.root)
+    checked = []
+    try:
+        for listing in lists:
+            checked.append(checking.check_list(args.root, listing))
+    except CardError as refused:
+        write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    totals = checking.summary(checked)
+    report = Report(f"Workshop cards: {totals['stale']} of {totals['pictures']} pictures out of date, "
+                    f"{totals['emptyTiles']} tiles without a picture")
+    report.lines.append(f"{len(checked)} card list{'s' if len(checked) != 1 else ''} read"
+                        + ("" if args.lists else " (every cards.json in the repository)") + ".")
+    if totals["typedFigures"]:
+        report.lines.append(f"{totals['typedFigures']} facts figures are typed, not counted, so nothing checks them.")
+    if totals["untrackedWords"]:
+        report.lines.append(f"{totals['untrackedWords']} pictures were drawn before records kept their card's words; drawing them "
+                            "again lets a change of words be seen.")
+    for entry in checked:
+        rows = [[card["card"] or "(none)", finding["kind"], finding["detail"]] for card in entry["cards"]
+                for finding in card["findings"]]
+        stale = sum(1 for card in entry["cards"] if card["stale"])
+        heading = f"{entry['list']}: {stale} of {len(entry['cards'])} out of date"
+        if rows:
+            report.section(heading, Table(["Card", "Finding", "Detail"], rows, widths={2: 140}))
+        else:
+            report.section(heading, Bullets(["Every picture matches its card."]))
+    write(report, {"ok": True, "lists": checked, "totals": totals})
+    return EXIT_OK
 
 
 def main(argv=None, out=None):
@@ -419,6 +517,8 @@ def main(argv=None, out=None):
     def write(report, data):
         out.write((envelope_text("workshop-cards", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
 
+    if args.report == "check":
+        return _check(args, write)
     if args.out and len(args.lists) > 1:
         write(Report("Refused: --out takes one card list, so two lists' pictures never share a folder"),
               {"ok": False, "refusal": "--out takes one card list"})
@@ -443,4 +543,6 @@ def main(argv=None, out=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": WRITES,
             "reports": {"draw": {"effect": WRITES, "question": "What do a mod's Workshop page pictures look like, drawn from its card list?",
-                                 "note": "writes each card's picture and record into the list's folder, or into --out"}}}
+                                 "note": "writes each card's picture and record into the list's folder, or into --out"},
+                        "check": {"effect": READS,
+                                  "question": "Which of a repository's Workshop page pictures no longer match their card lists?"}}}
