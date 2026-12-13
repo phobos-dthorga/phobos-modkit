@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.233.1] - 2026-12-13
+
+### Fixed
+
+- **A game-run finding that names a mod only by its name is put on that mod.** A mod's own note about an error it saw ("passed
+  through D'thorga code: Method (D'thorga Radio Framework)") named no mod, and a finding with no mod refuses the upload of every mod
+  the run loaded, so phobos-rimworld's PhobosVehicles was held on the Publish page for a Radio Framework fault (the owner's report of
+  13 Dec 2026). `findings` now also reads each product's names, old ones included, as whole phrases in the message, the longest
+  first, so "D'thorga Framework" never claims "D'thorga Radio Framework". Its effect on a result already written waits for the next
+  run.
+
 ## [1.233.0] - 2026-12-13
 
 ### Added

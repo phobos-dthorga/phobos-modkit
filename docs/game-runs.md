@@ -113,7 +113,10 @@ wrote, `run.json` last), `logs` (the run's own logs, from the log guard) and `re
 - **A run that never reached the main menu** (no `run.json`), and **one that did not close itself** within its timeout.
 
 **Which mod a finding is about**: the mod whose folder a file in the message lies in, whose installed copy ships an assembly the
-message's stack names (`PhobosRadio.dll` is the Radio Framework's), or whose package ID the message names (1.195.1). A file the game
+message's stack names (`PhobosRadio.dll` is the Radio Framework's), whose package ID the message names (1.195.1), or whose name
+(any of its names in `config/products.json`, old ones included) stands in the message as a whole phrase, the longest name first
+(1.233.1: a mod's own note that an error "passed through D'thorga code: Method (D'thorga Radio Framework)" named no mod before,
+and held every upload). A file the game
 lists under "Possible Matches" for a name it could not resolve only mentions the name, and never makes a message ours. An upload of a mod is refused by a finding that names it, and
 by one that names no mod at all (the owner's choice of 6 Dec 2026: work the mod out from the code first, and hold every upload only
 for what cannot be put on one).

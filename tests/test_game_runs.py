@@ -106,6 +106,25 @@ class FindingsTests(unittest.TestCase):
         found, _ = game_runs.findings(log, self.marks, {"PhobosFramework"}, set(), {}, {"PhobosDthorga.Framework": "PhobosFramework"})
         self.assertEqual(found[0]["mods"], ["PhobosFramework"])
 
+    def test_a_name_of_ours_in_the_message_names_its_mod(self):
+        """1.233.1: a mod's own note about an error, naming the mod only by its name, held every mod's upload before (the
+        owner's report of 13 Dec 2026: PhobosVehicles refused for a Radio Framework fault)."""
+        names = {"D'thorga Framework": "PhobosFramework", "D'thorga Radio Framework": "PhobosRadioFramework",
+                 "D'thorga Medical": "PhobosMedical", "D'thorga Medical Equipment": "PhobosMedicalEquipment"}
+        log = LogFile(name="Player.log", layout="fake", entries=[
+            entry("WARN", "The error \"Could not instantiate a GameComponent\" passed through D'thorga code: "
+                          "Phobos.Radio.Services.DataChannels.Begin (D'thorga Radio Framework). D'thorga may have caused it",
+                  "caller Phobos"),
+            entry("ERROR", "A fault in D'thorga Medical Equipment's monitor", "namespace Phobos"),
+            entry("ERROR", "D'thorga Frameworks of old", "namespace Phobos")])
+        self.marks["caller"] = ["Phobos*"]
+        found, _ = game_runs.findings(log, self.marks, {"PhobosFramework"}, set(), {}, {}, names)
+        # The longer name wins its words: "D'thorga Framework" is not in "D'thorga Radio Framework", nor Medical in Medical
+        # Equipment; and a name is a whole phrase, so "Frameworks" names nothing.
+        by_start = {f["headline"][:12]: f["mods"] for f in found}
+        self.assertEqual(by_start, {"The error \"C": ["PhobosRadioFramework"], "A fault in D": ["PhobosMedicalEquipment"],
+                                    "D'thorga Fra": []})
+
     def test_our_loggers_category_is_ours(self):
         mine = Entry(line=1, level="WARN", category="D'thorga Medical", headline="a part could not be found")
         found, _ = self.found([mine], game_runs.ALL)
