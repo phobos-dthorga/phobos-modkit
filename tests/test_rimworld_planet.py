@@ -3,6 +3,7 @@ fixtures/README.md lists. Tests that index a save need the xml-index program, as
 import base64
 from contextlib import closing, redirect_stderr
 import io
+import math
 from pathlib import Path
 import shutil
 import struct
@@ -59,6 +60,27 @@ class Shape(unittest.TestCase):
         self.assertEqual(rings[HOME], 0)
         self.assertEqual(sum(1 for d in rings.values() if d == 1), len(shape.around(HOME)))
         self.assertTrue(all(d <= 2 for d in rings.values()))
+
+    def test_headings_are_clockwise_from_north(self):
+        shape = planet.build_shape(4)
+        for tile in (HOME, CAMP, 500, 800):
+            longitude, latitude = shape.long_lat(tile)
+            for other in shape.around(tile):
+                other_longitude, other_latitude = shape.long_lat(other)
+                east = math.remainder(other_longitude - longitude, 360) * math.cos(math.radians(latitude))
+                north = other_latitude - latitude
+                expected = math.degrees(math.atan2(east, north)) % 360
+                turn = abs(math.remainder(shape.heading(tile, other) - expected, 360))
+                self.assertLess(turn, 6, (tile, other))
+        self.assertEqual(shape.heading(HOME, HOME), 0.0)
+
+    def test_a_tile_and_its_neighbour_are_about_one_tile_apart(self):
+        shape = planet.build_shape(4)
+        for tile in (HOME, CAMP, 500):
+            for other in shape.around(tile):
+                self.assertAlmostEqual(shape.tiles_apart(tile, other), 1.0, delta=0.2)
+        far = max(range(len(shape)), key=lambda t: shape.tiles_apart(HOME, t))
+        self.assertGreater(shape.tiles_apart(HOME, far), 10)
 
     def test_the_shape_is_cached_and_reloads_the_same(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -21,7 +21,7 @@ from __future__ import annotations
 from array import array
 from collections import deque
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import base64
 import math
 import mmap
@@ -38,6 +38,7 @@ ELEMENT = b"tilePollution"
 CACHE_FOLDER = "rimworld-planet"
 MAX_SUBDIVISIONS = 12
 SURFACE_LAYER = "0"
+TILE_SIZE_STRIDE = 97        # every this-many-th tile is averaged for the mean tile size (Shape.tile_size)
 SHAPE_FORMAT = 3              # 2 added each tile's ring; 3 put neighbours in the game's order
 
 # The game's bands for a tile's pollution, as PollutionUtility reads them.
@@ -73,6 +74,7 @@ class Shape:
     start: array
     neighbours: array
     ring: array
+    _tile_size: float | None = field(default=None, repr=False, compare=False)
 
     def __len__(self):
         return len(self.xs)
@@ -101,6 +103,43 @@ class Shape:
         y = sum(c[1] for c in corners) / len(corners)
         z = sum(c[2] for c in corners) / len(corners)
         return math.degrees(math.atan2(x, -z)), math.degrees(math.asin(max(-1.0, min(1.0, y))))
+
+    def centre(self, tile):
+        """The tile's centre as the game takes it (PlanetLayer.GetTileCenter): the mean of its corners, just inside the sphere."""
+        corners = self.corners(tile)
+        n = len(corners)
+        return (sum(c[0] for c in corners) / n, sum(c[1] for c in corners) / n, sum(c[2] for c in corners) / n)
+
+    def heading(self, from_tile, to_tile):
+        """Degrees clockwise from north from one tile to another, as the game gives them (PlanetLayer.GetHeadingFromTo, read
+        from the 1.7 code on 14 December 2026): the angle between the ways to the north pole and to the other tile, each laid
+        flat on the sphere at the first tile (WorldRendererUtility.GetTangentialVectorFacing, Unity's LookRotation)."""
+        if from_tile == to_tile:
+            return 0.0
+        root = self.centre(from_tile)
+        north, north_right = _facing(root, (0.0, 1.0, 0.0))
+        towards, _ = _facing(root, self.centre(to_tile))
+        angle = math.degrees(math.acos(max(-1.0, min(1.0, _dot(north, towards)))))
+        return 360.0 - angle if _dot(towards, north_right) < 0 else angle
+
+    def tile_size(self):
+        """The mean distance between neighbouring tiles' centres (PlanetLayer.CalculateAverageTileSize), on the unit sphere.
+        The game averages every tile; this averages every TILE_SIZE_STRIDE-th, which differs from it by far less than a tenth
+        of a percent and spares seconds on a large world. Kept once worked out."""
+        if self._tile_size is None:
+            total, count = 0.0, 0
+            for tile in range(0, len(self), TILE_SIZE_STRIDE):
+                here = self.centre(tile)
+                for other in self.around(tile):
+                    total += math.dist(here, self.centre(other))
+                    count += 1
+            self._tile_size = total / count if count else 1.0
+        return self._tile_size
+
+    def tiles_apart(self, a, b):
+        """How many tiles apart two tiles are, as the game reckons it (PlanetLayer.ApproxDistanceInTiles): the angle between
+        their centres over the mean tile size."""
+        return _angle(self.centre(a), self.centre(b)) / self.tile_size()
 
     def rings(self, tile, hops):
         """{tile: distance in steps} for every tile within hops of this one."""
@@ -166,6 +205,34 @@ def build_shape(subdivisions):
             vertex = _next_round(triangles, around[position], root)
         start.append(len(joined))
     return Shape(array("f", xs), array("f", ys), array("f", zs), start, joined, _rings(xs, ys, zs, start, joined))
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    """The cross product, by the formula Unity's Vector3.Cross uses."""
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(v):
+    length = math.sqrt(_dot(v, v))
+    return (v[0] / length, v[1] / length, v[2] / length) if length > 0 else (0.0, 0.0, 0.0)
+
+
+def _facing(root, point):
+    """(forward, right) of WorldRendererUtility.GetTangentialVectorFacing: Unity's LookRotation(root, point) turns its up to
+    the way to the point laid flat on the sphere at root, and its left to the right of that way."""
+    z = _unit(root)
+    x = _unit(_cross(point, z))
+    y = _cross(z, x)
+    return y, (-x[0], -x[1], -x[2])
+
+
+def _angle(a, b):
+    """The angle between two directions, in radians (GenMath.SphericalDistance on their unit vectors)."""
+    return math.acos(max(-1.0, min(1.0, _dot(_unit(a), _unit(b)))))
 
 
 def _touching(triangles, vertices):

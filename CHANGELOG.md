@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.240.0] - 2026-12-14
+
+### Added
+
+- **A planet's `Shape` gives the game's own heading and distance between tiles**, for phobos-rimworld's sea replay (its coast
+  station's step 3): `centre` (the mean of a tile's corners, PlanetLayer.GetTileCenter), `heading` (degrees clockwise from north,
+  PlanetLayer.GetHeadingFromTo through Unity's LookRotation), `tile_size` (the mean distance between neighbours' centres) and
+  `tiles_apart` (PlanetLayer.ApproxDistanceInTiles), each read from the RimWorld 1.7 code on 14 December 2026. The mean tile size
+  averages every 97th tile, not every one as the game does, which moves it by far less than a tenth of a percent.
+- **Five planet names are on the library page as stable**: `load_shape`, `subdivisions_for`, `decode`, `Shape` and
+  `atlas.short_hash`, which the sea replay imports.
+
 ## [1.239.0] - 2026-12-13
 
 ### Added
