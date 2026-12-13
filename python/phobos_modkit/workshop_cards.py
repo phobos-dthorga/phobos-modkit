@@ -1,0 +1,446 @@
+"""workshop-cards: a mod's Workshop page pictures drawn from a card list, with the words laid on by script, never generated (1.241.0).
+
+    workshop-cards draw --root REPO --list workshop/Mod/cards.json             draw every card into the list's own folder
+    workshop-cards draw --root REPO --list LIST --out DIR                      draw them somewhere else, to look first
+
+Moved from phobos-rimworld's scripts/art/workshop_cards.py (the owner's cards of 14 Dec 2026: the full Pictures tab in D'thorga
+Companion, the drawer in the kit first, Pillow allowed kit-wide). The owner's choice of 30 Nov 2026 for Workshop pages: pictures
+first, text behind, hosted from the public repository. A card list names each picture's layout, its source and its words, so the
+whole set is drawn again in seconds and a page's pictures need never go stale. The layouts:
+
+- header: a wide scene with the house crest, "D'thorga", the mod's name and a line, on a dark band at the left;
+- section: a wide scene with a headline and a line at the bottom left;
+- shot: a screenshot, cropped to a box, with a headline on a dark band above it;
+- grid: many features in one picture (the owner's request of 8 Dec 2026, "dense information"): a headline, then tiles of a
+  picture, a label and a short line each, `columns` across (default 3);
+- facts: big figures with a label under each, `columns` across (default 4).
+
+A grid tile's picture is an `icon` (one file) or a `paint`: layers drawn one over another, each tinted through its mask (red takes
+the first colour, green the second, as RimWorld's masks do), then parts placed by their centre and size as fractions of the
+picture. A game whose masks work another way needs a mask kind added here.
+
+Words drawn into a picture cannot be searched or translated, so a page also carries each grid's and facts card's words as text.
+Paintings are written as JPEG and everything with lettering or icons as PNG. Every picture gets a record beside it naming its
+sources by SHA-256. Paths in a card list are the repository's own (relative to --root).
+
+A card list (cards.json):
+
+    {"folder": "images", "crest": "docs/crest.png", "made": "Drawn from the mod's own textures.",
+     "cards": [
+       {"name": "header", "layout": "header", "source": "art/scene.png", "title": "Weather", "line": "Forecasts for the colony"},
+       {"name": "on-the-air", "layout": "grid", "headline": "On the air", "columns": 3,
+        "tiles": [{"label": "Hand-helds", "line": "VHF and UHF on the move", "icon": "Textures/Handheld.png"},
+                  {"label": "Truck", "paint": {"colours": [[180, 40, 30], [230, 230, 230]],
+                                               "layers": [{"picture": "Truck_south.png", "mask": "Truck_southm.png"}],
+                                               "components": [{"path": "Mast.png", "centre": [0.5, 0.2], "size": [0.3, 0.5]}]}}]},
+       {"name": "facts", "layout": "facts", "headline": "In numbers", "facts": [{"figure": "200", "label": "features"}]}]}
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
+
+from .manifest import WRITES
+from .report import Bullets, Report, envelope_text, home_redactor, keep, render_markdown
+
+EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
+
+WIDTH = 1270  # Twice the width Steam draws a description's picture at (about 635), so it stays sharp on dense screens.
+HEADER_HEIGHT = 430
+SECTION_HEIGHT = 400
+TILE_HEIGHT = 250
+FACT_HEIGHT = 170
+TOP = 96
+ICON_SIDE = 128
+BAND = (10, 12, 14)
+
+# The house style: phobos-rimworld's make_preview.py colours and fonts, the same on every game's pages (agent default).
+HOUSE = "D'thorga"
+INK = (238, 236, 230, 255)
+ACCENT = (214, 170, 92, 255)  # Brass, the house colour.
+SUB_INK = (186, 196, 204, 255)
+OUTLINE = (10, 12, 14, 255)   # A thin dark edge on every letter, so the words read on a light picture too.
+OUTLINE_WIDTH = 2
+BOLD = ("arialbd.ttf", "DejaVuSans-Bold.ttf")
+PLAIN = ("arial.ttf", "DejaVuSans.ttf")
+
+LAYOUTS = ("header", "section", "shot", "grid", "facts")
+SHARP = ("shot", "grid", "facts")  # Lettering and icons stay sharp as PNG; paintings are JPEG.
+NEEDS = {"header": ("source", "title"), "section": ("source", "headline"), "shot": ("source",),
+         "grid": ("headline", "tiles"), "facts": ("headline", "facts")}
+
+
+class CardError(ValueError):
+    """A card list this command refuses, with the reason in words."""
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def font(names, size):
+    for name in names:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
+def cover(image, size):
+    """Crop to the target's shape from the centre, then scale: nothing is stretched."""
+    width, height = image.size
+    target = size[0] / size[1]
+    if width / height > target:
+        new_width = round(height * target)
+        left = (width - new_width) // 2
+        image = image.crop((left, 0, left + new_width, height))
+    else:
+        new_height = round(width / target)
+        top = (height - new_height) // 2
+        image = image.crop((0, top, width, top + new_height))
+    return image.resize(size, Image.LANCZOS)
+
+
+def left_shade(image, reach=0.62, darkest=215):
+    """Darken the left part, most at the edge and nothing past <reach> of the width, so words can sit there."""
+    width, height = image.size
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    end = int(width * reach)
+    for x in range(end):
+        draw.line((x, 0, x, height), fill=BAND + (int(darkest * (1 - x / end) ** 1.4),))
+    return Image.alpha_composite(image, overlay)
+
+
+def bottom_shade(image, start=0.5, darkest=230):
+    width, height = image.size
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    top = int(height * start)
+    for y in range(top, height):
+        draw.line((0, y, width, y), fill=BAND + (int(darkest * (y - top) / max(1, height - top)),))
+    return Image.alpha_composite(image, overlay)
+
+
+def words(draw, at, text, size, bold=True, fill=INK, anchor="ls"):
+    draw.text(at, text, font=font(BOLD if bold else PLAIN, size), fill=fill, anchor=anchor,
+              stroke_width=OUTLINE_WIDTH + 1, stroke_fill=OUTLINE)
+
+
+class Cards:
+    """One card list, read against its repository: every path checked before anything is drawn."""
+
+    def __init__(self, root, listing):
+        self.root = Path(root).resolve()
+        self.listing = (self.root / listing).resolve() if not Path(listing).is_absolute() else Path(listing).resolve()
+        try:
+            self.spec = json.loads(self.listing.read_text(encoding="utf-8"))
+        except OSError as error:
+            raise CardError(f"{listing} can't be read: {error.strerror or error}") from None
+        except ValueError as error:
+            raise CardError(f"{listing} is not JSON: {error}") from None
+        if not isinstance(self.spec, dict) or not isinstance(self.spec.get("cards"), list):
+            raise CardError(f"{listing} has no list of cards")
+        try:
+            self.name = self.listing.relative_to(self.root).as_posix()
+        except ValueError:
+            raise CardError(f"{listing} is not inside the repository {self.root}") from None
+        self.crest = self.path(self.spec["crest"], "the crest") if self.spec.get("crest") else None
+        names = set()
+        for index, card in enumerate(self.spec["cards"]):
+            where = f"card {index + 1}" + (f" ({card['name']})" if isinstance(card, dict) and card.get("name") else "")
+            if not isinstance(card, dict) or not card.get("name"):
+                raise CardError(f"{where} has no name")
+            if card["name"] in names:
+                raise CardError(f"two cards are named {card['name']}")
+            names.add(card["name"])
+            if card.get("layout") not in LAYOUTS:
+                raise CardError(f"{where}: layout {card.get('layout')!r} is not one of {', '.join(LAYOUTS)}")
+            missing = [field for field in NEEDS[card["layout"]] if not card.get(field)]
+            if missing:
+                raise CardError(f"{where} ({card['layout']}) needs {', '.join(missing)}")
+            for source in self.sources(card):
+                self.path(source, where)
+
+    def path(self, relative, where):
+        found = self.root / relative
+        if not found.is_file():
+            raise CardError(f"{where}: {relative} is not in the repository")
+        return found
+
+    def sources(self, card):
+        """Every repository file a card is drawn from, in order."""
+        layout = card["layout"]
+        if layout == "facts":
+            return []
+        if layout != "grid":
+            return [card["source"]]
+        found = []
+        for tile in card["tiles"]:
+            paint = tile.get("paint")
+            if paint:
+                for layer in paint.get("layers", []):
+                    found.append(layer["picture"])
+                    if layer.get("mask"):
+                        found.append(layer["mask"])
+                found.extend(part["path"] for part in paint.get("components", []))
+                found.extend(paint.get("references", []))
+            elif tile.get("icon"):
+                found.append(tile["icon"])
+        return found
+
+    def picture(self, relative):
+        try:
+            return Image.open(self.root / relative).convert("RGBA")
+        except (UnidentifiedImageError, OSError) as error:
+            raise CardError(f"{relative} can't be read as a picture: {error}") from None
+
+
+def tinted(body, mask, colours):
+    """A picture tinted through its mask: red takes the first colour, green the second, the rest keeps its own."""
+    if mask is None:
+        return body
+    main, second = colours
+    if mask.size != body.size:
+        mask = mask.resize(body.size, Image.Resampling.LANCZOS)
+    px, mp = body.load(), mask.load()
+    out = body.copy()
+    op = out.load()
+    for y in range(body.height):
+        for x in range(body.width):
+            r, g, b, a = px[x, y]
+            if not a:
+                continue
+            fr, fg = mp[x, y][0] / 255, mp[x, y][1] / 255
+            k = [(1 - fr - fg) + fr * main[i] / 255 + fg * second[i] / 255 for i in range(3)]
+            op[x, y] = (int(r * k[0]), int(g * k[1]), int(b * k[2]), a)
+    return out
+
+
+def painted(cards, paint):
+    """A paint tile's picture: its layers tinted and laid over the first, then its parts placed, growing the picture to fit."""
+    colours = tuple(tuple(c) for c in paint["colours"])
+    layers = paint.get("layers") or []
+    if not layers:
+        raise CardError("a paint tile has no layers")
+    picture = None
+    for layer in layers:
+        mask = cards.picture(layer["mask"]) if layer.get("mask") else None
+        overlay = tinted(cards.picture(layer["picture"]), mask, colours)
+        if picture is None:
+            picture = overlay
+            continue
+        if overlay.size != picture.size:
+            overlay = overlay.resize(picture.size, Image.Resampling.LANCZOS)
+        picture.alpha_composite(overlay)
+    components = paint.get("components", [])
+    if components:
+        width, height = picture.size
+        placed = []
+        for part in components:
+            overlay = cards.picture(part["path"])
+            overlay = overlay.resize((round(width * part["size"][0]), round(height * part["size"][1])), Image.Resampling.LANCZOS)
+            if part.get("rotate"):
+                overlay = overlay.rotate(part["rotate"], expand=True, resample=Image.Resampling.BICUBIC)
+            x = round(width * part["centre"][0] - overlay.width / 2)
+            y = round(height * part["centre"][1] - overlay.height / 2)
+            placed.append((overlay, x, y))
+        left = min([0] + [x for _, x, _ in placed])
+        top = min([0] + [y for _, _, y in placed])
+        right = max([width] + [x + part.width for part, x, _ in placed])
+        bottom = max([height] + [y + part.height for part, _, y in placed])
+        canvas = Image.new("RGBA", (right - left, bottom - top))
+        canvas.alpha_composite(picture, (-left, -top))
+        for part, x, y in placed:
+            canvas.alpha_composite(part, (x - left, y - top))
+        picture = canvas
+    return picture
+
+
+def header(cards, card):
+    image = left_shade(bottom_shade(cover(cards.picture(card["source"]), (WIDTH, HEADER_HEIGHT)), 0.7, 160))
+    x = 44
+    if cards.crest is not None:
+        side = HEADER_HEIGHT - 80
+        mark = Image.open(cards.crest).convert("RGBA").resize((side, side), Image.LANCZOS)
+        image.alpha_composite(mark, (24, 40))
+        x = 24 + side + 18
+    draw = ImageDraw.Draw(image)
+    middle = HEADER_HEIGHT // 2
+    words(draw, (x + 2, middle - 52), HOUSE, 34, fill=ACCENT)
+    words(draw, (x, middle + 20), card["title"], 72)
+    if card.get("line"):
+        words(draw, (x + 2, middle + 70), card["line"], 30, bold=False, fill=SUB_INK)
+    return image.convert("RGB")
+
+
+def section(cards, card):
+    image = bottom_shade(cover(cards.picture(card["source"]), (WIDTH, SECTION_HEIGHT)))
+    draw = ImageDraw.Draw(image)
+    bottom = SECTION_HEIGHT - 34
+    if card.get("line"):
+        words(draw, (40, bottom), card["line"], 30, bold=False, fill=SUB_INK)
+        bottom -= 50
+    words(draw, (38, bottom), card["headline"], 58)
+    return image.convert("RGB")
+
+
+def shot(cards, card):
+    picture = cards.picture(card["source"]).convert("RGB")
+    if card.get("box"):
+        picture = picture.crop(tuple(card["box"]))
+    height = round(picture.height * WIDTH / picture.width)
+    picture = picture.resize((WIDTH, height), Image.LANCZOS)
+    band = 84 if card.get("headline") else 0
+    image = Image.new("RGB", (WIDTH, height + band), BAND)
+    image.paste(picture, (0, band))
+    if band:
+        draw = ImageDraw.Draw(image)
+        words(draw, (34, band - 26), card["headline"], 46)
+        if card.get("line"):
+            words(draw, (WIDTH - 34, band - 28), card["line"], 26, bold=False, fill=SUB_INK, anchor="rs")
+    return image
+
+
+def band_with_headline(card, height):
+    image = Image.new("RGB", (WIDTH, height), BAND)
+    draw = ImageDraw.Draw(image)
+    draw.line((34, TOP - 18, WIDTH - 34, TOP - 18), fill=ACCENT[:3], width=2)
+    words(draw, (34, TOP - 34), card["headline"], 46)
+    if card.get("line"):
+        words(draw, (WIDTH - 34, TOP - 36), card["line"], 26, bold=False, fill=SUB_INK, anchor="rs")
+    return image, draw
+
+
+def grid(cards, card):
+    tiles = card["tiles"]
+    columns = card.get("columns", 3)
+    rows = -(-len(tiles) // columns)
+    image, draw = band_with_headline(card, TOP + rows * TILE_HEIGHT + 20)
+    width = (WIDTH - 68) // columns
+    for index, tile in enumerate(tiles):
+        x = 34 + (index % columns) * width
+        y = TOP + (index // columns) * TILE_HEIGHT
+        draw.rounded_rectangle((x + 6, y + 6, x + width - 6, y + TILE_HEIGHT - 6), 14, fill=(22, 26, 30), outline=(48, 54, 60), width=2)
+        middle = x + width // 2
+        if tile.get("paint") or tile.get("icon"):
+            icon = painted(cards, tile["paint"]) if tile.get("paint") else cards.picture(tile["icon"])
+            icon.thumbnail((ICON_SIDE, ICON_SIDE), Image.LANCZOS)
+            image.paste(icon, (middle - icon.width // 2, y + 18 + (ICON_SIDE - icon.height) // 2), icon)
+        words(draw, (middle, y + 18 + ICON_SIDE + 40), tile["label"], 30, anchor="ms")
+        if tile.get("line"):
+            words(draw, (middle, y + 18 + ICON_SIDE + 76), tile["line"], 22, bold=False, fill=SUB_INK, anchor="ms")
+    return image
+
+
+def facts(cards, card):
+    items = card["facts"]
+    columns = card.get("columns", 4)
+    rows = -(-len(items) // columns)
+    image, draw = band_with_headline(card, TOP + rows * FACT_HEIGHT + 10)
+    width = (WIDTH - 68) // columns
+    for index, fact in enumerate(items):
+        middle = 34 + (index % columns) * width + width // 2
+        y = TOP + (index // columns) * FACT_HEIGHT
+        words(draw, (middle, y + 86), fact["figure"], 72, fill=ACCENT, anchor="ms")
+        words(draw, (middle, y + 130), fact["label"], 26, bold=False, fill=SUB_INK, anchor="ms")
+    return image
+
+
+DRAW = {"header": header, "section": section, "shot": shot, "grid": grid, "facts": facts}
+
+RECORD = """# {name}
+
+**{made}** Laid out by script (phobos-modkit `workshop-cards draw`, {date}) for a Workshop page, from `{list}`: layout `{layout}`. Its
+words were laid on by script, never generated. Sources:
+
+{sources}
+- `{file}`: SHA-256 `{sha}`
+"""
+
+
+def draw(root, listing, out=None, date=""):
+    """Draw every card of a list; returns one entry per picture written: its card, file, size, hash and sources."""
+    cards = Cards(root, listing)
+    folder = Path(out) if out else cards.listing.parent / cards.spec.get("folder", "images")
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for card in cards.spec["cards"]:
+        layout = card["layout"]
+        image = DRAW[layout](cards, card)
+        target = folder / (card["name"] + (".png" if layout in SHARP else ".jpg"))
+        if layout in SHARP:
+            image.save(target, optimize=True)
+        else:
+            image.save(target, quality=88, optimize=True, progressive=True)
+        sources = [{"path": path, "sha256": sha(cards.root / path)} for path in cards.sources(card)]
+        if layout == "header" and cards.crest is not None:
+            sources.append({"path": cards.spec["crest"], "sha256": sha(cards.crest)})
+        lines = [f"- `{s['path']}`: SHA-256 `{s['sha256']}`" for s in sources] or ["- none: drawn from the words in the card list"]
+        digest = sha(target)
+        target.with_suffix(".record.md").write_text(RECORD.format(
+            name=card["name"], made=card.get("made") or cards.spec.get("made") or "Made from the sources below.",
+            date=date or "drawn again at each release", list=cards.name, layout=layout, sources="\n".join(lines),
+            file=target.name, sha=digest), encoding="utf-8", newline="\n")
+        written.append({"card": card["name"], "layout": layout, "file": str(target), "width": image.width, "height": image.height,
+                        "bytes": target.stat().st_size, "sha256": digest, "sources": sources})
+    return written
+
+
+def _parser():
+    p = argparse.ArgumentParser(prog="workshop-cards", description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="report", required=True)
+    d = sub.add_parser("draw", help="draws every card of a list, each with its record")
+    d.add_argument("--root", default=".", help="the repository the card list and its sources are in (default: this folder)")
+    d.add_argument("--list", required=True, action="append", dest="lists",
+                   help="a card list, relative to the repository (repeatable)")
+    d.add_argument("--out", help="draw into this folder instead of each list's own (to look before accepting)")
+    d.add_argument("--date", default="", help="the date the records give (default: none)")
+    d.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    d.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    return p
+
+
+def main(argv=None, out=None):
+    out = out or sys.stdout
+    try:
+        args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
+    except SystemExit as stop:
+        return EXIT_USAGE if stop.code else EXIT_OK
+    redact = keep if args.no_redact else home_redactor()
+
+    def write(report, data):
+        out.write((envelope_text("workshop-cards", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
+
+    if args.out and len(args.lists) > 1:
+        write(Report("Refused: --out takes one card list, so two lists' pictures never share a folder"),
+              {"ok": False, "refusal": "--out takes one card list"})
+        return EXIT_REFUSED
+    lists = []
+    try:
+        for listing in args.lists:
+            Cards(args.root, listing)  # Every list is checked before any is drawn.
+        for listing in args.lists:
+            lists.append({"list": listing, "pictures": draw(args.root, listing, args.out, args.date)})
+    except CardError as refused:
+        write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused), "drawn": lists})
+        return EXIT_REFUSED
+    count = sum(len(entry["pictures"]) for entry in lists)
+    report = Report(f"Drawn: {count} picture{'s' if count != 1 else ''} from {len(lists)} card list{'s' if len(lists) != 1 else ''}")
+    for entry in lists:
+        report.section(entry["list"], Bullets([
+            f"{p['file']}: {p['layout']}, {p['width']} x {p['height']}, {p['bytes'] // 1024} KB" for p in entry["pictures"]]))
+    write(report, {"ok": True, "lists": lists})
+    return EXIT_OK
+
+
+MANIFEST = {"game": None, "parser": _parser, "effect": WRITES,
+            "reports": {"draw": {"effect": WRITES, "question": "What do a mod's Workshop page pictures look like, drawn from its card list?",
+                                 "note": "writes each card's picture and record into the list's folder, or into --out"}}}

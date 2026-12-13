@@ -13,6 +13,15 @@ rimworld-perf installs Microsoft's [dotnet-trace](https://www.nuget.org/packages
 [dotnet-counters](https://www.nuget.org/packages/dotnet-counters) (MIT, part of [dotnet/diagnostics](https://github.com/dotnet/diagnostics))
 with `dotnet tool install` into the kit's build folder on first use, and runs them. Nothing of theirs is in this repository.
 
+## The pictures' Python library (Pillow)
+
+Allowed kit-wide for pictures by the owner's choice by card (14 December 2026), first for `workshop-cards`; installed by the person
+(`python -m pip install Pillow`) and by CI, never copied into this repository. `png.py` also uses it, with numpy, when both are there.
+
+| Package | Licence | Why it is used |
+| --- | --- | --- |
+| [Pillow](https://pypi.org/project/pillow/) 12.3.0 ([python-pillow/Pillow](https://github.com/python-pillow/Pillow)) | MIT-CMU | Opens, tints, scales and composes pictures, lays words on them in a font, and writes PNG and JPEG (`workshop-cards`) |
+
 ## The heap reader's package (dotnet/PhobosModKit.Heap)
 
 The kit's one C# package reference (owner's yes, 20 November 2026), restored from NuGet when the reader is built; nothing of it is
@@ -31,7 +40,7 @@ one by one.
 
 ## The language server's Python library (lsp serve)
 
-The kit's one Python library from outside the standard library (the owner's choice by card, 5 December 2026), installed by the person
+The language server's Python library from outside the standard library (the owner's choice by card, 5 December 2026), installed by the person
 into the Python an editor runs (`python -m pip install pygls==3.0.0`); nothing of it is in this repository, and no other command needs
 it.
 

@@ -4,6 +4,26 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.241.0] - 2026-12-14
+
+### Added
+
+- **`workshop-cards draw` draws a mod's Workshop page pictures from its card list**, moved from phobos-rimworld's
+  `scripts/art/workshop_cards.py` (the owner's cards of 14 Dec 2026: a Pictures tab in D'thorga Companion, with the drawer in the kit
+  first). Five layouts (header, section, shot, grid, facts), every word laid on by script, and a record beside each picture naming
+  its sources by SHA-256. `--out` draws into a folder of your own to look first; `--json` gives each picture's size, bytes and hash
+  for a program. Every list is checked whole before anything is drawn, and a missing source, an unknown layout or a field a layout
+  needs is refused with the card's name. Redrawn from phobos-rimworld's 31 card pictures, every one came out the same as the
+  committed picture, pixel for pixel.
+- **A grid tile's `paint`** takes the place of the RimWorld-only vehicle tile: layers, each a picture and an optional two-colour mask
+  (red takes the first colour, green the second), laid over one another, then parts placed by centre and size. Paths are written
+  out, so nothing in the drawer names a game.
+
+### Changed
+
+- **Pillow is allowed kit-wide for pictures** (the owner's choice by card, 14 Dec 2026, "Yes, kit-wide"): `AGENTS.md`'s language rule
+  says so, `THIRD_PARTY_NOTICES.md` names Pillow 12.3.0 (MIT-CMU), and CI installs it before the Python tests.
+
 ## [1.240.0] - 2026-12-14
 
 ### Added

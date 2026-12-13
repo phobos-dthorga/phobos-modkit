@@ -129,6 +129,9 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   **One exception, pygls** (the owner's choice by card, 5 Dec 2026, for the editors' language server, `docs/editors.md`): only
   `python/phobos_modkit/lsp/server.py` imports it, and only `lsp serve` imports that module, which says in words how to install it
   when it is missing. Every answer is worked out in `lsp/knowledge.py` with the standard library, so the tests and CI run without it.
+  **And Pillow, kit-wide for pictures** (the owner's choice by card, 14 Dec 2026, "Yes, kit-wide", for the Workshop card drawer): any
+  tool that draws, scales or writes pictures may import it, and CI installs it at the version `THIRD_PARTY_NOTICES.md` names. A tool
+  that only reads a PNG still uses `png.py` where it can, so it runs without Pillow.
 - **Programs the server starts never inherit the editor's pipes**: `lsp serve` keeps standard input and output for itself and points
   them at nothing first (on Windows a git that shared the input pipe waited for ever, 5 Dec 2026).
 - **The editor add-ons** (`editors/`) build outside the repository, as Rust and C# do: `python editors/vscode/build.py`, and
