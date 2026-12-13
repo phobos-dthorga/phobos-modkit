@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.234.0] - 2026-12-13
+
+### Added
+
+- **words check fails a gate on the findings that are always wrong.** A new report, `words check`, exits 1 when a text has `avoided`,
+  `nobody-asks` or the new `repeated` and the repository's `config/words.json` does not accept it, with its id, the finding and why;
+  it names an accept that excuses nothing any more, and reads no kept answers, so it is the same on every machine. Every other
+  finding stays a reason to look. Asked for in phobos-rimworld's gate review (item 6, the owner's go of 13 Dec 2026); read on its
+  17,726 texts, it fails on one.
+- **A word twice in a row is a finding, `repeated`.** The same word in the same case, never across a placeholder or inside a word
+  with an apostrophe ("it goes in in better condition", found in phobos-rimworld). A sentence the code puts together from texts that
+  are right one by one is beyond it, and docs/words.md says so.
+
 ## [1.233.1] - 2026-12-13
 
 ### Fixed

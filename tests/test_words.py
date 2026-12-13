@@ -195,6 +195,36 @@ class WordsTests(unittest.TestCase):
         self.assertIn("Mod_Wear", [one["id"] for one in self.listed("--shown-by", "src/Thing.cs", "--top", "99")["texts"]])
         self.assertEqual(self.listed("--shown-by", "src/Thin")["total"], 0, "a path is a file or a folder, never the beginning of one")
 
+    def test_a_word_twice_in_a_row_is_seen_but_never_across_a_placeholder_or_a_name(self):
+        self.write("mods/Mod/Languages/English/Keyed/Twice.xml", """<LanguageData>
+  <Mod_Twice>It goes in in better condition.</Mod_Twice>
+  <Mod_Across>{TOWN} {TOWN} trades.</Mod_Across>
+  <Mod_Cased>That That is a ship's name.</Mod_Cased>
+  <Mod_Apart>It is is'nt.</Mod_Apart>
+</LanguageData>
+""")
+        self.assertEqual(["\"in in\""], [said for kind, said in self.texts()["Mod_Twice"].findings if kind == "repeated"])
+        for text_id in ("Mod_Across", "Mod_Apart"):
+            self.assertNotIn("repeated", self.findings(text_id), text_id)
+        self.assertIn("repeated", self.findings("Mod_Cased"), "the same word in the same case, however it is written")
+
+    def test_the_check_fails_on_what_is_not_accepted_and_names_an_accept_that_excuses_nothing(self):
+        code, data = self.run_main("check")
+        self.assertEqual((words_cli.EXIT_FOUND, False), (code, data["ok"]))
+        self.assertEqual([("Mod_Left", "nobody-asks")], [(one["id"], one["finding"]) for one in data["failed"]])
+        self.assertEqual([], [one for one in data["failed"] if one["finding"] in ("figure", "names-nothing")], "a report's findings never fail")
+        self.write("config/words.json", json.dumps({"accept": [{"id": "Mod_Left", "finding": "nobody-asks", "why": "a tie-in asks for it"},
+                                                               {"id": "Mod_Send", "finding": "repeated", "why": "kept from before"}]}))
+        code, data = self.run_main("check")
+        self.assertEqual((words_cli.EXIT_OK, ["Mod_Left"], ["Mod_Send"]),
+                         (code, [one["id"] for one in data["accepted"]], [one["id"] for one in data["unused"]]))
+
+    def test_an_accept_needs_a_finding_the_check_fails_on_and_why(self):
+        for entry in ({"id": "Mod_Left", "finding": "figure", "why": "x"}, {"id": "Mod_Left", "finding": "nobody-asks", "why": " "}, {"finding": "nobody-asks", "why": "x"}):
+            self.write("config/words.json", json.dumps({"accept": [entry]}))
+            code, data = self.run_main("check")
+            self.assertEqual(words_cli.EXIT_REFUSED, code, entry)
+
     def test_a_game_with_no_table_is_refused(self):
         with self.assertRaises(words.WordsError):
             words.table_for("some other game")

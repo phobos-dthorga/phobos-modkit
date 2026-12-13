@@ -115,7 +115,32 @@ def own_notes(root):
             re.compile(one["match"])
         except (KeyError, TypeError, re.error) as error:
             raise WordsError(f"{CONFIG}: an entry of avoid needs a match that is a pattern, and why ({error})") from None
+    for one in raw.get("accept", []):
+        if not (isinstance(one, dict) and isinstance(one.get("id"), str) and one.get("finding") in GATE_FINDINGS
+                and isinstance(one.get("why"), str) and one["why"].strip()):
+            raise WordsError(f"{CONFIG}: an entry of accept needs the text's id, a finding check fails on ({', '.join(GATE_FINDINGS)}) "
+                             f"and why: {one!r}")
     return raw
+
+
+def check(texts, notes, findings=None):
+    """(failed, accepted, unused) for `words check` (1.234.0): every text with one of these findings (the gate's, by default) that
+    config/words.json does not accept, as (text, kind, what was seen); the accepted ones, as (text, kind, why); and the accept entries
+    that excuse nothing now."""
+    findings = tuple(findings or GATE_FINDINGS)
+    accept = {(one["id"], one["finding"]): one["why"] for one in notes.get("accept", [])}
+    failed, accepted, used = [], [], set()
+    for text in sorted(texts.values(), key=lambda one: (one.file, one.line, one.id)):
+        for kind, said in text.findings:
+            if kind not in findings:
+                continue
+            if (text.id, kind) in accept:
+                accepted.append((text, kind, accept[(text.id, kind)]))
+                used.add((text.id, kind))
+            else:
+                failed.append((text, kind, said))
+    unused = [{"id": key[0], "finding": key[1], "why": why} for key, why in accept.items() if key not in used and key[1] in findings]
+    return failed, accepted, unused
 
 
 # ---------------------------------------------------------------- reading the files that hold texts
@@ -336,7 +361,13 @@ FINDINGS = {
     "long": (2, f"It is long, over {LONG} characters: is all of it worth reading?"),
     "twice": (1, "The same words stand under another key"),
     "bracket-hole": (6, "A placeholder stands alone in brackets, and no text has the words without it: an empty value shows as \"()\""),
+    "repeated": (12, "A word stands twice in a row (\"the the\")"),
 }
+#: The findings `words check` fails on (1.234.0): each is wrong whenever it is seen, so a repository's gate can refuse it; the others
+#: are reasons to look. A text one of them is right about anyway is listed in config/words.json's accept, with why.
+GATE_FINDINGS = ("avoided", "nobody-asks", "repeated")
+#: A word written twice in a row, the same case both times ("the the"; "S-meter" after "receiver's" is two words that only look alike).
+_REPEATED = re.compile(r"(?<![\w'])([A-Za-z]+)[ \t]+\1(?![\w'])")
 #: A placeholder alone in brackets, such as " ({TRADER})", with the space before it.
 _BRACKETED = re.compile(r" ?\(\{[^{}]+\}\)")
 
@@ -373,6 +404,8 @@ def look(texts, notes):
             one.findings.append(("promise", "It says " + ", ".join(dict.fromkeys(word.lower() for word in promises[:6]))))
         if len(one.text) > LONG:
             one.findings.append(("long", f"{len(one.text)} characters"))
+        if repeated := _REPEATED.search(_PLACEHOLDER.sub(" | ", one.text)):
+            one.findings.append(("repeated", f"\"{repeated.group(0)}\""))
         if (hole := _BRACKETED.search(one.text)) and _BRACKETED.sub("", one.text) not in same:
             one.findings.append(("bracket-hole", f"\"{hole.group(0).strip()}\" shows as \"()\" when its value is empty, and no text has the words without it"))
         others = [other for other in same[one.text] if other != one.id]

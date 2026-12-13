@@ -7,12 +7,15 @@
 - **A program cannot say that a text is true.** It finds and points; you or an agent session reads and answers.
 - **An answer is for the words and the proof that were read.** When either changes, the text is asked about again.
 - **Nothing in the repository changes.** A text that is wrong is put right by whoever maintains it, in a commit of its own.
+- **`check` is for a gate (1.234.0)**: it fails only on the findings that are always wrong (`avoided`, `nobody-asks`, `repeated`), and a
+  text that is right anyway is accepted in `config/words.json`, with why. Every other finding stays a reason to look, never a failure.
 
 ```
 python -m phobos_modkit words summary --root REPO --game rimworld
 python -m phobos_modkit words list --root REPO --finding nobody-asks --finding names-nothing
 python -m phobos_modkit words show --root REPO --id PhobosDosing_SettingMinimumCareDesc
 python -m phobos_modkit words judge --root REPO --id PhobosDosing_SettingMinimumCareDesc --by agent:my-session --true no --note "The game calls it ..."
+python -m phobos_modkit words check --root REPO
 ```
 
 Without `--game`, the repository's own `config/words.json` says which game it is for.
@@ -38,10 +41,20 @@ Each is answered `yes`, `no` or `unsure`, and any of them can be left out.
 | `promise` | It says will, never, always, only, every, cannot | Often right, and where a wrong text hurts most |
 | `long` | It is over 600 characters | Perhaps two texts, or a page of the guide |
 | `twice` | The same 40 letters or more stand under another text | One of them may be put right and the other forgotten |
+| `repeated` | A word stands twice in a row, in the same case ("the the"), never across a placeholder | A slip, almost always. A name that really repeats is accepted |
 | `bracket-hole` | A placeholder stands alone in brackets, `({TRADER})`, and no text has the same words without it | A value the game leaves empty for some things, which then shows as "()". Give the text a twin without the brackets, for the code to choose when the value is empty, or drop them |
 
 **A finding is a reason to look, never a verdict.** `list` puts first what somebody doubted, then what changed since it was judged, then
 the texts in which the most was seen.
+
+## The check, for a gate
+
+`words check` fails (exit 1) when a text has `avoided`, `nobody-asks` or `repeated` and `config/words.json` does not accept it: these are
+wrong whatever the text means, so a program can fail on them. It also names an accept that excuses nothing any more, to be taken out.
+`--finding` narrows it to some of the three, and `--in` to a folder. It reads no kept answers, so it is the same on every machine.
+
+What it cannot see: a sentence the code puts together from texts that are right one by one ("Year of the {YEAR}" given "Year of
+the 5500"), and every finding that needs reading (`figure`, `promise`, `bracket-hole`), which stay in `list`.
 
 ## What counts as proof
 
@@ -86,7 +99,8 @@ Optional. It says what only the repository knows.
   "game": "rimworld",
   "skip": ["docs/**"],
   "avoid": [{"match": "\\bthe module\\b", "why": "players do not know what a module is"}],
-  "names": ["Area revealed"]
+  "names": ["Area revealed"],
+  "accept": [{"id": "Mod_Echo", "finding": "repeated", "why": "the ship really is called Echo Echo"}]
 }
 ```
 
@@ -96,6 +110,7 @@ Optional. It says what only the repository knows.
 | `skip` | Files whose texts are not read |
 | `avoid` | Patterns (any case) the texts should not have, each with why |
 | `names` | Names of the game's own, or of another mod's, that a text may quote |
+| `accept` | Texts `check` passes although it sees a finding in them: the text's `id`, the `finding` (one of the three it fails on) and `why` |
 
 ## Another game
 
@@ -129,14 +144,15 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `list` | The texts most worth looking at, the doubted and the changed first. | reads only |
 | `show` | One text with everything that shows whether it is true. | reads only |
 | `judge` | Keeps one answer about a text, or takes it back. Appends one answer to the Companion's words file; nothing in the repository changes. | writes |
+| `check` | Fails on a text with a finding that is wrong whenever it is seen (avoided words, nobody asks for it, a word twice in a row), unless config/words.json accepts it; for a gate. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | all | the repository. Required. |  |
 | `--game VALUE` | all | whose table says where the texts are (rimworld, ostranauts); without it, the repository's config/words.json says |  |
-| `--in FOLDER` | `summary`, `list` | only texts in files whose path begins so; may be repeated |  |
+| `--in FOLDER` | all but `show`, `judge` | only texts in files whose path begins so; may be repeated |  |
 | `--state VALUE` | `list` | only texts that stand so; may be repeated. One of `changed`, `doubted`, `new`, `read`, `settled`, `wrong`. |  |
-| `--finding VALUE` | `list` | only texts in which this was seen; may be repeated. One of `avoided`, `bracket-hole`, `figure`, `long`, `names-nothing`, `nobody-asks`, `promise`, `twice`. |  |
+| `--finding VALUE` | `list` | only texts in which this was seen; may be repeated. One of `avoided`, `bracket-hole`, `figure`, `long`, `names-nothing`, `nobody-asks`, `promise`, `repeated`, `twice`. |  |
 | `--shown-by PATH` | `list` | only texts that this file or folder holds, or shows to be true or not; may be repeated. Ask with the files you changed |  |
 | `--find VALUE` | `list` | only texts whose words or id hold this |  |
 | `--top N` | `list` | how many to show (20) | `20` |
@@ -149,6 +165,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--against VALUE` | `judge` | the file and line that show that it is true (src/Thing.cs:120); a session must give it |  |
 | `--text VALUE` | `judge` | the text's hash as show gave it: refused when the words have changed since |  |
 | `--clear` | `judge` | take this one's answer back |  |
+| `--finding VALUE` | `check` | fail only on this finding; may be repeated (default: avoided, nobody-asks, repeated) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--game`, `--top`, `--json` and `--no-redact`, which many commands share.

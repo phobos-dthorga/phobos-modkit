@@ -5,6 +5,7 @@
     words list --root REPO --shown-by src/Thing.cs        the texts that this file shows to be true or not: ask with what you changed
     words show --root REPO --id ID                        one text, with the code or data that shows whether it is true
     words judge --root REPO --id ID --by WHO --true yes   keeps one answer; nothing in the repository changes
+    words check --root REPO                               fails on avoided words, a text nobody asks for, a word twice in a row (a gate)
 
 Three questions are asked of a text, each with yes, no or unsure: is it true, is it worth saying, and is it plain? An answer is for the
 words and the proof that were read: when either changes, the text is asked about again. Answers are kept in D'thorga Companion's
@@ -20,7 +21,7 @@ from . import words
 from .manifest import READS, WRITES
 from .report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
-EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
+EXIT_OK, EXIT_FOUND, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 3
 STATE_WORDS = {
     "doubted": "Doubted: an answer of no or unsure, for you or a session to settle",
     "wrong": "Wrong, on your word: waits to be put right",
@@ -36,14 +37,17 @@ def _parser():
     sub = p.add_subparsers(dest="report", required=True)
     made = {}
     for name, text in (("summary", "How many texts there are, how they stand, and what was seen in them."), ("list", "The texts most worth looking at, the doubted and the changed first."),
-                       ("show", "One text with everything that shows whether it is true."), ("judge", "Keeps one answer about a text, or takes it back.")):
+                       ("show", "One text with everything that shows whether it is true."), ("judge", "Keeps one answer about a text, or takes it back."),
+                       ("check", "Fails on a text with a finding that is wrong whenever it is seen (avoided words, nobody asks for it, a word twice in a row), unless config/words.json accepts it; for a gate.")):
         made[name] = s = sub.add_parser(name, help=text)
         s.add_argument("--root", required=True, help="the repository")
         s.add_argument("--game", help="whose table says where the texts are (rimworld, ostranauts); without it, the repository's config/words.json says")
         s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
-    for name in ("summary", "list"):
+    for name in ("summary", "list", "check"):
         made[name].add_argument("--in", dest="folders", action="append", metavar="FOLDER", help="only texts in files whose path begins so; may be repeated")
+    made["check"].add_argument("--finding", choices=words.GATE_FINDINGS, action="append",
+                               help="fail only on this finding; may be repeated (default: " + ", ".join(words.GATE_FINDINGS) + ")")
     s = made["list"]
     s.add_argument("--state", choices=words.STATES, action="append", help="only texts that stand so; may be repeated")
     s.add_argument("--finding", choices=sorted(words.FINDINGS), action="append", help="only texts in which this was seen; may be repeated")
@@ -144,6 +148,25 @@ def _show(args, texts, kept, write):
     write(report, {**_as_data(text, state, why, proof=True), "answers": answers})
 
 
+def _check(args, texts, notes, write):
+    """Fails (1) on a text with one of the gate's findings that config/words.json does not accept."""
+    findings = tuple(args.finding or words.GATE_FINDINGS)
+    failed, accepted, unused = words.check(words.within(texts, args.folders), notes, findings)
+    report = Report(f"Words check: {len(failed)} failed" if failed else f"Words check: passed, {len(accepted)} accepted")
+    report.lines.append(f"Fails on {', '.join(findings)}; a text that is right anyway goes in {words.CONFIG}'s accept, with its id, the finding and why.")
+    if failed:
+        report.section("Failed", Table(["Text", "Where", "Finding", "What was seen"],
+                                       [[text.id, f"{text.file}:{text.line}", kind, said] for text, kind, said in failed]))
+    if accepted:
+        report.section("Accepted", Table(["Text", "Finding", "Why"], [[text.id, kind, why] for text, kind, why in accepted]))
+    if unused:
+        report.section("Accepted, and excusing nothing now", Bullets([f"{one['id']} ({one['finding']}): take it out of accept" for one in unused]))
+    write(report, {"ok": not failed, "findings": list(findings),
+                   "failed": [{"id": text.id, "file": text.file, "line": text.line, "finding": kind, "words": said} for text, kind, said in failed],
+                   "accepted": [{"id": text.id, "finding": kind, "why": why} for text, kind, why in accepted], "unused": unused})
+    return EXIT_FOUND if failed else EXIT_OK
+
+
 def _wanted(args, texts):
     if args.id in texts:
         return texts[args.id]
@@ -164,7 +187,9 @@ def main(argv=None, out=None, environ=None):
         out.write((envelope_text("words", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
 
     try:
-        texts, unread, _notes = words.read(args.root, args.game)
+        texts, unread, notes = words.read(args.root, args.game)
+        if args.report == "check":
+            return _check(args, texts, notes, write)
         kept = words.read_kept(words.kept_file(args.root, environ))
         if args.report == "summary":
             _summary(args, texts, unread, kept, write)
@@ -185,4 +210,5 @@ def main(argv=None, out=None, environ=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"summary": {"question": "How many of my mods' texts have been checked, and what looks wrong in them?"},
+                        "check": {"question": "Does any text of my mods have a finding that is always wrong?"},
                         "judge": {"effect": WRITES, "note": "appends one answer to the Companion's words file; nothing in the repository changes"}}}
