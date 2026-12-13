@@ -66,6 +66,7 @@ STABLE = {
     "games.rimworld.loading": ("load_folders_by_version", "version_key"),
     "games.rimworld.mod_xml": ("FROM", "DefTypeIndex", "ModXml", "text", "items", "line_of", "package_id", "resolve_defs"),
     "games.rimworld.xml_patches": ("Patcher",),
+    "games.rimworld.def_fields": ("check_fields", "short"),
 }
 
 
@@ -91,7 +92,7 @@ class LibraryApiTest(unittest.TestCase):
         listed = [f"{m}.main" for m in ENTRY_POINTS] + [f"{m}.{n}" for m, names in STABLE.items() for n in names]
         missing = [name for name in listed if f"`{name}`" not in text]
         self.assertEqual([], missing, "docs/library-api.md does not list these stable names")
-        self.assertEqual(77, len(listed), "the doc's count of stable names")
+        self.assertEqual(79, len(listed), "the doc's count of stable names")
 
 
 if __name__ == "__main__":

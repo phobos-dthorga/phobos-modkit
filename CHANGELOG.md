@@ -4,6 +4,29 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.239.0] - 2026-12-13
+
+### Added
+
+- **`rimworld-def-check` reads a repository's own Defs against the classes they fill.** For phobos-rimworld's gate (its gate review
+  item 8): each element must be a field of its class, each value one the field can take, each class named must exist, and, with the
+  game installed, each Def a field names must be defined by the game, the repository's mods, an installed mod they name or the code
+  (`made-in-code.json`'s new `defNames`: blueprints, frames, meat, corpses and the like). The repository's patches are applied first,
+  so what they put into the game's Defs is checked at the patch's line, and inheritance follows the game's own parents; short class
+  names are looked up in the game's namespaces as the game does. What loads only with a mod that is not installed is not judged.
+  `--gate` exits 1 on a finding `config/def-check.json` does not accept. Its first run over phobos-rimworld's 2,819 Defs found none;
+  a made-up mod with ten planted faults found all ten. The game logs the same faults at start-up; this finds them before a commit.
+- **The field checker is the kit's** (`def_fields.py`): moved from phobos-rimworld's vehicle schema checker, which now imports
+  `check_fields`, so the two checks read Def XML one way.
+
+### Changed
+
+- **Patches applied to a large document no longer walk it at every operation.** The patcher keeps each element's parent and an index
+  of the top-level Defs by defName up to date as it changes them, with the same results as ElementPath's: phobos-rimworld's 592
+  operations over the game's own Defs went from 4.6 s to a fraction of one.
+- `resolve_defs` takes `wanted`, the Defs to resolve, the rest serving only as parents; `ModXml` takes `lines=False`, which reads
+  without each element's line, several times faster, for files no finding will name.
+
 ## [1.238.0] - 2026-12-13
 
 ### Added

@@ -7,5 +7,68 @@
       "madeBy": "Orion.Hospitality",
       "how": "Hospitality makes a guest version of each bed (RoyalBedGuest from RoyalBed), seen in the owner's PG13 and PG19, December 2026."
     }
+  ],
+  "aboutDefNames": "Def names made in code as the game loads (1.239.0, for rimworld-def-check): a Def's field may name one though no file defines it. * stands for the defName of the Def it is made from. Summarised from the 1.7 code (DefGenerator and the generators it runs) and Vehicle Framework's (1.7).",
+  "defNames": [
+    {
+      "name": "Blueprint_*",
+      "madeBy": "the game",
+      "how": "a blueprint of each building and floor (ThingDefGenerator_Buildings)"
+    },
+    {
+      "name": "Blueprint_Install_*",
+      "madeBy": "the game",
+      "how": "the blueprint for installing a minified building"
+    },
+    {
+      "name": "Frame_*",
+      "madeBy": "the game",
+      "how": "the frame of each building and floor under construction"
+    },
+    {
+      "name": "Meat_*",
+      "madeBy": "the game",
+      "how": "each race's meat (ThingDefGenerator_Meat)"
+    },
+    {
+      "name": "Corpse_*",
+      "madeBy": "the game",
+      "how": "each race's corpse (ThingDefGenerator_Corpses)"
+    },
+    {
+      "name": "UnnaturalCorpse_*",
+      "madeBy": "the game",
+      "how": "Anomaly's unnatural corpse of a race"
+    },
+    {
+      "name": "Techprint_*",
+      "madeBy": "the game",
+      "how": "a research project's techprint (ThingDefGenerator_Techprints)"
+    },
+    {
+      "name": "Neurotrainer_*",
+      "madeBy": "the game",
+      "how": "a skill's neurotrainer (ThingDefGenerator_Neurotrainer)"
+    },
+    {
+      "name": "Psytrainer_*",
+      "madeBy": "the game",
+      "how": "Royalty's psytrainer of an ability"
+    },
+    {
+      "name": "Make_*",
+      "madeBy": "the game",
+      "how": "the recipe that makes a thing with recipeMaker (RecipeDefGenerator)"
+    },
+    {
+      "name": "Administer_*",
+      "madeBy": "the game",
+      "how": "the recipe that administers a drug or medicine"
+    },
+    {
+      "name": "*_Blueprint",
+      "madeBy": "SmashPhil.VehicleFramework",
+      "how": "Vehicle Framework's blueprint of each vehicle"
+    }
   ]
 }

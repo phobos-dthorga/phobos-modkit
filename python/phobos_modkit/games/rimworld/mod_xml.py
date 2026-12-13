@@ -101,17 +101,21 @@ def folder_files(folders):
 
 class ModXml:
     """One mod's Def nodes, patch documents and translation keys from a set of load folders, each Def and patch with its source:
-    label/path inside the mod folder. A file that is not well-formed is left out and listed in broken as (source, line, what)."""
+    label/path inside the mod folder. A file that is not well-formed is left out and listed in broken as (source, line, what).
+    lines=False reads without each element's line, several times faster, for files no finding will name (1.239.0)."""
 
-    def __init__(self, folder, label, folders):
+    def __init__(self, folder, label, folders, lines=True):
         self.folder, self.label = Path(folder), label
         self.defs, self.patches, self.keys, self.broken = [], [], set(), []
         for path in folder_files(folders):
             source = f'{label}/{path.relative_to(self.folder).as_posix()}'
             try:
-                tree = parse_lines(path)
+                tree = parse_lines(path) if lines else ET.parse(path).getroot()
             except expat.ExpatError as error:
                 self.broken.append((source, error.lineno, f'the file is not well-formed XML ({expat.ErrorString(error.code)})'))
+                continue
+            except ET.ParseError as error:
+                self.broken.append((source, error.position[0], f'the file is not well-formed XML ({expat.ErrorString(error.code)})'))
                 continue
             if 'Keyed' in path.relative_to(self.folder).parts:
                 self.keys.update(child.tag for child in tree)
@@ -152,13 +156,14 @@ def merge(parent, child):
     return result
 
 
-def resolve_defs(nodes, owner_of, tags=()):
+def resolve_defs(nodes, owner_of, tags=(), wanted=None):
     """XML inheritance over Defs from several mods together. nodes is [(node, source)]; owner_of maps id(node) to the mod (any
     label) each came from, and a parent is looked for in the child's own mod first, then in any other, among Defs of its own type.
 
     Returns ({tag: [(resolved node, source)]} for every Def that is not Abstract, with a key for each of tags first, in that
     order; the nodes whose ParentName was found nowhere; {id(resolved): the node as written}). owner_of gains each resolved
-    node's owner. A loop of parents stops where it would repeat."""
+    node's owner. A loop of parents stops where it would repeat. wanted(node), when given, names the Defs to resolve; the rest
+    serve only as parents (1.239.0: the game's own Defs, under a few mods' own)."""
     by_owner = {}
     for node, source in nodes:
         if 'Name' in node.attrib:
@@ -187,6 +192,8 @@ def resolve_defs(nodes, owner_of, tags=()):
 
     resolved, original_of = {tag: [] for tag in tags}, {}
     for node, source in nodes:
+        if wanted is not None and not wanted(node):
+            continue
         if node.attrib.get('Abstract') != 'True':
             result = resolve(node)
             owner_of[id(result)], original_of[id(result)] = owner_of[id(node)], node

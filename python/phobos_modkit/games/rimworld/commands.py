@@ -7,6 +7,8 @@ COMMANDS = {
     "rimworld-defs": (".games.rimworld.defs_cli", "which active mods define and patch each RimWorld Def"),
     "rimworld-settings": (".games.rimworld.settings_cli",
                           "the player's RimWorld mod settings, files left behind, changes since a snapshot"),
+    "rimworld-def-check": (".games.rimworld.def_check_cli",
+                           "our own Defs against the classes they fill: real fields, values, classes and the Defs they name"),
     "rimworld-patches": (".games.rimworld.patches_cli", "which active mods patch which methods with Harmony, from their metadata"),
     "rimworld-targets": (".games.rimworld.targets_cli", "whether every member our C# names by string still exists in the game and the mods"),
     "rimworld-perf": (".games.rimworld.perf_cli", "where a running RimWorld spends its time, by mod, method and part of the game loop"),

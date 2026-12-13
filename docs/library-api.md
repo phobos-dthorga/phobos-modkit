@@ -6,7 +6,7 @@ phobos-ostranauts (`scripts/`). Which names are a promise is an **agent choice, 
 when a consumer's own work (an install, an art tool) depends on it and no command gives the same answer; it is internal when a
 command already does, or when only a consumer's test reaches in.
 
-**Answer first.** 77 names are a promise: the `main` of 32 command modules, and 45 library functions, classes and constants. 20 more names
+**Answer first.** 79 names are a promise: the `main` of 32 command modules, and 47 library functions, classes and constants. 20 more names
 are imported today but are internal: they may change in any release, and each has a way out below. **Changing or removing a stable
 name, or a keyword argument a consumer passes to it, raises the major version** (`AGENTS.md`: "An incompatible change raises the
 major version and says what consumers must change"). `tests/test_library_api.py` fails when a stable name disappears.
@@ -110,12 +110,14 @@ Every other command's `main` follows the same pattern, but is not listed until a
 | `games.rimworld.loading.version_key` | `(text)` | A version's numbers as a tuple, for sorting; `()` for none | rimworld `scripts/check-vehicle-schemas.py` |
 | `games.rimworld.mod_xml.FROM` | constant, an attribute name | Marks each element a patch put in, with its patch file | rimworld `scripts/check-vehicle-schemas.py` |
 | `games.rimworld.mod_xml.DefTypeIndex` | class, a `TypeIndex` | Knows the base types every Def is built on (`Verse.Def`'s fields) | rimworld `scripts/check-vehicle-schemas.py` |
-| `games.rimworld.mod_xml.ModXml` | class, `(folder, label, folders)` | One mod's `defs`, `patches` and `keys` from a set of load folders, each element with its line; `broken` lists files that are not well-formed | rimworld `scripts/check-vehicle-schemas.py` |
+| `games.rimworld.mod_xml.ModXml` | class, `(folder, label, folders, lines=True)` | One mod's `defs`, `patches` and `keys` from a set of load folders, each element with its line (none with `lines=False`, several times faster, 1.239.0); `broken` lists files that are not well-formed | rimworld `scripts/check-vehicle-schemas.py` |
 | `games.rimworld.mod_xml.text` | `(element, tag, default=None)` | A child's stripped text | rimworld `scripts/check-vehicle-schemas.py` |
 | `games.rimworld.mod_xml.items` | `(element, tag)` | A child list's `<li>` items | rimworld `scripts/check-vehicle-schemas.py` |
 | `games.rimworld.mod_xml.line_of` | `(element)` | The line an element starts on, or `None` | rimworld `scripts/check-vehicle-schemas.py` |
 | `games.rimworld.mod_xml.package_id` | `(folder)` | A mod's packageId as written, or `''` | rimworld `scripts/check-vehicle-schemas.py` |
-| `games.rimworld.mod_xml.resolve_defs` | `(nodes, owner_of, tags=())` | XML inheritance over several mods' Defs: `(resolved by tag, Defs whose parent was found nowhere, each resolved Def's node as written)` | rimworld `scripts/check-vehicle-schemas.py` |
+| `games.rimworld.mod_xml.resolve_defs` | `(nodes, owner_of, tags=(), wanted=None)` | XML inheritance over several mods' Defs: `(resolved by tag, Defs whose parent was found nowhere, each resolved Def's node as written)`; `wanted(node)` names the Defs to resolve, the rest serving only as parents (1.239.0) | rimworld `scripts/check-vehicle-schemas.py` |
+| `games.rimworld.def_fields.check_fields` | `(node, index, report)` | A whole Def against a type index: its own fields when its type is the index's, else every object of the index's inside it; each problem sent to `report(element, problem)` (1.239.0, moved from the vehicle schema checker; `FieldChecker` is what `rimworld-def-check` runs) | rimworld `scripts/check-vehicle-schemas.py` |
+| `games.rimworld.def_fields.short` | `(type_name)` | A type's name without its namespace | rimworld `scripts/check-vehicle-schemas.py` |
 | `games.rimworld.xml_patches.Patcher` | class, `(document, mentions=None)`; `apply(patch, source)`, `findings`, `touched` | A mod's XML patches applied to combined Defs as the game applies them, so far as ElementTree's XPath follows | rimworld `scripts/check-vehicle-schemas.py` |
 
 Why these are stable (agent choice): each writes or finds something another program reads back the same way (an install record,

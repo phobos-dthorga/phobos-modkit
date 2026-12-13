@@ -129,7 +129,7 @@ be tested and reused without the parser.
 
 | Game | Folder holds | What reads it |
 | --- | --- | --- |
-| RimWorld | 56 Python modules and four data files: log layouts, the save schema (`save-schema.toml`) and its reports, Defs and patches, one mod's own XML read without the game (`mod_xml.py`: lines, inheritance, Verse.Def's fields; `xml_patches.py`: patches applied), mods and load rules, settings, Harmony patches, startup, readiness, textures, perf, the atlas, the mod list, mod settings from source, publishing data; and the 16 `rimworld-*` commands | Most of the kit |
+| RimWorld | 69 Python modules and 11 data files: log layouts, the save schema (`save-schema.toml`) and its reports, Defs and patches, one mod's own XML read without the game (`mod_xml.py`: lines, inheritance, Verse.Def's fields; `xml_patches.py`: patches applied; `def_fields.py`: Def XML against the classes it fills, and the Defs it names), mods and load rules, settings, Harmony patches, startup, readiness, textures, perf, the atlas, the mod list, mod settings from source, publishing data; and the 17 `rimworld-*` commands | Most of the kit |
 | Project Zomboid (`zomboid`) | `mod_list.py` (its lists and `mod.info`), `workshop.json` | `mod-list`, `steam-publish` |
 | Ostranauts | `workshop.json`, `words.json` (and a package marker) | `steam-publish`, `words` |
 | Kenshi | `workshop.json` | `steam-publish` |

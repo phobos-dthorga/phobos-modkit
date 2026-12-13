@@ -19,6 +19,7 @@
     "rimworld-perf": "docs/rimworld-perf.md",
     "rimworld-startup": "docs/rimworld-startup.md",
     "rimworld-readiness": "docs/rimworld-readiness.md",
+    "rimworld-def-check": "docs/rimworld-def-check.md",
     "rimworld-archive": "docs/rimworld-archive.md",
     "rimworld-upstream": "docs/rimworld-upstream.md",
     "rimworld-update-check": "docs/rimworld-update-check.md",

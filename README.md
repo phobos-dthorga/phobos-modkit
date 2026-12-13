@@ -97,6 +97,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`reviews`](docs/reviews.md) | any | what the owner has marked as read, so a check stops asking about it until a newer build |
 | [`rimworld-archive`](docs/rimworld-archive.md) | rimworld | keep every version of the game's assembly and of tied mods, and compare two of them |
 | [`rimworld-code`](docs/rimworld-code.md) | rimworld | another author's code: its source from a public clone or a decompile, and which assembly holds it |
+| [`rimworld-def-check`](docs/rimworld-def-check.md) | rimworld | our own Defs against the classes they fill: real fields, values, classes and the Defs they name |
 | [`rimworld-defs`](docs/rimworld-defs.md) | rimworld | which active mods define and patch each RimWorld Def |
 | [`rimworld-log`](docs/rimworld-log.md) | rimworld | summarise a RimWorld Player.log and name the mods involved |
 | [`rimworld-patches`](docs/rimworld-patches.md) | rimworld | which active mods patch which methods with Harmony, from their metadata |
