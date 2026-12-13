@@ -351,6 +351,44 @@ class SaveChecks(unittest.TestCase):
         self.assertIn("Could not run", text)
         self.assertIn("reading every thing would take minutes", text)
 
+    def stand_in_defs(self, *factions):
+        """A Def index holding only these (FactionDef name, package ID), as _written_defs would give it."""
+        import sqlite3
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE mod (position INTEGER, name TEXT, package_id TEXT)")
+        conn.execute("CREATE TABLE def (def_type TEXT, def_name TEXT, abstract INTEGER, mod_position INTEGER)")
+        packages = sorted({p for _, p in factions})
+        conn.executemany("INSERT INTO mod VALUES (?, ?, ?)", [(i, p, p) for i, p in enumerate(packages)])
+        conn.executemany("INSERT INTO def VALUES ('FactionDef', ?, 0, ?)", [(n, packages.index(p)) for n, p in factions])
+        return conn
+
+    def run_factions(self, defs, **fields):
+        from unittest import mock
+        self.write({"id": "factions", "title": "Every faction's type exists", "source": "save", "kind": "factions", **fields})
+        with mock.patch("phobos_modkit.games.rimworld.save_cli._written_defs", return_value=(defs, [])):
+            code, text = self.run_main("--json")
+        self.assertEqual(code, EXIT_OK)
+        return json.loads(text)["data"]["checks"][0]
+
+    def test_a_faction_whose_type_no_active_mod_defines_is_found(self):
+        """1.237.0: the move off RimPacts' check, that no faction's type is missing before the save loads."""
+        found = self.run_factions(self.stand_in_defs(("PlayerColony", "ludeon.rimworld"), ("Pirate", "ludeon.rimworld")))
+        self.assertEqual([f["id"] for f in found["findings"]], ["Faction_3"])
+        self.assertEqual(found["findings"][0]["label"], "Example Traders (Faction_3)")
+        self.assertIn("its type OutlanderCivil is defined by no active mod", found["findings"][0]["text"])
+
+    def test_a_mod_named_in_without_counts_as_switched_off(self):
+        defs = self.stand_in_defs(("PlayerColony", "ludeon.rimworld"), ("Pirate", "Example.Raiders"), ("OutlanderCivil", "ludeon.rimworld"))
+        self.assertEqual(self.run_factions(defs)["findings"], [])
+        defs = self.stand_in_defs(("PlayerColony", "ludeon.rimworld"), ("Pirate", "Example.Raiders"), ("OutlanderCivil", "ludeon.rimworld"))
+        found = self.run_factions(defs, without=["example.raiders"])
+        self.assertEqual([f["id"] for f in found["findings"]], ["Faction_2"])
+        self.assertIn("defined by only Example.Raiders, counted as switched off", found["findings"][0]["text"])
+
+    def test_a_factions_check_without_the_defs_cannot_run_and_says_why(self):
+        found = self.run_factions(None)
+        self.assertIn("installed mods' Defs", json.dumps(found))
+
     def test_a_broken_file_is_a_usage_error(self):
         self.write({"id": "x", "title": "X", "source": "save", "read": {"x": "x"}, "fault": "open('f')"})
         self.assertEqual(self.run_main()[0], EXIT_USAGE)

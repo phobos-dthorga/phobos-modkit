@@ -182,6 +182,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--component VALUE` | `diff` | compare only components whose class matches, e.g. \*RimPacts\* |  |
 | `--checks VALUE` | `checks` | the check file (default: config/checks.json here, else in RimWorld's repositories on the games list) |  |
 | `--check VALUE` | `checks` | only checks whose id matches; \* and ? are wildcards |  |
+| `--game VALUE` | `checks` | the RimWorld folder, for a factions check's Defs |  |
+| `--workshop VALUE` | `checks` | the Workshop content folder, for a factions check's Defs |  |
+| `--config VALUE` | `checks` | the folder holding ModsConfig.xml, for a factions check's Defs |  |
+| `--no-defs` | `checks` | read no Defs: a factions check then cannot run, and says so |  |
 | `QUERY` | `sql` | one read-only SQL statement, in quotes |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).

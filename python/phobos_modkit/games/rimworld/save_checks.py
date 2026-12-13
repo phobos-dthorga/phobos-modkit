@@ -11,6 +11,10 @@ Two kinds of check need no rule of their own, because the adapter knows what to 
   nothing. RimWorld writes a float's NaN as "NaN" and its infinities as "Infinity" and "-Infinity".
 - `references`: any value under the paths named that refers to a thing (RimWorld writes "Thing_" and the thing's ID) that is not in
   the save. The game drops such a reference when it loads, with an error in its log.
+- `factions` (1.237.0): any faction in the save whose type (its FactionDef) no active mod defines, read from the installed mods'
+  Def index. The game cannot make such a faction when the save loads: it drops it, with errors, and whatever was the faction's goes
+  with it. `without` lists package IDs to count as already switched off, so a save can be checked before a mod is taken away. It
+  needs no `select`: every faction is read.
 
 Every rule also has `now`, the game's tick when the save was written, and `ofPlayer`, whether the thing's saved faction is the
 player's (1.131.0): a vehicle another faction keeps off a map is not updated, so its saved histories can be months old.
@@ -24,7 +28,7 @@ from ...query import Filters
 from .save_reports import PLAYER_FACTION_PREFIX
 from . import save_thing
 
-KINDS = ("numbers", "references")
+KINDS = ("numbers", "references", "factions")
 DEFAULT_PATHS = "**Phobos**"
 _REFERENCE = re.compile(r"Thing_(.+)")
 
@@ -143,11 +147,32 @@ def _rows_for(check, reader, things):
 _KIND_RULES = {
     "numbers": ("count(bad) > 0", "{count(bad)} values saved as NaN or infinity: {bad}"),
     "references": ("count(bad) > 0", "{count(bad)} references to things the save does not hold: {bad}"),
+    "factions": ("count(bad) > 0", "its type {first(bad)} is defined by {first(source)}: the game drops the faction when the save loads"),
 }
 
 
-def run(conn, save, meta, checks):
-    """A Result for each save check, in the file's order."""
+def faction_rows(conn, check, faction_types):
+    """A row for each faction in the save; its `bad` names its type when no active mod defines it, or only a mod in `without` does,
+    and `source` says which. <faction_types> is {FactionDef name: (its mod's name, package ID)} from the installed mods' Defs, or
+    None when they could not be read."""
+    if faction_types is None:
+        raise ValueError("it needs the installed mods' Defs, which could not be read (or --no-defs was given)")
+    without = check.options.get("without", [])
+    if isinstance(without, str):
+        without = [without]
+    gone = {str(p).lower() for p in without}
+    rows = []
+    for load_id, def_name, name in conn.execute("SELECT load_id, def, name FROM faction WHERE def IS NOT NULL ORDER BY load_id"):
+        mod, package = faction_types.get(def_name, (None, None))
+        source = ("no active mod" if package is None
+                  else f"only {mod or package}, counted as switched off" if package.lower() in gone else None)
+        rows.append(Row(f"Faction_{load_id}", f"{name or def_name} (Faction_{load_id})",
+                        {"bad": [def_name] if source else [], "source": [source] if source else []}, def_name))
+    return rows
+
+
+def run(conn, save, meta, checks, faction_types=None):
+    """A Result for each save check, in the file's order. <faction_types> serves the factions kind (see faction_rows)."""
     reader = SaveReader(conn, save, meta)
     results = []
     for check in checks:
@@ -156,6 +181,9 @@ def run(conn, save, meta, checks):
             check.fault = check.fault or Expression(fault, check.id)
             check.says = check.says or says
         try:
+            if check.kind == "factions":
+                results.append(judge(check, faction_rows(conn, check, faction_types)))
+                continue
             if not check.select:
                 raise ValueError("it needs \"select\", saying which things to read (reading every thing would take minutes)")
             things = select_things(conn, check.select)

@@ -57,7 +57,7 @@ game's checks with nothing typed. The report's facts name the files it ran.
 | `title` | What the rule says should hold, in a sentence a person reads |
 | `source` | `save` (read from a save) or `live` (read from a snapshot of the running game) |
 | `level` | `fault` (the design says it cannot happen; the default) or `look` (worth a look; may be fine) |
-| `kind` | `rule` (the default), or a kind the game's adapter builds itself (RimWorld's save checks: `numbers`, `references`) |
+| `kind` | `rule` (the default), or a kind the game's adapter builds itself (RimWorld's save checks: `numbers`, `references`, `factions`) |
 | `select` | Which things to read. Save checks (RimWorld): `def`, `class` (both take `*` and `?`), `place`, `map`; required, as reading every thing would take minutes. Live checks: `type` (a kind's full name, as `look` lists it; required), `subclasses` (kinds below it too), `take` (objects, default 5,000) and `items` (items opened per path on one object, default 1,000) |
 | `read` | Each value's name and its path. A name is letters, digits and `_`, and not a function's name |
 | `when` | Optional: a condition saying which things the rule applies to |
@@ -167,6 +167,10 @@ hour).
 | --- | --- | --- |
 | `numbers` | Any value saved as NaN or infinity: the mark of a division by nothing | `paths`: which values, default `**Phobos**` |
 | `references` | Any reference to a thing (`Thing_` and its ID) that the save does not hold: the game drops it on load, with an error | `paths`, as above |
+| `factions` | Any faction whose type (its FactionDef) no active mod defines, read from the installed mods' Defs: the game drops the faction on load, and what was its goes with it. Needs no `select` | `without`: package IDs to count as switched off, to check a save before a mod is taken away |
+
+A `factions` check reads the installed mods' Defs, as `rimworld-save mods` does (`--game`, `--workshop`, `--config`); with
+`--no-defs`, or when they cannot be read, it says it could not run.
 
 ## Outputs
 

@@ -226,6 +226,11 @@ def _parser():
     ck.add_argument("--checks", dest="checks_file",
                     help="the check file (default: config/checks.json here, else in RimWorld's repositories on the games list)")
     ck.add_argument("--check", help="only checks whose id matches; * and ? are wildcards")
+    for option, text in (("--game", "the RimWorld folder, for a factions check's Defs"),
+                         ("--workshop", "the Workshop content folder, for a factions check's Defs"),
+                         ("--config", "the folder holding ModsConfig.xml, for a factions check's Defs")):
+        ck.add_argument(option, help=text)
+    ck.add_argument("--no-defs", action="store_true", help="read no Defs: a factions check then cannot run, and says so")
     q = sub.add_parser("sql", parents=[common], help="any read-only SQL query over the index")
     q.add_argument("query", help="one read-only SQL statement, in quotes")
     return p
@@ -380,7 +385,7 @@ def _planet(conn, args, environ, settings_file, cache, top):
         raise saves.SaveError(str(problem)) from None
 
 
-def _checks(conn, args, save, meta, environ=None):
+def _checks(conn, args, save, meta, environ=None, settings_file=None):
     """The save checks' report; its findings ride along for the JSON envelope's data."""
     if save is None:
         raise saves.SaveError("Checks read the save itself, which an index read with --index alone does not give. Name the save "
@@ -392,13 +397,28 @@ def _checks(conn, args, save, meta, environ=None):
         raise saves.SaveError(str(problem)) from None
     if args.check:
         chosen = [c for c in chosen if fnmatch.fnmatch(c.id.lower(), args.check.lower())]
-    results = save_checks.run(conn, save, meta or {}, chosen)
+    faction_types, notes = None, []
+    if any(c.kind == "factions" for c in chosen) and not args.no_defs:
+        faction_types, notes = _faction_types(args, environ, settings_file)
+    results = save_checks.run(conn, save, meta or {}, chosen, faction_types)
     report = check_engine.report("Save checks", results,
                                  caveat="Read from the save, from a frozen copy. A finding is a state the rules say should not "
                                         "happen; it is not an in-game test, and a check can be wrong.")
     report.facts.append(Fact("Checks", ", ".join(files)))
+    report.lines += notes
     report.check_data = check_engine.data(results)
     return report
+
+
+def _faction_types(args, environ, settings_file):
+    """({FactionDef name: (mod name, package ID)} from the installed mods' Defs, or None; notes), for a factions check (1.237.0)."""
+    defs, notes = _written_defs(args, environ, settings_file)
+    if defs is None:
+        return None, notes
+    try:
+        return {name: owner for (_, name), owner in save_mods.owners_of(defs, ["FactionDef"]).items()}, notes
+    finally:
+        defs.close()
 
 
 def _report(conn, args, environ=None, settings_file=None, other=None, save=None, meta=None):
@@ -460,7 +480,7 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
     if args.report == "mood":
         return _mood(conn, args, environ, settings_file, top)
     if args.report == "checks":
-        return _checks(conn, args, save, meta, environ)
+        return _checks(conn, args, save, meta, environ, settings_file)
     if args.report == "diff":
         other_index, other_name, this_name = other
         return save_diff.diff(conn, Path(other_index).resolve().as_uri() + "?mode=ro", other_name, this_name,

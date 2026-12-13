@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.237.0] - 2026-12-13
+
+### Added
+
+- **A save check that every faction's type still exists.** The new `factions` kind of RimWorld's save checks finds a faction whose
+  type no active mod defines, which the game drops when the save loads, with all that was its. `without` lists mods to count as
+  switched off, so a save can be checked before a mod is taken away: on phobos-rimworld's PG22 it names RimPacts' three factions
+  (a client, a mercenary company and the hired mercenaries) until the move off RimPacts ends them. The checks command reads the
+  installed mods' Defs for it, and takes `--game`, `--workshop`, `--config` and `--no-defs` as `mods` does.
+
 ## [1.236.0] - 2026-12-13
 
 ### Added
