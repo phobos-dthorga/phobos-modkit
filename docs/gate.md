@@ -17,6 +17,9 @@ at the owner's request for tools that keep agent sessions lean.
 - **A slow step can name its inputs, and then runs only when they change** (`inputs`, 1.226.0): when its files and its command
   are as they were at its last passing run, it passes without running, and the report names it under "Not run again".
   `--fresh` runs every step. A clone with no runs remembered, CI's included, runs everything.
+- **A quick check can run again on what the commit holds** (`atCommit`, 1.235.0): when a commit leaves out a file the passing run
+  saw, or HEAD moved since it ran, the commit guard runs the marked steps on what is staged, and one that fails refuses the commit.
+  A check sees what is staged only if it reads through `phobos_modkit.gate.tree` ([below](#checks-that-read-what-the-commit-holds)).
 - **A step whose program is missing is skipped, and says so** ("requires"), so a machine without Rust can still run
   the Python checks. The report lists what was skipped and why.
 
@@ -89,6 +92,7 @@ Effect: runs other programs. Builds the repository and runs its tests.
 | `advisory` | `true` for a step that reports and never fails (1.187.0): an error exit shows its last lines under "Note" in the report, the step counts as "noted", and the gate still passes. For a report the owner wants to see at every run, such as [pictures](pictures.md) older than their code |
 | `holds` | A lock the step's lane holds while it runs, by name, such as `build` (1.103.0): the lane waits while another tool builds the same repository (an install script, another session's gate) and fails, naming the holder, after 15 minutes. Give every step that builds into the repository's own output folders `"holds": "build"`; see [the build lock](#the-build-lock) |
 | `inputs` | Glob patterns of the files the step reads, relative to the root, such as `["src/**/*.cs", "docs/reference/**"]` (1.226.0). The step runs only when one of them, a new one, or the step's own `run`, `cwd`, `env` or `inputs` changed since its last passing run; otherwise it passes saying its inputs are unchanged. In a git repository the files are those git tracks or would track, so ignored build output never counts; a submodule is one entry to git, so name its folder itself, and it counts by the commit it has checked out (1.226.2). **List everything the step reads**, its own script included: a file left out is a change the gate cannot see. Fingerprints are kept in the kit's cache folder, `gate-inputs/`; a failed run is never remembered. For a step slow enough to matter and whose inputs are few and known, such as a documentation site's build |
+| `atCommit` | `true`, or a run list (1.235.0): the commit guard runs the step again, or this command instead (a quicker part of it), on what is staged, whenever the commit is not the tree its passing run saw. For a quick check whose answer depends on which files exist or what they say, such as links between documents; it must read through `phobos_modkit.gate.tree` to see what is staged ([checks that read what the commit holds](#checks-that-read-what-the-commit-holds)) |
 
 Placeholders work in `name`, `run`, `cwd` and `env`: `{python}` (the interpreter running the gate), `{root}`,
 `{cargo_target}` (where the kit's Rust tools build, outside any repository), `{env:NAME}`; and in an `each` step
@@ -139,6 +143,26 @@ A gate that passes is only useful if the commit that follows is the thing it che
   checked the whole file as it stood. When another session has uncommitted changes in a file you need, wait for its
   commit, or agree to commit the file together.
 - The guard is no stronger than the gate's list: it proves the files were checked, not that the checks are enough.
+- **A commit that is not the tree the run checked** (it leaves out a file the run saw, such as a picture nobody staged or another
+  session's work, or HEAD moved since the run) runs the steps marked `atCommit` again, on what is staged. One that fails refuses the
+  commit, naming the files left out; stage what it needs, or leave out what needs it. When the commit is the tree the run saw, nothing
+  runs. phobos-rimworld's CI failed 9 times in a week on links and keys that held on the PC only because of files never committed
+  (7-12 Dec 2026).
+
+### Checks that read what the commit holds
+
+`phobos_modkit.gate.tree.at(root)` gives the tree a check should read: the working tree, or, when the commit guard runs it
+(`PHOBOS_TREE=staged`), what is staged, read from git's index without touching the working tree, by the hook's own
+`GIT_INDEX_FILE` so that `git commit <paths>` is read as it will commit.
+
+| Call | Gives |
+| --- | --- |
+| `files()` | Every file, sorted, as forward-slash paths from the root: those git tracks or would track, never an ignored one |
+| `exists(name)`, `is_file(name)` | Whether it is a file, or a folder holding one (a submodule counts as a folder) |
+| `glob(*patterns)` | The files matching any pattern; `**` crosses folders, `*` and `?` stay inside one |
+| `read_text(name)`, `read_bytes(name)` | Its content; on the staged tree, `prefetch(names)` first reads many in one git process |
+
+The staged tree holds what git stores, so its line endings are git's (LF where `core.autocrlf` converts them), as CI checks out.
 
 ### The build lock
 
@@ -155,7 +179,8 @@ on sight. The lock files live in the kit's cache (`locks/`), one per repository 
 ## Failures and exit codes
 
 - **0** means every step passed; **1** means one failed; **2** means the list itself is wrong or nothing matched.
-- With `--verify-staged`, **0** only when one noted pass saw every staged file exactly as staged; else **1**, naming the files.
+- With `--verify-staged`, **0** only when one noted pass saw every staged file exactly as staged, and every `atCommit` step it ran
+  passed; else **1**, naming the files or the failed steps.
 - A lane that waits 15 minutes for the [build lock](#the-build-lock) fails, naming the holder.
 
 ## Limits

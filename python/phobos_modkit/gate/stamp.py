@@ -137,3 +137,28 @@ def verify(root, run=subprocess.run):
     files = newest.get("files", {})
     missing = sorted(path for path, value in staged.items() if files.get(path) != value)
     return False, missing, newest.get("at")
+
+
+def covering(root, run=subprocess.run):
+    """The newest passing run that saw every staged file as it is staged, or None (1.235.0)."""
+    staged = staged_state(root, run)
+    for entry in reversed(_passes(_file(root, run))):
+        files = entry.get("files", {})
+        if all(files.get(path) == value for path, value in staged.items()):
+            return entry
+    return None
+
+
+def left_out(root, entry, run=subprocess.run):
+    """(the files a passing run saw that the commit will not hold as it saw them, whether HEAD moved since it ran) (1.235.0).
+
+    Either way the commit is a tree the gate never checked as a whole: a file another session left unstaged, a picture nobody
+    added, or another session's commit since."""
+    index = {}
+    for item in _nul(_git(root, ["ls-files", "-s", "-z"], run)):
+        info, _, path = item.partition("\t")
+        mode, blob = info.split(" ")[:2]
+        index[path] = ("commit:" + blob) if mode == SUBMODULE else blob
+    out = sorted(path for path, value in entry.get("files", {}).items() if index.get(path, DELETED) != value)
+    head = _git(root, ["rev-parse", "HEAD"], run).decode().strip()
+    return out, bool(entry.get("head")) and entry["head"] != head

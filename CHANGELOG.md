@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.235.0] - 2026-12-13
+
+### Added
+
+- **The commit guard checks what the commit holds when it is not the tree the gate passed.** A step marked `atCommit` (true, or a
+  quicker command of its own) runs again under `gate --verify-staged`, on what is staged, whenever the commit leaves out a file the
+  passing run saw or HEAD moved since it ran; one that fails refuses the commit, naming the files left out. phobos-rimworld's CI
+  failed 9 times in 7-12 Dec 2026 on doc links and test keys that held on the PC only because of files never committed (its gate
+  review, item 3). When the commit is the tree the run saw, nothing runs, so most commits cost nothing more.
+- **phobos_modkit.gate.tree: one way for a check to read either tree.** `tree.at(root)` is the working tree, or, with
+  PHOBOS_TREE=staged, what is staged, read from git's index (by the hook's own GIT_INDEX_FILE) without touching the working tree:
+  files, folders (a submodule counts as one), globs, and content, many files in one git process. docs/gate.md has the calls.
+
 ## [1.234.0] - 2026-12-13
 
 ### Added

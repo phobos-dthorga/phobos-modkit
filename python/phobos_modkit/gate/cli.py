@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import os
 from pathlib import Path
 import sys
@@ -11,8 +12,8 @@ import subprocess
 
 from .. import cache
 from ..report import Bullets, Code, Report, Table, envelope_text, home_redactor, render_markdown
-from . import inputs, stamp
-from .runner import CONFIG, GateError, load, run, select
+from . import inputs, stamp, tree
+from .runner import CONFIG, GateError, load, run, run_step, select
 from ..manifest import RUNS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
@@ -109,15 +110,61 @@ REFUSED = ("**Commit refused: the gate has not passed on these files as they are
            "it (`gate && git commit ...`). A run narrowed with --only or --skip does not count.")
 
 
-def verify_report(root, git):
+AT_COMMIT_SHOWN = 10
+
+
+def at_commit(root, config, environ, git, runner=subprocess.run, which=None):
+    """
+    (lines for the report, the failed results) of the steps marked "atCommit", run on what is staged, when the commit is not what the
+    passing run saw: it leaves out a file the run saw, or HEAD moved since (1.235.0). Nothing runs when the commit is that tree.
+    """
+    entry = stamp.covering(root, git)
+    if entry is None:
+        return [], []
+    left, moved = stamp.left_out(root, entry, git)
+    if not left and not moved:
+        return [], []
+    try:
+        marked = [s for _, steps in load(root, config, environ) for s in steps if s.at_commit]
+    except GateError as error:
+        return [f"The atCommit steps could not be read: {error}"], []
+    if not marked:
+        return [], []
+    env = tree.staged_environ(environ, root)
+    options = {"runner": runner} if runner is not subprocess.run else {}
+    if which is not None:
+        options["which"] = which
+    results = [run_step(replace(s, run=list(s.at_commit), inputs=()), root, env, None, **options) for s in marked]
+    why = []
+    if left:
+        why.append(f"it leaves out {len(left)} file{'s' if len(left) != 1 else ''} the run saw ("
+                   + ", ".join(left[:AT_COMMIT_SHOWN]) + (" ..." if len(left) > AT_COMMIT_SHOWN else "") + ")")
+    if moved:
+        why.append("HEAD moved since the run")
+    lines = [f"The commit is not the tree the run checked ({'; '.join(why)}), so {len(results)} step"
+             f"{'s' if len(results) != 1 else ''} ran again on what is staged: "
+             + ", ".join(f"{r.step.name} {r.state}" for r in results) + "."]
+    return lines, [r for r in results if r.state == "failed"]
+
+
+def verify_report(root, git, config=CONFIG, environ=None, runner=subprocess.run, which=None):
     """(report, exit code) for --verify-staged."""
+    environ = os.environ if environ is None else environ
     try:
         covered, missing, when = stamp.verify(root, git)
+        lines, failed = at_commit(root, config, environ, git, runner, which) if covered and when else ([], [])
     except stamp.StampError as error:
         return Report("Gate: cannot check the commit", [str(error)]), EXIT_FAILED
+    if covered and failed:
+        report = Report("Gate: commit refused", ["**Commit refused: a check fails on what is staged**, though it passed on the "
+                                                  "working tree. Stage what it needs, or leave out what needs it.", *lines])
+        for r in failed:
+            report.section(f"Failed on what is staged: {r.step.name} ({r.parsed.summary})",
+                           Code(r.parsed.problems[:PROBLEMS_PER_STEP]), level=2)
+        return report, EXIT_FAILED
     if covered:
         return Report("Gate: commit covered", [f"A passing run{' at ' + when if when else ''} checked every staged file."
-                                                if when else "Nothing staged."]), EXIT_OK
+                                                if when else "Nothing staged.", *lines]), EXIT_OK
     report = Report("Gate: commit refused", [REFUSED])
     report.lines.append(f"The newest passing run was at {when}." if when else "No passing run is noted in this clone yet.")
     report.section("Staged files no passing run saw like this", Bullets(missing[:20] + ([f"... and {len(missing) - 20} more"]
@@ -136,7 +183,7 @@ def main(argv=None, out=None, environ=None, runner=None, which=None, git=subproc
     environ = os.environ if environ is None else environ
     redact = None if args.no_redact else home_redactor()
     if args.verify_staged:
-        report, code = verify_report(root, git)
+        report, code = verify_report(root, git, args.config, environ, runner or subprocess.run, which)
         print(envelope_text("gate", report, redact) if args.json else render_markdown(report, redact), file=out)
         return code
     options = {}

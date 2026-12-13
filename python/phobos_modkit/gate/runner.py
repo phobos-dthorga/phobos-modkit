@@ -20,6 +20,10 @@ A step may say it "holds" a lock by name ("holds": "build", 1.103.0): its lane t
 A step may name its "inputs" (glob patterns of the files it reads, 1.226.0): it then runs only when one of them, or its command,
 changed since its last passing run, and otherwise passes saying its inputs are unchanged (inputs.py).
 
+A step may be run "atCommit" (1.235.0): true runs its own command again, a list runs that command instead (a quicker part of it). The
+commit guard runs these with PHOBOS_TREE=staged, reading what the commit would hold through tree.py, whenever the commit leaves out
+a file the passing run saw or HEAD moved since it ran; one that fails refuses the commit (cli.py).
+
 Placeholders in a step's name, run, cwd and env: {python} (this interpreter), {root}, {cargo_target} (where the kit's
 Rust tools build), {env:NAME}; and for an "each" step {path} (relative, forward slashes), {name}, {stem} and {dir}.
 A step whose "requires" program is not on the PATH is skipped and says so. A failed stage stops the stages after it,
@@ -66,6 +70,7 @@ class Step:
     holds: str = ""                   # a lock the step's lane holds while it runs (build_lock; 1.103.0)
     advisory: bool = False            # an error exit is a note in the report, never a failure (1.187.0)
     inputs: tuple = ()                # glob patterns of the files it reads: run again only when they change (1.226.0)
+    at_commit: tuple = ()             # the command the commit guard runs on what is staged (1.235.0)
 
 
 @dataclass
@@ -116,6 +121,11 @@ def load(root, config=CONFIG, environ=None):
             given = spec.get("inputs", [])
             if not isinstance(given, list) or not all(isinstance(p, str) and p for p in given):
                 raise GateError(f"{config}: a step's inputs are a list of glob patterns ({spec['name']!r})")
+            at_commit = spec.get("atCommit", False)
+            if at_commit is True:
+                at_commit = spec["run"]
+            if at_commit is not False and not (isinstance(at_commit, list) and at_commit and all(isinstance(p, str) for p in at_commit)):
+                raise GateError(f"{config}: a step's atCommit is true or a run list ({spec['name']!r})")
             patterns = spec.get("each")
             patterns = [patterns] if isinstance(patterns, str) else patterns
             matches = [None]
@@ -139,7 +149,8 @@ def load(root, config=CONFIG, environ=None):
                     timeout=int(spec.get("timeout", DEFAULT_TIMEOUT)),
                     holds=str(spec.get("holds", "")),
                     advisory=bool(spec.get("advisory", False)),
-                    inputs=tuple(substitute(p, values, environ) for p in given)))
+                    inputs=tuple(substitute(p, values, environ) for p in given),
+                    at_commit=tuple(substitute(part, values, environ) for part in (at_commit or ()))))
         stages.append((stage_name, steps))
     return stages
 
