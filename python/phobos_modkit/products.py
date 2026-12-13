@@ -20,7 +20,7 @@ CONFIG = "config/products.json"
 SCHEMA_VERSION = 1
 KINDS = ("mod", "tool", "program", "plugin")
 _ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
-_FIELDS = {"id", "kind", "names", "changelog", "folder", "packageIds", "workshopItem", "inRows", "mergedInto"}
+_FIELDS = {"id", "kind", "names", "changelog", "folder", "packageIds", "workshopItem", "inRows", "mergedInto", "paths"}
 
 
 class ProductsError(ValueError):
@@ -39,6 +39,7 @@ class Product:
     in_rows: tuple = ()           # how the test list writes it before a version
     merged_into: str = ""         # the product that took it in, once it has ended
     repository: str = ""
+    paths: tuple = ()             # globs of the files it is built from beyond its changelog's folder, such as its source (1.236.0)
 
     @property
     def name(self):
@@ -74,7 +75,16 @@ def _product(entry, number, repository):
     if not names or not isinstance(entry.get("changelog"), str) or not entry["changelog"]:
         raise ProductsError(f"{where} needs names, the newest first, and a changelog")
     return Product(identity, kind, names, entry["changelog"], str(entry.get("folder") or ""), _words(entry, "packageIds", where),
-                   str(entry.get("workshopItem") or ""), _words(entry, "inRows", where), str(entry.get("mergedInto") or ""), repository)
+                   str(entry.get("workshopItem") or ""), _words(entry, "inRows", where), str(entry.get("mergedInto") or ""), repository,
+                   _words(entry, "paths", where))
+
+
+def owns(product, path):
+    """Whether a repository path (forward slashes) is one of the product's files (1.236.0): inside its changelog's folder, for a
+    product with a folder of its own, or matching one of its `paths`."""
+    from .gate.tree import compile_glob
+    home = product.changelog.rsplit("/", 1)[0] + "/" if product.folder and "/" in product.changelog else None
+    return bool(home and path.startswith(home)) or any(compile_glob(p).match(path) for p in product.paths)
 
 
 def load(root):

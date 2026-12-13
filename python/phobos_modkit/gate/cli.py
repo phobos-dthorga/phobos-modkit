@@ -147,6 +147,19 @@ def at_commit(root, config, environ, git, runner=subprocess.run, which=None):
     return lines, [r for r in results if r.state == "failed"]
 
 
+def _holds(root, git, environ):
+    """The game runs' holds on this commit (1.236.0), for a repository that has game runs; none for one that does not."""
+    from .. import game_runs
+    if not (Path(root) / game_runs.CONFIG).is_file():
+        return []
+    staged = tree.Staged(root, environ)
+    paths = sorted(stamp.staged_state(root, git))
+
+    def read(name):
+        return staged.read_text(name, "utf-8-sig") if staged.is_file(name) else None
+    return game_runs.commit_holds(root, paths, read, environ)
+
+
 def verify_report(root, git, config=CONFIG, environ=None, runner=subprocess.run, which=None):
     """(report, exit code) for --verify-staged."""
     environ = os.environ if environ is None else environ
@@ -155,6 +168,17 @@ def verify_report(root, git, config=CONFIG, environ=None, runner=subprocess.run,
         lines, failed = at_commit(root, config, environ, git, runner, which) if covered and when else ([], [])
     except stamp.StampError as error:
         return Report("Gate: cannot check the commit", [str(error)]), EXIT_FAILED
+    holds = _holds(root, git, environ) if covered else []
+    if covered and holds:
+        report = Report("Gate: commit refused", ["**Commit refused: a night game run found a problem in a mod this commit changes**, "
+                                                  "with the version it still has (the owner's choice of 13 Dec 2026). Fix it in a new "
+                                                  "version of that mod (raise its version in this commit), or accept the finding in "
+                                                  "config/game-runs.json's accepted, with its id, the mod and why.", *lines])
+        for hold in holds:
+            report.section(f"{hold['mod']} {hold['version']}: the {hold['kind']} run ({hold['mods']}) of {hold['finished']}",
+                           Bullets([f"{f['id']}: {f['headline'][:200]}" for f in hold["findings"][:5]]
+                                   + [f"changed here: {', '.join(hold['files'])}"]), level=2)
+        return report, EXIT_FAILED
     if covered and failed:
         report = Report("Gate: commit refused", ["**Commit refused: a check fails on what is staged**, though it passed on the "
                                                   "working tree. Stage what it needs, or leave out what needs it.", *lines])

@@ -210,6 +210,46 @@ class TakeTests(unittest.TestCase):
         self.assertEqual(game_runs.release_blockers(self.root, "PhobosFramework", "0.479.0", self.environ), [])
         self.assertEqual(game_runs.release_blockers(self.root, "PhobosRadio", "0.478.0", self.environ), [])
 
+    def changelog(self, version):
+        path = self.root / "mods" / "PhobosFramework" / "CHANGELOG.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# Changelog\n\n## [Unreleased]\n\n## [{version}] - 2026-12-13 - Draft\n", encoding="utf-8")
+
+    def test_a_finding_holds_commits_to_its_mod_until_its_version_is_raised(self):
+        self.take(["ERROR|Exception in Tick|namespace Phobos|file mods:PhobosFramework"])
+        self.changelog("0.478.0")
+        holds = game_runs.commit_holds(self.root, ["mods/PhobosFramework/About/About.xml"], environ=self.environ)
+        self.assertEqual([("PhobosFramework", "0.478.0")], [(h["mod"], h["version"]) for h in holds])
+        self.assertEqual([], game_runs.commit_holds(self.root, ["docs/elsewhere.md"], environ=self.environ), "another file is free")
+        self.changelog("0.478.1")
+        self.assertEqual([], game_runs.commit_holds(self.root, ["mods/PhobosFramework/CHANGELOG.md"], environ=self.environ),
+                         "the commit that raises the version, as a fix does, goes through")
+
+    def test_a_products_paths_are_its_files_too(self):
+        products = json.loads(json.dumps(PRODUCTS))
+        products["products"][0]["paths"] = ["src/PhobosFramework/**", "src/PhobosFramework.*/**"]
+        (self.root / "config" / "products.json").write_text(json.dumps(products), encoding="utf-8")
+        self.take(["ERROR|Exception in Tick|namespace Phobos|file mods:PhobosFramework"])
+        self.changelog("0.478.0")
+        for path, held in (("src/PhobosFramework/Thing.cs", True), ("src/PhobosFramework.Vehicles/Deep/A.cs", True),
+                           ("src/PhobosFrameworkOther/A.cs", False)):
+            self.assertEqual(held, bool(game_runs.commit_holds(self.root, [path], environ=self.environ)), path)
+
+    def test_a_finding_that_names_no_mod_or_is_accepted_holds_nothing(self):
+        result = self.take(["ERROR|Exception in Tick|namespace Phobos|file mods:PhobosFramework", "ERROR|[D'thorga X] it broke"])
+        self.changelog("0.478.0")
+        self.assertEqual(1, len(game_runs.commit_holds(self.root, ["mods/PhobosFramework/a.xml"], environ=self.environ)[0]["findings"]))
+        named = next(f for f in result["findings"] if f["mods"])
+        config = dict(CONFIG, accepted=[{"id": named["id"], "mod": "PhobosFramework", "why": "a known fault of the game's"}])
+        (self.root / "config" / "game-runs.json").write_text(json.dumps(config), encoding="utf-8")
+        self.assertEqual([], game_runs.commit_holds(self.root, ["mods/PhobosFramework/a.xml"], environ=self.environ))
+        blockers = game_runs.release_blockers(self.root, "PhobosFramework", "0.478.0", self.environ)
+        self.assertEqual(1, len(blockers), "the finding naming no mod still holds the upload; the accepted one does not")
+        (self.root / "config" / "game-runs.json").write_text(json.dumps(dict(CONFIG, accepted=[{"id": "x", "mod": "PhobosFramework"}])),
+                                                             encoding="utf-8")
+        with self.assertRaises(game_runs.GameRunsError):
+            game_runs.load(self.root)
+
     def test_a_run_that_never_reached_the_menu_is_a_finding(self):
         result = self.take(["INFO|Loading"], write_run=False)
         self.assertFalse(result["reachedMainMenu"])

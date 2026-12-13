@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.236.0] - 2026-12-13
+
+### Added
+
+- **A game run's finding holds commits to the mod it names.** The owner's choice of 13 Dec 2026 ("Block commits to that mod only",
+  phobos-rimworld's gate review item 5): the commit guard refuses a commit that changes a mod's files while the last run that loaded
+  the version its changelog still names found a problem naming it; raising the version in the commit, as its fix does, lets it
+  through, and the upload waits for a clean run of the new version. A finding that names no mod holds no commit. The satellite mail
+  fault sat a day as a note and an upload hold; this makes the next commit to its mod deal with it.
+- **Accepted findings.** config/game-runs.json's `accepted` lists findings that are right anyway, by id and mod, with why; they
+  hold neither commits nor uploads. Until now a finding could only be cleared by a clean run.
+- **A product's `paths`.** config/products.json may list globs of the files a product is built from beyond its own folder, such
+  as its source projects; `products.owns` answers whether a path is one of them. gate.tree's glob is public as `compile_glob`.
+
 ## [1.235.0] - 2026-12-13
 
 ### Added

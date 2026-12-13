@@ -32,6 +32,7 @@ What the owner makes, each under one ID that never changes, with every name it g
 | `workshopItem` | Its Steam Workshop item, once it has one. Optional |
 | `inRows` | How the test list writes it before a version ([test-pass](test-pass.md)). Optional |
 | `mergedInto` | The product that took it in, once it has ended. Optional |
+| `paths` | Globs of the files it is built from beyond its changelog's folder, such as its source: `["src/PhobosRadio/**", "src/PhobosRadio.*/**"]` (1.236.0). `**` crosses folders, `*` stays inside one. A game run's finding holds commits to these files as well as the folder's ([game runs](game-runs.md)). Optional |
 
 ## Where the ID goes
 

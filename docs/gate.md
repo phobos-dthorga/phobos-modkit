@@ -149,6 +149,11 @@ A gate that passes is only useful if the commit that follows is the thing it che
   runs. phobos-rimworld's CI failed 9 times in a week on links and keys that held on the PC only because of files never committed
   (7-12 Dec 2026).
 
+- **A game run's finding holds commits to its mod** (1.236.0, the owner's choice of 13 Dec 2026): in a repository with game runs,
+  a commit that changes a mod's files (its folder and its `paths` in `config/products.json`) is refused while the last run that
+  loaded the version its changelog still names found a problem naming it. Raise the mod's version in the commit, or accept the
+  finding in `config/game-runs.json` with why ([game runs](game-runs.md)).
+
 ### Checks that read what the commit holds
 
 `phobos_modkit.gate.tree.at(root)` gives the tree a check should read: the working tree, or, when the commit guard runs it

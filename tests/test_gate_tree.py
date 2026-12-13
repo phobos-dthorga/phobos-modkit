@@ -132,6 +132,41 @@ class AtCommitTests(unittest.TestCase):
         self.assertEqual(cli.EXIT_OK, code, text)
         self.assertIn("1 step ran again on what is staged: needs b passed", text)
 
+    def test_a_game_run_finding_holds_a_commit_to_its_mod(self):
+        """1.236.0, the owner's choice of 13 Dec 2026: a finding refuses commits to the mod it names, until its version is raised."""
+        cache = Path(self.tmp.name) / "cache"
+        environ = {**os.environ, "PHOBOS_MODKIT_CACHE": str(cache)}
+        (self.root / "config" / "game-runs.json").write_text(json.dumps({
+            "game": "somegame", "argument": "-run={kind}:{folder}", "kinds": [{"name": "startup"}]}), encoding="utf-8")
+        (self.root / "config" / "products.json").write_text(json.dumps({"schemaVersion": 1, "products": [
+            {"id": "game-thing", "kind": "mod", "names": ["Thing"], "changelog": "mods/Thing/CHANGELOG.md", "folder": "Thing"}]}),
+            encoding="utf-8")
+        result = cache / "game-runs" / self.root.name / "startup-ours" / "result.json"
+        result.parent.mkdir(parents=True)
+        result.write_text(json.dumps({"kind": "startup", "mods": "ours", "finished": "2026-12-13T01:00:00+00:00",
+                                      "installed": {"Thing": "1.0.0 installed 2026-12-12T10:00:00+00:00"},
+                                      "findings": [{"id": "abc", "mods": ["Thing"], "headline": "Exception in Tick"}]}), encoding="utf-8")
+        (self.root / "mods" / "Thing").mkdir(parents=True)
+        self.write("mods/Thing/CHANGELOG.md", "## [Unreleased]\n\n## [1.0.0] - 2026-12-12\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "a mod")
+
+        def guard(*argv):
+            out = io.StringIO()
+            return cli.main(["--root", str(self.root), *argv], out=out, environ=environ), out.getvalue()
+        self.write("mods/Thing/About.xml", "<About/>\n")
+        self.assertEqual(cli.EXIT_OK, guard()[0])
+        git(self.root, "add", "mods/Thing/About.xml")
+        code, text = guard("--verify-staged")
+        self.assertEqual(cli.EXIT_FAILED, code, text)
+        self.assertIn("a night game run found a problem in a mod this commit changes", text)
+        self.assertIn("abc: Exception in Tick", text)
+        self.write("mods/Thing/CHANGELOG.md", "## [Unreleased]\n\n## [1.0.1] - 2026-12-13\n")
+        self.assertEqual(cli.EXIT_OK, guard()[0])
+        git(self.root, "add", "mods/Thing/CHANGELOG.md")
+        code, text = guard("--verify-staged")
+        self.assertEqual(cli.EXIT_OK, code, text)
+
     def test_a_step_says_atCommit_rightly(self):
         self.steps([{"name": "x", "run": ["{python}", "-c", "pass"], "atCommit": "yes"}])
         with self.assertRaises(GateError):

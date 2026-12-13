@@ -17,6 +17,11 @@ gone.
 - **A finding never fails a gate** (the owner's card: "a note and a refused release"). `list --gate` is for a step marked
   `"advisory": true`, and a Workshop upload (`steam-publish`) of a mod is refused while the last run that loaded that version of it
   has findings naming that mod, or naming none; a Private upload with `--acknowledge-hold` still may not pass it, as with every blocker that is not a hold.
+- **A finding also holds commits to the mod it names** (1.236.0, the owner's choice of 13 Dec 2026, "Block commits to that mod
+  only"): the commit guard ([gate](gate.md#the-commit-guard)) refuses a commit that changes the mod's files while the version its
+  changelog names is the one the run loaded. **Raise the mod's version in the commit**, as its fix does, and it goes through; the
+  upload waits for a clean run of the new version. A finding that names no mod holds no commit. **A finding that is right anyway is
+  accepted** in `accepted` (below), with why, and then holds neither commits nor uploads.
 - **Our mods alone each time, the full list weekly** (the owner's card). A run of `ours` is due when the game's build or an
   installed mod of ours changed since its last run (each install's record); a run of `all` when its last run is older than
   `fullEveryDays` (7) or the game's build changed. `take --stale` takes only what is due.
@@ -99,6 +104,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
   writes it before the message). A file in one of the repository's mod folders, or its Workshop item,
   is always ours. A clue that a mod only patches a method on the stack never is: it is involved, rarely the cause.
 - **`kinds`**: each kind of run, with an optional `timeout` in seconds (default 1800).
+- **`accepted`** (1.236.0): findings that are right anyway, each `{"id": "fcba88f2", "mod": "PhobosRadioFramework", "why": "..."}`:
+  the finding's id as `list` shows it, the mod folder it is accepted for, and why. It then holds neither that mod's commits nor its
+  uploads. Written by hand, in its own commit, so the reason is in the history.
 
 ## What a run keeps
 

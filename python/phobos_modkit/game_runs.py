@@ -34,6 +34,13 @@ saving a picture of each; `screens`, `accept`, `flag` and `publish` compare them
 they are shown. How is in `game_screens`. A kind may name the mod lists it runs with (`"mods": ["all"]`: a save made with the whole
 list loads only with it); a kind with a save is due like a run of ours, when an install of ours or the game's build changed.
 
+**A finding holds commits to its mod** (1.236.0, the owner's choice of 13 Dec 2026, "Block commits to that mod only"): the commit
+guard (`gate --verify-staged`) refuses a commit that changes a mod's files (its folder, and the `paths` of config/products.json) while
+the last run that loaded the version the mod's changelog still names found a problem naming it. Raising the mod's version in the
+commit, as its fix does, lets it through; the upload stays held until a run of the new version is clean. A finding that names no mod
+holds no commit. **A finding that is right anyway is accepted** in config/game-runs.json's `accepted`, with its `id`, the `mod` and
+`why`: it then holds neither commits nor uploads (`commit_holds`, `release_blockers`).
+
 `take` exits 0 once its runs are done, whatever they found (a night queue reads a non-zero exit as a step that failed); the
 findings are in its report and in `list`. `take` with --apply starts the game: it uses the graphics card, so only from the night queue or on the owner's word, never while
 they play; it is refused while the game runs.
@@ -105,7 +112,13 @@ def load(root):
     if not kinds:
         raise GameRunsError(f"{CONFIG.as_posix()} lists no kinds of run")
     marks = config.get("marks") if isinstance(config.get("marks"), dict) else {}
+    accepted = config.get("accepted") or []
+    for one in accepted:
+        if not (isinstance(one, dict) and isinstance(one.get("id"), str) and isinstance(one.get("mod"), str)
+                and isinstance(one.get("why"), str) and one["why"].strip()):
+            raise GameRunsError(f"{CONFIG.as_posix()}: an accepted finding needs its id, the mod and why: {one!r}")
     return {"game": config["game"], "argument": config["argument"], "kinds": kinds,
+            "accepted": {(one["id"], one["mod"]): one["why"] for one in accepted},
             "marks": {k: [v for v in marks.get(k) or [] if isinstance(v, str)] for k in (*MARK_KINDS, "headline", "category")},
             "always": [a for a in config.get("always") or [] if isinstance(a, str)],
             "fullEveryDays": float(config.get("fullEveryDays") or FULL_EVERY_DAYS)}
@@ -445,17 +458,74 @@ def gate_lines(rows):
     return lines
 
 
+def _results(root, environ=None):
+    """Each kind and mod list's last result, as written: [(its file, the result)]."""
+    base = Path(cache_root(environ=environ)) / "game-runs" / Path(root).resolve().name
+    return [(path, _read_json(path) or {}) for path in sorted(base.glob(f"*/{RESULT_FILE}"))] if base.is_dir() else []
+
+
+def _accepted(root):
+    try:
+        return load(root)["accepted"]
+    except GameRunsError:
+        return {}
+
+
+VERSION_HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+[^\]]*)\]", re.M)
+
+
+def newest_version(changelog_text):
+    """The first version a changelog's headings name (an Unreleased heading has none), or None."""
+    found = VERSION_HEADING.search(changelog_text or "")
+    return found.group(1) if found else None
+
+
+def commit_holds(root, paths, read=None, environ=None):
+    """
+    Why a commit of these repository paths is refused (1.236.0, the owner's choice of 13 Dec 2026): for each mod whose files it
+    changes, the last runs that loaded the version its changelog names in the commit and found a problem naming that mod, unless
+    the problem is accepted. `read(path)` gives a file as the commit holds it (the staged tree), or None; by default the disk.
+    """
+    from . import products as products_module
+    read = read or (lambda name: (Path(root) / name).read_text(encoding="utf-8-sig") if (Path(root) / name).is_file() else None)
+    accepted = _accepted(root)
+    owned = {}
+    for product in products_module.load_or_none(root) or []:
+        if product.folder and not product.merged_into:
+            touched = [p for p in paths if products_module.owns(product, p)]
+            if touched:
+                owned[product.folder] = (product, touched)
+    holds = []
+    for _, result in _results(root, environ) if owned else []:
+        for folder, (product, touched) in owned.items():
+            ran = str((result.get("installed") or {}).get(folder, "")).split(" ")[0]
+            mine = [f for f in result.get("findings") or [] if folder in (f.get("mods") or [])
+                    and (f.get("id"), folder) not in accepted]
+            if not ran or not mine:
+                continue
+            try:
+                now = newest_version(read(product.changelog))
+            except (OSError, UnicodeDecodeError):
+                now = None
+            if now != ran:
+                continue
+            holds.append({"mod": folder, "version": ran, "kind": result.get("kind"), "mods": result.get("mods"),
+                          "finished": result.get("finished"), "findings": [{"id": f.get("id"), "headline": f.get("headline", "")}
+                                                                           for f in mine], "files": touched[:5]})
+    return holds
+
+
 def release_blockers(root, folder, version, environ=None):
     """Why a Workshop upload of the mod in `folder` at `version` is refused: the findings of each last run that loaded that version
     of it (the owner's card, "a refused release"). A finding that names other mods only does not refuse this one; one that names
     no mod at all, by its files or its assemblies, refuses every mod that run loaded (the owner's choice of 6 Dec 2026)."""
-    base = Path(cache_root(environ=environ)) / "game-runs" / Path(root).resolve().name
+    accepted = _accepted(root)
     blockers = []
-    for result_file in sorted(base.glob(f"*/{RESULT_FILE}")) if base.is_dir() else []:
-        result = _read_json(result_file) or {}
+    for _, result in _results(root, environ):
         if not str((result.get("installed") or {}).get(folder, "")).startswith(f"{version} "):
             continue
-        mine = [f for f in result.get("findings") or [] if not f.get("mods") or folder in f["mods"]]
+        mine = [f for f in result.get("findings") or [] if (not f.get("mods") or folder in f["mods"])
+                and (f.get("id"), folder) not in accepted]
         if mine:
             blockers.append(f"the game run {result.get('kind')} ({result.get('mods')}) of {result.get('finished')} found "
                             f"{len(mine)} problem(s) with {folder} {version} loaded, first: {mine[0]['headline'][:160]}; "

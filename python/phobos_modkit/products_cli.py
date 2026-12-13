@@ -68,7 +68,7 @@ def _data(product):
     return {"id": product.id, "kind": product.kind, "name": product.name, "names": list(product.names),
             "repository": product.repository, "folder": product.folder or None, "changelog": product.changelog,
             "packageIds": list(product.package_ids), "workshopItem": product.workshop_item or None,
-            "inRows": list(product.in_rows), "mergedInto": product.merged_into or None}
+            "inRows": list(product.in_rows), "mergedInto": product.merged_into or None, "paths": list(product.paths)}
 
 
 def _table(found):

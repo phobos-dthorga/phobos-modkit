@@ -29,7 +29,7 @@ class TreeError(RuntimeError):
     pass
 
 
-def _glob(pattern):
+def compile_glob(pattern):
     """A compiled glob for forward-slash paths: ** crosses folders, * and ? stay inside one."""
     out, i = [], 0
     while i < len(pattern):
@@ -128,7 +128,7 @@ class Tree:
         return name in ("", ".") or self.is_file(name) or name in self.folders()
 
     def glob(self, *patterns):
-        compiled = [_glob(p) for p in patterns]
+        compiled = [compile_glob(p) for p in patterns]
         return [name for name in self.files() if any(c.match(name) for c in compiled)]
 
     def read_bytes(self, name):
