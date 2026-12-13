@@ -374,7 +374,10 @@ def declarations(text):
                     if level() and not waiting:
                         header, header_start = "", 0
             else:  # ;
-                if waiting and depth == wait_depth:
+                if stack[-1].kind == "inline":
+                    # Inside braces within an open bracket (a lambda passed to a call): part of the header, not its end (1.238.0).
+                    header += "; "
+                elif waiting and depth == wait_depth:
                     waiting = False
                     close_header(number, False)
                 elif level() and not waiting:

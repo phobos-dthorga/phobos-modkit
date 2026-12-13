@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.238.0] - 2026-12-13
+
+### Added
+
+- **`repos red` says when GitHub's checks are red.** For a repository's gate (phobos-rimworld's gate review item 10): exit 1 when the
+  checks failed for the branch's last push, or a workflow's last finished run failed while the newest push's run is still going, with
+  the failed runs' links; one line each with `--gate`. It asks GitHub as the Companion's automatic look does (one keyless call at most,
+  only when something may have changed), never counts an unknown light as red, and is skipped on CI. Until now a red main showed only
+  on the Companion's gate lights, so sessions committing on top of it did not hear of it.
+
+### Fixed
+
+- **The C# scanner no longer ends a member at a ";" inside a lambda passed to a call.** An expression-bodied property whose body
+  calls a cache with a lambda (`homes.Get(this, valley => { double fastest = 0; ... })`) was cut short at the lambda's first
+  statement, so its locals were taken for fields of the type and the rest of the member for more declarations. Found by
+  phobos-rimworld's saved-fields check (gate review item 7); `code` outlines and guards read such members whole now.
+
 ## [1.237.0] - 2026-12-13
 
 ### Added

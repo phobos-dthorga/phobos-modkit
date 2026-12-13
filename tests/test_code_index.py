@@ -101,6 +101,26 @@ class Scanner(unittest.TestCase):
         self.assertEqual(found[("class", "Example.Patches.ApplyPatch")], (3, 8))
         self.assertEqual(found[("method", "Example.Patches.ApplyPatch.Postfix")], (7, 7))
 
+    def test_a_lambda_body_inside_a_call_is_part_of_its_member(self):
+        """1.238.0: a ";" inside a lambda passed to a call (an expression-bodied property's cache) no longer ends the member,
+        so the lambda's locals are not taken for fields."""
+        text = '''public class Valley
+{
+    public Map? Best => Manned ? homes.Get(this, static valley =>
+    {
+        double fastest = 0;
+        foreach (Map map in Find.Maps) fastest = 1;
+        return null;
+    }) : null;
+    int kept;
+}
+'''
+        found = {(d.kind, d.name): (d.start, d.end) for d in declarations(text)}
+        self.assertEqual(found[("property", "Best")], (3, 8))
+        self.assertEqual(found[("field", "kept")], (9, 9))
+        self.assertNotIn(("field", "fastest"), found)
+        self.assertEqual(len(found), 3)
+
 
 class Command(unittest.TestCase):
     def setUp(self):

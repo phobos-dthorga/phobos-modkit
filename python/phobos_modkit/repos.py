@@ -3,8 +3,10 @@
     repos status --root REPO [--root REPO ...]                  local only: the branch, commits not pushed, files changed
     repos status --root REPO ... --online                       also GitHub's checks for the last push and each nightly run
     repos status --root REPO ... --online --automatic           a look nobody pressed for: asks GitHub only what may have changed
+    repos red --root REPO [--gate]                              exit 1 when GitHub's checks failed for the branch's last push
 
 D'thorga Companion's gate lights (phobos-companion docs/online.md, O4). Game-free: any repository whose remote is on GitHub.
+`red` is the same look, automatic, for a repository's gate (1.238.0): a session hears that main is red before adding to it.
 
 Local facts come from git, asked with --no-optional-locks and without the file-system monitor, so a look takes no lock and starts
 no background watcher. Asking GitHub is keyless (the kit's GitHub reader, one hourly allowance for every tool): one call for each
@@ -20,6 +22,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -131,6 +134,24 @@ def push_state(runs, pushed):
     return "cancelled", for_push
 
 
+def last_finished(runs):
+    """The newest finished push run of each workflow: what a push still running stands on until it finishes (1.238.0)."""
+    return _newest_by_workflow([r for r in runs if r.get("event") == "push" and r.get("status") == "completed"])
+
+
+def red(facts):
+    """(why, the failed runs) when GitHub's checks are red for a repository: they failed for its last push, or the last
+    finished run of a workflow failed while the newest push's run is still going or not yet started; (None, []) otherwise."""
+    checks = facts.get("checks") or {}
+    if checks.get("state") == "failed":
+        return "failed for the last push", [r for r in checks.get("runs", []) if r.get("conclusion") in FAILED]
+    if checks.get("state") in ("running", "waiting"):
+        failed = [r for r in checks.get("finished", []) if r.get("conclusion") in FAILED]
+        if failed:
+            return "failed for an earlier push, and the last push's run has not finished", failed
+    return None, []
+
+
 def _age_hours(when, now):
     try:
         moment = datetime.datetime.fromisoformat(str(when).replace("Z", "+00:00"))
@@ -193,6 +214,7 @@ def ask(found, client, state, automatic, now):
         return
     light, standing = push_state(push_runs or runs, found["pushed"])
     found["checks"] = {"state": light, "runs": [_run(r) for r in standing],
+                       "finished": [_run(r) for r in last_finished(push_runs)],
                        "stale": len(client.stale) > stale_before,
                        "asOf": min(client.stale[stale_before:]) if len(client.stale) > stale_before else None}
     found["nightly"] = nightly(nightly_runs, now)
@@ -263,6 +285,43 @@ def build_report(found, online, client):
     return report
 
 
+ON_CI = ("GITHUB_ACTIONS", "CI")
+EXIT_RED = 1
+
+
+def red_main(args, out, environ, get, clock, settings_file):
+    """repos red: one line for each repository, and exit 1 when any is red. Skipped on CI, where the run itself is the answer."""
+    environ = dict(environ) if environ is not None else dict(os.environ)
+    if any(environ.get(name) for name in ON_CI):
+        out.write("Skipped on CI: this run is GitHub's checks.\n")
+        return EXIT_OK
+    folder = derived.folder(github.CACHE_FOLDER, args.cache, environ, settings_file)
+    client = github.Client(folder, get=get or github.http_get, clock=clock, automatic=True, keep_last=True)
+    found = status(args.root or ["."], client, True, folder, clock, Progress(environ))
+    lines, any_red = [], False
+    for facts in found:
+        why, failed = red(facts)
+        checks = facts.get("checks") or {}
+        age = f" (as of {_when(checks['asOf'])}: GitHub could not be asked)" if checks.get("stale") else ""
+        if why:
+            any_red = True
+            branch = facts.get("remoteBranch") or facts.get("branch") or "its branch"
+            lines.append(f"**GitHub's checks are red on {facts['name']} {branch}**: {why}{age}. Put it right before adding "
+                         "more to it:")
+            lines += [f"- {r['workflow']} on {r['commit']}: {r['conclusion']}, {r['link']}" for r in failed]
+        elif not args.gate:
+            lines.append(f"{facts['name']}: {_light(facts)}.")
+    if client.limited and not args.gate:
+        lines.append(client.limited)
+    if args.json:
+        data = {"repositories": [{"name": f["name"], "red": red(f)[0], "failed": red(f)[1], "checks": f.get("checks")}
+                                 for f in found], "red": any_red, "asked": client.fetched, "reused": client.reused}
+        out.write(json.dumps({"tool": "repos", "report": "red", "data": data}, indent=1) + "\n")
+    else:
+        out.write("\n".join(lines or ["GitHub's checks are not red."]) + "\n")
+    return EXIT_RED if any_red else EXIT_OK
+
+
 def _parser():
     p = argparse.ArgumentParser(prog="repos", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -275,6 +334,11 @@ def _parser():
     s.add_argument("--cache", help="the kit's cache folder (default: the setting, then the temporary folder)")
     s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    r = sub.add_parser("red", help="exit 1 when GitHub's checks failed for a repository's last push: a look for its gate")
+    r.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: the current folder)")
+    r.add_argument("--gate", action="store_true", help="say only what is red, for a gate's report")
+    r.add_argument("--cache", help="the kit's cache folder (default: the setting, then the temporary folder)")
+    r.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     return p
 
 
@@ -284,6 +348,8 @@ def main(argv=None, out=None, environ=None, get=None, clock=time.time, settings_
         args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
+    if args.report == "red":
+        return red_main(args, out, environ, get, clock, settings_file)
     redact = keep if args.no_redact else home_redactor()
     client = folder = None
     if args.online:
@@ -302,4 +368,7 @@ def main(argv=None, out=None, environ=None, get=None, clock=time.time, settings_
 MANIFEST = {"game": None, "parser": _parser, "effect": READS, "surface": "repo-status",
             "reports": {"status": {"effect": ONLINE, "when": "--online",
                                    "note": "each repository's commits not pushed and files changed; with --online, GitHub's "
-                                           "checks for its last push (keyless)"}}}
+                                           "checks for its last push (keyless)"},
+                        "red": {"effect": ONLINE,
+                                "note": "exit 1 when GitHub's checks failed for the last push, or the last finished run failed "
+                                        "while a newer one is going; asks as an automatic look, and is skipped on CI"}}}

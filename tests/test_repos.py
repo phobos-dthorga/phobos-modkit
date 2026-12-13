@@ -227,5 +227,66 @@ class NightlyTests(unittest.TestCase):
             self.assertEqual(len(fake.calls), 2)
 
 
+class RedTests(unittest.TestCase):
+    """repos red (1.238.0): a gate's look at whether main is red."""
+
+    setUp, tearDown = StatusTests.setUp, StatusTests.tearDown
+
+    def red(self, *extra, environ=None):
+        out = io.StringIO()
+        code = repos.main(["red", "--root", str(self.repo), "--cache", str(self.cache), *extra], out=out,
+                          environ={} if environ is None else environ, get=self.fake, clock=self.clock)
+        return code, out.getvalue()
+
+    def test_a_failed_last_push_is_red_and_names_the_run(self):
+        self.fake.runs_for("me/thing", [run("push", self.pushed, conclusion="failure"), run("push", self.pushed, name="Lint")])
+        code, said = self.red("--gate")
+        self.assertEqual(code, repos.EXIT_RED)
+        self.assertIn("GitHub's checks are red on thing main", said)
+        self.assertIn("Checks on " + self.pushed[:12] + ": failure, https://github.com/x/Checks", said)
+        self.assertNotIn("Lint", said)
+
+    def test_a_passed_last_push_is_not_red(self):
+        self.fake.runs_for("me/thing", [run("push", self.pushed)])
+        code, said = self.red()
+        self.assertEqual(code, repos.EXIT_OK)
+        self.assertIn("thing: passed.", said)
+        self.assertEqual(self.red("--gate"), (repos.EXIT_OK, "GitHub's checks are not red.\n"))
+
+    def test_an_earlier_failure_is_red_while_the_newest_push_is_still_running(self):
+        self.fake.runs_for("me/thing", [run("push", self.pushed, status="in_progress", conclusion=None),
+                                        run("push", "1" * 40, conclusion="failure", when="2027-01-15T07:00:00Z")])
+        code, said = self.red("--gate")
+        self.assertEqual(code, repos.EXIT_RED)
+        self.assertIn("failed for an earlier push", said)
+        self.assertIn("1" * 12, said)
+
+    def test_an_earlier_failure_fixed_by_the_last_push_is_not_red(self):
+        self.fake.runs_for("me/thing", [run("push", self.pushed), run("push", "1" * 40, conclusion="failure")])
+        self.assertEqual(self.red()[0], repos.EXIT_OK)
+
+    def test_it_is_skipped_on_ci_without_asking(self):
+        self.fake.runs_for("me/thing", [run("push", self.pushed, conclusion="failure")])
+        code, said = self.red(environ={"GITHUB_ACTIONS": "true"})
+        self.assertEqual((code, len(self.fake.calls)), (repos.EXIT_OK, 0))
+        self.assertIn("Skipped on CI", said)
+
+    def test_offline_with_a_last_answer_it_says_how_old(self):
+        self.fake.runs_for("me/thing", [run("push", self.pushed, conclusion="failure")])
+        self.red()
+        self.fake.offline = True
+        self.clock.now += 2 * 24 * 3600
+        code, said = self.red("--gate")
+        self.assertEqual(code, repos.EXIT_RED)
+        self.assertIn("GitHub could not be asked", said)
+
+    def test_json_names_what_is_red(self):
+        self.fake.runs_for("me/thing", [run("push", self.pushed, conclusion="failure")])
+        code, said = self.red("--json")
+        data = json.loads(said)["data"]
+        self.assertTrue(data["red"])
+        self.assertEqual(data["repositories"][0]["red"], "failed for the last push")
+
+
 if __name__ == "__main__":
     unittest.main()
