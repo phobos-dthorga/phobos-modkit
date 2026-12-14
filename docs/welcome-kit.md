@@ -49,8 +49,10 @@ python -m phobos_modkit steam-publish uploads --backfill           each mod's up
 python -m phobos_modkit steam-publish welcome Framework            what Framework's next candidate would carry
 ```
 
-Without the kit, the same command is one file: `python dthorga-welcome.py news ...`, attached to each kit release from 1.244.0 (made
-with `bundle`; it needs Python 3.10 or newer and nothing else).
+Without the kit, the same command is one file: `python dthorga-welcome.py news ...`, made from `bundles/dthorga-welcome.py` with
+`python -m phobos_modkit bundle ../bundles/dthorga-welcome.py --python 3.10 --out dthorga-welcome.py` (from `python/`). It needs
+Python 3.10 or newer and nothing else. phobos-rimworld keeps a copy beside its welcome example mod, held to the kit it pins by
+`bundle --check`.
 
 An uploads file:
 
