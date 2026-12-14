@@ -96,15 +96,23 @@ backup made from that install carries it too. A copy installed before records be
   `- `, continued on indented lines. A heading ending in "history" after the first version ends the mod's own log.
 - Entries are matched by their text with spacing ignored, wherever they sit. An entry written under Unreleased and later given a
   version is in both copies, so it is neither gained nor lost.
-- An entry lost and one gained with the same version, section and bold opening are paired as **reworded**: the same change,
-  described again.
+- An entry lost and one gained under the same version and section are paired as **reworded**, the same change described again,
+  when their openings match (the bold words, or a plain entry's first twelve). **From 1.259.0 two plain entries also pair when
+  their words are alike** (at least half, by difflib's ratio over their words: `REWORDED_SIMILARITY`, the most alike first), **or
+  when each is the only one left under that heading** of a version that still has an entry in common. The owner's screenshot of
+  15 Dec 2026 showed why: trims inside plain entries' first words read as 14 entries taken away and 5 given, for a mod at the same
+  version. An entry with a bold opening pairs only by it, as the rules keep it when an entry is reworded.
+- **A line dropped from an older version both copies hold is `trimmed`, not lost** (1.259.0): the version is in both, has an
+  entry in common, and is not the current copy's newest, where an entry taken away may be work taken out. It is what a sweep that
+  takes a line out for players leaves ("New test row 194."). Installing and going back to a backup both trim.
 - Entries under **Save compatibility** are also listed apart (`saveNotes`), so a program can put them first.
 - **Installing from the repository sets aside what a changelog cannot call lost** (1.53.0, after the owner's screen note of 20 Nov
   2026, "Why is it showing me as taking away nine entries?"). Such entries go to `unlisted`, not `lose`, and `unlistedWhy` gives each
   version's reason: `reused`, when both copies have the version with no entry under it in common (the number now names other
   work: one session renumbered, another took it); `uncommitted`, when the install record says the copy was built with changes
   not yet committed and the version is newer than any the repository's changelog has. Either way the changelog is silent on
-  whether the code went. An entry dropped from a version both copies share, and any move to a backup, stays a loss.
+  whether the code went. Any move to a backup is never set aside, and an entry dropped from the newest version both copies share
+  stays a loss.
 
 ### What else status compares
 
@@ -114,7 +122,7 @@ backup made from that install carries it too. A copy installed before records be
 | `build` | Per C# project of the mod: whether its sources are newer than the assembly it built. It counts the project's folder, its `Compile Include` files from elsewhere and the `shared` files, never referenced projects, whose changes need not rebuild it |
 | `installedCommit` | The install record's commit (`exact`), or for older installs the commit that first gave the mod its installed version (approximate) |
 | `settings` | The settings changes since that commit for this mod, from `settingsChanges`; read once per commit, only for mods not already in step |
-| `state` | `up-to-date`, `behind`, `ahead` or `differs` by the changelogs, or `unlisted` when the only difference is entries set aside (1.53.0); when they agree but files differ, `rebuilt` (every changed file only rebuilt) or `unlogged` (1.26.0) |
+| `state` | `up-to-date`, `behind`, `ahead` or `differs` by the changelogs, or `unlisted` when the only difference is entries set aside (1.53.0), or `reworded` when it is only entries reworded or trimmed (1.259.0; before, that read as `unlisted`); when they agree but files differ, `rebuilt` (every changed file only rebuilt) or `unlogged` (1.26.0) |
 | `lookOut` | Test-list rows still waiting whose named version of the mod lies after the installed version and no later than the repository's (its product's `inRows`, or test-pass's `versionNames`) |
 
 ### Answers kept by what they depend on (1.211.0)
@@ -205,7 +213,9 @@ refuses is in [What each move does](#what-each-move-does).
 
 ## Limits
 
-- Matching by text cannot tell a reworded entry from a new one unless its version, section and bold opening stay the same.
+- Matching by text cannot tell a reworded entry from a new one unless it stays under the same version and section, and keeps its
+  bold opening or, for a plain entry, half its words (or is the only one left there). A plain entry swapped for another under an
+  older version, alone under its heading, reads as reworded; both wordings are shown.
 - A copy's version and name come from its own files; a hand-edited install is read as it stands.
 - The install command's own safety (backing up what it replaces, refusing while the game runs) is the repository's; phobos-rimworld's
   deploy.py does both.

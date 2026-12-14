@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.259.0] - 2026-12-15
+
+### Added
+
+- **A changelog only reworded or trimmed no longer reads as entries taken away and given.** The owner's screenshot of 15 Dec
+  2026: after phobos-rimworld's changelogs were reworded for players, D'thorga Companion's Mods page said installing Factory
+  Additions 0.20.0 over itself would take away 14 entries and give 5, and red badges ran down the page. A plain entry's opening
+  is its first twelve words, so a trim inside them broke the pairing. Now two plain entries under one version and section also
+  pair as reworded when half their words are alike, or when each is the only one left there; an entry with a bold opening still
+  pairs only by it. A line dropped from an older version both copies hold is `trimmed`, never from the newest. A mod with only
+  such differences has the new state `reworded` (it read as `unlisted` before). Across that sweep's nine mods, nothing is now
+  gained or lost: 397 entries reworded, 13 trimmed. installs.py (compare, trim), installs_cli.py,
+  [How gains and losses are read](docs/installs.md#how-gains-and-losses-are-read).
+
 ## [1.258.1] - 2026-12-15
 
 ### Fixed

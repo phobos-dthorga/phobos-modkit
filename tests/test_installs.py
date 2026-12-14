@@ -163,6 +163,58 @@ class ChangelogTests(unittest.TestCase):
             self.assertEqual([e.lead for e in delta.lose], ["Sails.", "Not safe to remove: saves hold the sails."])
             self.assertEqual(delta.unlisted, [])
 
+    def test_an_entry_reworded_inside_its_first_words_is_reworded_not_lost_and_gained(self):
+        # The owner's screenshot of 15 Dec 2026: a plain entry's opening is its first twelve words, so a trim inside them showed one
+        # entry taken away and another given (1.259.0).
+        installed = installs.parse_changelog(NEW_LOG)
+        other = installs.parse_changelog(NEW_LOG.replace("- Safe with a running save.", "- Safe to add to a running save."))
+        delta = installs.compare(installed, other)
+        self.assertEqual((delta.gain, delta.lose), ([], []))
+        self.assertEqual([(a.text, b.text) for a, b in delta.reworded],
+                         [("Safe with a running save.", "Safe to add to a running save.")])
+
+    def test_unrelated_entries_under_one_heading_stay_apart(self):
+        installed = installs.parse_changelog(NEW_LOG)
+        other = installs.parse_changelog(NEW_LOG.replace(
+            "- **Lamps glow.** A lamp now glows.\n- **Sails.** Boats have sails.",
+            "- **Oars.** Each boat carries a pair of oars.\n- **Flags.** Masts fly the colony's colours."))
+        delta = installs.compare(installed, other)
+        self.assertEqual([e.lead for e in delta.lose], ["Lamps glow.", "Sails."])
+        self.assertEqual([e.lead for e in delta.gain], ["Oars.", "Flags."])
+        self.assertEqual(delta.reworded, [])
+
+    def test_the_only_entry_left_each_side_of_a_heading_is_reworded_where_the_version_is_shared(self):
+        # Radio 0.24.0's "Every figure is the agent's, for the owner to revise." became "Every figure is a gameplay choice.": few
+        # words alike, but the one plain entry left on each side of a version both still hold.
+        installed = installs.parse_changelog(NEW_LOG)
+        other = installs.parse_changelog(NEW_LOG.replace("- Safe with a running save.", "- Fine mid-game."))
+        delta = installs.compare(installed, other)
+        self.assertEqual((delta.gain, delta.lose), ([], []))
+        self.assertEqual([(a.text, b.text) for a, b in delta.reworded], [("Safe with a running save.", "Fine mid-game.")])
+
+    def test_an_entry_with_a_new_bold_opening_is_a_new_entry(self):
+        # The rules keep a bold opening when an entry is reworded, so a changed one is another entry, however alike the words.
+        installed = installs.parse_changelog(NEW_LOG)
+        other = installs.parse_changelog(NEW_LOG.replace("- **Boats float.** They float on water, mostly.",
+                                                         "- **Rafts float.** They float on water, mostly."))
+        delta = installs.compare(installed, other)
+        self.assertEqual(([e.lead for e in delta.lose], [e.lead for e in delta.gain]), (["Boats float."], ["Rafts float."]))
+
+    def test_a_line_dropped_from_an_older_version_both_hold_is_trimmed(self):
+        installed = installs.parse_changelog(NEW_LOG)
+        other = installs.parse_changelog(NEW_LOG.replace("### Save compatibility\n\n- Safe with a running save.\n", ""))
+        delta = installs.trim(installs.compare(installed, other), installed, other)
+        self.assertEqual(delta.lose, [])
+        self.assertEqual([e.text for e in delta.trimmed], ["Safe with a running save."])
+
+    def test_a_line_dropped_from_the_newest_version_stays_lost(self):
+        # Where work goes on, an entry taken away may be work taken out, so it is never only trimmed.
+        installed = installs.parse_changelog(NEW_LOG)
+        other = installs.parse_changelog(NEW_LOG.replace("- **Sails.** Boats have sails.\n", ""))
+        delta = installs.trim(installs.compare(installed, other), installed, other)
+        self.assertEqual([e.lead for e in delta.lose], ["Sails."])
+        self.assertEqual(delta.trimmed, [])
+
     def test_no_changelog_knows_nothing(self):
         self.assertEqual(installs.compare(None, installs.parse_changelog(NEW_LOG)).gain, [])
 
@@ -236,6 +288,21 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(mod["update"]["summaries"], {"0.3.0": "Third release"})
             # Going back to a backup is what its changelog says: never set aside.
             self.assertIn("Sails.", [e["lead"] for e in mod["backups"][0]["delta"]["lose"]])
+
+    def test_a_changelog_only_reworded_and_trimmed_is_its_own_state(self):
+        # 1.259.0: before, only reworded entries read as "unlisted" ("the installed copy has entries the repository's changelog does
+        # not hold now"), and a trimmed line as a loss.
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp)
+            write_mod(f.game / "Mods" / "Thing", "0.3.0", NEW_LOG)
+            write_mod(f.repo / "mods" / "Thing", "0.3.0", NEW_LOG.replace("As they should, now on ice too.", "Now on ice too.")
+                      .replace("### Save compatibility\n\n- Safe with a running save.\n", ""))
+            code, answer = f.run("status")
+            mod = answer["data"]["mods"][0]
+            self.assertEqual((code, mod["state"]), (0, "reworded"))
+            self.assertEqual((mod["update"]["gain"], mod["update"]["lose"]), ([], []))
+            self.assertEqual([p["would"]["text"] for p in mod["update"]["reworded"]], ["**Wheels turn.** Now on ice too."])
+            self.assertEqual([e["text"] for e in mod["update"]["trimmed"]], ["Safe with a running save."])
 
     def test_an_unknown_mod_is_refused_in_the_envelope(self):
         with tempfile.TemporaryDirectory() as tmp:

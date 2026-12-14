@@ -86,9 +86,11 @@ def _delta(delta, *logs, commits=None):
         if log is not None:
             for version, line in log.summaries.items():
                 summaries.setdefault(version, line)
-    used = {e.version for e in delta.gain + delta.lose + delta.unlisted} | {pair[1].version for pair in delta.reworded}
+    used = ({e.version for e in delta.gain + delta.lose + delta.unlisted + delta.trimmed}
+            | {pair[1].version for pair in delta.reworded})
     return {"gain": [_entry(e, commits) for e in delta.gain], "lose": [_entry(e, commits) for e in delta.lose],
             "reworded": [{"now": _entry(a, commits), "would": _entry(b, commits)} for a, b in delta.reworded],
+            "trimmed": [_entry(e, commits) for e in delta.trimmed],
             "unlisted": [_entry(e, commits) for e in delta.unlisted], "unlistedWhy": dict(delta.unlisted_why),
             "saveNotes": [_entry(e, commits) for e in delta.save_notes],
             "summaries": {v: s for v, s in summaries.items() if v in used}}
@@ -105,7 +107,7 @@ def _copy(copy, against=None):
 def state_of(state, update):
     if state.installed is None:
         return "not-installed"
-    if not (update.gain or update.lose or update.reworded or update.unlisted):
+    if not (update.gain or update.lose or update.reworded or update.unlisted or update.trimmed):
         files = state.files or {"total": 0}
         if not files["total"]:
             return "up-to-date"
@@ -120,7 +122,10 @@ def state_of(state, update):
         return "ahead"
     if update.lose:
         return "differs"
-    return "unlisted"
+    if update.unlisted:
+        return "unlisted"
+    # Only words differ (1.259.0): entries reworded or trimmed, none gained or lost. Before, this read as "unlisted".
+    return "reworded"
 
 
 def _build_data(state):
@@ -142,9 +147,12 @@ def mod_data(state, root=None, entry_commits=None):
     update = installs.compare(installed.changelog, state.repository.changelog) if installed else installs.Delta()
     if installed:
         installs.set_aside(update, installed.changelog, state.repository.changelog, installed.record)
+        installs.trim(update, installed.changelog, state.repository.changelog)
     backups = []
     for b in state.backups:
         moved = installs.compare(installed.changelog, b.changelog) if installed else installs.Delta()
+        if installed:
+            installs.trim(moved, installed.changelog, b.changelog)
         backups.append({**_copy(b, installed),
                         "delta": _delta(moved, installed.changelog if installed else None, b.changelog, commits=commits)})
     return {"mod": state.mod, "name": state.repository.name or (installed.name if installed else "") or state.mod,
@@ -166,6 +174,7 @@ def mod_data(state, root=None, entry_commits=None):
 _STATE_WORDS = {"not-installed": "not installed", "up-to-date": "up to date", "behind": "repository has more",
                 "ahead": "installed copy has entries the repository lacks", "differs": "both have entries the other lacks",
                 "unlisted": "installed copy has entries the repository's changelog does not hold now",
+                "reworded": "only the changelog's words differ: no entry is new or gone",
                 "rebuilt": "only rebuilt: its own code is unchanged", "unlogged": "files differ; the changelog says nothing new"}
 
 
@@ -201,7 +210,7 @@ def status_report(where, states, running, top, progress=None):
           f"{len(d['backups']):,}", _STATE_WORDS[d["state"]]] for d in datas]))
     for d in datas:
         update = d["update"]
-        if not (update["gain"] or update["lose"] or update["unlisted"]):
+        if not (update["gain"] or update["lose"] or update["unlisted"] or update["reworded"] or update["trimmed"]):
             continue
         items = [f"**Saves:** {e['text']} ({e['version']})" for e in update["saveNotes"]]
         items += [f"**Setting:** {c.get('label') or c.get('key')} {c.get('what')}" for c in d["settings"] or []]
@@ -210,6 +219,9 @@ def status_report(where, states, running, top, progress=None):
         items += [f"Lose ({e['version']}, {e['section'] or 'no section'}): {e['lead']}" for e in update["lose"][:top]]
         items += [f"Not in the repository's changelog now: {version}, {_UNLISTED_WORDS[why].format(version=version)}"
                   for version, why in sorted(update["unlistedWhy"].items())]
+        if update["reworded"] or update["trimmed"]:
+            items.append(f"Words only: {len(update['reworded']):,} entries reworded, {len(update['trimmed']):,} lines trimmed from "
+                         "older versions both copies hold.")
         report.section(f"{d['name']}: installing from the repository", Bullets(items))
     report.section("Space", Bullets([
         f"Backups: {sum(b['size'] or 0 for d in datas for b in d['backups']) / MB:,.0f} MB in {where.backups}.",

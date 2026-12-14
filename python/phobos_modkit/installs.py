@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import difflib
 from importlib import import_module
 import hashlib
 import json
@@ -45,6 +46,10 @@ OUTPUT_LINES = 40                # lines of an install's output kept in its answ
 INSTALL_TIMEOUT = 60 * 60        # seconds: a build and install that takes longer is stopped
 SAVE_SECTION = "save compatibility"
 UNRELEASED = "Unreleased"
+# How alike two entries' words must be (difflib's ratio over their words, 0 to 1) to pair a lost entry and a gained one under the
+# same version and section as one entry reworded, when their openings differ (1.259.0). Measured on phobos-rimworld's changelog
+# sweep of 15 Dec 2026: its rewordings scored 0.51 to 0.96, and unrelated entries under one heading 0.12 at most (agent default).
+REWORDED_SIMILARITY = 0.5
 
 _VERSION_HEADING = re.compile(r"^## \[(?P<version>[^\]]+)\](?P<rest>.*)$")
 _HISTORY = re.compile(r"^## [^\[].* history$")
@@ -187,12 +192,13 @@ def read_changelog(folder):
 @dataclass
 class Delta:
     """Moving from one copy of a mod to another: entries only the other has (gained), entries only this one has (lost), and
-    entries rewritten between them (the same version, section and opening, different words)."""
+    entries rewritten between them (one change described again: see compare)."""
     gain: list = field(default_factory=list)
     lose: list = field(default_factory=list)
     reworded: list = field(default_factory=list)    # (as it is now, as it would be)
     unlisted: list = field(default_factory=list)    # taken out of lose by set_aside: not a removal the changelogs can show
     unlisted_why: dict = field(default_factory=dict)    # version -> REUSED or UNCOMMITTED
+    trimmed: list = field(default_factory=list)     # taken out of lose by trim: a line dropped from an older version both hold
 
     @property
     def save_notes(self):
@@ -240,21 +246,99 @@ def _by_version(log):
 
 
 def compare(current, other):
-    """What moving from the current changelog to the other gains and loses. Either may be None (no changelog): nothing is known."""
+    """What moving from the current changelog to the other gains and loses. Either may be None (no changelog): nothing is known.
+
+    An entry lost and one gained under the same version and section are paired as **reworded**, one change described again, in
+    three passes: the same opening (its bold words, or its first twelve); then, from 1.259.0, for entries with no bold opening,
+    words alike by at least REWORDED_SIMILARITY, the most alike first; then the only plain one of each left under that heading,
+    where the version still has an entry in common, so it is the same version's work (the owner's screenshot of 15 Dec 2026: trims
+    inside an entry's first words showed 14 entries taken away and 5 given for a mod at the same version). An entry with a bold
+    opening pairs only by it, as the rules keep it when an entry is reworded: "**Sails.** Boats have sails." and "**Oars.** Boats
+    have oars." are two entries, however alike their words."""
     if current is None or other is None:
         return Delta()
     have = {e.key for e in current.entries}
     would = {e.key for e in other.entries}
     gain = [e for e in other.entries if e.key not in have]
     lose = [e for e in current.entries if e.key not in would]
-    reworded = []
+    pairs = []
     for old in list(lose):
         match = next((new for new in gain if (new.version, new.section, new.lead) == (old.version, old.section, old.lead)), None)
         if match is not None:
-            reworded.append((old, match))
+            pairs.append((old, match))
             lose.remove(old)
             gain.remove(match)
-    return Delta(gain, lose, reworded)
+    for old, new in _alike(lose, gain):
+        pairs.append((old, new))
+        lose.remove(old)
+        gain.remove(new)
+    common = {e.version for e in current.entries if e.key in would} | {old.version for old, _ in pairs}
+    for old, new in _only_ones(lose, gain, common):
+        pairs.append((old, new))
+        lose.remove(old)
+        gain.remove(new)
+    order = {id(e): n for n, e in enumerate(current.entries)}
+    pairs.sort(key=lambda pair: order[id(pair[0])])
+    return Delta(gain, lose, pairs)
+
+
+def _heading(entry):
+    return entry.version, entry.section
+
+
+def _plain(entry):
+    """An entry with no bold opening, whose opening is only its first words, so a reworded one can change it."""
+    return not _BOLD_LEAD.match(entry.text)
+
+
+def _alike(lose, gain):
+    """Pairs of a lost and a gained plain entry under one heading whose words are alike enough, the most alike first, each used
+    once."""
+    scored = []
+    for i, old in enumerate(lose):
+        for j, new in enumerate(gain):
+            if _heading(old) == _heading(new) and _plain(old) and _plain(new):
+                ratio = difflib.SequenceMatcher(None, old.key.split(), new.key.split(), autojunk=False).ratio()
+                if ratio >= REWORDED_SIMILARITY:
+                    scored.append((-ratio, i, j))
+    used_old, used_new, found = set(), set(), []
+    for _, i, j in sorted(scored):
+        if i not in used_old and j not in used_new:
+            used_old.add(i)
+            used_new.add(j)
+            found.append((lose[i], gain[j]))
+    return found
+
+
+def _only_ones(lose, gain, common):
+    """Pairs of the one lost and the one gained entry left under a heading, both plain, in a version with an entry in common."""
+    olds, news = {}, {}
+    for entry in lose:
+        olds.setdefault(_heading(entry), []).append(entry)
+    for entry in gain:
+        news.setdefault(_heading(entry), []).append(entry)
+    return [(olds[h][0], news[h][0]) for h in olds
+            if h[0] in common and len(olds[h]) == 1 and len(news.get(h, ())) == 1
+            and _plain(olds[h][0]) and _plain(news[h][0])]
+
+
+def trim(delta, current, other):
+    """Takes out of a move's losses the lines dropped from an older version both copies still hold (1.259.0): what the move would
+    take out of the changelog's words, not out of the mod. Such an entry goes to `trimmed` when its version is in both, has an
+    entry in common (kept or reworded), and is not the current copy's newest version, where an entry taken away may be work taken
+    out. Made for lines taken out for players (the owner's cards of 15 Dec 2026: "New test row 194.", and "held for the owner's
+    review" moved to each version's opening). Returns the delta, changed in place."""
+    if current is None or other is None or not delta.lose:
+        return delta
+    newest = max((version_tuple(v) for v in current.headings if version_tuple(v)), default=None)
+    kept = {e.key for e in other.entries}
+    common = {e.version for e in current.entries if e.key in kept} | {old.version for old, _ in delta.reworded}
+    for entry in list(delta.lose):
+        number = version_tuple(entry.version)
+        if number and number != newest and entry.version in other.headings and entry.version in common:
+            delta.trimmed.append(entry)
+            delta.lose.remove(entry)
+    return delta
 
 
 def version_tuple(version):
