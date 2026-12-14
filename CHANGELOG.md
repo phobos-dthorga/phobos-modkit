@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.253.0] - 2026-12-15
+
+### Added
+
+- **`workshop-cards gaps`, `request` and `fill` send Workshop picture tiles with no picture to a night run, and take the picks
+  back** (the owner's cards of 14 Dec 2026, the Pictures tab's last slice: "Send gaps to the night queue writes a night request,
+  whose picks come back into their tiles"). `gaps` gives each tile with no picture a state: not asked for, waiting for a run,
+  tried (the owner picks on the Picks page) or arrived. `request` adds entries for the tiles named to a night request file, each
+  with a subject typed in plain words, and never starts a run, never changes an entry already there and never asks a tile twice.
+  `fill` names each arrived pick as its tile's icon. How a game's requests are made is its own `config/workshop-night.json`;
+  phobos-rimworld's is taken from night 31's hand-written entries, which these read as they are. A next game needs that file and
+  a night runner that reads the entries and ships a pick to `art_plan.ships_as`.
+
 ## [1.252.0] - 2026-12-14
 
 ### Added

@@ -4,7 +4,8 @@
 word laid on by script and never generated, and writes a record beside each naming its sources by SHA-256. `check` reads those
 records against the card lists and says, card by card, what has moved since each picture was drawn. `draw --preview` draws into
 the kit's own cache to look at, and `accept` then puts those pictures in place. `save` writes a card list sent to it, only when it is
-whole and sound, and `pictures` lists the pictures a tile may take (1.250.0). Read by a person or an agent redrawing a page;
+whole and sound, and `pictures` lists the pictures a tile may take (1.250.0). `gaps`, `request` and `fill` (1.253.0) send the
+tiles with no picture to a night run and take its picks back. Read by a person or an agent redrawing a page;
 D'thorga Companion's Publish page calls them from its Pictures tab.
 
 ## Read this first
@@ -32,6 +33,12 @@ D'thorga Companion's Publish page calls them from its Pictures tab.
   This command draws the pictures only; the page's text is the page's own.
 - **Fonts are Windows' Arial, then DejaVu Sans**, then Pillow's own font. A machine without the first two draws the same layout in a
   different face, so its pictures differ from the owner's.
+- **`request` writes a night request and never starts a run** (1.253.0): the run waits for the owner's go, and its tries reach
+  the Picks page through the game's own tools. It reads how its game makes one from **`config/workshop-night.json`** in the
+  repository; without that file `gaps` still lists the tiles and `request` refuses. **A tile already named in a request is never
+  asked twice**, and an entry already in a request file is never changed: entries are only added.
+- **A tile's subject is typed in plain words** (what is seen: shapes, materials, colours), never made from its label: a subject
+  that is the label itself, or under 8 characters, is refused.
 - **Drawing needs Pillow** (the owner's choice by card, 14 Dec 2026, kit-wide): `python -m pip install Pillow`. Without it `draw`
   refuses in words, and `check`, `accept` and every other command of the kit still run (1.246.1).
 
@@ -47,6 +54,9 @@ python -m phobos_modkit workshop-cards save --root REPO --list LIST --stdin < ed
 python -m phobos_modkit workshop-cards pictures --root REPO --list LIST                              the pictures a tile may take
 python -m phobos_modkit workshop-cards text --root REPO --list LIST                                  what the text under each picture should say
 python -m phobos_modkit workshop-cards write-text --root REPO --list LIST                            write it under the pictures on the page
+python -m phobos_modkit workshop-cards gaps --root REPO --list LIST                                  tiles with no picture, and their night runs
+python -m phobos_modkit workshop-cards request --root REPO --list LIST --stdin < tiles.json            ask a night run for some of them
+python -m phobos_modkit workshop-cards fill --root REPO --list LIST                                  name each arrived pick as its tile's icon
 python -m phobos_modkit workshop-cards draw --root REPO --list A/cards.json --list B/cards.json --json  draw two lists, JSON for a program
 python -m phobos_modkit workshop-cards check --root REPO                                              every card list in the repository: what is out of date
 python -m phobos_modkit workshop-cards check --root REPO --list workshop/PhobosWeather/cards.json --json  one list, for a program
@@ -66,6 +76,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `pictures` | The pictures a list's tiles may take: the mod's own, or its `pictures` folders. | reads only |
 | `text` | Each grid and facts card's words, as the text under its picture on the page should read. | reads only |
 | `write-text` | Writes each card's words as text under its picture on the page. Writes the text under each grid and facts picture in the list's page. | writes |
+| `gaps` | The grid tiles with no picture, each gap, waiting, tried or arrived from a night run. | reads only |
+| `request` | Writes a night request for tiles with no picture, read from standard input; never runs it. Adds entries to a night request file in the game's requests folder, as its config/workshop-night.json says; never starts a run. | writes |
+| `fill` | Names each tile's arrived night pick as its icon, in the card list. Names each shipped pick as its tile's icon in the card list. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -77,11 +90,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | `check` | the repository the card lists are in (default: this folder) | `.` |
 | `--list VALUE` | `check` | a card list, relative to the repository (repeatable; default: every cards.json in it) |  |
 | `--root VALUE` | all but `draw`, `check` | the repository the card list is in (default: this folder) | `.` |
-| `--list VALUE` | `accept`, `pictures`, `text`, `write-text` | the card list, relative to the repository. Required. |  |
+| `--list VALUE` | `accept`, `pictures`, `text`, `write-text`, `gaps`, `request`, `fill` | the card list, relative to the repository. Required. |  |
 | `--card VALUE` | `accept` | accept only this card's picture (repeatable; default: every picture previewed) |  |
 | `--list VALUE` | `save` | the card list to write, relative to the repository. Required. |  |
 | `--stdin` | `save` | read the card list's JSON from standard input. Required. |  |
 | `--card VALUE` | `write-text` | write only this card's text (repeatable; default: every grid and facts card) |  |
+| `--stdin` | `request` | read {"night": N or null, "tiles": [{"card", "label", "subject"}]} from standard input. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -211,6 +225,34 @@ The title says `Saved` or `Unchanged`. The JSON envelope's `data`: `ok`, `list`,
 The title gives how many pictures a tile may take. The JSON envelope's `data`: `ok`, `list`, `folders` (those read), `pictures`
 (each a `path` in the repository and its `bytes`, in path order) and `cut` (true when the list stopped at 5,000).
 
+### gaps, request and fill (1.253.0)
+
+Each grid tile with no `icon` or `paint` is in one of four states: **gap** (no request names it), **waiting** (a request names it
+and no try is made), **tried** (tries are made: the owner picks on the Picks page) and **arrived** (the pick is at the place the
+request ships it to, so `fill` can name it as the tile's icon). A request names its tile by `art_plan.tile` (`list`, `card`,
+`label`), or in words as `art_plan.for`, `LIST, the tile "Label"`, as night requests written by hand do; it ships to
+`art_plan.ships_as`, else the first `.png` its `how_it_ships` names, else the settings' `shipsAs`.
+
+`gaps`: the JSON envelope's `data` has `list`, `settings` (the settings file, or null), `nextNight` and `nextFile` (where a request
+goes by default), `counts` by state, and `tiles`, each with `card`, `index`, `label`, `line`, `state`, `request` and `entry` (the
+file and entry naming it), `subject`, `shipsAs`, `tries` (how many) and `references` (the style references a request would take, or
+took).
+
+`request` reads `{"night": N or null, "tiles": [{"card", "label", "subject"}]}` from standard input. With no night it takes the
+next one no request file is named for; a night whose run has made tries is refused, naming the next. Each entry is the settings'
+`entry` (its seeds with `{night}` filled), `name`, `prompt` around the subject, `subject`, `references` (other tiles' icons in the
+same card, then in the list, then `fallbackReferences`, up to `references`), and `art_plan` with `for`, `tile`, `ships_as`,
+`how_it_ships` and `why`. Data: `night`, `file`, `added` (entry names) and `kept` (entries already there). Nothing is written
+unless every tile is sound.
+
+`fill` names each arrived pick as its tile's `icon` through `save`, so the whole list is read first; then `check` shows those cards
+as drawn from other files until they are drawn again. Data: `filled`, each `card`, `label` and `icon`, and `changed`.
+
+**The settings** (`config/workshop-night.json`, the game's own): `requests` (the folder), `file` (`night-{night}-...json`), `name`
+(`{night}`, `{slug}`), `tries` (a glob with `{name}`, empty for none), `shipsAs` (`{folder}` is the card list's folder, `{slug}` the
+tile's label as a file name), `size`, `references`, `fallbackReferences`, `entry`, `prompt` (with `{subject}` or `{Subject}`) and
+`why`.
+
 ### accept
 
 The title gives how many pictures were put in place; then the list, a line per picture. The JSON envelope's `data`: `ok`, `list` and
@@ -226,7 +268,9 @@ or a bold lead too long for the page.
 writes only that list's file. `pictures` only reads the folders it names. `text` only reads the list and its page;
 `write-text` writes only the page, and only when its text changes; `accept` also writes the page that way. `accept` reads the preview and copies its pictures
 and records into the list's folder, replacing those of the same name. `check` only reads: the card lists, their sources, the
-pictures, their records, the previews and the changelogs named. None runs anything else or fetches anything online.
+pictures, their records, the previews and the changelogs named. `gaps` only reads the list, the settings, the request files and
+the tries folder. `request` writes only the one request file it names; `fill` writes only the card list. None runs anything else
+or fetches anything online.
 
 ## Failures and exit codes
 
@@ -238,6 +282,7 @@ pictures, their records, the previews and the changelogs named. None runs anythi
 | 3 | `draw` without Pillow | Install Pillow |
 | 3 | `save`: a list that is not JSON or not sound; `pictures`: a folder outside the repository | Mend the list; the refusal names what is wrong |
 | 3 | `write-text` or `accept`: a bold lead longer than `longestLead`; `write-text` or `text`: a page outside the repository; `write-text`: no page, or a card with no text named | Shorten the lead in the list, or name the right page |
+| 3 | `request`: no settings file, a tile that is not a gap (already asked for, or with a picture), a subject too short or the tile's own label, no reference to be had, an entry name the file already has, or a night that has run | The refusal names the tile; for a night that has run, it names the next |
 | 3 | A list was refused: unreadable, not JSON, outside the repository, a card with no name or a name used twice, an unknown layout, a field a layout needs left out, a fact with no figure or count, a count that can't be read; for `draw` also a source not in the repository or not a picture, or `--out` or `--preview` with more than one list | Mend the list; the refusal names the card and the field |
 
 ## Limits
@@ -247,4 +292,6 @@ pictures, their records, the previews and the changelogs named. None runs anythi
 - **A source is followed by its file**: a change to the game's own art, or to a picture outside the repository, is not seen.
 - **Mask kinds**: only the red-and-green two-colour mask. A next game with masks of another kind adds one here, as data in its tiles.
 - **Every game**: nothing in it names a game. A next game needs only its own card lists, sources, a changelog in the release format
-  and, for a header, a crest.
+  and, for a header, a crest; to send tiles to a night run, its own `config/workshop-night.json` and a night runner that reads the
+  entries it writes (engine, prompt, references, seeds) and ships a pick to `art_plan.ships_as`.
+- **A tile's tries are counted, not shown**: the Picks page shows them.

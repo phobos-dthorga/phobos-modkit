@@ -5,6 +5,9 @@
     workshop-cards check --root REPO [--list LIST ...]                         which pictures no longer match their card lists (1.242.0)
     workshop-cards text --root REPO --list LIST                                each card's words as text on its page (1.252.0)
     workshop-cards write-text --root REPO --list LIST [--card NAME ...]        write them under their pictures (1.252.0)
+    workshop-cards gaps --root REPO --list LIST                                the tiles with no picture, and their night requests (1.253.0)
+    workshop-cards request --root REPO --list LIST --stdin                     write a night request for some of them (1.253.0)
+    workshop-cards fill --root REPO --list LIST                                name each arrived pick as its tile's icon (1.253.0)
 
 Moved from phobos-rimworld's scripts/art/workshop_cards.py (the owner's cards of 14 Dec 2026: the full Pictures tab in D'thorga
 Companion, the drawer in the kit first, Pillow allowed kit-wide). The owner's choice of 30 Nov 2026 for Workshop pages: pictures
@@ -584,7 +587,18 @@ def _parser():
     w.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
     w.add_argument("--card", action="append", dest="cards", default=[],
                    help="write only this card's text (repeatable; default: every grid and facts card)")
-    for parser in (d, c, a, s, o, t, w):
+    g = sub.add_parser("gaps", help="the grid tiles with no picture, each gap, waiting, tried or arrived from a night run")
+    g.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    g.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
+    r = sub.add_parser("request", help="writes a night request for tiles with no picture, read from standard input; never runs it")
+    r.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    r.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
+    r.add_argument("--stdin", action="store_true", required=True,
+                   help='read {"night": N or null, "tiles": [{"card", "label", "subject"}]} from standard input')
+    f = sub.add_parser("fill", help="names each tile's arrived night pick as its icon, in the card list")
+    f.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    f.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
+    for parser in (d, c, a, s, o, t, w, g, r, f):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -686,6 +700,73 @@ def _write_text(args, write):
     return EXIT_OK
 
 
+GAP_WORDS = {"gap": "no picture, not asked for", "waiting": "waiting for a night run", "tried": "tries made: pick on the Picks page",
+             "arrived": "the pick is in: fill puts it in the tile"}
+
+
+def _gaps(args, write):
+    from . import workshop_cards_night as nights
+
+    try:
+        found = nights.read(args.root, args.listing)
+    except (CardError, nights.NightError) as refused:
+        write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    counts = found["counts"]
+    report = Report(f"Tiles with no picture: {len(found['tiles'])} ({counts['gap']} not asked for, {counts['waiting']} waiting, "
+                    f"{counts['tried']} tried, {counts['arrived']} arrived)")
+    if found["settings"]:
+        report.lines.append(f"A request would be written into {found['nextFile']} (night {found['nextNight']}), as "
+                            f"{found['settings']} says.")
+    else:
+        report.lines.append(f"This repository has no {nights.NIGHT_FILE}, so no request can be written for its tiles.")
+    if found["tiles"]:
+        report.section(found["list"], Table(["Card", "Tile", "State", "Request"], [
+            [t["card"], t["label"], GAP_WORDS[t["state"]], t["request"] or ""] for t in found["tiles"]], widths={3: 80}))
+    write(report, {"ok": True, **found})
+    return EXIT_OK
+
+
+def _request(args, write):
+    from . import workshop_cards_night as nights
+
+    raw = sys.stdin.buffer.read(MAX_LIST_BYTES + 1)
+    try:
+        if len(raw) > MAX_LIST_BYTES:
+            raise nights.NightError("that request is far larger than any real one")
+        try:
+            asked = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError) as error:
+            raise nights.NightError(f"the request sent is not JSON: {error}") from None
+        written = nights.request(args.root, args.listing, asked)
+    except (CardError, nights.NightError) as refused:
+        write(Report(f"Refused: {refused}. Nothing was written"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    report = Report(f"Asked for: {len(written['added'])} tile{'s' if len(written['added']) != 1 else ''} in {written['file']} "
+                    f"(night {written['night']})")
+    report.lines.append("Nothing is drawn yet: the night run waits for the owner's go, and its tries come to the Picks page.")
+    report.section("Entries added", Bullets(written["added"]))
+    write(report, {"ok": True, **written})
+    return EXIT_OK
+
+
+def _fill(args, write):
+    from . import workshop_cards_night as nights
+
+    try:
+        filled = nights.fill(args.root, args.listing)
+    except (CardError, nights.NightError) as refused:
+        write(Report(f"Refused: {refused}. Nothing was written"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    report = Report(f"Filled: {len(filled['filled'])} tile{'s' if len(filled['filled']) != 1 else ''} given its night pick"
+                    if filled["filled"] else "Unchanged: no tile's night pick has arrived")
+    if filled["filled"]:
+        report.section(filled["list"], Bullets([f"{t['label']} ({t['card']}): {t['icon']}" for t in filled["filled"]]))
+        report.lines.append("Draw the pictures again to see them on the page.")
+    write(report, {"ok": True, **filled})
+    return EXIT_OK
+
+
 def _check(args, write):
     from . import workshop_cards_check as checking
 
@@ -743,6 +824,12 @@ def main(argv=None, out=None):
         return _text(args, write)
     if args.report == "write-text":
         return _write_text(args, write)
+    if args.report == "gaps":
+        return _gaps(args, write)
+    if args.report == "request":
+        return _request(args, write)
+    if args.report == "fill":
+        return _fill(args, write)
     if Image is None:
         write(Report(f"Refused: {PILLOW_MISSING}"), {"ok": False, "refusal": PILLOW_MISSING})
         return EXIT_REFUSED
@@ -792,5 +879,12 @@ MANIFEST = {"game": None, "parser": _parser, "effect": WRITES,
                                    "question": "Put a list's previewed Workshop pictures in place, each only while it still matches?",
                                    "note": "copies previewed pictures and their records into the list's folder, and writes "
                                            "each one's words as text under it on the page"},
+                        "gaps": {"effect": READS,
+                                 "question": "Which Workshop picture tiles have no picture, and where is each in its night run?"},
+                        "request": {"effect": WRITES, "question": "Ask a night run for Workshop picture tiles with no picture?",
+                                    "note": "adds entries to a night request file in the game's requests folder, as its "
+                                            "config/workshop-night.json says; never starts a run"},
+                        "fill": {"effect": WRITES, "question": "Put each arrived night pick in its Workshop picture tile?",
+                                 "note": "names each shipped pick as its tile's icon in the card list"},
                         "check": {"effect": READS,
                                   "question": "Which of a repository's Workshop page pictures no longer match their card lists?"}}}
