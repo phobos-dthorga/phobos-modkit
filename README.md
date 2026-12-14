@@ -122,6 +122,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`steam-reviews`](docs/steam-reviews.md) | any | what players say about a game or one of its DLCs on Steam: how many recommend it, and the newest reviews |
 | [`steam-workshop`](docs/workshop.md) | any | what players report about Workshop items lately, by ID or URL |
 | [`test-pass`](docs/test-pass.md) | any | what a repository's in-game test list is waiting for, from the game's notes and the owner's verdicts |
+| [`trade-stock`](docs/trade-stock.md) | any | which of a repository's goods a trader can sell, against its table of who should |
 | [`windows-dumps`](docs/crash-dump.md) | any | whether Windows keeps full crash dumps of a program, and asking it to |
 | [`words`](docs/words.md) | any | every text a repository shows its players: what asks for it, what looks wrong, and what was judged of it |
 | [`workshop-cards`](docs/workshop-cards.md) | any | a mod's Workshop page pictures drawn from its card list, each with a record of its sources; and which pictures no longer match their lists |

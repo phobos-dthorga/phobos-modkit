@@ -62,6 +62,7 @@ _REST = {
     "replay": (".replay", "a repository's own rule run over a history, to tune its figures: each place's state period by period, and what a changed figure would do"),
     "rules": (".rules_cli", "the rules every repository shares, and whether a repository reads them"),
     "effects": (".effects_cli", "what a repository's data says a thing does, and whether anything reads it"),
+    "trade-stock": (".trade_stock_cli", "which of a repository's goods a trader can sell, against its table of who should"),
     "settings": (".settings_cli", "the settings the tools read, where each value comes from, and the central settings file"),
     "test-pass": (".testpass_cli", "what a repository's in-game test list is waiting for, from the game's notes and the owner's verdicts"),
     "art-audit": (".artaudit_cli", "every shipped image with its record and how it was made, and every borrowed picture"),

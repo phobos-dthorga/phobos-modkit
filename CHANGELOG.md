@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.245.0] - 2026-12-14
+
+### Added
+
+- **trade-stock: which of a repository's goods a trader can sell, against its table of who should** (the owner's plan of 14 Dec
+  2026, for phobos-rimworld: "make many of our unique items ... available at traders/merchants throughout the world", as "a regular
+  part of doing things"; docs/trade-stock.md). The repository's `config/trade-stock.json` gives each good its sellers, or why nobody
+  sells it, or that it is not decided yet. `check` fails on a good with no row, a seller that cannot stock it, a "nobody" some trader
+  can stock after all, and a row for a good found nowhere; `list` shows every good. The core (`phobos_modkit.trade_stock`) is
+  game-free.
+- **RimWorld's adapter** reads the game's and DLCs' Defs with the repository's, applies the repository's patches and follows
+  inheritance, then matches each trader kind's stock generators as the game does: by name, by trade tag, by category and the
+  categories above it, with exclusions, tech-level limits and tradeability. Other mods' trader kinds are not read. Where the game is
+  not installed only the rows are checked.
+- **What a next game would need**: an adapter, `games/<game>/trade_stock.py` (Project Zomboid's would read loot and trader
+  distributions, Kenshi's its traders' inventories).
+
 ## [1.244.0] - 2026-12-14
 
 ### Added

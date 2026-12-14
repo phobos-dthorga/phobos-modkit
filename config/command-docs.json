@@ -68,6 +68,7 @@
     "products": "docs/products.md",
     "rules": "rules/README.md",
     "effects": "docs/effects.md",
+    "trade-stock": "docs/trade-stock.md",
     "settings": "docs/settings.md",
     "test-pass": "docs/test-pass.md",
     "art-audit": "docs/art-audit.md",
