@@ -59,6 +59,9 @@ LAYOUT = {
     "previewMaxBytes": 1_000_000,            # our cover budget, not a Valve figure
     "pageRules": {"title": True, "version": True, "status": True},
     "imageBase": None,                       # 1.160.0: the address the repository's files are served under; a page's [img] there must exist
+    "imageBaseAt": None,                     # 1.243.0: imageBase with {ref} for the branch; with imageTag, a candidate's pictures load at a tag
+    "imageTag": None,                        # 1.243.0: the tag an upload freezes its page's pictures at, e.g. "{mod}-v{version}"
+    "imageRemote": "origin",                 # 1.243.0: the remote the tag is pushed to
     "build": None,                           # a command run before preparing, e.g. ["python", "scripts/build.py", "{mod}"]
     "contentPrefix": None,                   # 1.100.0: a folder in the item the content goes under, e.g. Contents/mods/{mod}
     "previewSource": None,

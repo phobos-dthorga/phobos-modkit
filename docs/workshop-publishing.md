@@ -35,6 +35,11 @@ publishing scripts (owner's request, 8 November 2026), made to work for any game
   them. Where a catalogue's layout names `imageBase` (the address its repository's files are served under, such as a public
   repository's raw address), every picture under it must be a committed file, so a page never points at one that is gone.
   Each address counts toward the page's bytes.
+- **With `imageBaseAt` and `imageTag` in the layout, an upload freezes its page's pictures at a tag** (1.243.0, the owner's
+  card of 14 Dec 2026: "A tag per upload"), so a picture pushed later never changes a page already on Steam. Preparing points
+  every `imageBase` address at the tag, and refuses a picture not committed as it is on disk; **the upload creates the tag at
+  the candidate's commit and pushes it before anything reaches Steam**, and refuses rather than move a tag. The page in the
+  repository keeps its branch addresses. See [Pictures frozen at a tag](#pictures-frozen-at-a-tag).
 - The publishing logic was carried over from phobos-ostranauts' PowerShell uploader (asked for by the owner on
   29 September 2026); the checks against its records are under [Checked](#checked).
 
@@ -273,6 +278,9 @@ what Steam returned; never invent one. A mod may carry its own `build` command.
 | `build` | none | A command run before preparing, `{mod}` replaced |
 | `payloadHook` | none | `"scripts/file.py:function"` inside the repository: builds the item's files |
 | `contentPrefix`, `previewSource` | none | A folder in the item the content goes under; the cover's file when it is not in the content |
+| `imageBase` | none | The address the repository's files are served under on its branch; a page's pictures there must be committed |
+| `imageBaseAt`, `imageTag` | none | Both together freeze an upload's pictures: `imageBase` with `{ref}` where the branch goes, and the tag's name from `{mod}` and `{version}` (phobos-rimworld: `{mod}-v{version}`) |
+| `imageRemote` | `origin` | The remote the pictures' tag is pushed to |
 
 ### Release notes
 
@@ -441,6 +449,22 @@ that uploaded.
 | `show` | Nothing | No |
 | `on-steam` | Its answer, in the kit's cache | Public API, no key; **with `--client`, the Steam client as the owner, owner's press only** |
 | `start-over` | Only with `--apply`: the catalogue entry, the game's ID file, the receipts moved into the kept copy | No |
+
+### Pictures frozen at a tag
+
+A page whose pictures load from the repository's main branch would change the moment a redrawn picture is pushed, before the
+version it shows is uploaded. With `imageBaseAt` and `imageTag` in the layout:
+
+1. **Preparing** writes the candidate's page with each `imageBase` address moved to `imageBaseAt` at the tag (`PhobosWeather-v0.3.0`),
+   and records the tag in the manifest's `imageTag`. It refuses a picture the page names that is not committed, or differs from the
+   committed one, and a tag that already marks another commit in this clone. The repository's own page keeps `imageBase`.
+2. **Uploading** says which tag, then, after every other check and before the receipt, makes the tag at the candidate's
+   `sourceCommit` if this clone lacks it (an annotated tag, "Workshop page pictures for MOD VERSION"), and pushes it to
+   `imageRemote`. A tag already on the remote at the same commit is kept, so a private upload and then a public one of the same
+   candidate share it. **Either copy at another commit stops the upload with nothing sent**: a tag is never moved, so raise the
+   version and prepare again. A push that fails stops it the same way. A what-if run makes and pushes nothing.
+
+Tags are made going forward only: a page already on Steam keeps its branch addresses until its next upload.
 
 ### Uploading (owner only)
 

@@ -24,7 +24,7 @@ import sys
 
 from ...files import inside, sha256
 from ...progress import Progress
-from . import gallery, notes, presence, senders, stage
+from . import gallery, image_tags, notes, presence, senders, stage
 from .project import ITEM_ID, PublishError
 
 PENDING, SUBMITTED, CREATED = "pending", "submitted-unverified", "created-unverified"
@@ -214,6 +214,9 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     say(covers)
     if blockers:
         say("Proceeding past (private, acknowledged): " + "; ".join(blockers))
+    if manifest.get("imageTag"):
+        say(f"Pictures: the page points them at the tag {manifest['imageTag']}, made at {manifest['sourceCommit'][:12]} and pushed "
+            "before anything is sent, if it is not on the remote yet.")
 
     saved = settings(project)
     sender = sender or senders.choose(request.via, run, environ=environ, new_console=request.new_console)
@@ -222,6 +225,9 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     if request.what_if:
         say("What-if: no receipt written and nothing sent to Steam.")
         return None
+
+    # 2b. The pictures' tag (1.243.0), before the receipt: a tag that can't be made or pushed stops the upload with nothing sent.
+    image_tags.ensure(project, manifest, say)
 
     # 3. The receipt, before contacting Steam. The candidate itself stays untouched.
     if remembered:

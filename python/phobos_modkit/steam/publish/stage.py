@@ -15,7 +15,7 @@ import uuid
 from ...files import is_link, read_tree, sha256
 from ...release.changelog import parse, version_key
 from .. import vdf
-from . import notes
+from . import image_tags, notes
 from .project import ITEM_ID, VERSION, PublishError
 
 MANIFEST_FORMAT = 4  # 4 (1.97.0): the tags the item is given
@@ -79,7 +79,8 @@ def plan(project, mod):
     uploaded = item.get("uploadedVersion") if item.get("itemId") else None
     note, covered, omitted = change_note(project, mod, info.version, uploaded)
     page = project.path("page", mod).read_bytes()
-    page_text = page.decode("utf-8-sig")
+    # 1.243.0: with the layout's imageTag, the page sent points its pictures at the tag of this version (image_tags.py).
+    page_text, image_tag = image_tags.pinned_page(project, mod, info.version, page.decode("utf-8-sig"))
     vdf.limit("Workshop title", info.title.encode("utf-8"), vdf.TITLE_MAX_BYTES)
     vdf.limit("Workshop page description", page_text.encode("utf-8"), vdf.TEXT_MAX_BYTES)
     vdf.limit("Release change note", note, vdf.TEXT_MAX_BYTES)
@@ -102,7 +103,8 @@ def plan(project, mod):
                 "blockers": blockers, "requiredItems": required_ids, "requiredItemDetails": required,
                 "footer": adapter.footer(folder_of_mod, item, mod) if hasattr(adapter, "footer") else [],
                 "uploadedVersion": uploaded, "changeNoteVersions": covered, "changeNoteOmitted": omitted,
-                "sizes": {"titleBytes": len(info.title.encode("utf-8")), "descriptionBytes": len(page),
+                "imageTag": image_tag,
+                "sizes": {"titleBytes": len(info.title.encode("utf-8")), "descriptionBytes": len(page_text.encode("utf-8")),
                           "changeNoteBytes": len(note)},
                 "files": {p: sha256(data) for p, data in sorted(payload.items())}}
     return manifest, payload, page_text, note.decode("utf-8")

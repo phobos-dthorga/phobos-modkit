@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.243.0] - 2026-12-14
+
+### Added
+
+- **An upload can freeze its Workshop page's pictures at a tag of the version sent** (step 3 of the owner's Pictures tab plan;
+  the owner's card of 14 Dec 2026: "A tag per upload, there's nothing stopping us from creating these in the future"). With the
+  layout's new `imageBaseAt` (`imageBase` with `{ref}` for the branch) and `imageTag` (such as `{mod}-v{version}`), preparing
+  writes the candidate's page with its pictures at the tag and refuses a picture not committed as it is on disk; the upload then
+  makes the tag at the candidate's commit and pushes it to `imageRemote` (default `origin`) before anything reaches Steam. A tag is
+  never moved: one at another commit, here or on the remote, stops the upload with nothing sent. The repository's own page keeps
+  its branch addresses, so a preview still shows pictures not yet pushed. Without the two keys nothing changes. Checked on a
+  made-up repository with a bare remote; no upload was run.
+
 ## [1.242.0] - 2026-12-14
 
 ### Added
