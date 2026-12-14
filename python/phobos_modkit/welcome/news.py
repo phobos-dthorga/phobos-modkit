@@ -217,7 +217,9 @@ def for_players(item):
 
 # What still speaks to maintainers once the brackets are read: a credit or a file anywhere, a record's code or a record, review,
 # round or slice inside a bracket. A real name in a bracket (an M113) is a warning to read past, never a change.
-OWNER_FACING = re.compile(CREDIT.pattern + r"|" + FILE.pattern + r"|you designed|\btest (?:list|row|pass)\b", re.IGNORECASE)
+# A test list's row is "Row 804" or "Rows 874 to 876" (1.258.1), capitalised, so a farm's "one more row" never trips it.
+OWNER_FACING = re.compile(CREDIT.pattern + r"|" + FILE.pattern + r"|you designed|\btest (?:list|rows?|pass)\b|(?-i:\bRows? \d+)",
+                          re.IGNORECASE)
 INSIDE = re.compile(r"\b[A-Z]{1,4}\d{1,3}[a-z]?\b|\b(?:record|review|round|slice)\b")
 
 

@@ -206,6 +206,8 @@ class News(unittest.TestCase):
         self.assertTrue(news.owner_facing("**Their pictures**, the owner's picks."))
         self.assertTrue(news.owner_facing("**A satellite** (the colony gazette, GZ19) with a dish."))
         self.assertTrue(news.owner_facing("**A fix** for the test list's row."))
+        self.assertTrue(news.owner_facing("**A raid warning**. Row 804's missed-call part covers it."))
+        self.assertFalse(news.owner_facing("**The drill** drove one more row, sowing nothing."))
         text = "## [0.2.0] - 2026-12-15 - Draft\n\n### Added\n\n- **Pictures** (the owner's card).\n- **Art**, picked by the owner.\n"
         page = news.page(news.entries(text), "0.2.0", "", True)
         self.assertEqual(page.sections, [("Added", ["**Pictures**.", "**Art**, picked by the owner."])])

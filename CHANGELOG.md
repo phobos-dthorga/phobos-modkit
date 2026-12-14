@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.258.1] - 2026-12-15
+
+### Fixed
+
+- **The welcome report's warning also finds a test list's row in an item**, written "Row 804" or "Rows 874 to 876". 1.258.0 knew
+  only "test row", and phobos-rimworld's hand rewording found 78 items naming a row its way. Capitalised only, so a farm's "one
+  more row" never trips it. welcome/news.py.
+
 ## [1.258.0] - 2026-12-15
 
 ### Added
