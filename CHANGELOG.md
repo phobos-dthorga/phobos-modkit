@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.257.0] - 2026-12-15
+
+### Added
+
+- **An upload commits and pushes its own record, when the catalogue's layout sets `commitRecords`.** The owner, 15 Dec 2026: "make
+  uploads commit their own records automatically", after two rounds of uploads left phobos-rimworld's new uploaded versions
+  uncommitted while their tags were pushed. An upload, update run, batch or reconcile commits the catalogue, a new item's ID file
+  and its release notes by name, only where the run changed them, through the repository's commit guard; a catalogue already
+  changed before the run is left alone. steam/publish/record_commits.py; [Records committed by the upload](docs/workshop-publishing.md#records-committed-by-the-upload).
+
 ## [1.256.4] - 2026-12-15
 
 ### Fixed

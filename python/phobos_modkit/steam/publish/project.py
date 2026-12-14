@@ -62,7 +62,8 @@ LAYOUT = {
     "welcome": False,                        # 1.244.0: add the welcome kit's files (in-game news, card features) to every candidate
     "imageBaseAt": None,                     # 1.243.0: imageBase with {ref} for the branch; with imageTag, a candidate's pictures load at a tag
     "imageTag": None,                        # 1.243.0: the tag an upload freezes its page's pictures at, e.g. "{mod}-v{version}"
-    "imageRemote": "origin",                 # 1.243.0: the remote the tag is pushed to
+    "imageRemote": "origin",                 # 1.243.0: the remote the tag is pushed to, and (1.257.0) the record commit
+    "commitRecords": False,                  # 1.257.0: an upload commits and pushes what it recorded (record_commits.py)
     "build": None,                           # a command run before preparing, e.g. ["python", "scripts/build.py", "{mod}"]
     "contentPrefix": None,                   # 1.100.0: a folder in the item the content goes under, e.g. Contents/mods/{mod}
     "previewSource": None,

@@ -40,6 +40,10 @@ publishing scripts (owner's request, 8 November 2026), made to work for any game
   every `imageBase` address at the tag, and refuses a picture not committed as it is on disk; **the upload creates the tag at
   the candidate's commit and pushes it before anything reaches Steam**, and refuses rather than move a tag. The page in the
   repository keeps its branch addresses. See [Pictures frozen at a tag](#pictures-frozen-at-a-tag).
+- **With `commitRecords` in the layout, an upload commits and pushes what it recorded** (1.257.0, the owner, 15 Dec 2026: "make
+  uploads commit their own records automatically"): the catalogue, a new item's ID file and the release notes the run wrote, by
+  name only, through the repository's own commit guard. One commit per upload, update run, batch or reconcile. See
+  [Records committed by the upload](#records-committed-by-the-upload).
 - The publishing logic was carried over from phobos-ostranauts' PowerShell uploader (asked for by the owner on
   29 September 2026); the checks against its records are under [Checked](#checked).
 
@@ -285,7 +289,8 @@ what Steam returned; never invent one. A mod may carry its own `build` command.
 | `contentPrefix`, `previewSource` | none | A folder in the item the content goes under; the cover's file when it is not in the content |
 | `imageBase` | none | The address the repository's files are served under on its branch; a page's pictures there must be committed |
 | `imageBaseAt`, `imageTag` | none | Both together freeze an upload's pictures: `imageBase` with `{ref}` where the branch goes, and the tag's name from `{mod}` and `{version}` (phobos-rimworld: `{mod}-v{version}`) |
-| `imageRemote` | `origin` | The remote the pictures' tag is pushed to |
+| `imageRemote` | `origin` | The remote the pictures' tag is pushed to, and the upload's record commit (1.257.0) |
+| `commitRecords` | `false` | `true`: an upload commits and pushes what it recorded (phobos-rimworld: `true`) |
 
 ### Release notes
 
@@ -480,6 +485,23 @@ version it shows is uploaded. With `imageBaseAt` and `imageTag` in the layout:
    version and prepare again. A push that fails stops it the same way. A what-if run makes and pushes nothing.
 
 Tags are made going forward only: a page already on Steam keeps its branch addresses until its next upload.
+
+### Records committed by the upload
+
+Two rounds of uploads in a row (14 and 15 Dec 2026) left phobos-rimworld's catalogue with its new uploaded versions uncommitted on
+the owner's disk, while their tags were already pushed. With `"commitRecords": true` in the layout (`steam/publish/record_commits.py`):
+
+1. **Before the run** (an upload, `update`, `batch-run` or `reconcile`), the repository's uncommitted paths are noted.
+2. **After it**, the files the run recorded are committed by name, `git commit -- PATH...`, and pushed to `imageRemote` on the
+   current branch: the catalogue, the files the game's adapter wrote for a new item ID, and the run's mods' release notes (layout
+   `releases`). Only a path the run changed goes in, so another session's work in a shared tree is never carried. The message is
+   "Record the Workshop uploads of DATE: MOD VERSION (VISIBILITY), ...". A batch or an update run makes one commit for all its mods,
+   including after a failure part-way.
+3. **The repository's commit guard judges it**, as any commit; it is never bypassed.
+
+**Nothing is committed when the catalogue already had uncommitted changes before the run**, because the commit would carry
+someone else's edit; nor when the repository is not on a branch. A refused commit puts the files back as changed and unstaged, and a
+refused push keeps the commit for the next push. Neither undoes the upload, which Steam already has: each says what is left to do.
 
 ### Uploading (owner only)
 

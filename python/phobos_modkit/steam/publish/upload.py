@@ -24,7 +24,7 @@ import sys
 
 from ...files import inside, sha256
 from ...progress import Progress
-from . import gallery, image_tags, notes, presence, senders, stage
+from . import gallery, image_tags, notes, presence, record_commits, senders, stage
 from .project import ITEM_ID, PublishError
 
 PENDING, SUBMITTED, CREATED = "pending", "submitted-unverified", "created-unverified"
@@ -122,14 +122,32 @@ def open_creates(project, mod):
             and read_receipt(d).get("operation") == "create" and read_receipt(d).get("status") in OPEN]
 
 
-def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, environ=None, sender=None, progress=None):
+def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, environ=None, sender=None, progress=None,
+           records=None):
+    """records (1.257.0): None, and the upload commits what it recorded itself when the catalogue asks for it
+    (record_commits.py); a list, and each record is added to it for the caller's one commit (update_all, batch.run)."""
+    before = record_commits.snapshot(project, say) if records is None else None
+    found = [] if records is None else records
     with gallery.locked(project, project.resolve(request.mod)):
-        return _upload(project, request, say, run, now, environ, sender, progress)
+        receipt_dir = _upload(project, request, say, run, now, environ, sender, progress, found)
+    if records is None:
+        commit_records(project, before, found, now, say)
+    return receipt_dir
 
 
-def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, environ=None, sender=None, progress=None):
+def commit_records(project, before, records, now=datetime.now, say=print):
+    """One commit, and its push, for the records a run gathered (record_commits.py)."""
+    files = [path for _, _, _, written in records for path in written]
+    day = now()
+    return record_commits.commit(project, before, [r[:3] for r in records], f"{day.day} {day:%b %Y}", say, files)
+
+
+def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, environ=None, sender=None, progress=None,
+            records=None):
     """Send one mod's candidate. Returns the receipt folder, or None when nothing was sent. sender is a stand-in for tests;
-    otherwise request.via chooses one (steam/publish/senders.py)."""
+    otherwise request.via chooses one (steam/publish/senders.py). Each version or item ID recorded is added to records as
+    (mod, version, visibility, files written besides the catalogue)."""
+    records = [] if records is None else records
     environ = os.environ if environ is None else environ
     mod = project.resolve(request.mod)
     operation = request.operation.lower()
@@ -274,10 +292,13 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
             created(outcome.item_id)
         if outcome.ok:
             stage.record_uploaded_version(project, mod, version, visibility)
+            records.append((mod, version, visibility, list(recorded_files)))
             receipt["status"] = CREATED
             say(f"Steam returned item {outcome.item_id}; recorded with version {version} in "
-                f"{', '.join(dict.fromkeys(recorded_files + [project.rel(project.catalogue_path)]))} (commit it).")
+                f"{', '.join(dict.fromkeys(recorded_files + [project.rel(project.catalogue_path)]))}"
+                f"{record_commits.suffix(project)}.")
         else:
+            records.append((mod, version, "item made, files not sent", list(recorded_files)))
             say(f"Warning: Steam made item {outcome.item_id} (recorded) but the files did not go up. Prepare again and "
                 f"upload {mod} with --update.")
     elif operation == "create":
@@ -287,7 +308,9 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
         # The next change note starts after this version. A failed run records nothing, so its versions are
         # described again next time.
         stage.record_uploaded_version(project, mod, version, visibility)
-        say(f"Recorded version {version} ({visibility}) as uploaded in {project.rel(project.catalogue_path)} (commit it).")
+        records.append((mod, version, visibility, []))
+        say(f"Recorded version {version} ({visibility}) as uploaded in {project.rel(project.catalogue_path)}"
+            f"{record_commits.suffix(project)}.")
     else:
         code = receipt.get("steamCmdExitCode")
         why = f"SteamCMD exited with code {code}" if code is not None else "Steam did not confirm the upload"
@@ -311,9 +334,12 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     return receipt_dir
 
 
-def reconcile(project, folder, item_id=None, not_created=False, now=datetime.now):
-    """After an uncertain upload: record the item Steam shows, or that none was created. Returns the new status."""
+def reconcile(project, folder, item_id=None, not_created=False, now=datetime.now, say=print):
+    """After an uncertain upload: record the item Steam shows, or that none was created. Returns the new status. What it
+    records is committed when the catalogue asks for it (record_commits.py)."""
     folder = Path(folder).resolve()
+    before = record_commits.snapshot(project, say)
+    written, visibility = [], None
     receipt = read_receipt(folder)
     if receipt.get("status") not in OPEN:
         raise PublishError(f"The receipt is already {receipt.get('status')}.")
@@ -326,13 +352,16 @@ def reconcile(project, folder, item_id=None, not_created=False, now=datetime.now
         if receipt["operation"] == "update" and item_id != receipt.get("itemId"):
             raise PublishError(f"This update was for item {receipt.get('itemId')}.")
         if receipt["operation"] == "create":
-            stage.record_item_id(project, mod, item_id)
-        stage.record_uploaded_version(project, mod, receipt["version"], visibility_name(receipt.get("visibility")))
+            written = stage.record_item_id(project, mod, item_id)
+        visibility = visibility_name(receipt.get("visibility"))
+        stage.record_uploaded_version(project, mod, receipt["version"], visibility)
         receipt.update(itemId=item_id, status=RECONCILED)
     else:
         receipt["status"] = NOT_CREATED
     receipt["reconciledAt"] = now().astimezone().isoformat()
     write_json(folder / "receipt.json", receipt)
+    if item_id:
+        commit_records(project, before, [(mod, receipt["version"], visibility or "recorded", written)], now, say)
     return receipt["status"]
 
 
@@ -401,21 +430,35 @@ def update_all(project, mods=None, say=print, no_build=False, what_if=False, ack
     if what_if:
         say("What-if: nothing built, prepared or uploaded.")
         return []
-    done, built = [], set()
-    for row in todo:
-        say(f"--- {row['mod']} {row['version']}")
-        command = build_command(project, row["mod"])
-        if not no_build and command not in built:      # one command that builds every mod runs once (1.180.0)
-            build(project, row["mod"], build_run)
-            built.add(command)
-        notes.run(project, [row["mod"]], write=True)   # a new version's note is not written yet (1.180.1)
-        stage.prepare(project, row["mod"])
-        upload(project, Request(row["mod"], "update", steam_user=steam_user, steamcmd=steamcmd,
-                                acknowledge_hold=acknowledge_hold, via=via, steam_library=steam_library,
-                                new_console=new_console), say, run, environ=environ, sender=sender, progress=progress)
-        if project.mods[row["mod"]].get("uploadedVersion") != row["version"]:
-            raise PublishError(f"{row['mod']} {row['version']} was not recorded as uploaded; check the item on Steam "
-                               "before running this again.")
-        done.append(f"{row['mod']} {row['version']}")
-    say(f"Updated: {', '.join(done)}. Commit {project.rel(project.catalogue_path)}.")
+    done, built, records = [], set(), []
+    before = record_commits.snapshot(project, say)   # before the release notes, so the commit carries them too
+    try:
+        for row in todo:
+            _update_one(project, row, built, records, say, no_build, acknowledge_hold, steam_user, steamcmd, run, build_run,
+                        environ, via, sender, steam_library, new_console, progress)
+            done.append(f"{row['mod']} {row['version']}")
+    finally:
+        commit_records(project, before, records, say=say)
+    say(f"Updated: {', '.join(done)}."
+        + ("" if record_commits.enabled(project) else f" Commit {project.rel(project.catalogue_path)}."))
     return done
+
+
+def _update_one(project, row, built, records, say, no_build, acknowledge_hold, steam_user, steamcmd, run, build_run, environ,
+                via, sender, steam_library, new_console, progress):
+    """One mod of update_all: built, its note written, prepared and sent; its record added to records."""
+    say(f"--- {row['mod']} {row['version']}")
+    command = build_command(project, row["mod"])
+    if not no_build and command not in built:      # one command that builds every mod runs once (1.180.0)
+        build(project, row["mod"], build_run)
+        built.add(command)
+    notes.run(project, [row["mod"]], write=True)   # a new version's note is not written yet (1.180.1)
+    stage.prepare(project, row["mod"])
+    upload(project, Request(row["mod"], "update", steam_user=steam_user, steamcmd=steamcmd,
+                            acknowledge_hold=acknowledge_hold, via=via, steam_library=steam_library,
+                            new_console=new_console), say, run, environ=environ, sender=sender, progress=progress,
+           records=records)
+    if project.mods[row["mod"]].get("uploadedVersion") != row["version"]:
+        raise PublishError(f"{row['mod']} {row['version']} was not recorded as uploaded; check the item on Steam "
+                           "before running this again.")
+

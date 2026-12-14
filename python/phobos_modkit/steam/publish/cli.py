@@ -604,8 +604,9 @@ def dispatch(project, args, say, post, run, build_run, environ, sender=None, std
         report, code, data = batch_run_report(found, results, [] if not args.json else lines, args.what_if)
         return report, code, data
     if command == "reconcile":
-        state = upload.reconcile(project, args.receipt, args.item_id, args.not_created)
-        return Report("Receipt reconciled", [f"Marked {state}."]), EXIT_OK
+        said = []
+        state = upload.reconcile(project, args.receipt, args.item_id, args.not_created, say=said.append)
+        return Report("Receipt reconciled", [f"Marked {state}.", *said]), EXIT_OK
     if command == "pull":
         return pull_report(project, args, post)
     if command == "on-steam":

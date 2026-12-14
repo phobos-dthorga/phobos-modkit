@@ -25,7 +25,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from . import gallery, notes, presence, stage, upload
+from . import gallery, notes, presence, record_commits, stage, upload
 from .project import PublishError
 
 GO, BLOCKED, NOT_CHOSEN, NOTHING = "go", "blocked", "not-chosen", "nothing"
@@ -417,7 +417,8 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
         return found, in_order(found, results + [{"mod": r["mod"], "version": r["version"], "outcome": WOULD, "why": ""}
                                                  for r in go])
 
-    lost, built, broken = {}, set(), {}
+    lost, built, broken, records = {}, set(), {}, []
+    before = record_commits.snapshot(project, say)   # 1.257.0: before the release notes, so one commit carries the batch
     names = [r["mod"] for r in go]   # a build command's "{mods}": one build for the whole batch (1.221.0)
     for position, row in enumerate(go, 1):
         name, version = row["mod"], row["version"]
@@ -456,7 +457,7 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
                 name, row["operation"], row["sendAs"], steam_user=sending.steam_user, steamcmd=sending.steamcmd,
                 acknowledge_hold=row["pastHold"], confirm_public=row["sendAs"] == "public", via=sending.via,
                 steam_library=sending.steam_library, new_console=sending.new_console),
-                say, steamcmd_run, environ=environ, sender=sender, progress=progress)
+                say, steamcmd_run, environ=environ, sender=sender, progress=progress, records=records)
             item = project.mods[name]
             if item.get("uploadedVersion") != version or item.get("uploadedVisibility") != row["sendAs"]:
                 raise PublishError(f"{version} was not recorded as uploaded {row['sendAs']}; check the item on Steam")
@@ -465,10 +466,13 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
             lost[name] = str(error)
             results.append({"mod": name, "version": version, "outcome": FAILED, "why": str(error)})
             say(f"Failed: {name} {version}: {error}")
+    if records:
+        progress(label="Committing the upload's record", step=len(go) + 1, of=len(go) + 1)
+        upload.commit_records(project, before, records, say=say)
     progress(label="Batch finished", step=len(go) + 1, of=len(go) + 1)
     counts = {kind: sum(r["outcome"] == kind for r in results) for kind in (SENT, FAILED, SKIPPED, BLOCKED)}
     say(f"Batch finished: {counts[SENT]} sent, {counts[FAILED]} failed, {counts[SKIPPED]} skipped, {counts[BLOCKED]} left out."
-        + (f" Commit {project.rel(project.catalogue_path)}." if counts[SENT] else ""))
+        + (f" Commit {project.rel(project.catalogue_path)}." if counts[SENT] and not record_commits.enabled(project) else ""))
     return found, in_order(found, results)
 
 
