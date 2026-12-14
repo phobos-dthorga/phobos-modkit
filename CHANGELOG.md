@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.246.1] - 2026-12-14
+
+### Fixed
+
+- **The kit loads again on a Python without Pillow**, as D'thorga Companion's bare embedded Python is: `workshop-cards` imported
+  Pillow as it loaded (since 1.241.0), and listing the commands loads every module, so every command failed there, not only the
+  pictures (Companion's checks on GitHub, moving its pin from 1.240.0). Only drawing needs Pillow now: `workshop-cards draw` refuses
+  in words without it, and `check` and every other command run.
+
 ## [1.246.0] - 2026-12-14
 
 ### Added

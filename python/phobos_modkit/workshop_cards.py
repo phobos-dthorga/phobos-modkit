@@ -46,7 +46,15 @@ import sys
 from datetime import date as calendar
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
+try:  # Only drawing needs Pillow (1.246.1): without it the kit still loads, lists its commands and checks pictures.
+    from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
+except ImportError:
+    Image = ImageDraw = ImageFont = None
+
+    class UnidentifiedImageError(Exception):
+        """Stands in for Pillow's, so the names stay defined where Pillow is absent."""
+
+PILLOW_MISSING = "drawing needs Pillow, which this Python does not have (python -m pip install Pillow)"
 
 from .manifest import READS, WRITES
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -519,6 +527,9 @@ def main(argv=None, out=None):
 
     if args.report == "check":
         return _check(args, write)
+    if Image is None:
+        write(Report(f"Refused: {PILLOW_MISSING}"), {"ok": False, "refusal": PILLOW_MISSING})
+        return EXIT_REFUSED
     if args.out and len(args.lists) > 1:
         write(Report("Refused: --out takes one card list, so two lists' pictures never share a folder"),
               {"ok": False, "refusal": "--out takes one card list"})
