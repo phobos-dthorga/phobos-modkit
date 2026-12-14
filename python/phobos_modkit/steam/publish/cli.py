@@ -440,6 +440,11 @@ def welcome_lines(project, mod):
         lines.append(f"Newest page, {newest['version']}" + (" (the next upload)" if newest["pending"] else "")
                      + f": {newest['headline'] or '(no bold opening: a plain headline)'}; "
                      + ", ".join(s["heading"] for s in newest["sections"] + newest["modders"]) + ".")
+    facing = found.get("ownerFacing") or []
+    if facing:
+        lines.append(f"{len(facing)} item{'s' if len(facing) != 1 else ''} on the newest page still speak{'' if len(facing) != 1 else 's'} "
+                     "to maintainers (the owner, a session, a file or a record's code): reword for players before the upload. "
+                     "First: " + facing[0][:160])
     lines.append(f"Setup card: {found['features']} features" + (f" in {len(found['groups'])} groups." if found["groups"] else "."))
     steps = found.get("firstSteps")
     if steps is not None:

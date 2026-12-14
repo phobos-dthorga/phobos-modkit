@@ -183,6 +183,33 @@ class News(unittest.TestCase):
         page = news.page(news.entries(text), "0.4.0", "", True)
         self.assertEqual(page.opening, ["Needs Kettle Framework 0.9.0: install both together.", "Needs Stove 1.2.0."])
 
+    def test_items_lose_their_maintainers_brackets(self):
+        # 1.258.0, the owner's choice of 15 Dec 2026 ("Rule, then hand-reword"): who asked, a record's code, a file, a slice of a
+        # round and a lone date leave the news; a real name, and where a setting is or whether it is on, stay.
+        cases = {
+            "**Copies sold** (GZ10, the owner's card of 8 Dec 2026): a town buys 2 to 6.": "**Copies sold**: a town buys 2 to 6.",
+            "**Hay from straw** (the owner's request; Mod settings, Farming, General): on.":
+                "**Hay from straw** (Mod settings, Farming, General): on.",
+            "**Better aim** (G13; owner: on by default, only with ammunition).": "**Better aim** (on by default, only with ammunition).",
+            "**A sky that darkens** (docs/development/pulse.md, PU8): 30 dB.": "**A sky that darkens**: 30 dB.",
+            "**Tubes** (FDP3, slice 23 of the 6 Dec 2026 round).": "**Tubes**.",
+            "**A trailer** (MD3, from your four cards) for the HMMWV.": "**A trailer** for the HMMWV.",
+            "**Tow hooks** (the HMMWV, M113, Bradley and BMP-1).": "**Tow hooks** (the HMMWV, M113, Bradley and BMP-1).",
+            "**A vote** (WW4; your cards of 13 Dec 2026, \"Two settings: on or off\").": "**A vote**.",
+            "**A plain item**, with nothing to cut.": "**A plain item**, with nothing to cut.",
+        }
+        for written, shown in cases.items():
+            self.assertEqual(news.for_players(written), shown, written)
+
+    def test_owner_facing_items_are_found_after_the_brackets(self):
+        self.assertFalse(news.owner_facing("**Copies sold** (GZ10, the owner's card of 8 Dec 2026): a town buys 2 to 6."))
+        self.assertTrue(news.owner_facing("**Their pictures**, the owner's picks."))
+        self.assertTrue(news.owner_facing("**A satellite** (the colony gazette, GZ19) with a dish."))
+        self.assertTrue(news.owner_facing("**A fix** for the test list's row."))
+        text = "## [0.2.0] - 2026-12-15 - Draft\n\n### Added\n\n- **Pictures** (the owner's card).\n- **Art**, picked by the owner.\n"
+        page = news.page(news.entries(text), "0.2.0", "", True)
+        self.assertEqual(page.sections, [("Added", ["**Pictures**.", "**Art**, picked by the owner."])])
+
     def test_headline_looks_back_and_skips_modder_items(self):
         page = news.pages(CHANGELOG, [{"version": "0.1.0"}, {"version": "0.2.0"}], "0.2.0")[-1]
         self.assertEqual(page.headline, "")

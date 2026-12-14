@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.258.0] - 2026-12-15
+
+### Added
+
+- **News items leave out brackets written for maintainers, and the welcome report warns of what still speaks to them.** The owner's
+  choices of 15 Dec 2026, by card ("Rule, then hand-reword", and "Yes, add the rule"): phobos-rimworld's items carry credits such as
+  "(the owner's card of 8 Dec 2026)", record codes and file paths (1,766 such items across ten mods). The news now drops a bracket,
+  or a part of one, that is only that, keeping where a setting is and whether it is on (1,453 brackets changed); the 760 items that
+  still speak to the owner in a sentence are listed by the report, to reword by hand. A new rule in rules/changelogs.md: a mod's
+  items are written for players. welcome/news.py (for_players, owner_facing), steam/publish/welcome_files.py and cli.py,
+  docs/welcome-kit.md.
+
 ## [1.257.0] - 2026-12-15
 
 ### Added

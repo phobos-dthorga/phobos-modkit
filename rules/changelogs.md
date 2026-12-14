@@ -21,4 +21,10 @@ entry's opening kept when it is reworded.
   compatibility, Compatibility and limits.
 - **Record what a player needs**: player-visible features, fixes, balance, dependencies, effects on saves and known limits. **Never
   write whether it is tested** (owner, 7 Dec 2026; `every-session.md`): no "not yet tested", "untested" or "partly tested" line.
+- **A mod's changelog items are written for players** (owner, 15 Dec 2026, by card: "Yes, add the rule"), since each upload's
+  items become that mod's in-game news. An item says what a player gets and does, never who asked or how the work went: **no "the
+  owner's card of ...", "your choice", "the agent's figure", session, test list, design record codes (GZ10) or file paths in an
+  item.** That record goes in the entry's opening paragraph, which the news leaves out, or in the design record. The news drops
+  such brackets by itself (kit 1.258.0), but a sentence that speaks to the owner shows; the welcome report warns of one on the
+  next page. Where a setting is and whether it is on are for players: keep them.
 - **No backticks or `>` in a mod's changelog lines**: release-note tooling built from them for Workshop pages rejects them.

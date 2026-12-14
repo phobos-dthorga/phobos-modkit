@@ -25,6 +25,15 @@ is phobos-rimworld's `docs/modding/welcome-kit.md`.
   News"): a changelog writes them for its maintainers (who asked, when, the design), and players get the headline and the sections.
   **Only a "Needs <mod> <version>" sentence is kept**, bold or not, from the newest version that has one for that mod, so a page of
   eight versions says once which Framework it needs.
+- **An item's brackets written for maintainers stay out of the news too** (1.258.0, the owner's choice of 15 Dec 2026: "Rule,
+  then hand-reword"): a bracket, or a part of one between semicolons, that names who asked (the owner, "your card"), a session or the
+  agent, a file, a design record's code (GZ10, FDP3), a slice of a round or a date alone. **What says where a setting is, or whether
+  it is on, always stays**, with any "owner:" before it cut, and a real name in a list (the HMMWV, M113, Bradley) is never touched.
+  Text outside brackets is never changed: **a sentence that speaks to the owner is reworded by hand, in the changelog**.
+- **The welcome report warns when the newest page still speaks to maintainers** (1.258.0): `steam-publish show` and the game's
+  `welcome` command count the items that, once their brackets are read, still name the owner, a session, a file or the test list, or
+  hold a record's code or name inside a bracket, and quote the first, to be reworded before the upload. It is a warning, never a
+  failure: a real name in a bracket can trip it.
 - **A changelog in Keep a Changelog's form works as it is** (`## [1.2.0] - 2026-11-08`), as does ours (`... - Draft`). Text keeps
   **bold**; a link keeps its words; backticks go.
 - **Features come from the bullets under `[h2]What it does[/h2]`**: a bullet's bold lead is the label (a trailing colon dropped), the

@@ -140,8 +140,10 @@ def summary(project, mod, version=None, changed=last_changed):
     shown = pages(project, mod, version)
     found = features(project, mod) or []
     newest = shown[-1] if shown else None
+    facing = [item for _, items in (newest.sections + newest.modders if newest else []) for item in items
+              if news.owner_facing(item)]
     return {"newsPages": len(shown), "opensByItself": [p.version for p in shown if p.major],
-            "newest": newest.as_data() if newest else None, "features": len(found),
+            "newest": newest.as_data() if newest else None, "ownerFacing": facing, "features": len(found),
             "groups": sorted({f.group for f in found if f.group}), "firstSteps": first_steps(project, mod, changed)}
 
 

@@ -10,6 +10,8 @@ modder's changelog works as it is. Each page:
 - leaves out each entry's opening paragraphs, which a changelog writes for its maintainers (who asked, when, the design), except a
   "Needs <mod> <version>" sentence, kept from the newest version that has one for that mod (1.256.4, the owner's choice of
   15 Dec 2026: "Leave openings out of News");
+- leaves out of each item the brackets written for maintainers (who asked, a record's code, a file), keeping what says where a
+  setting is (1.258.0, the owner's choice of 15 Dec 2026: "Rule, then hand-reword"; for_players);
 - keeps a For modders section apart, for its own tab, with any item marked "(for modders)" after its bold opening or starting
   "For modders:", under its own section's heading;
 - takes as its headline the bold opening of the newest version's first Added item, else its first Changed item, else its first
@@ -170,6 +172,62 @@ def headline_of(chosen):
     return ""
 
 
+# What a changelog writes for its maintainers inside an item's brackets (1.258.0, the owner's choice of 15 Dec 2026: "Rule, then
+# hand-reword"): who asked and when, a design record's code, a file. The news leaves such brackets out; a part of a bracket that
+# says where a setting is, or whether it is on, always stays.
+BRACKET = re.compile(r"\s*\(([^()]*)\)")
+CREDIT = re.compile(r"\b(?:the owner'?s?|owner'?s?|your (?:[a-z]+ )?(?:cards?|answers?|choices?|go-ahead|word|reports?|picks?|request)|"
+                    r"by card|cards? (?:of|from)\b|agent'?s|agent default|sessions?)\b", re.IGNORECASE)
+FILE = re.compile(r"\bdocs/|\.(?:md|py|cs|json)\b")
+CODE = re.compile(r"^(?:[a-z][a-z-]*(?: [a-z][a-z-]*){0,2} )?[A-Z]{1,4}\d{1,3}[a-z]?"
+                  r"(?:(?: to | and |-|–)[A-Z]{0,4}\d{1,3}[a-z]?)?$")
+SETTING = re.compile(r"\bsettings?\b|\b(?:on|off) by default\b|(?:^|[,:] )(?:on|off)\b", re.IGNORECASE)
+QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
+MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+# Work's own bookkeeping: a slice of a round of building, a date alone.
+WORK = re.compile(r"^(?:(?:round [a-z]+, )?slice \d+(?: of the .* round)?|\d{1,2} " + MONTH + r" \d{4}|" + MONTH + r" \d{4})$",
+                  re.IGNORECASE)
+# "owner: on by default" or "the owner's choice: off": who chose, before what a player needs.
+CHOSEN_BY = re.compile(r"^(?:the )?owner'?s?(?: [a-z-]+)?(?: of \d{1,2} " + MONTH + r" \d{4})?:\s*", re.IGNORECASE)
+
+
+def _clause(clause):
+    """A bracket's clause as the news shows it: "" when it is only for maintainers."""
+    if SETTING.search(QUOTED.sub("", clause)):
+        return CHOSEN_BY.sub("", clause)
+    if FILE.search(clause) or CREDIT.search(clause) or WORK.match(clause):
+        return ""
+    pieces = [p.strip() for p in clause.split(",")]
+    if not CODE.match(pieces[0]):
+        return clause
+    return ", ".join(p for p in pieces if not CODE.match(p) and not WORK.match(p))
+
+
+def _bracket(match):
+    kept = [c for c in (_clause(c.strip()) for c in match[1].split(";")) if c]
+    return f" ({'; '.join(kept)})" if kept else ""
+
+
+def for_players(item):
+    """An item without its maintainers' brackets (1.258.0): "**Copies sold** (GZ10, the owner's card of 8 Dec 2026): ..." reads
+    "**Copies sold**: ...". Text outside brackets is never touched: a sentence that speaks to the owner is reworded by hand."""
+    text = BRACKET.sub(_bracket, item)
+    return re.sub(r"\s+([.,:;])", r"\1", text) if text != item else item
+
+
+# What still speaks to maintainers once the brackets are read: a credit or a file anywhere, a record's code or a record, review,
+# round or slice inside a bracket. A real name in a bracket (an M113) is a warning to read past, never a change.
+OWNER_FACING = re.compile(CREDIT.pattern + r"|" + FILE.pattern + r"|you designed|\btest (?:list|row|pass)\b", re.IGNORECASE)
+INSIDE = re.compile(r"\b[A-Z]{1,4}\d{1,3}[a-z]?\b|\b(?:record|review|round|slice)\b")
+
+
+def owner_facing(item):
+    """Whether an item, as the news shows it, still speaks to its maintainers (1.258.0): the owner, a session or the agent, a file,
+    a test list, or a record's code or name inside a bracket. For the welcome report's warning on the next page."""
+    text = for_players(item)
+    return bool(OWNER_FACING.search(text) or any(INSIDE.search(inner) for inner in re.findall(r"\(([^()]*)\)", text)))
+
+
 def _needs(line, needed):
     """The "Needs <mod> <version>" sentences of an opening line that a page shows (1.256.4): each mod's only the first time the
     page meets it, which is its newest version, since entries go newest first. Bold is read through, so "**Needs D'thorga
@@ -194,6 +252,7 @@ def page(chosen, version, date, major, pending=False):
         for heading, items in entry.sections:
             for item in items:
                 target = modders if heading.lower() in MODDERS or for_modders(item) else merged
+                item = for_players(item)
                 kept = target.setdefault(heading, [])
                 if item not in kept:
                     kept.append(item)
