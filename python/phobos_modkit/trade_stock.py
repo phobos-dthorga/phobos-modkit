@@ -42,6 +42,9 @@ class Good:
     tradeable: bool = True    # whether the game lets a trader sell it at all
     why_not: str = ""         # when not, the game's reason: "tradeability None"
     reached_by: list[str] = field(default_factory=list)  # trader kinds whose stock lists can hold it
+    tech: str = ""            # the game's tech level for it, where the game has one: "Industrial"
+    groups: list[str] = field(default_factory=list)  # the game's own groupings it sits in (RimWorld: thingCategories)
+    tags: list[str] = field(default_factory=list)    # the selling tags it carries, that traders read (RimWorld: tradeTags)
 
 
 @dataclass

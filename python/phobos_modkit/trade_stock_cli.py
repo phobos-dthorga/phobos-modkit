@@ -51,7 +51,8 @@ def adapter(game):
 def _row(r):
     e = r.entry
     said = ", ".join(e["sellers"]) if r.form == "sellers" else e.get("nobody", "")
-    return [r.good.mod, r.good.name, r.good.label, r.good.kind, SAYS[r.form], said, ", ".join(r.good.reached_by) or "-",
+    return [r.good.mod, r.good.name, r.good.label, r.good.kind, r.good.tech or "-", ", ".join(r.good.groups) or "-",
+            ", ".join(r.good.tags) or "-", SAYS[r.form], said, ", ".join(r.good.reached_by) or "-",
             "; ".join(r.problems) or e.get("note", "")]
 
 
@@ -66,7 +67,7 @@ def build(root: Path, reading, table, everything=False):
     if table.get("description"):
         report.lines.append(table["description"])
     report.lines.extend(reading.notes)
-    columns = ["Mod", "Good", "Label", "Kind", "Table", "Says", "Can stock it", "Problem or note"]
+    columns = ["Mod", "Good", "Label", "Kind", "Tech", "Groups", "Tags", "Table", "Says", "Can stock it", "Problem or note"]
     bad = [r for r in judged.rows if r.problems]
     if bad:
         report.section("Problems", Table(columns, [_row(r) for r in bad]))
@@ -78,6 +79,7 @@ def build(root: Path, reading, table, everything=False):
                         "stock at random from those.")
     data = {"repository": name, "gameRead": reading.game_read, "traders": reading.traders,
             "goods": [{"mod": r.good.mod, "name": r.good.name, "label": r.good.label, "kind": r.good.kind, "file": r.good.file,
+                       "tech": r.good.tech, "groups": r.good.groups, "tags": r.good.tags,
                        "table": r.form, "entry": r.entry, "reachedBy": r.good.reached_by, "tradeable": r.good.tradeable,
                        "problems": r.problems} for r in judged.rows],
             "gone": judged.gone, "waiting": judged.count("undecided") + len(problems)}

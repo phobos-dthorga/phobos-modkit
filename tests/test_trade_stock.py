@@ -88,6 +88,9 @@ class TradeStockTests(unittest.TestCase):
         self.assertEqual(goods["My_Seed"].reached_by, ["Tribal"])        # by our own patch
         self.assertFalse(goods["My_Story"].tradeable)
         self.assertEqual(goods["My_Story"].reached_by, [])               # a buy-only line never sells it
+        self.assertEqual((goods["My_Radio"].tech, goods["My_Radio"].tags), ("Industrial", ["MyRadio"]))
+        self.assertEqual(goods["My_Pill"].groups, ["Drugs"])
+        self.assertEqual(goods["My_Pill"].tech, "")                      # none written, none inherited
 
     def table(self, entries):
         return {"game": "rimworld", "entries": entries}

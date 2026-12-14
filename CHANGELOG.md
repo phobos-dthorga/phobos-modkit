@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.248.0] - 2026-12-14
+
+### Added
+
+- **trade-stock list shows each good's tech level, groups and tags** (Tech, Groups, Tags; `tech`, `groups` and `tags` in JSON), for
+  phobos-rimworld's trade stock record, so which traders fit a good is read, not guessed. In RimWorld they are `techLevel`,
+  `thingCategories` and `tradeTags`. A good with no `techLevel` passes every trader's tech limit, tribal ones included: the game
+  fills in none, so 218 of phobos-rimworld's 283 goods could be stocked by tribal traders that carry their kind.
+
 ## [1.247.2] - 2026-12-14
 
 ### Fixed

@@ -129,7 +129,9 @@ def read(root, config, game=None, workshop=None) -> Reading:
         good = Good(name, text(node, "label", name), ours[id(original)], source,
                     kind="item" if text(node, "category") == "Item" else "machine",
                     tradeable=tradeability in TRADER_SELLS,
-                    why_not="" if tradeability in TRADER_SELLS else f"tradeability {tradeability}")
+                    why_not="" if tradeability in TRADER_SELLS else f"tradeability {tradeability}",
+                    tech=text(node, "techLevel", "") or "", groups=_names(node, "thingCategories"),
+                    tags=_names(node, "tradeTags"))
         if good.tradeable:
             good.reached_by = sorted(t for t, generators in traders if any(_holds(g, node, categories) for g in generators))
         goods.append(good)

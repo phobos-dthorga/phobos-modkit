@@ -55,6 +55,9 @@ Buy-only generators (`StockGenerator_Buy*`) never sell; the rest (animals, slave
 trader sells a good only with `tradeability` All or Buyable (All when unwritten). **Other mods' trader kinds are not read**, so a
 promise holds for the game's own traders and the repository's.
 
+**A good with no `techLevel` passes every trader's tech limit, tribal ones included**: the game compares the field as written and
+fills in none (RimWorld 1.7). The list's Tech column shows it, beside Groups (`thingCategories`) and Tags (`tradeTags`).
+
 ## A next game
 
 Only an adapter, `games/<game>/trade_stock.py` with `game_folder` and `read` returning a `trade_stock.Reading`: Project Zomboid's
