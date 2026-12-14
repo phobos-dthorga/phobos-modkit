@@ -270,9 +270,10 @@ add-on chooses, in this order (the VS Code add-on does the same), and logs which
 The owner, 6 Dec 2026: "Let's put pygls into the installer", and "package it as a ready-to-go, installable thingy, maybe even as a
 plugin". **Not yet tested on screen or in a real install.**
 
-- **`lsp runtime --into FOLDER`** fills an installer's runtime folder: the five wheels in `python/phobos_modkit/lsp/wheels.json`
+- **`lsp runtime --into FOLDER`** fills an installer's runtime folder: the wheels in `python/phobos_modkit/lsp/wheels.json`
   (pygls 3.0.0, lsprotocol 2025.0.0, cattrs 26.2.1, attrs 26.1.0, typing-extensions 4.16.0: all pure Python, Apache-2.0, MIT and
-  PSF-2.0) fetched from PyPI's file host, each checked by the sha256 PyPI publishes, unpacked into `FOLDER/site`; and both add-ons
+  PSF-2.0), and since 1.249.0 Pillow 12.3.0 (MIT-CMU; the build for Windows' 64-bit Python 3.14, so Companion's Pictures tab can
+  draw Workshop page pictures), fetched from PyPI's file host, each checked by the sha256 PyPI publishes, unpacked into `FOLDER/site`; and both add-ons
   built into `FOLDER/editors`, with `editors.json` naming each file's editor kind, version, sha256 and size. D'thorga Companion's
   installer runs it (Companion 0.151.0), puts `..\site` in its portable Python's `._pth`, and installs an add-on into an editor on
   the person's press, the file checked against that list first.

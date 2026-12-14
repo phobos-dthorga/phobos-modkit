@@ -2,13 +2,18 @@
 
 `draw` makes the pictures in a mod's Workshop description (a header scene, feature grids, a facts card) from a card list, with every
 word laid on by script and never generated, and writes a record beside each naming its sources by SHA-256. `check` reads those
-records against the card lists and says, card by card, what has moved since each picture was drawn. Read by a person or an agent
-redrawing a page; D'thorga Companion's Publish page will call both from its Pictures tab.
+records against the card lists and says, card by card, what has moved since each picture was drawn. `draw --preview` draws into
+the kit's own cache to look at, and `accept` then puts those pictures in place. Read by a person or an agent redrawing a page;
+D'thorga Companion's Publish page calls them from its Pictures tab.
 
 ## Read this first
 
 - **Drawing writes into the list's own folder** (its `folder`, `images` by default), replacing pictures of the same name. To look
-  first, give `--out` a folder of your own: nothing in the repository changes.
+  first, give `--out` a folder of your own, or `--preview` for the kit's own preview folder (1.249.0): nothing in the repository
+  changes.
+- **`accept` puts previewed pictures in place only while each still matches** (1.249.0): its card's words, every source it was drawn
+  from and the picture its record names. One that does not stops the whole accept with nothing copied: draw the preview again.
+  The preview folder is in the kit's cache (`modkitCachePath`), one per repository and list, and is emptied by each new preview.
 - **Every path in a card list is the repository's own**, relative to `--root`. `draw` refuses a list outside the repository, and a
   card whose source is missing; nothing is drawn until every list given is whole. `check` reports a missing source instead.
 - **`check` is a report, never a gate failure**, and exits 0 whatever it finds. "Out of date" means the picture would change if drawn
@@ -23,13 +28,17 @@ redrawing a page; D'thorga Companion's Publish page will call both from its Pict
   This command draws the pictures only; the page's text is the page's own.
 - **Fonts are Windows' Arial, then DejaVu Sans**, then Pillow's own font. A machine without the first two draws the same layout in a
   different face, so its pictures differ from the owner's.
-- **Needs Pillow** (the owner's choice by card, 14 Dec 2026, kit-wide): `python -m pip install Pillow`.
+- **Drawing needs Pillow** (the owner's choice by card, 14 Dec 2026, kit-wide): `python -m pip install Pillow`. Without it `draw`
+  refuses in words, and `check`, `accept` and every other command of the kit still run (1.246.1).
 
 ## Examples
 
 ```text
 python -m phobos_modkit workshop-cards draw --root REPO --list workshop/PhobosWeather/cards.json      draw one mod's pictures in place
 python -m phobos_modkit workshop-cards draw --root REPO --list LIST --out K:/look/weather             draw them somewhere else to look first
+python -m phobos_modkit workshop-cards draw --root REPO --list LIST --preview                        draw them into the kit's preview folder
+python -m phobos_modkit workshop-cards accept --root REPO --list LIST                                put the previewed pictures in place
+python -m phobos_modkit workshop-cards accept --root REPO --list LIST --card header                  put only one card's picture in place
 python -m phobos_modkit workshop-cards draw --root REPO --list A/cards.json --list B/cards.json --json  draw two lists, JSON for a program
 python -m phobos_modkit workshop-cards check --root REPO                                              every card list in the repository: what is out of date
 python -m phobos_modkit workshop-cards check --root REPO --list workshop/PhobosWeather/cards.json --json  one list, for a program
@@ -42,20 +51,26 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 
 | Report | What it does | Effect |
 | --- | --- | --- |
-| `draw` | Draws every card of a list, each with its record. Writes each card's picture and record into the list's folder, or into `--out`. | writes |
+| `draw` | Draws every card of a list, each with its record. Writes each card's picture and record into the list's folder, into `--out`, or with `--preview` into the kit's own preview folder. | writes |
 | `check` | Which pictures no longer match their card lists, card by card. | reads only |
+| `accept` | Puts a list's previewed pictures in place, each only while it still matches its card. Copies previewed pictures and their records into the list's folder. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | `draw` | the repository the card list and its sources are in (default: this folder) | `.` |
 | `--list VALUE` | `draw` | a card list, relative to the repository (repeatable). Required. |  |
 | `--out VALUE` | `draw` | draw into this folder instead of each list's own (to look before accepting) |  |
+| `--preview` | `draw` | draw into the kit's own preview folder for the list, emptied first, for `accept` to put in place |  |
 | `--date VALUE` | `draw` | the date the records give, YYYY-MM-DD (default: today) |  |
 | `--root VALUE` | `check` | the repository the card lists are in (default: this folder) | `.` |
 | `--list VALUE` | `check` | a card list, relative to the repository (repeatable; default: every cards.json in it) |  |
+| `--root VALUE` | `accept` | the repository the card list is in (default: this folder) | `.` |
+| `--list VALUE` | `accept` | the card list, relative to the repository. Required. |  |
+| `--card VALUE` | `accept` | accept only this card's picture (repeatable; default: every picture previewed) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
+- Only one of `--out`, `--preview` at a time (`draw`).
 <!-- end generated -->
 
 ## Inputs
@@ -114,7 +129,8 @@ drawn, the layout, the card list, the SHA-256 of the card's entry, any counted f
 picture's own SHA-256.
 
 The JSON envelope's `data`: `ok`, and `lists`, each with `list` and `pictures`. A picture has `card`, `layout`, `file`, `width`,
-`height`, `bytes`, `sha256`, `cardSha256`, `counted` ({label: figure}) and `sources` (each a `path` and its `sha256`). A refusal
+`height`, `bytes`, `sha256`, `cardSha256`, `counted` ({label: figure}) and `sources` (each a `path` and its `sha256`). A list
+drawn with `--preview` has `preview: true`, and its pictures' `file` is in the preview folder. A refusal
 gives `ok: false`, `refusal` and `drawn` (the lists drawn before it, none while every list is checked first).
 
 ### check
@@ -137,13 +153,21 @@ The title gives the pictures out of date and the tiles without a picture; then a
 
 The JSON envelope's `data`: `ok`, `totals` (`pictures`, `stale`, `emptyTiles`, `typedFigures`, `untrackedWords`) and `lists`, each
 with `list`, `changelog`, `typedFigures`, `untrackedWords` and `cards`. A card has `card` (null for `no-card`), `layout`, `file`,
-`drawn` (the record's date), `stale` and `findings` (each a `kind` and its `detail`).
+`title` (its headline or title, null for `no-card`), `drawn` (the record's date), `stale`, `findings` (each a `kind` and its `detail`)
+and `preview` (the full path of the picture previewed for it, or null).
+
+### accept
+
+The title gives how many pictures were put in place; then the list, a line per picture. The JSON envelope's `data`: `ok`, `list` and
+`accepted`, each with `card`, `file` (in the repository) and `sha256`. A refusal gives `ok: false` and `refusal`, naming every
+picture that no longer matches and why.
 
 ## Effects
 
-`draw` reads the card lists and their sources in the repository, and writes pictures and records only into each list's folder, or
-`--out`. `check` only reads: the card lists, their sources, the pictures, their records and the changelogs named. Neither runs
-anything else or fetches anything online.
+`draw` reads the card lists and their sources in the repository, and writes pictures and records only into each list's folder,
+`--out`, or the preview folder, which it empties of pictures and records first. `accept` reads the preview and copies its pictures
+and records into the list's folder, replacing those of the same name. `check` only reads: the card lists, their sources, the
+pictures, their records, the previews and the changelogs named. None runs anything else or fetches anything online.
 
 ## Failures and exit codes
 
@@ -151,7 +175,9 @@ anything else or fetches anything online.
 | --- | --- | --- |
 | 0 | `draw`: every card drawn. `check`: always, whatever it finds | |
 | 2 | The command line was wrong | See `--help` |
-| 3 | A list was refused: unreadable, not JSON, outside the repository, a card with no name or a name used twice, an unknown layout, a field a layout needs left out, a fact with no figure or count, a count that can't be read; for `draw` also a source not in the repository or not a picture, or `--out` with more than one list | Mend the list; the refusal names the card and the field |
+| 3 | `accept`: nothing previewed, a card the list does not have, or a preview that no longer matches | Draw the preview again |
+| 3 | `draw` without Pillow | Install Pillow |
+| 3 | A list was refused: unreadable, not JSON, outside the repository, a card with no name or a name used twice, an unknown layout, a field a layout needs left out, a fact with no figure or count, a count that can't be read; for `draw` also a source not in the repository or not a picture, or `--out` or `--preview` with more than one list | Mend the list; the refusal names the card and the field |
 
 ## Limits
 

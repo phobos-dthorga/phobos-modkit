@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.249.0] - 2026-12-14
+
+### Added
+
+- **`workshop-cards draw --preview` and `accept`: draw a mod's Workshop page pictures to look at, then put them in place** (step 4
+  of the owner's Pictures tab plan, 14 Dec 2026). `--preview` draws into the kit's own preview folder for the list, in its cache
+  and emptied first, so nothing in the repository changes; `accept` copies the previewed pictures and their records into the
+  list's folder (`--card` for one), only while each still matches its card's words, every source it was drawn from and the
+  picture its record names: one that does not stops it with nothing copied. `check` gives each card its `title` and its `preview`.
+- **The Workshop page reading names the card list beside the page** (`steam-publish page`'s `cards`), so D'thorga Companion's
+  Pictures tab finds a mod's list without knowing a game's folders.
+- **Companion's portable Python can carry Pillow**: `lsp runtime` now also unpacks Pillow 12.3.0 (MIT-CMU), the build for Windows'
+  64-bit Python 3.14, checked by PyPI's sha256, so `workshop-cards draw` runs inside Companion. Tried on a copy of Companion's
+  Python 3.14.10: Weather's pictures drew with it.
+
 ## [1.248.0] - 2026-12-14
 
 ### Added

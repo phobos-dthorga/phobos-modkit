@@ -329,7 +329,7 @@ class RuntimeTests(unittest.TestCase):
         names = [row["name"] for row in rows]
         self.assertEqual(names[0], "pygls")
         self.assertEqual(rows[0]["version"], lsp_cli.PYGLS, "the wheel is the pygls the server was built against")
-        self.assertEqual(set(names), {"pygls", "lsprotocol", "cattrs", "attrs", "typing-extensions"})
+        self.assertEqual(set(names), {"pygls", "lsprotocol", "cattrs", "attrs", "typing-extensions", "Pillow"})
         for row in rows:
             self.assertTrue(row["url"].endswith(".whl") and row["licence"], row["name"])
 

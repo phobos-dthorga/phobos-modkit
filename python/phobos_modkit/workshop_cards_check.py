@@ -25,6 +25,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 
 from . import workshop_cards as cards_module
 from .release import changelog
@@ -90,6 +91,7 @@ def check_list(root, listing):
     for card_name, path in cards.missing:
         missing.setdefault(card_name, []).append(path)
     result, typed, untracked = [], 0, 0
+    preview = cards_module.preview_folder(cards.root, cards.listing)
     named = set()
     for card in cards.spec["cards"]:
         layout = card["layout"]
@@ -155,14 +157,65 @@ def check_list(root, listing):
                 note("versions-since", f"{since[0]} version{'s' if since[0] != 1 else ''} dated after {drawn}, the newest "
                                        f"{since[1]}")
         findings.sort(key=lambda f: ORDER.index(f["kind"]))
-        result.append({"card": card["name"], "layout": layout, "file": target.relative_to(cards.root).as_posix(), "drawn": drawn,
-                       "stale": any(f["kind"] not in HINTS for f in findings), "findings": findings})
+        previewed = preview / target.name
+        result.append({"card": card["name"], "layout": layout, "title": card.get("headline") or card.get("title"),
+                       "file": target.relative_to(cards.root).as_posix(), "drawn": drawn,
+                       "stale": any(f["kind"] not in HINTS for f in findings), "findings": findings,
+                       "preview": str(previewed) if previewed.is_file() else None})
     orphans = sorted(p.name for p in folder.glob("*") if p.suffix in PICTURES and p.name not in named) if folder.is_dir() else []
     for name in orphans:
-        result.append({"card": None, "layout": None, "file": (folder / name).relative_to(cards.root).as_posix(), "drawn": None,
-                       "stale": True, "findings": [{"kind": "no-card", "detail": f"no card in the list is named {Path(name).stem}"}]})
+        result.append({"card": None, "layout": None, "title": None, "file": (folder / name).relative_to(cards.root).as_posix(),
+                       "drawn": None, "stale": True,
+                       "findings": [{"kind": "no-card", "detail": f"no card in the list is named {Path(name).stem}"}],
+                       "preview": None})
     return {"list": cards.name, "changelog": cards.spec.get("changelog"), "cards": result, "typedFigures": typed,
             "untrackedWords": untracked}
+
+
+def accept_list(root, listing, only=None):
+    """Put a list's previewed pictures in place (1.249.0), with their records: every chosen one is checked first, and nothing is
+    copied unless all of them still match their card's words and sources and are the pictures their records name.
+
+    Returns one entry per picture put in place. Raises CardError naming what does not match."""
+    cards = cards_module.Cards(root, listing)
+    preview = cards_module.preview_folder(cards.root, cards.listing)
+    folder = cards.listing.parent / cards.spec.get("folder", "images")
+    by_name = {card["name"]: card for card in cards.spec["cards"]}
+    unknown = [name for name in (only or []) if name not in by_name]
+    if unknown:
+        raise cards_module.CardError(f"no card in {cards.name} is named {', '.join(unknown)}")
+    chosen, problems = [], []
+    for name in (only or list(by_name)):
+        card = by_name[name]
+        picture = preview / (name + (".png" if card["layout"] in cards_module.SHARP else ".jpg"))
+        record = picture.with_suffix(".record.md")
+        if not picture.is_file() or not record.is_file():
+            if only:
+                problems.append(f"{name} has no preview: draw it with --preview first")
+            continue
+        said = read_record(record)
+        lines = dict(said["lines"])
+        if lines.pop(picture.name, None) != cards_module.sha(picture):
+            problems.append(f"{name}: the preview is not the picture its record names")
+        if said["card"] != cards_module.card_hash(card):
+            problems.append(f"{name}: its card changed since the preview was drawn")
+        for path, digest in lines.items():
+            source = cards.root / path
+            if not source.is_file() or cards_module.sha(source) != digest:
+                problems.append(f"{name}: {path} changed since the preview was drawn")
+        chosen.append((name, picture, record))
+    if problems:
+        raise cards_module.CardError("; ".join(problems) + ". Nothing was put in place: draw the preview again")
+    if not chosen:
+        raise cards_module.CardError(f"nothing is previewed for {cards.name}: draw it with --preview first")
+    folder.mkdir(parents=True, exist_ok=True)
+    accepted = []
+    for name, picture, record in chosen:
+        for source in (picture, record):
+            shutil.copyfile(source, folder / source.name)
+        accepted.append({"card": name, "file": (folder / picture.name).relative_to(cards.root).as_posix(),
+                         "sha256": cards_module.sha(folder / picture.name)})
+    return accepted
 
 
 def summary(lists):

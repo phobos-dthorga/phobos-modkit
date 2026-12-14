@@ -61,6 +61,11 @@ class Editing(unittest.TestCase):
         self.assertTrue(found["text"].startswith("[h1]Example Base[/h1]\n[b]Version:[/b] 0.3.0\n"))
         self.assertFalse((self.root / "workshop/Base/page.bbcode").exists())
 
+    def test_the_page_reading_names_the_card_list_beside_it(self):
+        self.assertIsNone(editor.page_info(self.project, "Base")["cards"])
+        (self.root / "workshop/Base/cards.json").write_text('{"cards": []}', encoding="utf-8")
+        self.assertEqual(editor.page_info(self.project, "Base")["cards"], "workshop/Base/cards.json")
+
     def test_show_a_new_and_an_uploaded_item(self):
         code, answer = self.run_cli("show", "Content")
         data = answer["data"]

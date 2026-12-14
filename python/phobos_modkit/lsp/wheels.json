@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "What the language server needs beyond Python's own library, pinned for D'thorga Companion's installer (1.198.0, docs/editors.md, 'Ready to install'). Each is a pure-Python wheel from PyPI, checked by the sha256 PyPI publishes for that file (read 6 Dec 2026), and unpacked into the runtime's site folder by `lsp runtime`. pygls is the one the server was built against (lsp_cli.PYGLS); the rest are what pygls 3.0.0 asks for on Python 3.11 and newer. A new version is a new row, its checksum read from PyPI's own page for the file.",
+  "about": "What the language server needs beyond Python's own library, pinned for D'thorga Companion's installer (1.198.0, docs/editors.md, 'Ready to install'). Each is a pure-Python wheel from PyPI, checked by the sha256 PyPI publishes for that file (read 6 Dec 2026), and unpacked into the runtime's site folder by `lsp runtime`. pygls is the one the server was built against (lsp_cli.PYGLS); the rest are what pygls 3.0.0 asks for on Python 3.11 and newer. Pillow (1.249.0) is the one wheel not for the language server and not pure Python: the build for Windows' 64-bit Python 3.14, the portable Python Companion carries, so `workshop-cards draw` runs in Companion (the owner's choice of 14 Dec 2026, Pillow kit-wide; read from PyPI 14 Dec 2026). A new version is a new row, its checksum read from PyPI's own page for the file.",
   "wheels": [
     {
       "name": "pygls",
@@ -41,6 +41,14 @@
       "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
       "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
       "bytes": 45571
+    },
+    {
+      "name": "Pillow",
+      "version": "12.3.0",
+      "licence": "MIT-CMU",
+      "url": "https://files.pythonhosted.org/packages/f1/e0/492879f69d94f91f60fc8cd05ba03650e9520afebb2fb7aa12777d7c7f38/pillow-12.3.0-cp314-cp314-win_amd64.whl",
+      "sha256": "fdafc9cce40277e0f7a0feabce0ee50dd2fa1800f3b38015e51296b5e814048d",
+      "bytes": 7237707
     }
   ]
 }

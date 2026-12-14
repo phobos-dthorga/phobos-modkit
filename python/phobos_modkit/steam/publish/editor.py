@@ -19,6 +19,9 @@ from .project import PublishError
 ITEM_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id={item}"
 
 
+CARDS_FILE = "cards.json"  # A page's card list for `workshop-cards`, kept beside the page (1.249.0).
+
+
 def starter(info):
     """A new page's first lines: the three lines every page needs."""
     return (f"[h1]{info.title}[/h1]\n[b]Version:[/b] {info.version}\n"
@@ -38,7 +41,9 @@ def page_info(project, mod, text=None):
             # 1.243.1: the bytes Steam gets, pictures at their tag; the budget is held to these.
             "sentBytes": len(notes.sent_text(project, mod, info.version, text)[0].encode("utf-8")),
             "problems": notes.page_problems(project, mod, info.title, info.version, text),
-            "pictures": notes.page_pictures(project, text)}
+            "pictures": notes.page_pictures(project, text),
+            # 1.249.0: the page's card list (workshop-cards), the cards.json beside it, for Companion's Pictures tab.
+            "cards": project.rel(path.parent / CARDS_FILE) if (path.parent / CARDS_FILE).is_file() else None}
 
 
 def page_write(project, mod, text):

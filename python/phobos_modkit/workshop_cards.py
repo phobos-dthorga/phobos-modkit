@@ -57,6 +57,7 @@ except ImportError:
 PILLOW_MISSING = "drawing needs Pillow, which this Python does not have (python -m pip install Pillow)"
 
 from .manifest import READS, WRITES
+from .paths import cache_root
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
@@ -92,6 +93,16 @@ class CardError(ValueError):
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def preview_folder(root, listing) -> Path:
+    """Where `draw --preview` puts a list's pictures to look at before `accept` (1.249.0): the kit's cache, never the repository,
+    in a folder of its own for each repository and list, so two repositories' lists of one name never meet."""
+    root = Path(root).resolve()
+    listing = Path(listing)
+    relative = (listing.resolve().relative_to(root) if listing.is_absolute() else listing).parent.as_posix()
+    mark = hashlib.sha256(str(root).lower().encode("utf-8")).hexdigest()[:10]
+    return Path(cache_root()) / "workshop-cards" / f"{root.name}-{mark}" / relative
 
 
 def card_hash(card) -> str:
@@ -468,16 +479,38 @@ def _parser():
     d.add_argument("--root", default=".", help="the repository the card list and its sources are in (default: this folder)")
     d.add_argument("--list", required=True, action="append", dest="lists",
                    help="a card list, relative to the repository (repeatable)")
-    d.add_argument("--out", help="draw into this folder instead of each list's own (to look before accepting)")
+    where = d.add_mutually_exclusive_group()
+    where.add_argument("--out", help="draw into this folder instead of each list's own (to look before accepting)")
+    where.add_argument("--preview", action="store_true",
+                       help="draw into the kit's own preview folder for the list, emptied first, for `accept` to put in place")
     d.add_argument("--date", default="", help="the date the records give, YYYY-MM-DD (default: today)")
     c = sub.add_parser("check", help="which pictures no longer match their card lists, card by card")
     c.add_argument("--root", default=".", help="the repository the card lists are in (default: this folder)")
     c.add_argument("--list", action="append", dest="lists", default=[],
                    help="a card list, relative to the repository (repeatable; default: every cards.json in it)")
-    for parser in (d, c):
+    a = sub.add_parser("accept", help="puts a list's previewed pictures in place, each only while it still matches its card")
+    a.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    a.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
+    a.add_argument("--card", action="append", dest="cards", default=[],
+                   help="accept only this card's picture (repeatable; default: every picture previewed)")
+    for parser in (d, c, a):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
+
+
+def _accept(args, write):
+    from . import workshop_cards_check as checking
+
+    try:
+        accepted = checking.accept_list(args.root, args.listing, args.cards or None)
+    except CardError as refused:
+        write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    report = Report(f"Accepted: {len(accepted)} picture{'s' if len(accepted) != 1 else ''} put in place from the preview")
+    report.section(args.listing, Bullets([f"{entry['file']} ({entry['card']})" for entry in accepted]))
+    write(report, {"ok": True, "list": args.listing, "accepted": accepted})
+    return EXIT_OK
 
 
 def _check(args, write):
@@ -527,19 +560,30 @@ def main(argv=None, out=None):
 
     if args.report == "check":
         return _check(args, write)
+    if args.report == "accept":
+        return _accept(args, write)
     if Image is None:
         write(Report(f"Refused: {PILLOW_MISSING}"), {"ok": False, "refusal": PILLOW_MISSING})
         return EXIT_REFUSED
-    if args.out and len(args.lists) > 1:
-        write(Report("Refused: --out takes one card list, so two lists' pictures never share a folder"),
-              {"ok": False, "refusal": "--out takes one card list"})
+    if (args.out or args.preview) and len(args.lists) > 1:
+        which = "--out" if args.out else "--preview"
+        write(Report(f"Refused: {which} takes one card list, so two lists' pictures never share a folder"),
+              {"ok": False, "refusal": f"{which} takes one card list"})
         return EXIT_REFUSED
     lists = []
     try:
         for listing in args.lists:
             Cards(args.root, listing)  # Every list is checked before any is drawn.
         for listing in args.lists:
-            lists.append({"list": listing, "pictures": draw(args.root, listing, args.out, args.date)})
+            into = args.out
+            if args.preview:
+                into = preview_folder(args.root, listing)
+                if into.is_dir():
+                    for old in into.iterdir():
+                        if old.is_file() and (old.suffix in (".png", ".jpg") or old.name.endswith(".record.md")):
+                            old.unlink()
+            lists.append({"list": listing, "preview": bool(args.preview),
+                          "pictures": draw(args.root, listing, str(into) if into else None, args.date)})
     except CardError as refused:
         write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused), "drawn": lists})
         return EXIT_REFUSED
@@ -554,6 +598,10 @@ def main(argv=None, out=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": WRITES,
             "reports": {"draw": {"effect": WRITES, "question": "What do a mod's Workshop page pictures look like, drawn from its card list?",
-                                 "note": "writes each card's picture and record into the list's folder, or into --out"},
+                                 "note": "writes each card's picture and record into the list's folder, into --out, or with "
+                                         "--preview into the kit's own preview folder"},
+                        "accept": {"effect": WRITES,
+                                   "question": "Put a list's previewed Workshop pictures in place, each only while it still matches?",
+                                   "note": "copies previewed pictures and their records into the list's folder"},
                         "check": {"effect": READS,
                                   "question": "Which of a repository's Workshop page pictures no longer match their card lists?"}}}
