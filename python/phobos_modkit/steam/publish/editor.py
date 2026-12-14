@@ -35,6 +35,8 @@ def page_info(project, mod, text=None):
     text = text.replace("\r\n", "\n")
     return {"mod": mod, "path": project.rel(path), "exists": exists, "text": text, "title": info.title,
             "version": info.version, "bytes": len(text.encode("utf-8")), "budget": project.layout["pageMaxBytes"],
+            # 1.243.1: the bytes Steam gets, pictures at their tag; the budget is held to these.
+            "sentBytes": len(notes.sent_text(project, mod, info.version, text)[0].encode("utf-8")),
             "problems": notes.page_problems(project, mod, info.title, info.version, text),
             "pictures": notes.page_pictures(project, text)}
 

@@ -73,8 +73,7 @@ def pinned_page(project, mod, version, text):
     marked = local_commit(project, tag)
     if marked and marked != head:
         raise PublishError(f"{mod}: the tag {tag} already marks commit {marked[:12]}, and a tag is never moved. Raise the version.")
-    base, at = project.layout["imageBase"], project.layout["imageBaseAt"].format(ref=tag)
-    return text.replace(base, at), tag
+    return notes.sent_text(project, mod, version, text)[0], tag
 
 
 def remote_commit(project, tag, remote):

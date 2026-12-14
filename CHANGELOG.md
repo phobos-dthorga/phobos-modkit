@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.243.1] - 2026-12-14
+
+### Fixed
+
+- **The page budget is held to the page as Steam gets it, its pictures at their tag**: a tag address is longer than the branch's,
+  so a page just under the budget on the branch could go over it once sent, and the page check never said so (phobos-rimworld's
+  Framework page: 7,594 bytes as sent against its 7,500). The check now measures the sent page and says so, the editor's reading
+  gains `sentBytes` beside `bytes`, and preparing makes the sent page through the same one function.
+
 ## [1.243.0] - 2026-12-14
 
 ### Added

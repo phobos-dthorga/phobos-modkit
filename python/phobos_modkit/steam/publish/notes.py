@@ -28,6 +28,17 @@ def note_text(title, release):
     return text
 
 
+def sent_text(project, mod, version, text):
+    """(the page as an upload sends it, the pictures' tag or None): with the layout's imageBaseAt and imageTag (1.243.0), every
+    imageBase address moved to the tag of this version. The one place the moved page is made, so its size is checked as sent."""
+    layout = project.layout
+    base, at, tag = layout.get("imageBase"), layout.get("imageBaseAt"), layout.get("imageTag")
+    if not (base and at and tag):
+        return text, None
+    name = tag.format(mod=mod, version=version)
+    return text.replace(base, at.format(ref=name)), name
+
+
 def page_problems(project, mod, title, version, text):
     """Every problem with a Workshop page, in words, so an editor can show them all at once (1.99.0)."""
     rules, problems = project.layout["pageRules"], []
@@ -44,9 +55,12 @@ def page_problems(project, mod, title, version, text):
                 problems.append(f"the picture {address[len(base):]} is not in the repository")
     if '"' in text or "\\" in text:
         problems.append("the page must not contain ASCII double quotes or backslashes; use typographic quotes")
-    size, budget = len(text.encode("utf-8")), project.layout["pageMaxBytes"]
+    sent, tag = sent_text(project, mod, version, text)
+    size, budget = len(sent.encode("utf-8")), project.layout["pageMaxBytes"]
     if size > budget:
-        problems.append(f"the page is {size} UTF-8 bytes; Steam takes under 8,000 and this project's budget is {budget}")
+        # 1.243.1: measured as sent, its pictures' addresses at their tag, which is longer than the branch's name.
+        problems.append(f"the page is {size} UTF-8 bytes" + (f" as sent, with its pictures at the tag {tag}" if tag else "")
+                        + f"; Steam takes under 8,000 and this project's budget is {budget}")
     if rules.get("version") and text.splitlines().count(f"[b]Version:[/b] {version}") != 1:
         problems.append(f"the page needs one line reading [b]Version:[/b] {version}")
     if rules.get("title") and f"[h1]{title}[/h1]" not in text:

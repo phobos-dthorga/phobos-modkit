@@ -194,6 +194,19 @@ class ImageTagTests(unittest.TestCase):
         with self.assertRaisesRegex(PublishError, "does not take as a tag name"):
             stage.prepare(self.load(), "Base")
 
+    def test_the_page_budget_is_held_to_the_page_as_sent(self):
+        text = (self.root / "workshop/Base/page.bbcode").read_text(encoding="utf-8")
+        size = len(text.encode("utf-8"))
+        self.layout(imageBase=BASE, imageBaseAt=AT, imageTag="{mod}-v{version}", pageMaxBytes=size + 3)
+        project = self.load()
+        sent, tag = notes.sent_text(project, "Base", "0.3.0", text)
+        self.assertEqual((tag, len(sent.encode("utf-8"))), ("Base-v0.3.0", size + 7))
+        problems = notes.page_problems(project, "Base", "Example Base", "0.3.0", text)
+        self.assertTrue(any(f"{size + 7} UTF-8 bytes as sent, with its pictures at the tag Base-v0.3.0" in p for p in problems),
+                        problems)
+        self.layout(imageBase=BASE, pageMaxBytes=size + 3)
+        self.assertFalse(any("UTF-8 bytes" in p for p in notes.page_problems(self.load(), "Base", "Example Base", "0.3.0", text)))
+
 
 if __name__ == "__main__":
     unittest.main()
