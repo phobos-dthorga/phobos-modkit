@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.260.1] - 2026-12-15
+
+### Fixed
+
+- **A bold opening reworded for players pairs as reworded too.** 1.259.0 paired a bold entry only by its opening, so the owner's
+  rewording of bold openings that speak to them ("**The tipper's light deck tent is the owner's pick**", about 20 in
+  phobos-rimworld's mods) would read on the Mods page as one entry lost and one gained. A bold entry now also pairs with three
+  quarters of its words alike (`REWORDED_SIMILARITY_BOLD`; "**Sails.** Boats have sails." and "**Oars.** Boats have oars." are
+  never paired by likeness), or as the only one left under its heading in a version that still shares an entry. installs.py,
+  [How gains and losses are read](docs/installs.md#how-gains-and-losses-are-read).
+
 ## [1.260.0] - 2026-12-15
 
 ### Added

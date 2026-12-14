@@ -101,7 +101,8 @@ backup made from that install carries it too. A copy installed before records be
   their words are alike** (at least half, by difflib's ratio over their words: `REWORDED_SIMILARITY`, the most alike first), **or
   when each is the only one left under that heading** of a version that still has an entry in common. The owner's screenshot of
   15 Dec 2026 showed why: trims inside plain entries' first words read as 14 entries taken away and 5 given, for a mod at the same
-  version. An entry with a bold opening pairs only by it, as the rules keep it when an entry is reworded.
+  version. **From 1.259.1 a bold opening reworded pairs too**, by the only-one-left rule or with three quarters of its words alike
+  (`REWORDED_SIMILARITY_BOLD`), so "**Sails.** Boats have sails." and "**Oars.** Boats have oars." are never paired by likeness.
 - **A line dropped from an older version both copies hold is `trimmed`, not lost** (1.259.0): the version is in both, has an
   entry in common, and is not the current copy's newest, where an entry taken away may be work taken out. It is what a sweep that
   takes a line out for players leaves ("New test row 194."). Installing and going back to a backup both trim.
@@ -214,8 +215,8 @@ refuses is in [What each move does](#what-each-move-does).
 ## Limits
 
 - Matching by text cannot tell a reworded entry from a new one unless it stays under the same version and section, and keeps its
-  bold opening or, for a plain entry, half its words (or is the only one left there). A plain entry swapped for another under an
-  older version, alone under its heading, reads as reworded; both wordings are shown.
+  opening or enough of its words (half, or three quarters with a bold opening), or is the only one left there. An entry swapped
+  for another, alone under its heading in a version that still shares an entry, reads as reworded; both wordings are shown.
 - A copy's version and name come from its own files; a hand-edited install is read as it stands.
 - The install command's own safety (backing up what it replaces, refusing while the game runs) is the repository's; phobos-rimworld's
   deploy.py does both.

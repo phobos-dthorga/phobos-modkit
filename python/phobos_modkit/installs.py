@@ -50,6 +50,9 @@ UNRELEASED = "Unreleased"
 # same version and section as one entry reworded, when their openings differ (1.259.0). Measured on phobos-rimworld's changelog
 # sweep of 15 Dec 2026: its rewordings scored 0.51 to 0.96, and unrelated entries under one heading 0.12 at most (agent default).
 REWORDED_SIMILARITY = 0.5
+# The same for an entry with a bold opening, whose opening is its author's name for the change (1.259.1): a changed one needs more
+# of its words alike, so "**Sails.** Boats have sails." and "**Oars.** Boats have oars." (0.5) stay two entries (agent default).
+REWORDED_SIMILARITY_BOLD = 0.75
 
 _VERSION_HEADING = re.compile(r"^## \[(?P<version>[^\]]+)\](?P<rest>.*)$")
 _HISTORY = re.compile(r"^## [^\[].* history$")
@@ -249,12 +252,12 @@ def compare(current, other):
     """What moving from the current changelog to the other gains and loses. Either may be None (no changelog): nothing is known.
 
     An entry lost and one gained under the same version and section are paired as **reworded**, one change described again, in
-    three passes: the same opening (its bold words, or its first twelve); then, from 1.259.0, for entries with no bold opening,
-    words alike by at least REWORDED_SIMILARITY, the most alike first; then the only plain one of each left under that heading,
-    where the version still has an entry in common, so it is the same version's work (the owner's screenshot of 15 Dec 2026: trims
-    inside an entry's first words showed 14 entries taken away and 5 given for a mod at the same version). An entry with a bold
-    opening pairs only by it, as the rules keep it when an entry is reworded: "**Sails.** Boats have sails." and "**Oars.** Boats
-    have oars." are two entries, however alike their words."""
+    three passes: the same opening (its bold words, or its first twelve); then, from 1.259.0, words alike by at least
+    REWORDED_SIMILARITY (REWORDED_SIMILARITY_BOLD where either has a bold opening, from 1.259.1), the most alike first; then the
+    only one of each left under that heading, where the version still has an entry in common, so it is the same version's work
+    and not a version number used twice (the owner's screenshot of 15 Dec 2026: trims inside an entry's first words showed 14
+    entries taken away and 5 given for a mod at the same version). A bold opening reworded for players, such as "**The tipper's
+    light deck tent is the owner's pick**", pairs too (1.259.1)."""
     if current is None or other is None:
         return Delta()
     have = {e.key for e in current.entries}
@@ -287,19 +290,18 @@ def _heading(entry):
 
 
 def _plain(entry):
-    """An entry with no bold opening, whose opening is only its first words, so a reworded one can change it."""
+    """An entry with no bold opening, whose opening is only its first words."""
     return not _BOLD_LEAD.match(entry.text)
 
 
 def _alike(lose, gain):
-    """Pairs of a lost and a gained plain entry under one heading whose words are alike enough, the most alike first, each used
-    once."""
+    """Pairs of a lost and a gained entry under one heading whose words are alike enough, the most alike first, each used once."""
     scored = []
     for i, old in enumerate(lose):
         for j, new in enumerate(gain):
-            if _heading(old) == _heading(new) and _plain(old) and _plain(new):
+            if _heading(old) == _heading(new):
                 ratio = difflib.SequenceMatcher(None, old.key.split(), new.key.split(), autojunk=False).ratio()
-                if ratio >= REWORDED_SIMILARITY:
+                if ratio >= (REWORDED_SIMILARITY if _plain(old) and _plain(new) else REWORDED_SIMILARITY_BOLD):
                     scored.append((-ratio, i, j))
     used_old, used_new, found = set(), set(), []
     for _, i, j in sorted(scored):
@@ -311,15 +313,14 @@ def _alike(lose, gain):
 
 
 def _only_ones(lose, gain, common):
-    """Pairs of the one lost and the one gained entry left under a heading, both plain, in a version with an entry in common."""
+    """Pairs of the one lost and the one gained entry left under a heading, in a version with an entry in common."""
     olds, news = {}, {}
     for entry in lose:
         olds.setdefault(_heading(entry), []).append(entry)
     for entry in gain:
         news.setdefault(_heading(entry), []).append(entry)
     return [(olds[h][0], news[h][0]) for h in olds
-            if h[0] in common and len(olds[h]) == 1 and len(news.get(h, ())) == 1
-            and _plain(olds[h][0]) and _plain(news[h][0])]
+            if h[0] in common and len(olds[h]) == 1 and len(news.get(h, ())) == 1]
 
 
 def trim(delta, current, other):

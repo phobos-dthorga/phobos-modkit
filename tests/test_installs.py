@@ -192,13 +192,25 @@ class ChangelogTests(unittest.TestCase):
         self.assertEqual((delta.gain, delta.lose), ([], []))
         self.assertEqual([(a.text, b.text) for a, b in delta.reworded], [("Safe with a running save.", "Fine mid-game.")])
 
-    def test_an_entry_with_a_new_bold_opening_is_a_new_entry(self):
-        # The rules keep a bold opening when an entry is reworded, so a changed one is another entry, however alike the words.
-        installed = installs.parse_changelog(NEW_LOG)
-        other = installs.parse_changelog(NEW_LOG.replace("- **Boats float.** They float on water, mostly.",
-                                                         "- **Rafts float.** They float on water, mostly."))
+    def test_a_bold_opening_reworded_for_players_is_reworded(self):
+        # 1.259.1: phobos-rimworld rewords bold openings that speak to the owner ("**The tipper's light deck tent is the owner's
+        # pick**"). Two each under the heading, so only the words' likeness pairs them.
+        log = NEW_LOG.replace("- **Boats float.** They float on water, mostly.",
+                              "- **The deck tent is the owner's pick.** A light tent over the tipper's deck keeps the rain off its "
+                              "load.\n- **Boats float.** They float on water, mostly.")
+        installed = installs.parse_changelog(log)
+        other = installs.parse_changelog(log.replace("**The deck tent is the owner's pick.**", "**A light deck tent.**"))
         delta = installs.compare(installed, other)
-        self.assertEqual(([e.lead for e in delta.lose], [e.lead for e in delta.gain]), (["Boats float."], ["Rafts float."]))
+        self.assertEqual((delta.gain, delta.lose), ([], []))
+        self.assertEqual([(a.lead, b.lead) for a, b in delta.reworded], [("The deck tent is the owner's pick.", "A light deck tent.")])
+
+    def test_one_entry_swapped_in_a_version_still_shared_reads_as_reworded(self):
+        # Too few words alike (0.5) for bold openings, but "Lamps glow." is kept, so it is the one left each side under 0.3.0's
+        # Added: shown as reworded, both wordings on screen. Two each would stay apart (test_unrelated_entries_...).
+        installed = installs.parse_changelog(NEW_LOG)
+        other = installs.parse_changelog(NEW_LOG.replace("- **Sails.** Boats have sails.", "- **Oars.** Boats have oars."))
+        delta = installs.compare(installed, other)
+        self.assertEqual([(a.lead, b.lead) for a, b in delta.reworded], [("Sails.", "Oars.")])
 
     def test_a_line_dropped_from_an_older_version_both_hold_is_trimmed(self):
         installed = installs.parse_changelog(NEW_LOG)
