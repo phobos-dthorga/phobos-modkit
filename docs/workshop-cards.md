@@ -235,8 +235,9 @@ request ships it to, so `fill` can name it as the tile's icon). A request names 
 
 `gaps`: the JSON envelope's `data` has `list`, `settings` (the settings file, or null), `nextNight` and `nextFile` (where a request
 goes by default), `counts` by state, and `tiles`, each with `card`, `index`, `label`, `line`, `state`, `request` and `entry` (the
-file and entry naming it), `subject`, `shipsAs`, `tries` (how many) and `references` (the style references a request would take, or
-took).
+file and entry naming it), `subject`, `shipsAs`, `tries` (how many), `tryFiles` (1.256.0: the first 12 try files, as paths in the repository, in name
+order), `pick` (1.256.0: the Picks page's id for the tries, once `config/picks.json` offers them; else null) and `references`
+(the style references a request would take, or took).
 
 `request` reads `{"night": N or null, "tiles": [{"card", "label", "subject"}]}` from standard input. With no night it takes the
 next one no request file is named for; a night whose run has made tries is refused, naming the next. Each entry is the settings'

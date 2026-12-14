@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.256.0] - 2026-12-15
+
+### Added
+
+- **`workshop-cards gaps` lists each tile's tries and their pick** (the owner's answer of 15 Dec 2026 on the Companion's Decisions
+  page: show each tile's tries on the Pictures tab too). Each tile gains `tryFiles`, the first 12 try files a night run made of it,
+  and `pick`, the Picks page's id for them once the repository offers them there (null until then), so the Companion can show the
+  tries and open the pick.
+
 ## [1.255.0] - 2026-12-15
 
 ### Added

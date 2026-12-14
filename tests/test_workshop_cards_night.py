@@ -99,7 +99,15 @@ class NightTests(unittest.TestCase):
         tries = self.root / "art" / "generated" / "n2-held-towns"
         tries.mkdir(parents=True)
         Image.new("RGBA", (4, 4)).save(tries / "n2-held-towns-201.png")
-        self.assertEqual(self.gaps()["Held towns"]["state"], "tried")
+        Image.new("RGBA", (4, 4)).save(tries / "n2-held-towns-sheet.png")
+        tile = self.gaps()["Held towns"]
+        self.assertEqual((tile["state"], tile["tries"]), ("tried", 1))
+        self.assertEqual(tile["tryFiles"], ["art/generated/n2-held-towns/n2-held-towns-201.png"])
+        self.assertIsNone(tile["pick"])
+        (self.root / "config" / "picks.json").write_text(json.dumps({"schemaVersion": 1, "picks": [
+            {"id": "n2-held-towns", "title": "Held towns", "kind": "picture", "tries": [
+                {"id": "201", "label": "201", "path": str(tries / "n2-held-towns-201.png")}]}]}), encoding="utf-8")
+        self.assertEqual(self.gaps()["Held towns"]["pick"], "n2-held-towns")
         code, data = self.ask(("Coast station", "a small white hut with a tall mast"), night=2)
         self.assertEqual(code, 3)
         self.assertIn("night 3", data["refusal"])

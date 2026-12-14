@@ -31,6 +31,8 @@ MAX_TILES = 100
 FOR_LINE = re.compile(r'^(?P<list>\S+\.json), the tile "(?P<label>.+)"$')
 SHIPPED_IN_WORDS = re.compile(r"(?<![\w/.-])([\w./-]+\.png)\b")
 NIGHT_IN_NAME = re.compile(r"^night-(\d+)-")
+MAX_TRIES_LISTED = 12           # try files `gaps` lists per tile (1.256.0): far more than a night run makes of one
+PICK_ID = re.compile(r"[^a-z0-9._-]+")
 
 
 class NightError(ValueError):
@@ -108,11 +110,31 @@ def _ships_as(entry, night, listing, label):
     return night["shipsAs"].format(folder=Path(listing).parent.as_posix(), slug=slug(label))
 
 
-def tries_of(root: Path, night: dict, name: str) -> int:
+def try_files(root: Path, night: dict, name: str) -> list:
+    """Every try a run made of a request entry, as paths in the repository, in name order."""
     pattern = night.get("tries")
-    if not pattern:
-        return 0
-    return sum(1 for path in root.glob(pattern.format(name=name)) if path.is_file())
+    if not pattern or not name:
+        return []
+    return sorted(path.relative_to(root).as_posix() for path in root.glob(pattern.format(name=name)) if path.is_file())
+
+
+def tries_of(root: Path, night: dict, name: str) -> int:
+    return len(try_files(root, night, name))
+
+
+def pick_id(name: str) -> str:
+    """An entry's name as the Picks page's id for its tries: lower case, anything but letters, digits, dots and hyphens made
+    hyphens, as a game's art tools name them when they offer the tries (phobos-rimworld's art_picks.pick_id)."""
+    return (PICK_ID.sub("-", name.lower()).strip("-._") or "pick")[:80]
+
+
+def _offered(root: Path) -> set:
+    """The ids of the picks the repository offers on the Picks page now; none when its picks file cannot be read."""
+    from . import picks
+    try:
+        return {pick["id"] for pick in picks.read_file(root)[1]}
+    except (picks.PickError, OSError, ValueError):
+        return set()
 
 
 def _references(cards, card, night):
@@ -151,7 +173,7 @@ def read(root, listing):
                 if tile and tile[0] == cards.name:
                     named.setdefault((tile[1], tile[2]), (request, entry))
                     named.setdefault((None, tile[2]), (request, entry))
-    tiles = []
+    tiles, offered = [], None
     for card in cards.spec["cards"]:
         if card.get("layout") != "grid":
             continue
@@ -160,16 +182,21 @@ def read(root, listing):
                 continue
             label = tile.get("label") or f"tile {index + 1}"
             entry = {"card": card["name"], "index": index, "label": label, "line": tile.get("line", ""), "state": "gap",
-                     "request": None, "entry": None, "subject": None, "shipsAs": None, "tries": 0,
+                     "request": None, "entry": None, "subject": None, "shipsAs": None, "tries": 0, "tryFiles": [],
+                     "pick": None,
                      "references": _references(cards, card, night) if night else []}
             found = named.get((card["name"], label)) or named.get((None, label))
             if found:
                 request, asked = found
                 ships = _ships_as(asked, night, cards.name, label)
-                tries = tries_of(cards.root, night, str(asked.get("name", "")))
-                state = "arrived" if (cards.root / ships).is_file() else "tried" if tries else "waiting"
+                files = try_files(cards.root, night, str(asked.get("name", "")))
+                state = "arrived" if (cards.root / ships).is_file() else "tried" if files else "waiting"
+                if offered is None:
+                    offered = _offered(cards.root)
+                wanted = pick_id(str(asked.get("name", "")))
                 entry.update(state=state, request=request, entry=asked.get("name"), subject=asked.get("subject"),
-                             shipsAs=ships, tries=tries, references=asked.get("references") or [])
+                             shipsAs=ships, tries=len(files), tryFiles=files[:MAX_TRIES_LISTED],
+                             pick=wanted if wanted in offered else None, references=asked.get("references") or [])
             tiles.append(entry)
     counts = {state: sum(1 for tile in tiles if tile["state"] == state) for state in STATES}
     next_night = _next_night(cards.root, night) if night else None
