@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.256.2] - 2026-12-15
+
+### Changed
+
+- **A repository gets the decisions brief hook in the commit that gives it its first config/decisions.json** (the owner, 15 Dec
+  2026), rather than "when next touched": before then the hook has nothing to report. The rule also names the ignored
+  .claude/settings.local.json for a repository that tracks .claude/; rules/every-session.md, docs/decisions.md.
+
 ## [1.256.1] - 2026-12-15
 
 ### Fixed

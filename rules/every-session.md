@@ -53,8 +53,10 @@ theirs by the agent that moved them, for the owner to revise.
   remove its decision from the file in the same commit**. **A question the owner raised in the Companion** (marked RAISED; owner,
   6 Dec 2026: "The Companion keeps the question; a session writes it") is written into the file with its id and your lean, then
   `decisions settle --root REPO --id ID`. **Answers belong to the record that asked, not to a session** (owner, 15 Dec 2026, "Go
-  ahead"): each repository's `.claude/settings.json` runs `decisions brief` at a session's start (the hook is in the kit's
-  `docs/decisions.md`), and any session acts on what it lists. A repository without the hook adds it when next touched.
+  ahead"): a repository that keeps decisions runs `decisions brief` at a session's start, from its `.claude/settings.json` or,
+  where `.claude/` is not ignored, an ignored `.claude/settings.local.json` (the hook is in the kit's `docs/decisions.md`), and any
+  session acts on what it lists. **A repository gets the hook in the commit that gives it its first `config/decisions.json`**
+  (owner, 15 Dec 2026): before then it has nothing to report.
 - **Write plainly**: answer first, short sentences, **bold** for must-dos, tables for comparisons. Diagrams are Mermaid in the
   Markdown; never use Figma.
 

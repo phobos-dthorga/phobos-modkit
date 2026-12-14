@@ -10,7 +10,9 @@ answers them.
 - **Act on an answer, then remove the decision from the config in the same commit** ([owner queues](owner-queues.md)).
 - **Every decision may be answered "other", with words.** Read the words: they are the owner's own choice.
 - **A session learns of answers at its start** (1.254.0; the owner, 15 Dec 2026: answers made in the Companion did not say which session they
-  belonged to): each repository's `.claude/settings.json` runs `decisions brief` as a SessionStart hook. It prints nothing while nothing
+  belonged to): a repository that keeps decisions runs `decisions brief` as a SessionStart hook, from its `.claude/settings.json`, or
+  from an ignored `.claude/settings.local.json` where `.claude/` is tracked. **It gets the hook in the commit that adds its first
+  `config/decisions.json`** (owner, 15 Dec 2026). It prints nothing while nothing
   waits, and otherwise the answered decisions by the record that asked them, and the raised questions. **Any session may act on them**:
   they belong to the record, not to the session that asked.
 - **An answer given in conversation** is recorded the same way: `decisions answer --root . --id ID --option OPTION --words "..."`.
