@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 import json
+import subprocess
 
 from ...welcome import features as features_module
 from ...welcome import news
@@ -99,7 +100,40 @@ def generated(project, mod, version=None):
     return render.render(mod, pages(project, mod, version), features(project, mod) or [], link(project, mod))
 
 
-def summary(project, mod, version=None):
+def last_changed(root, files):
+    """The day git last committed one of the files (YYYY-MM-DD), or None: not committed yet, or no git to ask."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%cs", "--", *[str(f) for f in files]],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip() or None
+
+
+def first_steps(project, mod, changed=last_changed):
+    """How current a mod's first steps are (1.247.0): its files that write them, the day they last changed, and the changelog's
+    Added items since, for a look before a release. None for a game whose renderer has no first steps; files [] for a mod
+    with none. Steps never committed count as changed today, so nothing comes after them."""
+    render = renderer(project)
+    find = getattr(render, "first_steps_files", None) if render else None
+    if not find:
+        return None
+    files = find(project.path("mod", mod))
+    if not files:
+        return {"files": [], "changed": None, "addedSince": []}
+    day = changed(project.root, files) or date.today().isoformat()
+    text = project.path("changelog", mod).read_text(encoding="utf-8-sig")
+    try:
+        added = news.added_since(text, day)
+    except news.NewsError as error:
+        raise PublishError(f"{mod}: {project.rel(project.path('changelog', mod))}: {error}") from None
+    return {"files": [project.rel(f) for f in files], "changed": day,
+            "addedSince": [{"version": version, "item": item} for version, item in added]}
+
+
+def summary(project, mod, version=None, changed=last_changed):
     """What a mod's welcome files will hold, for a card: the pages, which open by themselves, the newest headline, the features."""
     if not renderer(project):
         return None
@@ -108,7 +142,7 @@ def summary(project, mod, version=None):
     newest = shown[-1] if shown else None
     return {"newsPages": len(shown), "opensByItself": [p.version for p in shown if p.major],
             "newest": newest.as_data() if newest else None, "features": len(found),
-            "groups": sorted({f.group for f in found if f.group})}
+            "groups": sorted({f.group for f in found if f.group}), "firstSteps": first_steps(project, mod, changed)}
 
 
 def backfill(project, mod):

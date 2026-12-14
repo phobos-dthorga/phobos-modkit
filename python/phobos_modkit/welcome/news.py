@@ -137,6 +137,18 @@ def for_modders(item):
     return bool(MODDER_ITEM.match(item))
 
 
+def added_since(text, day):
+    """The Added items, not for modders, of every version dated after day (an ISO date) or not dated: what a mod's first steps
+    may not have caught up with (1.247.0). [(version, item), ...], in the order written. A version dated day itself is taken as
+    known, since the steps changed that day."""
+    found = []
+    for entry in entries(text):
+        if entry.date and entry.date <= day:
+            continue
+        found.extend((entry.version, item) for item in dict(entry.sections).get("Added", ()) if not for_modders(item))
+    return found
+
+
 def _rank(heading):
     return ORDER.index(heading) if heading in ORDER else len(ORDER)
 

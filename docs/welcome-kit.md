@@ -34,6 +34,10 @@ is phobos-rimworld's `docs/modding/welcome-kit.md`.
   archive. Until then, its news is its last upload alone, archived, and what came after it.
 - **A page with no What it does list gives no features file**, and nothing is refused. A repository that wants a list on every card
   checks its own pages.
+- **First steps are held against the changelog** (1.247.0): `steam-publish show` and `welcome` say when a mod's first steps last
+  changed in git and how many Added items, not for modders, came in versions dated after that day, so a release can catch steps that
+  missed a new feature. A version dated the same day counts as known; steps never committed count as changed today. RimWorld's first
+  steps are the mod's XML files holding a `PhobosFirstStepsDef`; a game whose renderer has no `first_steps_files` shows no line.
 - **Other games**: the builders (`phobos_modkit.welcome`) are game-free. A game's `workshop.json` names its renderer (`"welcome"`), a
   module beside it that turns pages and features into that game's files. RimWorld's is the only one yet; Project Zomboid's would
   write a Lua table for PhobosLib.
@@ -51,8 +55,9 @@ python -m phobos_modkit steam-publish welcome Framework            what Framewor
 
 Without the kit, the same command is one file: `python dthorga-welcome.py news ...`, made from `bundles/dthorga-welcome.py` with
 `python -m phobos_modkit bundle ../bundles/dthorga-welcome.py --python 3.10 --out dthorga-welcome.py` (from `python/`). It needs
-Python 3.10 or newer and nothing else. phobos-rimworld keeps a copy beside its welcome example mod, held to the kit it pins by
-`bundle --check`.
+Python 3.10 or newer and nothing else. phobos-rimworld publishes it at its reference site's root
+(https://phobos-dthorga.github.io/phobos-rimworld/dthorga-welcome.py), bundled from the kit it pins at every site build, beside its
+welcome example mod (`examples/DthorgaWelcomeExample`), whose test bundles it afresh and runs it alone against the example's news.
 
 An uploads file:
 

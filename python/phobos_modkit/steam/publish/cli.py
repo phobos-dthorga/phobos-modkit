@@ -441,7 +441,22 @@ def welcome_lines(project, mod):
                      + f": {newest['headline'] or '(no bold opening: a plain headline)'}; "
                      + ", ".join(s["heading"] for s in newest["sections"] + newest["modders"]) + ".")
     lines.append(f"Setup card: {found['features']} features" + (f" in {len(found['groups'])} groups." if found["groups"] else "."))
+    steps = found.get("firstSteps")
+    if steps is not None:
+        lines.append(first_steps_line(steps))
     return lines
+
+
+def first_steps_line(steps):
+    """The first-steps line on a card (1.247.0): when they last changed, and how much was added since."""
+    if not steps["files"]:
+        return "First steps: none."
+    added = steps["addedSince"]
+    if not added:
+        return f"First steps: last changed {steps['changed']}; nothing added since."
+    versions = len({a["version"] for a in added})
+    return (f"First steps: last changed {steps['changed']}; {len(added)} Added item{'s' if len(added) != 1 else ''} in {versions} "
+            f"version{'s' if versions != 1 else ''} since: worth a look before the release.")
 
 
 def uploads_report(project, args):

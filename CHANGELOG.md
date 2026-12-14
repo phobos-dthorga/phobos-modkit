@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.247.0] - 2026-12-14
+
+### Added
+
+- **A mod's first steps are held against its changelog** (the welcome kit's slice 5, the owner's plan of 14 Dec 2026):
+  `steam-publish show` and `welcome` gain a line saying when the mod's first steps last changed in git and how many Added items, not
+  for modders, came since, so a release catches steps that missed a new feature. Game-free in `welcome.news.added_since` and
+  `welcome_files.first_steps`; RimWorld's renderer finds the files (`first_steps_files`).
+
+### Changed
+
+- **The generated news and features say where they come from**: "never edit it by hand, as it is made again from" its source, true
+  for a modder running dthorga-welcome.py as well as for our install and upload. A committed copy, such as phobos-rimworld's welcome
+  example's, is made again once when the pin moves.
+- **docs/welcome-kit.md says where dthorga-welcome.py is published**: phobos-rimworld's reference site, bundled at every site build,
+  rather than a committed copy held by bundle --check (the bundle names the kit's version, so a copy would go stale at every pin move).
+
 ## [1.246.1] - 2026-12-14
 
 ### Fixed

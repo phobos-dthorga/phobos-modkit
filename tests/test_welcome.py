@@ -121,6 +121,12 @@ class News(unittest.TestCase):
         self.assertEqual(found[0].opening, ("No setting is new or changed.",))
         self.assertIn("the guide for why", dict(found[1].sections)["Fixed"][0])
 
+    def test_added_since_a_day_leaves_out_what_is_for_modders(self):
+        self.assertEqual(news.added_since(CHANGELOG, "2026-12-03"),
+                         [("0.4.0", "**A kettle can be heard**: it whistles when the water boils, as kettles do.")])
+        self.assertEqual(news.added_since(CHANGELOG, "2026-12-04"), [])
+        self.assertEqual([v for v, _ in news.added_since(CHANGELOG, "2026-11-30")], ["0.4.0", "0.1.0"])
+
     def test_keep_a_changelog_reads_as_it_is(self):
         pages = news.pages(KEEP_A_CHANGELOG)
         self.assertEqual([p.version for p in pages], ["1.0.0", "1.1.0"])
@@ -304,6 +310,27 @@ class Publishing(unittest.TestCase):
         self.write("mods/Kitchen/LoadFolders.xml", "<loadFolders><v1.7><li>1.7</li></v1.7></loadFolders>")
         with self.assertRaises(PublishError):
             welcome_files.generated(self.project(), "Kitchen")
+
+    def test_first_steps_and_what_was_added_since(self):
+        project = self.project()
+        self.assertEqual(welcome_files.first_steps(project, "Kitchen", changed=lambda root, files: "2026-12-02"),
+                         {"files": [], "changed": None, "addedSince": []})
+        self.write("mods/Kitchen/Defs/Other.xml", "<Defs><ThingDef><defName>Kettle</defName></ThingDef></Defs>")
+        self.write("mods/Kitchen/Defs/FirstSteps.xml", "<Defs><" + rimworld.FIRST_STEPS_TYPE + "><defName>KitchenSteps</defName></"
+                   + rimworld.FIRST_STEPS_TYPE + "></Defs>")
+        steps = welcome_files.first_steps(project, "Kitchen", changed=lambda root, files: "2026-12-02")
+        self.assertEqual(steps["files"], ["mods/Kitchen/Defs/FirstSteps.xml"])
+        self.assertEqual([a["version"] for a in steps["addedSince"]], ["0.4.0"])
+        from phobos_modkit.steam.publish import cli
+        self.assertIn("1 Added item in 1 version since", cli.first_steps_line(steps))
+        self.assertEqual(cli.first_steps_line({"files": [], "changed": None, "addedSince": []}), "First steps: none.")
+        summary = welcome_files.summary(project, "Kitchen", changed=lambda root, files: "2026-12-04")
+        self.assertEqual(summary["firstSteps"]["addedSince"], [])
+        self.assertIn("nothing added since", cli.first_steps_line(summary["firstSteps"]))
+
+    def test_last_changed_outside_git_is_none(self):
+        self.write("mods/Kitchen/Defs/FirstSteps.xml", "<Defs />")
+        self.assertIsNone(welcome_files.last_changed(self.root, [self.root / "mods/Kitchen/Defs/FirstSteps.xml"]))
 
     def test_off_unless_the_catalogue_chooses_it(self):
         del self.catalogue["layout"]
