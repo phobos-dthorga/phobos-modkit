@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.260.0] - 2026-12-15
+
+### Added
+
+- **changes looks past a commit listed in .git-blame-ignore-revs, so a reworded entry keeps the commit that wrote its change.**
+  phobos-rimworld reworded 788 changelog entries for players on 15 Dec 2026, and the owner then asked for the bold openings too;
+  git blame gave every reworded first line to the rewording commit, so D'thorga Companion's code viewer would have shown the
+  rewording as each entry's code. Each listed hash is checked to be a commit first, since git refuses a whole blame for one it
+  cannot find. The every-session rule on openings says how a rewording the owner asks for is listed. changes.py,
+  [How an entry's commit is found](docs/changes.md#how-an-entrys-commit-is-found).
+
+### Fixed
+
+- **1.258.1's entry counted lines, not items**: "78 items naming a row" was 78 lines, some of them versions' openings.
+
 ## [1.259.0] - 2026-12-15
 
 ### Added

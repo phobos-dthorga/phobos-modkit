@@ -65,11 +65,13 @@ class ChangesError(ValueError):
     """A question this tool cannot answer, with the reason in words."""
 
 
-def git(root, *arguments, check=True):
-    """git's output as text (UTF-8), reading only: no optional locks, no file watcher, paths unquoted."""
+def git(root, *arguments, check=True, stdin=None):
+    """git's output as text (UTF-8), reading only: no optional locks, no file watcher, paths unquoted. stdin: text fed to git."""
     command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", str(root), *arguments]
     try:
-        result = subprocess.run(command, capture_output=True, check=False, timeout=GIT_TIMEOUT)
+        result = subprocess.run(command, capture_output=True, check=False, timeout=GIT_TIMEOUT,
+                                input=stdin.encode("utf-8") if stdin is not None else None,
+                                stdin=None if stdin is not None else subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as error:
         raise ChangesError(f"git could not be run ({error}).") from None
     if result.returncode != 0 and check:
@@ -174,6 +176,24 @@ def line_key(line):
 
 
 NOT_COMMITTED = "0" * 40
+# git's own list of commits that blame looks past (1.260.0): a commit that only rewords a changelog's entries, so an entry keeps
+# the commit that wrote its change. One full hash a line; # starts a note.
+IGNORE_REVS = ".git-blame-ignore-revs"
+
+
+def ignored_revs(root):
+    """blame's --ignore-rev arguments for the repository's .git-blame-ignore-revs, each hash checked to be a commit here first:
+    git refuses the whole blame for one it cannot find (a hash from another clone, or a typing slip)."""
+    path = Path(root) / IGNORE_REVS
+    if not path.is_file():
+        return []
+    hashes = [line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()]
+    hashes = [h for h in hashes if re.fullmatch(r"[0-9a-f]{40}", h)]
+    if not hashes:
+        return []
+    known = git(root, "cat-file", "--batch-check=%(objecttype) %(objectname)", check=False, stdin="\n".join(hashes) + "\n")
+    commits = {line.split()[1] for line in known.splitlines() if line.startswith("commit ")}
+    return [argument for h in hashes if h in commits for argument in ("--ignore-rev", h)]
 
 
 def entry_commits(root, changelog, at=None):
@@ -197,7 +217,7 @@ def entry_commits(root, changelog, at=None):
             commit = line[1:].strip()
         elif commit and line.startswith(("+- ", "+* ")):
             found.setdefault(line_key(line[3:]), commit)
-    blame = git(root, "blame", "--line-porcelain", *upto, "--", changelog, check=False)
+    blame = git(root, "blame", "--line-porcelain", *ignored_revs(root), *upto, "--", changelog, check=False)
     version, commit, seen_version = None, None, False
     for line in blame.split("\n"):
         if line.startswith("\t"):

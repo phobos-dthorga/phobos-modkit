@@ -106,6 +106,26 @@ class CommitMapTests(unittest.TestCase):
             self.assertEqual(subjects, {"Boats float.": "Thing 0.2.0: boats", "Sails.": "Thing 0.2.0: boats",
                                         "Safe with a running save.": "Thing 0.2.0: boats", "Wheels turn.": "Thing 0.1.0: wheels"})
 
+    def test_a_commit_that_only_rewords_is_looked_past_when_listed(self):
+        # 1.260.0: phobos-rimworld reworded 788 entries, openings too, on the owner's word of 15 Dec 2026; listed in git's
+        # .git-blame-ignore-revs, the rewording commit is looked past and each entry keeps the commit that wrote its change.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = repository(tmp)
+            path = root / "mods" / "Thing" / "CHANGELOG.md"
+            write(path, path.read_text(encoding="utf-8").replace("- **Boats float.** On water,\n  mostly.",
+                                                                  "- **Boats float on water.** Mostly."))
+            git(root, "commit", "-q", "-am", "Reword for players")
+            reword = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
+
+            def subject():
+                log = changes.read(root, "mods/Thing/CHANGELOG.md")
+                boats = next(e for e in log.entries if e.lead == "Boats float on water.")
+                return changes.describe(root, changes.commit_of(boats, changes.entry_commits(root, "mods/Thing/CHANGELOG.md"))).subject
+
+            self.assertEqual(subject(), "Reword for players")
+            write(root / changes.IGNORE_REVS, f"# Rewording only\n{reword}\n{'a' * 40}\nnot a hash\n")
+            self.assertEqual(subject(), "Thing 0.2.0: boats")    # the unknown hash and the stray line are passed over
+
     def test_an_entry_running_over_two_lines_is_found_by_its_first(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = repository(tmp)

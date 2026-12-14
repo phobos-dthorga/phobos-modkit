@@ -110,7 +110,9 @@ theirs by the agent that moved them, for the owner to revise.
 - **A batch still shares a version.** Separate commits may write their entries under one version heading, for one install and one
   test list; the first of them carries the version's own lines.
 - **Keep an entry's opening words when rewording it**, its bold opening where it has one: the tools match an entry by its opening,
-  so a changed opening reads as one entry lost and another gained.
+  so a changed opening reads as one entry lost and another gained. **Where the owner asks for openings reworded** (as on 15 Dec
+  2026, for players), commit the rewording alone and add its full hash to the repository's `.git-blame-ignore-revs` in a commit
+  after it: `changes` then looks past it (kit 1.260.0).
 
 ## Sharing the machine with other sessions
 

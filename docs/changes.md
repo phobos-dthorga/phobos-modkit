@@ -68,6 +68,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
    commit. An entry no longer in the changelog (one an installed copy has and the repository dropped) falls back to the oldest
    commit that ever added a line opening that way, from one pass over the history (`git log -p`). `changes list` gives every entry its commit this way, and so does `installs status`, so a program can show
    one "the code behind these" for all the entries one commit wrote.
+   **A commit listed in the repository's `.git-blame-ignore-revs` is looked past** (1.260.0; git's own file, one full hash a
+   line, `#` for a note): blame gives each line it changed to the commit before, so a commit that only rewords entries, openings
+   too, leaves every entry with the commit that wrote its change. A hash git cannot find there is skipped, never an error.
 2. `changes entry` looks the entry up in the changelog as it stands, by its text or its bold opening, and takes its commit from
    the same pass. Only an entry the pass cannot place is searched for by its opening (`git log -S`, openings of 80, 48 and 28
    characters and the bold opening, longest first).
