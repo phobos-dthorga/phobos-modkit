@@ -56,6 +56,7 @@ except ImportError:
 
 PILLOW_MISSING = "drawing needs Pillow, which this Python does not have (python -m pip install Pillow)"
 
+from .files import atomic_write
 from .manifest import READS, WRITES
 from .paths import cache_root
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -93,6 +94,67 @@ class CardError(ValueError):
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+CARD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}")  # A card's name is its picture's file name (1.250.0).
+PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg")
+MAX_OFFERED = 5000  # The most pictures `pictures` lists for a tile: far beyond any one mod's textures.
+
+
+def list_text(spec) -> str:
+    """A card list as its file holds it: two-space JSON, words as they are, one newline at the end."""
+    return json.dumps(spec, indent=2, ensure_ascii=False) + "\n"
+
+
+def save(root, listing, spec):
+    """Write a card list after reading it whole against the repository (1.250.0): every card, field and source as `draw` needs it,
+    and each source a picture inside the repository. Raises CardError, writing nothing, when the list is not sound."""
+    if not isinstance(spec, dict):
+        raise CardError("a card list is a JSON object with a list of cards")
+    cards = Cards(root, listing, spec=spec)
+    if cards.listing.suffix != ".json":
+        raise CardError(f"{listing} is not a .json file")
+    for card in spec["cards"]:
+        for source in cards.sources(card):
+            if Path(source).suffix.lower() not in PICTURE_SUFFIXES:
+                raise CardError(f"{card['name']}: {source} is not a PNG or JPEG picture")
+    text = list_text(spec)
+    unchanged = cards.listing.is_file() and cards.listing.read_text(encoding="utf-8") == text
+    if not unchanged:
+        atomic_write(cards.listing, text.encode("utf-8"))
+    return {"list": cards.name, "cards": len(spec["cards"]), "changed": not unchanged}
+
+
+def offered(root, listing):
+    """The pictures a tile may take (1.250.0): every PNG and JPEG under the list's `pictures` folders, or, with none named, under
+    the folder of its `changelog` (the mod's own); each with its path and size. A folder outside the repository is refused."""
+    cards = Cards(root, listing, strict=False)
+    folders = cards.spec.get("pictures")
+    if folders is None:
+        folders = [Path(cards.spec["changelog"]).parent.as_posix()] if cards.spec.get("changelog") else []
+    if not isinstance(folders, list) or not all(isinstance(f, str) and f for f in folders):
+        raise CardError(f"{cards.name}: pictures must be a list of folders")
+    found, seen, cut = [], set(), False
+    for folder in folders:
+        base = (cards.root / folder).resolve()
+        try:
+            base.relative_to(cards.root)
+        except ValueError:
+            raise CardError(f"{cards.name}: the folder {folder} is outside the repository") from None
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if path.suffix.lower() not in PICTURE_SUFFIXES or not path.is_file():
+                continue
+            relative = path.relative_to(cards.root).as_posix()
+            if relative in seen:
+                continue
+            if len(found) >= MAX_OFFERED:
+                cut = True
+                break
+            seen.add(relative)
+            found.append({"path": relative, "bytes": path.stat().st_size})
+    return {"list": cards.name, "folders": folders, "pictures": found, "cut": cut}
 
 
 def preview_folder(root, listing) -> Path:
@@ -190,17 +252,20 @@ class Cards:
     With strict=False (for `check`), a missing file is kept in `missing` as (card name, path) instead of refusing the list; a
     list that is not whole in its structure is refused either way."""
 
-    def __init__(self, root, listing, strict=True):
+    def __init__(self, root, listing, strict=True, spec=None):
         self.strict = strict
         self.missing = []
         self.root = Path(root).resolve()
         self.listing = (self.root / listing).resolve() if not Path(listing).is_absolute() else Path(listing).resolve()
-        try:
-            self.spec = json.loads(self.listing.read_text(encoding="utf-8"))
-        except OSError as error:
-            raise CardError(f"{listing} can't be read: {error.strerror or error}") from None
-        except ValueError as error:
-            raise CardError(f"{listing} is not JSON: {error}") from None
+        if spec is not None:  # A list not yet written (`save`, 1.250.0), read against where it will be.
+            self.spec = spec
+        else:
+            try:
+                self.spec = json.loads(self.listing.read_text(encoding="utf-8"))
+            except OSError as error:
+                raise CardError(f"{listing} can't be read: {error.strerror or error}") from None
+            except ValueError as error:
+                raise CardError(f"{listing} is not JSON: {error}") from None
         if not isinstance(self.spec, dict) or not isinstance(self.spec.get("cards"), list):
             raise CardError(f"{listing} has no list of cards")
         try:
@@ -213,6 +278,9 @@ class Cards:
             where = f"card {index + 1}" + (f" ({card['name']})" if isinstance(card, dict) and card.get("name") else "")
             if not isinstance(card, dict) or not card.get("name"):
                 raise CardError(f"{where} has no name")
+            if not isinstance(card["name"], str) or not CARD_NAME.fullmatch(card["name"]):
+                raise CardError(f"{where}: a card's name becomes its picture's file name, so it takes letters, digits, '.', '_' "
+                                "and '-', opening with a letter or digit")
             if card["name"] in names:
                 raise CardError(f"two cards are named {card['name']}")
             names.add(card["name"])
@@ -231,7 +299,13 @@ class Cards:
                 self.path(source, where, card["name"])
 
     def path(self, relative, where, card):
+        if not isinstance(relative, str) or not relative:
+            raise CardError(f"{where}: a path must be words, not {relative!r}")
         found = self.root / relative
+        try:
+            found.resolve().relative_to(self.root)
+        except ValueError:
+            raise CardError(f"{where}: {relative} is outside the repository") from None
         if not found.is_file():
             if self.strict:
                 raise CardError(f"{where}: {relative} is not in the repository")
@@ -493,10 +567,50 @@ def _parser():
     a.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
     a.add_argument("--card", action="append", dest="cards", default=[],
                    help="accept only this card's picture (repeatable; default: every picture previewed)")
-    for parser in (d, c, a):
+    s = sub.add_parser("save", help="writes a card list read from standard input, only when it is whole and sound")
+    s.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    s.add_argument("--list", required=True, dest="listing", help="the card list to write, relative to the repository")
+    s.add_argument("--stdin", action="store_true", required=True, help="read the card list's JSON from standard input")
+    o = sub.add_parser("pictures", help="the pictures a list's tiles may take: the mod's own, or its `pictures` folders")
+    o.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    o.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
+    for parser in (d, c, a, s, o):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
+
+
+MAX_LIST_BYTES = 1024 * 1024  # A card list sent to `save`: far beyond any real one.
+
+
+def _save(args, write):
+    raw = sys.stdin.buffer.read(MAX_LIST_BYTES + 1)
+    try:
+        if len(raw) > MAX_LIST_BYTES:
+            raise CardError("that card list is far larger than any real one")
+        try:
+            spec = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError) as error:
+            raise CardError(f"the card list sent is not JSON: {error}") from None
+        saved = save(args.root, args.listing, spec)
+    except CardError as refused:
+        write(Report(f"Refused: {refused}. Nothing was written"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    title = f"Saved: {saved['list']}, {saved['cards']} cards" if saved["changed"] else f"Unchanged: {saved['list']}"
+    write(Report(title), {"ok": True, **saved})
+    return EXIT_OK
+
+
+def _pictures(args, write):
+    try:
+        found = offered(args.root, args.listing)
+    except CardError as refused:
+        write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    report = Report(f"Pictures a tile may take: {len(found['pictures'])}" + (" (cut short)" if found["cut"] else ""))
+    report.lines.append("From " + (", ".join(found["folders"]) or "no folder: the list names no pictures and no changelog") + ".")
+    write(report, {"ok": True, **found})
+    return EXIT_OK
 
 
 def _accept(args, write):
@@ -562,6 +676,10 @@ def main(argv=None, out=None):
         return _check(args, write)
     if args.report == "accept":
         return _accept(args, write)
+    if args.report == "save":
+        return _save(args, write)
+    if args.report == "pictures":
+        return _pictures(args, write)
     if Image is None:
         write(Report(f"Refused: {PILLOW_MISSING}"), {"ok": False, "refusal": PILLOW_MISSING})
         return EXIT_REFUSED
@@ -600,6 +718,9 @@ MANIFEST = {"game": None, "parser": _parser, "effect": WRITES,
             "reports": {"draw": {"effect": WRITES, "question": "What do a mod's Workshop page pictures look like, drawn from its card list?",
                                  "note": "writes each card's picture and record into the list's folder, into --out, or with "
                                          "--preview into the kit's own preview folder"},
+                        "save": {"effect": WRITES, "question": "Write a mod's Workshop card list, checked whole first?",
+                                 "note": "writes the card list from standard input, only when it is sound"},
+                        "pictures": {"effect": READS, "question": "Which pictures may a Workshop card list's tiles take?"},
                         "accept": {"effect": WRITES,
                                    "question": "Put a list's previewed Workshop pictures in place, each only while it still matches?",
                                    "note": "copies previewed pictures and their records into the list's folder"},

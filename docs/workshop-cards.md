@@ -3,7 +3,8 @@
 `draw` makes the pictures in a mod's Workshop description (a header scene, feature grids, a facts card) from a card list, with every
 word laid on by script and never generated, and writes a record beside each naming its sources by SHA-256. `check` reads those
 records against the card lists and says, card by card, what has moved since each picture was drawn. `draw --preview` draws into
-the kit's own cache to look at, and `accept` then puts those pictures in place. Read by a person or an agent redrawing a page;
+the kit's own cache to look at, and `accept` then puts those pictures in place. `save` writes a card list sent to it, only when it is
+whole and sound, and `pictures` lists the pictures a tile may take (1.250.0). Read by a person or an agent redrawing a page;
 D'thorga Companion's Publish page calls them from its Pictures tab.
 
 ## Read this first
@@ -14,7 +15,10 @@ D'thorga Companion's Publish page calls them from its Pictures tab.
 - **`accept` puts previewed pictures in place only while each still matches** (1.249.0): its card's words, every source it was drawn
   from and the picture its record names. One that does not stops the whole accept with nothing copied: draw the preview again.
   The preview folder is in the kit's cache (`modkitCachePath`), one per repository and list, and is emptied by each new preview.
-- **Every path in a card list is the repository's own**, relative to `--root`. `draw` refuses a list outside the repository, and a
+- **`save` writes nothing unless the whole list is sound** (1.250.0): every card and field `draw` needs, each card's name fit to be
+  a file name, and every source a PNG or JPEG inside the repository. It writes the list as the file holds it (two-space JSON), so a
+  list saved unchanged is left alone.
+- **Every path in a card list is the repository's own**, relative to `--root`, and one that leads outside it is refused (1.250.0). `draw` refuses a list outside the repository, and a
   card whose source is missing; nothing is drawn until every list given is whole. `check` reports a missing source instead.
 - **`check` is a report, never a gate failure**, and exits 0 whatever it finds. "Out of date" means the picture would change if drawn
   again; **a blank tile and versions since drawing are hints**, counted but not called out of date.
@@ -39,6 +43,8 @@ python -m phobos_modkit workshop-cards draw --root REPO --list LIST --out K:/loo
 python -m phobos_modkit workshop-cards draw --root REPO --list LIST --preview                        draw them into the kit's preview folder
 python -m phobos_modkit workshop-cards accept --root REPO --list LIST                                put the previewed pictures in place
 python -m phobos_modkit workshop-cards accept --root REPO --list LIST --card header                  put only one card's picture in place
+python -m phobos_modkit workshop-cards save --root REPO --list LIST --stdin < edited.json               write an edited list, checked first
+python -m phobos_modkit workshop-cards pictures --root REPO --list LIST                              the pictures a tile may take
 python -m phobos_modkit workshop-cards draw --root REPO --list A/cards.json --list B/cards.json --json  draw two lists, JSON for a program
 python -m phobos_modkit workshop-cards check --root REPO                                              every card list in the repository: what is out of date
 python -m phobos_modkit workshop-cards check --root REPO --list workshop/PhobosWeather/cards.json --json  one list, for a program
@@ -54,6 +60,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `draw` | Draws every card of a list, each with its record. Writes each card's picture and record into the list's folder, into `--out`, or with `--preview` into the kit's own preview folder. | writes |
 | `check` | Which pictures no longer match their card lists, card by card. | reads only |
 | `accept` | Puts a list's previewed pictures in place, each only while it still matches its card. Copies previewed pictures and their records into the list's folder. | writes |
+| `save` | Writes a card list read from standard input, only when it is whole and sound. Writes the card list from standard input, only when it is sound. | writes |
+| `pictures` | The pictures a list's tiles may take: the mod's own, or its `pictures` folders. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -64,9 +72,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--date VALUE` | `draw` | the date the records give, YYYY-MM-DD (default: today) |  |
 | `--root VALUE` | `check` | the repository the card lists are in (default: this folder) | `.` |
 | `--list VALUE` | `check` | a card list, relative to the repository (repeatable; default: every cards.json in it) |  |
-| `--root VALUE` | `accept` | the repository the card list is in (default: this folder) | `.` |
-| `--list VALUE` | `accept` | the card list, relative to the repository. Required. |  |
+| `--root VALUE` | all but `draw`, `check` | the repository the card list is in (default: this folder) | `.` |
+| `--list VALUE` | `accept`, `pictures` | the card list, relative to the repository. Required. |  |
 | `--card VALUE` | `accept` | accept only this card's picture (repeatable; default: every picture previewed) |  |
+| `--list VALUE` | `save` | the card list to write, relative to the repository. Required. |  |
+| `--stdin` | `save` | read the card list's JSON from standard input. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -83,6 +93,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `crest` | The house crest for header cards, a repository path |
 | `made` | The opening of every record (a card's own `made` wins) |
 | `changelog` | The mod's changelog, a repository path, for `check`'s versions since drawing (optional) |
+| `pictures` | The folders `pictures` offers a tile's picture from (optional; by default the changelog's folder, the mod's own) |
 | `cards` | The cards, drawn in order; each has a `name` (its file name) and a `layout` |
 
 `check` with no `--list` reads every `cards.json` in the repository, outside hidden folders, `external/` and `node_modules/`.
@@ -156,6 +167,16 @@ with `list`, `changelog`, `typedFigures`, `untrackedWords` and `cards`. A card h
 `title` (its headline or title, null for `no-card`), `drawn` (the record's date), `stale`, `findings` (each a `kind` and its `detail`)
 and `preview` (the full path of the picture previewed for it, or null).
 
+### save
+
+The title says `Saved` or `Unchanged`. The JSON envelope's `data`: `ok`, `list`, `cards` (how many) and `changed`. A refusal gives
+`ok: false` and `refusal`; nothing is written.
+
+### pictures
+
+The title gives how many pictures a tile may take. The JSON envelope's `data`: `ok`, `list`, `folders` (those read), `pictures`
+(each a `path` in the repository and its `bytes`, in path order) and `cut` (true when the list stopped at 5,000).
+
 ### accept
 
 The title gives how many pictures were put in place; then the list, a line per picture. The JSON envelope's `data`: `ok`, `list` and
@@ -165,7 +186,8 @@ picture that no longer matches and why.
 ## Effects
 
 `draw` reads the card lists and their sources in the repository, and writes pictures and records only into each list's folder,
-`--out`, or the preview folder, which it empties of pictures and records first. `accept` reads the preview and copies its pictures
+`--out`, or the preview folder, which it empties of pictures and records first. `save` reads the list from standard input and
+writes only that list's file. `pictures` only reads the folders it names. `accept` reads the preview and copies its pictures
 and records into the list's folder, replacing those of the same name. `check` only reads: the card lists, their sources, the
 pictures, their records, the previews and the changelogs named. None runs anything else or fetches anything online.
 
@@ -177,6 +199,7 @@ pictures, their records, the previews and the changelogs named. None runs anythi
 | 2 | The command line was wrong | See `--help` |
 | 3 | `accept`: nothing previewed, a card the list does not have, or a preview that no longer matches | Draw the preview again |
 | 3 | `draw` without Pillow | Install Pillow |
+| 3 | `save`: a list that is not JSON or not sound; `pictures`: a folder outside the repository | Mend the list; the refusal names what is wrong |
 | 3 | A list was refused: unreadable, not JSON, outside the repository, a card with no name or a name used twice, an unknown layout, a field a layout needs left out, a fact with no figure or count, a count that can't be read; for `draw` also a source not in the repository or not a picture, or `--out` or `--preview` with more than one list | Mend the list; the refusal names the card and the field |
 
 ## Limits

@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.250.0] - 2026-12-14
+
+### Added
+
+- **`workshop-cards save` writes a card list sent to it, only when the whole list is sound** (the owner's word of 14 Dec 2026, for
+  the Pictures tab's tile form): every card and field `draw` needs, every source a PNG or JPEG inside the repository; nothing is
+  written otherwise, and a list sent back unchanged is left alone. **`workshop-cards pictures` lists the pictures a tile may take**:
+  the mod's own, from the folder beside its changelog, or the list's own `pictures` folders.
+
+### Changed
+
+- **A card list's paths and names are held to the repository**: a source that leads outside it is refused, and a card's name, which
+  becomes its picture's file name, takes letters, digits, `.`, `_` and `-`. Every list in phobos-rimworld already does.
+
 ## [1.249.0] - 2026-12-14
 
 ### Added
