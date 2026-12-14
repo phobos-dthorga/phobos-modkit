@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.247.1] - 2026-12-14
+
+### Fixed
+
+- **trade-stock no longer fails where the game is not installed**: without the game, our ThingDefs under a parent the game defines
+  cannot be told items, so their rows read as rows for goods found nowhere, and phobos-rimworld's GitHub checks went red. Without the
+  game, a row is now found nowhere only when no ThingDef of the repository has its name, and the report says only the rows were
+  checked.
+
 ## [1.247.0] - 2026-12-14
 
 ### Added

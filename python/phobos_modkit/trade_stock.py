@@ -51,6 +51,9 @@ class Reading:
     traders: int = 0
     game_read: bool = False
     notes: list[str] = field(default_factory=list)
+    # Where the goods cannot all be found (no game, so parents the game defines are missing), every name of the repository's that
+    # could be one: a row is found nowhere only when it names none of these.
+    known: set[str] | None = None
 
 
 @dataclass
@@ -117,5 +120,5 @@ def judge(reading: Reading, table: dict) -> Judgement:
         elif form == "nobody" and reading.game_read and good.tradeable and good.reached_by:
             row.problems.append(f"the table says nobody sells it, but {', '.join(good.reached_by)} can")
         rows.append(row)
-    found = {g.name for g in reading.goods}
+    found = {g.name for g in reading.goods} | (reading.known or set())
     return Judgement(rows, sorted(set(entries) - found))

@@ -133,5 +133,11 @@ def read(root, config, game=None, workshop=None) -> Reading:
         if good.tradeable:
             good.reached_by = sorted(t for t, generators in traders if any(_holds(g, node, categories) for g in generators))
         goods.append(good)
-    notes = [] if game_read else ["The game is not installed here, so which traders can stock each good was not read."]
-    return Reading(goods, traders=len(traders), game_read=game_read, notes=notes)
+    if game_read:
+        return Reading(goods, traders=len(traders), game_read=True)
+    # Without the game, a ThingDef of ours under a parent the game defines cannot be told an item, so it is not listed as a good;
+    # its row still names a ThingDef of ours, and is not found nowhere.
+    known = {text(node, "defName") for m in mods for node, _ in m.xml.defs if node.tag == "ThingDef" and text(node, "defName")}
+    notes = ["The game is not installed here, so which traders can stock each good was not read, and goods whose parents the "
+             "game defines were not found; only the rows were checked."]
+    return Reading(goods, traders=len(traders), game_read=False, notes=notes, known=known)

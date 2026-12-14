@@ -112,6 +112,11 @@ class TradeStockTests(unittest.TestCase):
         judged = trade_stock.judge(reading, self.table({"My_Pill": {"sellers": ["Orbital"]}}))
         self.assertEqual(sum(1 for r, _ in judged.problems if r and r.good.name == "My_Pill"), 0)
         self.assertTrue(any(r.form == "missing" for r in judged.rows))
+        # My_Pill's parent is the game's, so without the game it is not found as a good, yet its row is no row for nothing
+        self.assertNotIn("My_Pill", {g.name for g in reading.goods})
+        self.assertEqual(judged.gone, [])
+        judged = trade_stock.judge(reading, self.table({"My_NoSuchThing": {"undecided": True}}))
+        self.assertEqual(judged.gone, ["My_NoSuchThing"])
 
     def test_table_shapes_refused(self):
         for entry in ({}, {"sellers": []}, {"nobody": " "}, {"sellers": ["A"], "nobody": "x"}):
