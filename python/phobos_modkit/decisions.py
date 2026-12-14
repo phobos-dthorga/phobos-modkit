@@ -176,6 +176,18 @@ def listed(root, environ=None):
     return sorted(found, key=lambda d: d["answer"] is not None)
 
 
+def to_act_on(root, environ=None):
+    """What a session should act on now (1.254.0): the answered decisions, grouped by the record that asked them, and the questions raised in
+    the Companion still to be written into the repository. Empty when there is nothing."""
+    groups = {}
+    for d in listed(root, environ):
+        if d[RAISED]:
+            groups.setdefault("raised in the Companion", []).append(d["id"])
+        elif d["answer"] is not None:
+            groups.setdefault(d.get("from") or "no record named", []).append(d["id"])
+    return groups
+
+
 def _now(now):
     return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
 
@@ -242,10 +254,12 @@ def _parser():
     r.add_argument("--question", required=True, help="the question, in a line")
     r.add_argument("--context", help="what it is about: the finding, where it is")
     r.add_argument("--from", dest="source", help="where it was raised, such as the Companion's Code health page")
+    b = sub.add_parser("brief", help="a few lines for a session's start: answers to act on, by the record that asked; nothing when none")
+    b.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: the current folder)")
     t = sub.add_parser("settle", help="a raised question is written into the repository's config/decisions.json")
     t.add_argument("--root", required=True, help="the repository the question is about")
     t.add_argument("--id", required=True, help="the raised question")
-    for parser in (s, a, r, t):
+    for parser in (s, a, r, t, b):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -275,6 +289,24 @@ def main(argv=None, out=None, environ=None):
         if args.report == "settle":
             line = settle(args.root, args.id, environ)
             write(Report(f"Settled: {args.id}"), {"ok": True, "settled": line})
+            return EXIT_OK
+        if args.report == "brief":
+            briefs = [{"repository": Path(root).resolve().name, "root": str(Path(root).resolve()), "toActOn": to_act_on(root, environ)}
+                      for root in args.root or ["."]]
+            count = sum(len(ids) for each in briefs for ids in each["toActOn"].values())
+            if args.json:
+                write(Report(f"Decisions: {count} to act on"), {"toActOn": count, "repositories": briefs})
+            elif count:
+                report = Report(f"Decisions: {count} answered by the owner, waiting for a session to act on them")
+                for each in briefs:
+                    if each["toActOn"]:
+                        report.section(each["repository"], Bullets([f"{source}: {', '.join(ids)} ({len(ids)})"
+                                                                    for source, ids in each["toActOn"].items()]))
+                report.section("What to do", Bullets([
+                    "This session may act on them: they belong to the record that asked, not to the session that did",
+                    "decisions list --root REPO shows each answer; act on it, then remove it from config/decisions.json in the same commit",
+                    "a RAISED question is written into config/decisions.json with your lean, then decisions settle --root REPO --id ID"]))
+                write(report, None)
             return EXIT_OK
         repositories = []
         for root in args.root or ["."]:
@@ -313,6 +345,7 @@ def main(argv=None, out=None, environ=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which decisions are waiting for the owner?"},
+                        "brief": {"question": "Which of the owner's answers should a session act on as it starts?"},
                         "answer": {"effect": WRITES, "note": "appends the owner's answer to the Companion's decisions file"},
                         "raise": {"effect": WRITES, "note": "appends a question the owner raised to the Companion's decisions folder"},
                         "settle": {"effect": WRITES,

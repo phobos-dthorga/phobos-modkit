@@ -64,6 +64,24 @@ class DecisionsTests(unittest.TestCase):
         (self.root / "config" / "decisions.json").unlink()
         self.assertEqual(decisions.listed(self.root, self.environ), [])
 
+    def test_the_brief_is_silent_until_an_answer_waits_then_names_its_record(self):
+        out = io.StringIO()
+        self.assertEqual(decisions.main(["brief", "--root", str(self.root)], out, self.environ), 0)
+        self.assertEqual(out.getvalue(), "")
+        decisions.answer(self.root, "page-keys", "keep", environ=self.environ)
+        decisions.answer(self.root, "stale-days", "three", environ=self.environ)
+        self.assertEqual(decisions.to_act_on(self.root, self.environ),
+                         {"docs/design-record.md": ["page-keys"], "no record named": ["stale-days"]})
+        out = io.StringIO()
+        decisions.main(["brief", "--root", str(self.root)], out, self.environ)
+        self.assertIn("2 answered", out.getvalue())
+        self.assertIn("docs/design-record.md: page-keys (1)", out.getvalue())
+        decisions.raise_question(self.root, "family-ab12", "Put it right?", environ=self.environ)
+        self.assertEqual(decisions.to_act_on(self.root, self.environ)["raised in the Companion"], ["family-ab12"])
+        out = io.StringIO()
+        decisions.main(["brief", "--root", str(self.root), "--json"], out, self.environ)
+        self.assertEqual(json.loads(out.getvalue())["data"]["toActOn"], 3)
+
     def test_command_line(self):
         out = io.StringIO()
         self.assertEqual(decisions.main(["list", "--root", str(self.root), "--json"], out, self.environ), 0)

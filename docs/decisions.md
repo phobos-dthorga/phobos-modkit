@@ -9,6 +9,10 @@ answers them.
   or more options, your lean and why, in the repository's `config/decisions.json`, committed with the work it is about.
 - **Act on an answer, then remove the decision from the config in the same commit** ([owner queues](owner-queues.md)).
 - **Every decision may be answered "other", with words.** Read the words: they are the owner's own choice.
+- **A session learns of answers at its start** (1.254.0; the owner, 15 Dec 2026: answers made in the Companion did not say which session they
+  belonged to): each repository's `.claude/settings.json` runs `decisions brief` as a SessionStart hook. It prints nothing while nothing
+  waits, and otherwise the answered decisions by the record that asked them, and the raised questions. **Any session may act on them**:
+  they belong to the record, not to the session that asked.
 - **An answer given in conversation** is recorded the same way: `decisions answer --root . --id ID --option OPTION --words "..."`.
 
 ## Examples
@@ -16,6 +20,14 @@ answers them.
 ```text
 python -m phobos_modkit decisions list --root ../phobos-companion --root ../phobos-rimworld
 python -m phobos_modkit decisions answer --root ../phobos-companion --id page-keys --option renumber
+python -m phobos_modkit decisions brief --root ../phobos-rimworld
+```
+
+A repository's start-up hook, in its `.claude/settings.json` (a consumer pinning the kit at `external/phobos-modkit`):
+
+```json
+{"hooks": {"SessionStart": [{"hooks": [{"type": "command",
+  "command": "cd \"$CLAUDE_PROJECT_DIR/external/phobos-modkit/python\" && python -m phobos_modkit decisions brief --root \"$CLAUDE_PROJECT_DIR\""}]}]}}
 ```
 
 ## Reports and options
@@ -28,11 +40,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `list` | Every decision, open ones first, with any answer. | reads only |
 | `answer` | Records the owner's answer. Appends the owner's answer to the Companion's decisions file. | writes |
 | `raise` | A question the owner raised in the Companion, kept in its folder. Appends a question the owner raised to the Companion's decisions folder. | writes |
+| `brief` | A few lines for a session's start: answers to act on, by the record that asked; nothing when none. | reads only |
 | `settle` | A raised question is written into the repository's config/decisions.json. Marks a raised question as written into the repository, in the Companion's folder. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--root VALUE` | `list` | a repository (repeatable; default: the current folder) |  |
+| `--root VALUE` | `list`, `brief` | a repository (repeatable; default: the current folder) |  |
 | `--root VALUE` | `answer` | the repository the decision belongs to. Required. |  |
 | `--id VALUE` | `answer` | the decision. Required. |  |
 | `--option VALUE` | `answer` | the chosen option's id, or 'other' with `--words`. Required. |  |

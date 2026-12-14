@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.254.0] - 2026-12-15
+
+### Added
+
+- **decisions brief tells a session at its start which of the owner's answers wait to be acted on** (the owner, 15 Dec 2026, after
+  answering in the Companion with "no idea what session it belongs towards"). It lists them by the record that asked, with the
+  questions raised in the Companion, and prints nothing while none wait, so a repository's SessionStart hook stays quiet. The doc
+  gives the hook; [decisions](docs/decisions.md).
+
 ## [1.253.0] - 2026-12-15
 
 ### Added
