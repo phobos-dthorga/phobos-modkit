@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.246.0] - 2026-12-14
+
+### Added
+
+- **A shared rule for goods players could buy, rules/trade.md** (owner, 14 Dec 2026, by card: "Shared kit rule + RimWorld detail"):
+  every item a player could buy says who sells it, or why nobody does, when it is made, in the repository's
+  `config/trade-stock.json`; "not decided yet" only for goods made before the rule; the game's own traders first, through its own
+  grouping of goods, and traders of our own for deeper stock. `trade-stock check` holds it. every-session.md names the file to read
+  before making an item.
+
 ## [1.245.0] - 2026-12-14
 
 ### Added
