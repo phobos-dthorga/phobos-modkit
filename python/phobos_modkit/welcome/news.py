@@ -7,8 +7,9 @@ modder's changelog works as it is. Each page:
 - merges its versions' sections in the shared order (Added, Changed, Fixed, Balance, Dependencies, Save compatibility,
   Compatibility and limits; any other heading after them, as first met), newest version first, a line repeated word for word kept
   once;
-- keeps each entry's opening paragraphs, but not the sentence that says nothing changed in the settings, wherever it stands in a
-  line, and a "Needs <mod> <version>." sentence only from the newest version that has one for that mod (1.256.3);
+- leaves out each entry's opening paragraphs, which a changelog writes for its maintainers (who asked, when, the design), except a
+  "Needs <mod> <version>" sentence, kept from the newest version that has one for that mod (1.256.4, the owner's choice of
+  15 Dec 2026: "Leave openings out of News");
 - keeps a For modders section apart, for its own tab, with any item marked "(for modders)" after its bold opening or starting
   "For modders:", under its own section's heading;
 - takes as its headline the bold opening of the newest version's first Added item, else its first Changed item, else its first
@@ -27,10 +28,9 @@ UNRELEASED = re.compile(r"^## \[Unreleased\]", re.IGNORECASE)
 HISTORY = re.compile(r"^## [^\[].* history$")
 ORDER = ("Added", "Changed", "Fixed", "Balance", "Dependencies", "Save compatibility", "Compatibility and limits")
 MODDERS = frozenset({"for modders"})
-QUIET = frozenset({"No setting is new or changed."})
 # A sentence ends at a full stop, question or exclamation mark before a space, so a version's own dots stay inside it.
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-NEEDS = re.compile(r"^Needs (.+?) v?" + VERSION + r"\.$")
+NEEDS = re.compile(r"^Needs (.+?) v?" + VERSION + r"\b")
 HEADLINE_FROM = ("Added", "Changed", "Fixed")
 ARCHIVE = "archive"
 BOLD_OPENING = re.compile(r"^\*\*(.+?)\*\*")
@@ -170,34 +170,27 @@ def headline_of(chosen):
     return ""
 
 
-def _told(line, needed):
-    """An opening line as a page tells it (1.256.3): without the sentence that says nothing changed in the settings, wherever in
-    the line it stands, and with a "Needs <mod> <version>." sentence only the first time the page meets that mod, which is its
-    newest version, since entries go newest first. needed: the mods met so far, added to. "" when nothing is left."""
+def _needs(line, needed):
+    """The "Needs <mod> <version>" sentences of an opening line that a page shows (1.256.4): each mod's only the first time the
+    page meets it, which is its newest version, since entries go newest first. Bold is read through, so "**Needs D'thorga
+    Framework 0.430.0: install both together.**" counts. needed: the mods met so far, added to."""
     kept = []
-    for sentence in SENTENCE_END.split(line.strip()):
-        if not sentence or sentence in QUIET:
-            continue
+    for sentence in SENTENCE_END.split(line.replace("**", "").strip()):
         need = NEEDS.match(sentence)
-        if need:
-            if need[1] in needed:
-                continue
+        if need and need[1] not in needed:
             needed.add(need[1])
-        kept.append(sentence)
-    return " ".join(kept)
+            kept.append(sentence)
+    return kept
 
 
 def page(chosen, version, date, major, pending=False):
     """A page from entries (any order), newest first."""
     chosen = sorted(chosen, key=lambda e: version_key(e.version), reverse=True)
     result = Page(version, date or (chosen[0].date if chosen else ""), major, pending, [e.version for e in chosen])
-    merged, modders, said, needed = {}, {}, set(), set()
+    merged, modders, needed = {}, {}, set()
     for entry in chosen:
         for line in entry.opening:
-            line = _told(line, needed)
-            if line and line not in said:
-                said.add(line)
-                result.opening.append(line)
+            result.opening.extend(_needs(line, needed))
         for heading, items in entry.sections:
             for item in items:
                 target = modders if heading.lower() in MODDERS or for_modders(item) else merged

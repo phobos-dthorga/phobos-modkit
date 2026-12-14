@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.256.4] - 2026-12-15
+
+### Fixed
+
+- **A news page leaves out each version's opening paragraphs, apart from its newest "Needs ..." sentence.** phobos-rimworld's
+  openings are its owner's record (who asked, when, the design link; 426 such lines across eight mods), and the news showed them to
+  players. The owner's choice of 15 Dec 2026, "Leave openings out of News": only each mod's newest "Needs <mod> <version>" sentence
+  stays, bold read through (1.256.3 missed a bold "No setting is new or changed."). welcome/news.py, docs/welcome-kit.md.
+
 ## [1.256.3] - 2026-12-15
 
 ### Fixed
