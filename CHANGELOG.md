@@ -4,6 +4,26 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.244.0] - 2026-12-14
+
+### Added
+
+- **The welcome kit: a mod's in-game news from its changelog, and its setup card's features from its Workshop page** (the owner's
+  plan of 14 Dec 2026: "deterministic scripts over having to use AI tokens", and a kit other modders can use; docs/welcome-kit.md).
+  News is one page per Workshop upload, holding the versions that upload's change note carried, with For modders kept apart for its
+  own tab. Features are the bullets under the page's What it does heading. The builders (`phobos_modkit.welcome`) are game-free;
+  RimWorld's renderer writes D'thorga Framework's Defs.
+- **steam-publish adds them to every candidate of a catalogue that chooses it** (layout `"welcome": true`; `Defs/PhobosWorkshopNews.xml`, `Defs/PhobosSetupFeatures.xml` for RimWorld,
+  named in the manifest's `welcomeFiles`), so they are never committed and never stale. It refuses a mod folder holding its own
+  copy, or a `LoadFolders.xml` that does not load the mod's root. `steam-publish welcome MOD [--out FOLDER]` shows them or writes
+  them into an installed copy, and `show` gains their lines.
+- **The catalogue keeps each mod's upload history** (`uploads`), appended by each upload's record. `steam-publish uploads --backfill
+  [--apply]` rebuilds it once from the receipts, each upload marked archive, so the past waits in the news archive.
+- **rimworld-welcome**, the same for any modder's mod, from a changelog in Keep a Changelog's form or ours; and
+  `bundles/dthorga-welcome.py`, which `bundle` makes into one file for modders without the kit (its syntax checked against Python
+  3.10; run on 3.14).
+- **What a next game would need**: a renderer module beside its `workshop.json`, named by `"welcome"`.
+
 ## [1.243.1] - 2026-12-14
 
 ### Fixed

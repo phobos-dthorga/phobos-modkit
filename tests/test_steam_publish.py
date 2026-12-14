@@ -3,7 +3,7 @@ reconciling, updating every due item, pulling from a stand-in for Steam's API, a
 
 Nothing here reaches Steam: SteamCMD is a function that edits the upload file as SteamCMD would, and the Web API is a
 function returning a hand-written answer. Mods, names and item IDs are made up."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import io
 import json
 from pathlib import Path
@@ -245,9 +245,11 @@ class Publishing(unittest.TestCase):
         self.assertIn('"publishedfileid" "0"', sent)
         self.assertIn('"visibility" "2"', sent)
         self.assertIn('"appid" "294100"', sent)
+        # 1.244.0: the upload joins the mod's upload history, which the welcome kit's news is built from.
         self.assertEqual(self.catalogue_now()["Base"],
                          {"itemId": NEW_ID, "requires": [], "hold": None, "uploadedVersion": "0.3.0",
-                          "uploadedVisibility": "private"})
+                          "uploadedVisibility": "private",
+                          "uploads": [{"version": "0.3.0", "date": date.today().isoformat(), "visibility": "private"}]})
         self.assertEqual((self.root / "mods/Base/About/PublishedFileId.txt").read_text(encoding="utf-8"), NEW_ID)
         record = json.loads((receipt / "receipt.json").read_text(encoding="utf-8"))
         self.assertEqual((record["status"], record["itemId"]), (upload.CREATED, NEW_ID))

@@ -59,6 +59,7 @@ LAYOUT = {
     "previewMaxBytes": 1_000_000,            # our cover budget, not a Valve figure
     "pageRules": {"title": True, "version": True, "status": True},
     "imageBase": None,                       # 1.160.0: the address the repository's files are served under; a page's [img] there must exist
+    "welcome": False,                        # 1.244.0: add the welcome kit's files (in-game news, card features) to every candidate
     "imageBaseAt": None,                     # 1.243.0: imageBase with {ref} for the branch; with imageTag, a candidate's pictures load at a tag
     "imageTag": None,                        # 1.243.0: the tag an upload freezes its page's pictures at, e.g. "{mod}-v{version}"
     "imageRemote": "origin",                 # 1.243.0: the remote the tag is pushed to
@@ -85,6 +86,7 @@ class Adapter:
     name = "generic"
     app_id = None
     metadata = None          # a file, relative to a mod folder, that marks it as a mod
+    welcome = None           # the welcome kit's renderer for this game (welcome_files.py), or None
     preview = "preview.png"  # the cover, relative to the content folder
 
     def read(self, folder, item=None, mod=None):
@@ -250,7 +252,8 @@ class Project:
                 raise PublishError("uploadedVersion must be a version number, and only on a mod with an item ID")
             if item.get("uploadedVisibility") is not None and (uploaded is None or item["uploadedVisibility"] not in VISIBILITY):
                 raise PublishError("uploadedVisibility must be private, friends, unlisted or public, beside an uploadedVersion")
-            for problem in self.adapter.check(self, name, item):
+            from . import welcome_files  # 1.244.0: the upload history (imported here: it imports this module)
+            for problem in welcome_files.check_uploads(name, item.get("uploads")) + list(self.adapter.check(self, name, item)):
                 raise PublishError(problem)
         names = self.config.get("externalRequiredItemNames", {})
         for item_id in self.config.get("externalRequiredItems", []):

@@ -25,4 +25,6 @@ COMMANDS = {
                          "where each tied mod's public source lives, checked against its package ID"),
     "rimworld-textures": (".games.rimworld.textures_cli", "whether active mods' encoded textures match their pictures, and encoding those that don't"),
     "rimworld-workshop": (".games.rimworld.workshop_cli", "what players report about RimWorld mods on the Workshop lately"),
+    "rimworld-welcome": (".games.rimworld.welcome_cli",
+                         "your mod's in-game news from its changelog and its setup card's features from its Workshop page, as Defs"),
 }

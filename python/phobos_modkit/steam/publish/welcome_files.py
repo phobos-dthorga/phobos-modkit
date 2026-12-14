@@ -1,0 +1,135 @@
+"""The welcome kit's files for an upload or an install (1.244.0; docs/welcome-kit.md): in-game news from the changelog and the
+catalogue's upload history, and the setup card's features from the Workshop page, rendered by the game's welcome module
+(games/<game>/welcome.py, named by "welcome" in its workshop.json).
+
+They are never committed: `prepare` adds them to the candidate and an install script writes them into the installed copy, so
+they are always worked out afresh from what is committed. The upload history is the catalogue's "uploads" list, appended by
+record_uploaded_version and filled once from the receipts by backfill. Game-free.
+"""
+from __future__ import annotations
+
+from datetime import date
+import json
+
+from ...welcome import features as features_module
+from ...welcome import news
+from .project import VERSION, PublishError
+
+SENT = ("submitted-unverified", "created-unverified")   # upload.py's statuses for a receipt Steam answered
+WORKSHOP_ITEM = "https://steamcommunity.com/sharedfiles/filedetails/?id={item_id}"
+UPLOAD_KEYS = {"version", "date", "visibility", "news"}
+
+
+def check_uploads(name, uploads):
+    """Problems with a mod's upload history, as messages (the catalogue's validation reads them)."""
+    if uploads is None:
+        return []
+    if not isinstance(uploads, list):
+        return [f"{name}: uploads must be a list"]
+    problems = []
+    for upload in uploads:
+        if not isinstance(upload, dict) or set(upload) - UPLOAD_KEYS or not VERSION.fullmatch(str(upload.get("version", ""))):
+            problems.append(f"{name}: each upload needs a version number, and only {', '.join(sorted(UPLOAD_KEYS))}")
+        elif upload.get("news") not in (None, news.ARCHIVE):
+            problems.append(f"{name}: an upload's news is archive or left out")
+    return problems
+
+
+def record(item, version, visibility, on=None):
+    """Appends an upload to the mod's history unless it is already its last; True when it changed."""
+    uploads = item.setdefault("uploads", [])
+    if uploads and uploads[-1].get("version") == version:
+        return False
+    entry = {"version": version, "date": (on or date.today()).isoformat()}
+    if visibility:
+        entry["visibility"] = visibility
+    uploads.append(entry)
+    return True
+
+
+def renderer(project):
+    """The game's welcome renderer, only where the catalogue's layout turns the kit on ("welcome": true): a repository that
+    publishes with steam-publish and has not chosen it ships what it always has."""
+    return getattr(project.adapter, "welcome", None) if project.layout.get("welcome") else None
+
+
+def history(item, version):
+    """The upload history the news is built from. A mod uploaded with no history kept (before 1.244.0, until backfill) has
+    its last upload alone, archived, so the past never opens as a page per version; a mod never uploaded has this version as
+    its first upload, which carries it alone, as its Steam change note will."""
+    if item.get("uploads"):
+        return item["uploads"]
+    if item.get("uploadedVersion"):
+        return [{"version": item["uploadedVersion"], "news": news.ARCHIVE}]
+    return [{"version": version}]
+
+
+def pages(project, mod, version=None):
+    """The mod's news pages, oldest first."""
+    item, version = project.mods[mod], version or project.info(mod).version
+    text = project.path("changelog", mod).read_text(encoding="utf-8-sig")
+    try:
+        return news.pages(text, history(item, version), version)
+    except news.NewsError as error:
+        raise PublishError(f"{mod}: {project.rel(project.path('changelog', mod))}: {error}") from None
+
+
+def features(project, mod):
+    """The Workshop page's features; None when the page has no What it does list."""
+    path = project.path("page", mod)
+    return features_module.features(path.read_text(encoding="utf-8-sig")) if path.is_file() else None
+
+
+def link(project, mod):
+    """The Workshop page's address, only once players can open it."""
+    item = project.mods[mod]
+    if item.get("itemId") and item.get("uploadedVisibility") == "public":
+        return WORKSHOP_ITEM.format(item_id=item["itemId"])
+    return None
+
+
+def generated(project, mod, version=None):
+    """{path in the mod: bytes}: every welcome file for the mod, or none when its game has no welcome renderer. A page with no
+    What it does list gives no features file (a repository that wants one on every card checks its pages itself)."""
+    render = renderer(project)
+    if not render:
+        return {}
+    if hasattr(render, "loads_root") and not render.loads_root(project.path("mod", mod)):
+        raise PublishError(f"{mod}: its LoadFolders.xml does not load the mod's root folder, where the welcome files go")
+    return render.render(mod, pages(project, mod, version), features(project, mod) or [], link(project, mod))
+
+
+def summary(project, mod, version=None):
+    """What a mod's welcome files will hold, for a card: the pages, which open by themselves, the newest headline, the features."""
+    if not renderer(project):
+        return None
+    shown = pages(project, mod, version)
+    found = features(project, mod) or []
+    newest = shown[-1] if shown else None
+    return {"newsPages": len(shown), "opensByItself": [p.version for p in shown if p.major],
+            "newest": newest.as_data() if newest else None, "features": len(found),
+            "groups": sorted({f.group for f in found if f.group})}
+
+
+def backfill(project, mod):
+    """The mod's upload history rebuilt from its receipts (every upload Steam answered), marked archive so none opens by itself,
+    merged with any history already kept. Returns (history, added): nothing is saved."""
+    folder = project.path("receipts") / mod
+    found = {}
+    if folder.is_dir():
+        for path in sorted(folder.glob("*/receipt.json")):
+            try:
+                receipt = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if receipt.get("status") not in SENT or not VERSION.fullmatch(str(receipt.get("version", ""))):
+                continue
+            entry = {"version": receipt["version"], "date": str(receipt.get("startedAt", ""))[:10] or path.parent.name[:8],
+                     "news": news.ARCHIVE}
+            if receipt.get("visibility"):
+                entry["visibility"] = receipt["visibility"]
+            found.setdefault(receipt["version"], entry)
+    kept = {u["version"]: u for u in project.mods[mod].get("uploads") or []}
+    added = [v for v in found if v not in kept]
+    history = sorted({**found, **kept}.values(), key=lambda u: news.version_key(u["version"]))
+    return history, added

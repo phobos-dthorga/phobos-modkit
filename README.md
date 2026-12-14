@@ -111,6 +111,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`rimworld-textures`](docs/rimworld-textures.md) | rimworld | whether active mods' encoded textures match their pictures, and encoding those that don't |
 | [`rimworld-update-check`](docs/rimworld-update-check.md) | rimworld | the game or mods updated: our patches' targets, temporary patches, update sizes, our XML patches |
 | [`rimworld-upstream`](docs/rimworld-upstream.md) | rimworld | whether an update or another author's source changed a method our code patches or names |
+| [`rimworld-welcome`](docs/welcome-kit.md) | rimworld | your mod's in-game news from its changelog and its setup card's features from its Workshop page, as Defs |
 | [`rimworld-workshop`](docs/workshop.md) | rimworld | what players report about RimWorld mods on the Workshop lately |
 | [`rules`](rules/README.md) | any | the rules every repository shares, and whether a repository reads them |
 | [`safe-copies`](docs/safe-copies.md) | any | copies of what cannot be made again, kept apart by kind; checks them and copies them back |

@@ -161,6 +161,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `start-over` | Forget items your own Steam client named as gone, so the next upload makes new ones. Forgets items the owner's own Steam client named gone, keeping a copy. | writes, with `--apply` |
 | `page` | A mod's Workshop page with its problems; check or save a new text. Writes only the page file, only without problems. | writes, with `--write` |
 | `show` | One mod's card: next change note, tags, Required items, receipts. | reads only |
+| `uploads` | Each mod's upload history, the in-game news is built from. Writes only the catalogue's upload history. | writes, with `--apply` |
+| `welcome` | The welcome kit's files a mod would ship: in-game news, card features. Writes the welcome files into the folder named, such as an installed copy. | writes, with `--out` |
 | `change-notes` | Worksheets for tidying each item's Change Notes tab. `--no-write` only counts. | writes |
 | `gallery` | Plan a Workshop image gallery; refresh and send use the owner's Steam client. Local plans and prepared copies; refresh and send ask the owner's Steam client; never an agent. | only on the owner's own press |
 
@@ -170,12 +172,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--catalogue VALUE` | all | the Workshop catalogue, relative to the root (default config/workshop-publishing.json) |  |
 | `--cache VALUE` | all | the kit's cache folder, where candidates are staged (else PHOBOS_MODKIT_CACHE, settings, temp) |  |
 | `--settings VALUE` | all | a JSON settings file with modkitCachePath |  |
-| `MODS ...` | `notes`, `update`, `pull`, `on-steam`, `change-notes` | (optional) the mods, in full or by a unique ending (none named: every one it applies to) |  |
+| `MODS ...` | `notes`, `update`, `pull`, `on-steam`, `uploads`, `change-notes` | (optional) the mods, in full or by a unique ending (none named: every one it applies to) |  |
 | `--version VALUE` | `notes` | one version only (needs one mod) |  |
 | `--base VALUE` | `notes` | also require changelog and page edits for content changed since this commit |  |
 | `--check` | `notes` | fail when generated files are missing or stale |  |
 | `--write` | `notes` | write missing or stale files |  |
-| `MOD` | `prepare`, `upload`, `page`, `show` | the mod, in full or by a unique ending (Framework for PhobosFramework) |  |
+| `MOD` | `prepare`, `upload`, `page`, `show`, `welcome` | the mod, in full or by a unique ending (Framework for PhobosFramework) |  |
 | `--build` | `prepare` | run the catalogue's build command first |  |
 | `CANDIDATE` | `verify` | the staged candidate's folder |  |
 | `--create` | `upload` | a new item (always private) |  |
@@ -215,6 +217,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--write` | `page` | save the text given, only when it has no problems |  |
 | `--stdin` | `page` | the text, as UTF-8 on standard input |  |
 | `--from VALUE` | `page` | the text, from a file |  |
+| `--backfill` | `uploads` | rebuild it from the upload receipts, each marked archive |  |
+| `--apply` | `uploads` | with `--backfill`: save it in the catalogue (else a preview) |  |
+| `--out VALUE` | `welcome` | write them into this folder, such as the installed copy (else only a summary) |  |
 | `--no-write` | `change-notes` | only count entries |  |
 | `ACTION` | `gallery` | show local state, save wanted order, discard it, or send pictures only. One of `discard`, `plan`, `send`, `show`. |  |
 | `MOD` | `gallery` | the mod, in full or by a unique ending |  |
@@ -400,6 +405,16 @@ Blockers: a catalogue `hold`, a missing or oversized cover, and a dependency wit
 
 The change note holds every changelog version after the item's `uploadedVersion`, newest first, so versions never
 uploaded on their own still reach players. A first upload carries its own version only.
+
+### Welcome files (1.244.0)
+
+With the layout's `"welcome": true`, for a game whose `workshop.json` names a `welcome` renderer (RimWorld's does), `prepare` adds the welcome kit's files to `content/`
+and lists them in the manifest's `welcomeFiles`: the mod's in-game news, one page per upload holding what that upload's change note
+held, and its setup card's features from the page's What it does list. They are worked out afresh for every candidate and never
+committed; a mod folder holding its own copy is refused. **The news follows the catalogue's `uploads` history**, which each
+upload's record appends to; for a mod uploaded before 1.244.0, run `uploads --backfill --apply` once, and until then its news starts
+at its last upload. `welcome MOD --out FOLDER` writes the same files into an installed copy. How they read, and the command for
+other modders, are in [the welcome kit](welcome-kit.md).
 
 ### For a program's Publish page
 

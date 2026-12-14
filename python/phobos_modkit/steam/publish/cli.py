@@ -16,6 +16,8 @@
     python -m phobos_modkit steam-publish change-notes            worksheets for tidying Change Notes tabs
     python -m phobos_modkit steam-publish page Framework [--check|--write] [--stdin|--from FILE]   the Workshop page
     python -m phobos_modkit steam-publish show Framework          one mod's card: next change note, tags, receipts
+    python -m phobos_modkit steam-publish uploads --backfill [--apply]   each mod's upload history, rebuilt from receipts
+    python -m phobos_modkit steam-publish welcome Framework [--out DIR]  the in-game news and card features it would ship
 
 Run from the repository (or pass --root); the catalogue is config/workshop-publishing.json unless --catalogue says
 otherwise. Mods are named in full or by a unique ending (Framework for PhobosFramework). Only upload, update and
@@ -36,7 +38,7 @@ import sys
 from ... import cache as derived
 from ...report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from .. import workshop
-from . import batch, editor, gallery, notes, presence, pull, senders, stage, upload, worksheets
+from . import batch, editor, gallery, notes, presence, pull, senders, stage, upload, welcome_files, worksheets
 from ..client import SteamError
 from .project import STAGING_CACHE, Project, PublishError
 from ...manifest import OWNER_PRESS, READS, RUNS, WRITES
@@ -126,6 +128,13 @@ def build_parser():
     source.add_argument("--from", dest="source", help="the text, from a file")
     s = sub.add_parser("show", parents=[common], help="one mod's card: next change note, tags, Required items, receipts")
     s.add_argument("mod", help="the mod, in full or by a unique ending (Framework for PhobosFramework)")
+    s = sub.add_parser("uploads", parents=[common], help="each mod's upload history, the in-game news is built from")
+    s.add_argument("mods", nargs="*", help="the mods, in full or by a unique ending (none named: every one it applies to)")
+    s.add_argument("--backfill", action="store_true", help="rebuild it from the upload receipts, each marked archive")
+    s.add_argument("--apply", action="store_true", help="with --backfill: save it in the catalogue (else a preview)")
+    s = sub.add_parser("welcome", parents=[common], help="the welcome kit's files a mod would ship: in-game news, card features")
+    s.add_argument("mod", help="the mod, in full or by a unique ending (Framework for PhobosFramework)")
+    s.add_argument("--out", help="write them into this folder, such as the installed copy (else only a summary)")
     s = sub.add_parser("change-notes", parents=[common], help="worksheets for tidying each item's Change Notes tab")
     s.add_argument("mods", nargs="*", help="the mods, in full or by a unique ending (none named: every one it applies to)")
     s.add_argument("--no-write", action="store_true", help="only count entries")
@@ -410,11 +419,72 @@ def show_report(project, args):
                             + (f" of item {found['itemId']}" if found["itemId"] else " of a new item") + ".")
         report.lines.append("Tags: " + (", ".join(found["tags"]) or "none") + ".")
         report.section("Change note", Code(found["changeNote"].splitlines(), "bbcode"))
+        welcome = welcome_lines(project, found["mod"])
+        if welcome:
+            report.section("Welcome kit", Bullets(welcome))
     report.section("Uploads", Table(["When", "Version", "How", "Visibility", "Status"],
                                     [[r["startedAt"] or r["folder"], r["version"], r["via"] or "steamcmd",
                                       r["visibility"], r["status"]] for r in found["receipts"]]) if found["receipts"]
                    else "None yet.")
     return report, EXIT_OK, found
+
+
+def welcome_lines(project, mod):
+    """The welcome kit's lines on a card, or none for a game without its renderer (1.244.0)."""
+    found = welcome_files.summary(project, mod)
+    if not found:
+        return []
+    newest = found["newest"]
+    lines = [f"In-game news: {found['newsPages']} pages, {len(found['opensByItself'])} opening by themselves."]
+    if newest:
+        lines.append(f"Newest page, {newest['version']}" + (" (the next upload)" if newest["pending"] else "")
+                     + f": {newest['headline'] or '(no bold opening: a plain headline)'}; "
+                     + ", ".join(s["heading"] for s in newest["sections"] + newest["modders"]) + ".")
+    lines.append(f"Setup card: {found['features']} features" + (f" in {len(found['groups'])} groups." if found["groups"] else "."))
+    return lines
+
+
+def uploads_report(project, args):
+    names = project.select(args.mods, default=sorted(project.mods))
+    rows, data, changed = [], {}, False
+    for mod in names:
+        if not args.backfill:
+            history = project.mods[mod].get("uploads") or []
+            rows.append([mod, len(history), history[-1]["version"] if history else "", ""])
+            data[mod] = history
+            continue
+        history, added = welcome_files.backfill(project, mod)
+        rows.append([mod, len(history), history[-1]["version"] if history else "", len(added)])
+        data[mod] = history
+        if args.apply and added:
+            project.mods[mod]["uploads"] = history
+            changed = True
+    if changed:
+        project.save()
+    title = "Upload history" + (" rebuilt from the receipts" if args.backfill else "")
+    report = Report(title, ["Saved in the catalogue." if changed else
+                            "A preview: add --apply to save it." if args.backfill else "As the catalogue keeps it."])
+    report.section("Mods", Table(["Mod", "Uploads", "Last", "From receipts"], rows))
+    return report, EXIT_OK, {"uploads": data, "saved": changed}
+
+
+def welcome_report(project, args):
+    mod = project.resolve(args.mod)
+    files = welcome_files.generated(project, mod)
+    report = Report(f"Welcome files: {mod}", welcome_lines(project, mod) or ["This game has no welcome renderer."])
+    written = []
+    if args.out:
+        folder = Path(args.out)
+        for relative, data in sorted(files.items()):
+            target = folder / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.is_file() or target.read_bytes() != data:
+                target.write_bytes(data)
+            written.append(relative)
+        report.section("Written", Bullets([f"{folder.name}/{r}" for r in written]))
+    else:
+        report.section("Files", Bullets([f"{r}: {len(d):,} bytes" for r, d in sorted(files.items())]))
+    return report, EXIT_OK, {"files": sorted(files), "written": written, "summary": welcome_files.summary(project, mod)}
 
 
 def worksheets_report(project, args):
@@ -533,6 +603,10 @@ def dispatch(project, args, say, post, run, build_run, environ, sender=None, std
         return page_report(project, args, stdin)
     if command == "show":
         return show_report(project, args)
+    if command == "uploads":
+        return uploads_report(project, args)
+    if command == "welcome":
+        return welcome_report(project, args)
     raise PublishError(f"Unknown command {command}")
 
 
@@ -553,4 +627,6 @@ MANIFEST = {"game": None, "parser": build_parser, "effect": READS, "reports": {
     "change-notes": {"effect": WRITES, "note": "--no-write only counts"},
     "page": {"effect": WRITES, "when": "--write", "note": "writes only the page file, only without problems"},
     "show": {"effect": READS},
+    "uploads": {"effect": WRITES, "when": "--apply", "note": "writes only the catalogue's upload history"},
+    "welcome": {"effect": WRITES, "when": "--out", "note": "writes the welcome files into the folder named, such as an installed copy"},
 }}

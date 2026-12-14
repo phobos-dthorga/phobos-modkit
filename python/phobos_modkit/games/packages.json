@@ -15,6 +15,7 @@
         "paths.py",
         "programs.py",
         "textures.py",
+        "welcome.py",
         "words.json",
         "workshop.json"
       ],
