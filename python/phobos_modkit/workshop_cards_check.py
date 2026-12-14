@@ -15,7 +15,10 @@ What it finds, card by card:
 - empty-tile: a grid tile with no picture, only words;
 - count-differs: a facts figure that names a count, whose count is now another number;
 - versions-since: the list names its mod's `changelog`, and versions are dated after the picture was drawn (a hint, not proof);
-- no-card: a picture in the list's folder that no card names.
+- no-card: a picture in the list's folder that no card names;
+- text-differs, text-missing: a grid's or facts card's text twin on its page (`workshop_cards_text`, 1.252.0) is not its card's
+  words, or is not under its picture; not-on-page: the page does not show the picture; lead-too-long: a bold lead the twin
+  carries is longer than a setup card shows unwrapped. These are about the page's text, not the picture.
 
 Typed facts figures (with no count) cannot be checked, and are counted as typed.
 """
@@ -28,6 +31,7 @@ import re
 import shutil
 
 from . import workshop_cards as cards_module
+from . import workshop_cards_text as text_module
 from .release import changelog
 
 DRAWN_ON = re.compile(r"(?:workshop-cards draw`|workshop_cards\.py`), (\d{4}-\d{2}-\d{2})\)")
@@ -35,9 +39,10 @@ CARD_LINE = re.compile(r"Its card in the list: SHA-256 `([0-9a-f]{64})`")
 SOURCE_LINE = re.compile(r"^- `([^`]+)`: SHA-256 `([0-9a-f]{64})`$", re.MULTILINE)
 PICTURES = (".png", ".jpg")
 SKIPPED_FOLDERS = {"external", "node_modules"}
-HINTS = ("versions-since", "empty-tile")  # Findings that say a card may want work, not that its picture is out of date.
+TEXT = ("text-differs", "text-missing", "not-on-page", "lead-too-long")  # About the page's text, not the picture (1.252.0).
+HINTS = ("versions-since", "empty-tile") + TEXT  # Findings that say a card may want work, not that its picture is out of date.
 ORDER = ("never-drawn", "no-record", "edited-after-drawing", "source-missing", "source-changed", "sources-differ", "words-changed",
-         "count-differs", "empty-tile", "versions-since", "no-card")
+         "count-differs", "text-differs", "text-missing", "not-on-page", "lead-too-long", "empty-tile", "versions-since", "no-card")
 
 
 def find_lists(root):
@@ -92,6 +97,8 @@ def check_list(root, listing):
         missing.setdefault(card_name, []).append(path)
     result, typed, untracked = [], 0, 0
     preview = cards_module.preview_folder(cards.root, cards.listing)
+    twins = text_module.read(cards) if not cards.missing else {}
+    page = text_module.page_path(cards)
     named = set()
     for card in cards.spec["cards"]:
         layout = card["layout"]
@@ -156,18 +163,32 @@ def check_list(root, listing):
             elif since:
                 note("versions-since", f"{since[0]} version{'s' if since[0] != 1 else ''} dated after {drawn}, the newest "
                                        f"{since[1]}")
+        twinned = twins.get(card["name"])
+        if twinned:
+            where = page.relative_to(cards.root).as_posix()
+            if twinned["state"] == "differs":
+                note("text-differs", f"the words under the picture on {where} are not the card's")
+            elif twinned["state"] == "missing":
+                note("text-missing", f"{where} shows the picture with no text of its words under it")
+            elif twinned["state"] == "no-picture":
+                note("not-on-page", f"{where} does not show {target.name}")
+            for lead in twinned["longLeads"]:
+                note("lead-too-long", f"{lead!r} is {len(lead)} characters, over the {text_module.longest_lead(cards)} a setup "
+                                      "card shows unwrapped")
         findings.sort(key=lambda f: ORDER.index(f["kind"]))
         previewed = preview / target.name
         result.append({"card": card["name"], "layout": layout, "title": card.get("headline") or card.get("title"),
                        "file": target.relative_to(cards.root).as_posix(), "drawn": drawn,
                        "stale": any(f["kind"] not in HINTS for f in findings), "findings": findings,
-                       "preview": str(previewed) if previewed.is_file() else None})
+                       "preview": str(previewed) if previewed.is_file() else None,
+                       "text": ({"wanted": twinned["wanted"], "onPage": twinned["onPage"], "state": twinned["state"]}
+                                if twinned else None)})
     orphans = sorted(p.name for p in folder.glob("*") if p.suffix in PICTURES and p.name not in named) if folder.is_dir() else []
     for name in orphans:
         result.append({"card": None, "layout": None, "title": None, "file": (folder / name).relative_to(cards.root).as_posix(),
                        "drawn": None, "stale": True,
                        "findings": [{"kind": "no-card", "detail": f"no card in the list is named {Path(name).stem}"}],
-                       "preview": None})
+                       "preview": None, "text": None})
     return {"list": cards.name, "changelog": cards.spec.get("changelog"), "cards": result, "typedFigures": typed,
             "untrackedWords": untracked}
 
@@ -176,7 +197,11 @@ def accept_list(root, listing, only=None):
     """Put a list's previewed pictures in place (1.249.0), with their records: every chosen one is checked first, and nothing is
     copied unless all of them still match their card's words and sources and are the pictures their records name.
 
-    Returns one entry per picture put in place. Raises CardError naming what does not match."""
+    The text twin of each grid and facts card put in place is written under its picture on the page too (1.252.0), so the
+    picture and its words change together.
+
+    Returns {accepted: one entry per picture put in place, text: what was written on the page, or None with no page}. Raises
+    CardError naming what does not match."""
     cards = cards_module.Cards(root, listing)
     preview = cards_module.preview_folder(cards.root, cards.listing)
     folder = cards.listing.parent / cards.spec.get("folder", "images")
@@ -208,6 +233,15 @@ def accept_list(root, listing, only=None):
         raise cards_module.CardError("; ".join(problems) + ". Nothing was put in place: draw the preview again")
     if not chosen:
         raise cards_module.CardError(f"nothing is previewed for {cards.name}: draw it with --preview first")
+    twinned = [name for name, _, _ in chosen if by_name[name]["layout"] in text_module.TWINNED]
+    page = text_module.page_path(cards)
+    limit = text_module.longest_lead(cards)
+    too_long = [f"{name}: {lead!r}" for name in twinned for lead in text_module.leads(by_name[name], cards.root)
+                if len(lead) > limit] if page.is_file() else []
+    if too_long:
+        raise cards_module.CardError(f"a bold lead is longer than {limit} characters ({'; '.join(too_long)}), so the text under "
+                                     "the picture would wrap on the setup card: shorten it in the card list. Nothing was put in "
+                                     "place")
     folder.mkdir(parents=True, exist_ok=True)
     accepted = []
     for name, picture, record in chosen:
@@ -215,7 +249,8 @@ def accept_list(root, listing, only=None):
             shutil.copyfile(source, folder / source.name)
         accepted.append({"card": name, "file": (folder / picture.name).relative_to(cards.root).as_posix(),
                          "sha256": cards_module.sha(folder / picture.name)})
-    return accepted
+    text = text_module.write(cards.root, cards.listing, twinned) if twinned and page.is_file() else None
+    return {"accepted": accepted, "text": text}
 
 
 def summary(lists):
@@ -223,4 +258,5 @@ def summary(lists):
     return {"pictures": len(pictures), "stale": sum(1 for c in pictures if c["stale"]),
             "emptyTiles": sum(1 for c in pictures for f in c["findings"] if f["kind"] == "empty-tile"),
             "typedFigures": sum(entry["typedFigures"] for entry in lists),
+            "textToWrite": sum(1 for c in pictures for f in c["findings"] if f["kind"] in ("text-differs", "text-missing")),
             "untrackedWords": sum(entry["untrackedWords"] for entry in lists)}

@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.252.0] - 2026-12-14
+
+### Added
+
+- **`workshop-cards write-text` writes each grid's and facts card's words as text under its picture on the page** (the owner's
+  word of 14 Dec 2026, the Pictures tab's next slice, "the text under each picture"), made from the card list alone: an `[h3]`
+  headline, then a bullet a tile or figure. Text that differs is replaced and missing text is added after the picture and its
+  caption; a picture the page does not show is left for its author. **`workshop-cards text`** says what the text should be and
+  whether the page has it. `accept` now writes each accepted card's text too, so a picture and its words change together, and
+  `check` reports text that differs or is missing, a picture not on the page, and a bold lead longer than 48 characters (the
+  list's `longestLead`), which a welcome kit would wrap on its setup card. Every one of phobos-rimworld's 35 grid and facts cards
+  already matches its text as made.
+
 ## [1.251.0] - 2026-12-14
 
 ### Added

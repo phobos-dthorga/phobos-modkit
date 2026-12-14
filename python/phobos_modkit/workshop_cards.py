@@ -3,6 +3,8 @@
     workshop-cards draw --root REPO --list workshop/Mod/cards.json             draw every card into the list's own folder
     workshop-cards draw --root REPO --list LIST --out DIR                      draw them somewhere else, to look first
     workshop-cards check --root REPO [--list LIST ...]                         which pictures no longer match their card lists (1.242.0)
+    workshop-cards text --root REPO --list LIST                                each card's words as text on its page (1.252.0)
+    workshop-cards write-text --root REPO --list LIST [--card NAME ...]        write them under their pictures (1.252.0)
 
 Moved from phobos-rimworld's scripts/art/workshop_cards.py (the owner's cards of 14 Dec 2026: the full Pictures tab in D'thorga
 Companion, the drawer in the kit first, Pillow allowed kit-wide). The owner's choice of 30 Nov 2026 for Workshop pages: pictures
@@ -574,7 +576,15 @@ def _parser():
     o = sub.add_parser("pictures", help="the pictures a list's tiles may take: the mod's own, or its `pictures` folders")
     o.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
     o.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
-    for parser in (d, c, a, s, o):
+    t = sub.add_parser("text", help="each grid and facts card's words, as the text under its picture on the page should read")
+    t.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    t.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
+    w = sub.add_parser("write-text", help="writes each card's words as text under its picture on the page")
+    w.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
+    w.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
+    w.add_argument("--card", action="append", dest="cards", default=[],
+                   help="write only this card's text (repeatable; default: every grid and facts card)")
+    for parser in (d, c, a, s, o, t, w):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -621,9 +631,58 @@ def _accept(args, write):
     except CardError as refused:
         write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED
+    text = accepted["text"]
+    accepted = accepted["accepted"]
     report = Report(f"Accepted: {len(accepted)} picture{'s' if len(accepted) != 1 else ''} put in place from the preview")
     report.section(args.listing, Bullets([f"{entry['file']} ({entry['card']})" for entry in accepted]))
-    write(report, {"ok": True, "list": args.listing, "accepted": accepted})
+    if text:
+        report.lines.append(_text_line(text))
+    write(report, {"ok": True, "list": args.listing, "accepted": accepted, "text": text})
+    return EXIT_OK
+
+
+def _text_line(written):
+    said = [f"{written['page']}: " + (f"the text under {', '.join(written['written'])} written" if written["written"]
+                                       else "its text already matched")]
+    if written["notShown"]:
+        said.append(f"the page does not show {', '.join(written['notShown'])}, so place those pictures by hand first")
+    return "; ".join(said) + "."
+
+
+def _text(args, write):
+    from . import workshop_cards_text as texts
+
+    try:
+        cards = Cards(args.root, args.listing)
+        found = texts.read(cards)
+        page = texts.page_path(cards).relative_to(cards.root).as_posix()
+    except CardError as refused:
+        write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    to_write = sum(1 for entry in found.values() if entry["state"] in ("differs", "missing"))
+    report = Report(f"Text under the pictures: {to_write} of {len(found)} to write on {page}")
+    words = {"same": "matches its card", "differs": "differs from its card", "missing": "not under its picture",
+             "no-picture": "the page does not show its picture", "no-page": "the page is not there"}
+    report.section("Cards", Table(["Card", "On the page"], [[name, words[entry["state"]]] for name, entry in found.items()]))
+    for name, entry in found.items():
+        if entry["state"] != "same":
+            report.section(name, Bullets(entry["wanted"]))
+    write(report, {"ok": True, "list": cards.name, "page": page, "cards": found})
+    return EXIT_OK
+
+
+def _write_text(args, write):
+    from . import workshop_cards_text as texts
+
+    try:
+        written = texts.write(args.root, args.listing, args.cards or None)
+    except CardError as refused:
+        write(Report(f"Refused: {refused}. Nothing was written"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    report = Report(f"Written: the text under {len(written['written'])} picture{'s' if len(written['written']) != 1 else ''}"
+                    if written["changed"] else "Unchanged: the text under every picture already matched")
+    report.lines.append(_text_line(written))
+    write(report, {"ok": True, "list": args.listing, **written})
     return EXIT_OK
 
 
@@ -680,6 +739,10 @@ def main(argv=None, out=None):
         return _save(args, write)
     if args.report == "pictures":
         return _pictures(args, write)
+    if args.report == "text":
+        return _text(args, write)
+    if args.report == "write-text":
+        return _write_text(args, write)
     if Image is None:
         write(Report(f"Refused: {PILLOW_MISSING}"), {"ok": False, "refusal": PILLOW_MISSING})
         return EXIT_REFUSED
@@ -721,8 +784,13 @@ MANIFEST = {"game": None, "parser": _parser, "effect": WRITES,
                         "save": {"effect": WRITES, "question": "Write a mod's Workshop card list, checked whole first?",
                                  "note": "writes the card list from standard input, only when it is sound"},
                         "pictures": {"effect": READS, "question": "Which pictures may a Workshop card list's tiles take?"},
+                        "text": {"effect": READS,
+                                 "question": "What should the text under each Workshop picture say, and does the page say it?"},
+                        "write-text": {"effect": WRITES, "question": "Write each Workshop card's words under its picture on the page?",
+                                       "note": "writes the text under each grid and facts picture in the list's page"},
                         "accept": {"effect": WRITES,
                                    "question": "Put a list's previewed Workshop pictures in place, each only while it still matches?",
-                                   "note": "copies previewed pictures and their records into the list's folder"},
+                                   "note": "copies previewed pictures and their records into the list's folder, and writes "
+                                           "each one's words as text under it on the page"},
                         "check": {"effect": READS,
                                   "question": "Which of a repository's Workshop page pictures no longer match their card lists?"}}}

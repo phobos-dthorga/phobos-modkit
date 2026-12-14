@@ -45,6 +45,8 @@ python -m phobos_modkit workshop-cards accept --root REPO --list LIST           
 python -m phobos_modkit workshop-cards accept --root REPO --list LIST --card header                  put only one card's picture in place
 python -m phobos_modkit workshop-cards save --root REPO --list LIST --stdin < edited.json               write an edited list, checked first
 python -m phobos_modkit workshop-cards pictures --root REPO --list LIST                              the pictures a tile may take
+python -m phobos_modkit workshop-cards text --root REPO --list LIST                                  what the text under each picture should say
+python -m phobos_modkit workshop-cards write-text --root REPO --list LIST                            write it under the pictures on the page
 python -m phobos_modkit workshop-cards draw --root REPO --list A/cards.json --list B/cards.json --json  draw two lists, JSON for a program
 python -m phobos_modkit workshop-cards check --root REPO                                              every card list in the repository: what is out of date
 python -m phobos_modkit workshop-cards check --root REPO --list workshop/PhobosWeather/cards.json --json  one list, for a program
@@ -59,9 +61,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `draw` | Draws every card of a list, each with its record. Writes each card's picture and record into the list's folder, into `--out`, or with `--preview` into the kit's own preview folder. | writes |
 | `check` | Which pictures no longer match their card lists, card by card. | reads only |
-| `accept` | Puts a list's previewed pictures in place, each only while it still matches its card. Copies previewed pictures and their records into the list's folder. | writes |
+| `accept` | Puts a list's previewed pictures in place, each only while it still matches its card. Copies previewed pictures and their records into the list's folder, and writes each one's words as text under it on the page. | writes |
 | `save` | Writes a card list read from standard input, only when it is whole and sound. Writes the card list from standard input, only when it is sound. | writes |
 | `pictures` | The pictures a list's tiles may take: the mod's own, or its `pictures` folders. | reads only |
+| `text` | Each grid and facts card's words, as the text under its picture on the page should read. | reads only |
+| `write-text` | Writes each card's words as text under its picture on the page. Writes the text under each grid and facts picture in the list's page. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -73,10 +77,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | `check` | the repository the card lists are in (default: this folder) | `.` |
 | `--list VALUE` | `check` | a card list, relative to the repository (repeatable; default: every cards.json in it) |  |
 | `--root VALUE` | all but `draw`, `check` | the repository the card list is in (default: this folder) | `.` |
-| `--list VALUE` | `accept`, `pictures` | the card list, relative to the repository. Required. |  |
+| `--list VALUE` | `accept`, `pictures`, `text`, `write-text` | the card list, relative to the repository. Required. |  |
 | `--card VALUE` | `accept` | accept only this card's picture (repeatable; default: every picture previewed) |  |
 | `--list VALUE` | `save` | the card list to write, relative to the repository. Required. |  |
 | `--stdin` | `save` | read the card list's JSON from standard input. Required. |  |
+| `--card VALUE` | `write-text` | write only this card's text (repeatable; default: every grid and facts card) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -94,6 +99,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `made` | The opening of every record (a card's own `made` wins) |
 | `changelog` | The mod's changelog, a repository path, for `check`'s versions since drawing (optional) |
 | `pictures` | The folders `pictures` offers a tile's picture from (optional; by default the changelog's folder, the mod's own) |
+| `page` | The mod's Workshop page, beside the list, whose text under each picture `text` reads and `write-text` writes (default `page.bbcode`) |
+| `longestLead` | The most characters a bold lead in that text may take (default 48, the RimWorld setup card's; a welcome kit reads the leads as features) |
 | `cards` | The cards, drawn in order; each has a `name` (its file name) and a `layout` |
 
 `check` with no `--list` reads every `cards.json` in the repository, outside hidden folders, `external/` and `node_modules/`.
@@ -159,13 +166,40 @@ The title gives the pictures out of date and the tiles without a picture; then a
 | `words-changed` | yes | The card's entry is not the one drawn (records from 1.242.0 on) |
 | `count-differs` | yes | A counted figure moved, or a typed figure no longer matches its count |
 | `no-card` | yes | A picture in the folder that no card names (left from a card removed or renamed) |
+| `text-differs` | no, the page | The text under the picture on the page is not the card's words (1.252.0) |
+| `text-missing` | no, the page | The page shows the picture with no text of its words under it |
+| `not-on-page` | no, the page | The page does not show the picture at all |
+| `lead-too-long` | no, the page | A bold lead the text would carry is longer than `longestLead` |
 | `empty-tile` | no, a hint | A grid tile with no picture |
 | `versions-since` | no, a hint | The mod's versions dated after the drawing day, and the newest |
 
-The JSON envelope's `data`: `ok`, `totals` (`pictures`, `stale`, `emptyTiles`, `typedFigures`, `untrackedWords`) and `lists`, each
+The JSON envelope's `data`: `ok`, `totals` (`pictures`, `stale`, `emptyTiles`, `typedFigures`, `textToWrite`, `untrackedWords`) and `lists`, each
 with `list`, `changelog`, `typedFigures`, `untrackedWords` and `cards`. A card has `card` (null for `no-card`), `layout`, `file`,
 `title` (its headline or title, null for `no-card`), `drawn` (the record's date), `stale`, `findings` (each a `kind` and its `detail`)
-and `preview` (the full path of the picture previewed for it, or null).
+`preview` (the full path of the picture previewed for it, or null) and `text` (for a grid or facts card on a page: `wanted`, the
+lines its words make, `onPage`, the lines the page has under the picture or null, and `state`; else null).
+
+### text and write-text
+
+**The page carries each grid's and facts card's words again as text under its picture**, since words drawn into a picture cannot
+be searched, translated or read aloud. The card list is the one place they are written; these make the page's text from it.
+
+```text
+[h3]<headline>[/h3]
+[list]
+[*][b]<label>:[/b] <line>.          a grid tile (a line with no full stop at its end gains one)
+[*][b]<figure>[/b] <label>.         a facts figure (a counted one shows the count as it is now)
+[/list]
+```
+
+A card's text is the first `[h3]` to `[/list]` after the line that shows its picture, before the next picture or `[h2]`. Lines
+between the picture and the `[h3]` (a caption) are the author's, and are kept. Header, section and shot cards have none: the words
+under those are prose. `text` gives each card's `state`: `same`, `differs`, `missing` (the picture with nothing after it),
+`no-picture` (the page does not show it) or `no-page`. Its JSON `data`: `ok`, `list`, `page` and `cards` ({name: `wanted`,
+`onPage`, `state`, `longLeads`}). `write-text` replaces text that differs, puts missing text straight after its picture and any
+caption, leaves a picture the page does not show for its author to place (`notShown`), and keeps the page's line endings. Its
+`data`: `ok`, `list`, `page`, `written`, `unchanged`, `notShown` and `changed`. A bold lead longer than `longestLead` is refused,
+and nothing is written.
 
 ### save
 
@@ -180,14 +214,17 @@ The title gives how many pictures a tile may take. The JSON envelope's `data`: `
 ### accept
 
 The title gives how many pictures were put in place; then the list, a line per picture. The JSON envelope's `data`: `ok`, `list` and
-`accepted`, each with `card`, `file` (in the repository) and `sha256`. A refusal gives `ok: false` and `refusal`, naming every
-picture that no longer matches and why.
+`accepted`, each with `card`, `file` (in the repository) and `sha256`, and `text`: **the text of each grid and facts card put in
+place is written under its picture on the page too** (1.252.0), as `write-text` would, so a picture and its words change together
+(null when the list has no page). A refusal gives `ok: false` and `refusal`, naming every picture that no longer matches and why,
+or a bold lead too long for the page.
 
 ## Effects
 
 `draw` reads the card lists and their sources in the repository, and writes pictures and records only into each list's folder,
 `--out`, or the preview folder, which it empties of pictures and records first. `save` reads the list from standard input and
-writes only that list's file. `pictures` only reads the folders it names. `accept` reads the preview and copies its pictures
+writes only that list's file. `pictures` only reads the folders it names. `text` only reads the list and its page;
+`write-text` writes only the page, and only when its text changes; `accept` also writes the page that way. `accept` reads the preview and copies its pictures
 and records into the list's folder, replacing those of the same name. `check` only reads: the card lists, their sources, the
 pictures, their records, the previews and the changelogs named. None runs anything else or fetches anything online.
 
@@ -200,6 +237,7 @@ pictures, their records, the previews and the changelogs named. None runs anythi
 | 3 | `accept`: nothing previewed, a card the list does not have, or a preview that no longer matches | Draw the preview again |
 | 3 | `draw` without Pillow | Install Pillow |
 | 3 | `save`: a list that is not JSON or not sound; `pictures`: a folder outside the repository | Mend the list; the refusal names what is wrong |
+| 3 | `write-text` or `accept`: a bold lead longer than `longestLead`; `write-text` or `text`: a page outside the repository; `write-text`: no page, or a card with no text named | Shorten the lead in the list, or name the right page |
 | 3 | A list was refused: unreadable, not JSON, outside the repository, a card with no name or a name used twice, an unknown layout, a field a layout needs left out, a fact with no figure or count, a count that can't be read; for `draw` also a source not in the repository or not a picture, or `--out` or `--preview` with more than one list | Mend the list; the refusal names the card and the field |
 
 ## Limits

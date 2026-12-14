@@ -69,7 +69,8 @@ class WorkshopCardsCheckTests(unittest.TestCase):
         self.draw()
         data, kinds = self.checked()
         self.assertEqual(kinds, {"grid": ["empty-tile"], "facts": []})
-        self.assertEqual(data["totals"], {"pictures": 2, "stale": 0, "emptyTiles": 1, "typedFigures": 1, "untrackedWords": 0})
+        self.assertEqual(data["totals"], {"pictures": 2, "stale": 0, "emptyTiles": 1, "typedFigures": 1, "textToWrite": 0,
+                                          "untrackedWords": 0})
 
     def test_a_counted_figure_is_drawn_and_its_count_moving_is_seen(self):
         self.write()
