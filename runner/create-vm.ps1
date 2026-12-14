@@ -51,11 +51,13 @@ try {
     Dismount-VHD -Path $seed
 }
 
-Say "The VM: disk up to $($DiskBytes / 1GB) GB, 16 processors at half share, 2 to 24 GB of memory"
+Say "The VM: disk up to $($DiskBytes / 1GB) GB, 16 processors at half share, 8 GB of memory for the install"
 New-VM -Name $Name -Generation 2 -Path $Root -MemoryStartupBytes 4GB `
        -NewVHDPath (Join-Path $folder "disk.vhdx") -NewVHDSizeBytes $DiskBytes -SwitchName $switch | Out-Null
 Set-VMProcessor -VMName $Name -Count 16 -RelativeWeight 50
-Set-VMMemory -VMName $Name -DynamicMemoryEnabled $true -MinimumBytes 2GB -StartupBytes 4GB -MaximumBytes 24GB
+# A fixed 8 GB for the install: on 2 GB of dynamic memory the installer had kernel panics (owner, 14 Dec 2026).
+# The guide's part 2 turns dynamic memory (4 to 24 GB) on once the tools are in.
+Set-VMMemory -VMName $Name -DynamicMemoryEnabled $false -StartupBytes 8GB
 Set-VMFirmware -VMName $Name -SecureBootTemplate MicrosoftUEFICertificateAuthority
 Add-VMHardDiskDrive -VMName $Name -Path $seed
 Add-VMDvdDrive -VMName $Name -Path $Iso

@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File "<the phobos-modkit folder>\runner\crea
   then add `-Net 192.168.251`);
 - **the installer's answers** ([`runner/user-data`](../runner/user-data)) on a small disk labelled `CIDATA`;
 - **the VM**: a disk up to 100 GB; 16 processors at **half the usual share**, so the PC's own programs (RimWorld) come first;
-  memory from 2 to 24 GB as it needs; Secure Boot set for Linux; starting from its disk first, so the installer runs only once;
+  a fixed 8 GB of memory for the install (on 2 GB of dynamic memory the installer had kernel panics: owner, 14 Dec 2026); Secure Boot set for Linux; starting from its disk first, so the installer runs only once;
   starts and stops with Windows, with no automatic snapshots; **no file copying between it and Windows**;
 - **kept out of the home network** (agent choice): Hyper-V itself refuses its packets to any private address, so even a VM whose
   own settings were changed cannot reach this PC's shares, the router's pages or other machines at home. Its one exception is
@@ -48,9 +48,12 @@ powershell -ExecutionPolicy Bypass -File "<the phobos-modkit folder>\runner\crea
 4. See that the tools finished: `tail /var/log/dthorga-runner-setup.log` ends in `== Done` and their versions. If it stopped
    partway, `sudo bash /root/setup.sh` runs it again.
 
-Then, on Windows, keep a clean copy to go back to:
+Then, on Windows, let its memory grow and shrink as it needs, from 4 to 24 GB, and keep a clean copy to go back to:
 
 ```powershell
+Stop-VM dthorga-runner
+Set-VMMemory -VMName dthorga-runner -DynamicMemoryEnabled $true -MinimumBytes 4GB -StartupBytes 8GB -MaximumBytes 24GB
+Start-VM dthorga-runner
 Checkpoint-VM -Name dthorga-runner -SnapshotName "clean, tools installed"
 ```
 
