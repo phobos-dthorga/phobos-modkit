@@ -177,7 +177,6 @@ class Features(unittest.TestCase):
         found = features.features(PAGE)
         self.assertEqual([f.as_data() for f in found], [
             {"group": "", "label": "Kettles", "text": "boil water, see the guide."},
-            {"group": "", "label": "A plain bullet with no bold lead", "text": ""},
             {"group": "In the kitchen", "label": "Stoves", "text": "heat a room."}])
 
     def test_no_section(self):
@@ -212,7 +211,7 @@ class Renderer(unittest.TestCase):
         held = root.find(rimworld.FEATURES_TYPE)
         self.assertEqual(held.findtext("defName"), "Example_Features")
         self.assertEqual([li.findtext("label") for li in held.findall("features/li")],
-                         ["Kettles", "A plain bullet with no bold lead", "Stoves"])
+                         ["Kettles", "Stoves"])
         self.assertIsNone(rimworld.features_xml("X", []))
 
     def test_loads_root(self):
@@ -275,7 +274,7 @@ class Publishing(unittest.TestCase):
         self.assertEqual(sorted(files), [rimworld.FEATURES_FILE, rimworld.NEWS_FILE])
         self.assertIn(b"PhobosWorkshopNews_Kitchen_0_4_0", files[rimworld.NEWS_FILE])
         summary = welcome_files.summary(self.project(), "Kitchen")
-        self.assertEqual((summary["newsPages"], summary["opensByItself"], summary["features"]), (2, ["0.4.0"], 3))
+        self.assertEqual((summary["newsPages"], summary["opensByItself"], summary["features"]), (2, ["0.4.0"], 2))
 
     def test_link_only_once_public(self):
         self.assertIsNone(welcome_files.link(self.project(), "Kitchen"))

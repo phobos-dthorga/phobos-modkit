@@ -26,6 +26,8 @@ is phobos-rimworld's `docs/modding/welcome-kit.md`.
   **bold**; a link keeps its words; backticks go.
 - **Features come from the bullets under `[h2]What it does[/h2]`**: a bullet's bold lead is the label (a trailing colon dropped), the
   rest its text, and an `[h3]` heading names the group of the bullets after it. **Keep each bold lead short**: it is the card's line.
+  **A bullet with no bold lead is detail, not a feature**, and stays off the card (1.247.2), so a list of plain detail can follow a
+  picture without its sentences becoming labels.
 - **In a repository that publishes with steam-publish, and turns the kit on** (its catalogue's layout `"welcome": true`), **the files are never committed**: `prepare` adds them to the candidate
   (`Defs/PhobosWorkshopNews.xml`, `Defs/PhobosSetupFeatures.xml` at the mod's root, which its `LoadFolders.xml` must load), and
   refuses a mod folder that holds its own copy. `steam-publish welcome MOD --out FOLDER` writes them into an installed copy.

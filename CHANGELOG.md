@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.247.2] - 2026-12-14
+
+### Fixed
+
+- **A Workshop page's bullet with no bold lead is no longer a setup card feature.** The welcome kit took every bullet under What it
+  does, and made one with no bold lead all label, so a list of plain detail after a picture (phobos-rimworld's Water Tap page) put
+  whole sentences on the card as labels. Such a bullet is detail now, and stays off the card.
+
 ## [1.247.1] - 2026-12-14
 
 ### Fixed

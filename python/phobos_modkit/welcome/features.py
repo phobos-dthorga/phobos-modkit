@@ -1,7 +1,8 @@
 """A Workshop page's "What it does" list as a setup card's features (1.244.0; docs/welcome-kit.md).
 
 The section runs from its [h2] heading to the next [h2] or [h1]. Each [*] bullet in it is a feature: its bold lead (a trailing
-colon dropped) is the label, the rest its text; a bullet with no bold lead is all label. An [h3] heading names the group the
+colon dropped) is the label, the rest its text; a bullet with no bold lead is detail, not a feature, and is left out (1.247.2).
+An [h3] heading names the group the
 bullets after it belong to. Pictures, links' addresses and other tags are left out; a link keeps its words. Game-free.
 """
 from __future__ import annotations
@@ -56,8 +57,9 @@ def features(page, heading=WHAT_IT_DOES):
         elif line.startswith("[*]"):
             text = line[3:].strip()
             match = LEAD.match(text)
-            label, rest = (match[1], match[2]) if match else (text, "")
-            label = _plain(label).rstrip(":").strip()
+            if not match:
+                continue
+            label, rest = _plain(match[1]).rstrip(":").strip(), match[2]
             if label:
                 found.append(Feature(group, label, _plain(rest)))
     return found
