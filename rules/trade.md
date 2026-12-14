@@ -20,5 +20,5 @@ The rules for every session are in [every-session.md](every-session.md); how thi
 ## Why
 
 On 14 Dec 2026, in phobos-rimworld, only four of 283 goods were stocked on purpose: whether a trader can sell an item is decided far
-from the item, in the game's traders, so nothing near the item asks. About 45 more were reachable only by accident, through the
+from the item, in the game's traders, so nothing near the item asks. 33 more were reachable only by accident, through the
 game's own categories, tribal settlements included. Asking when the item is made costs one row; asking later costs a sweep.

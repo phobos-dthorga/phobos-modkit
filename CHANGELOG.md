@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.256.1] - 2026-12-15
+
+### Fixed
+
+- **rules/trade.md gives the true count of goods traders could sell by accident: 33, not about 45.** The figure is phobos-rimworld's
+  catalogue of 14 Dec 2026, as its trade stock record gives it.
+
 ## [1.256.0] - 2026-12-15
 
 ### Added
