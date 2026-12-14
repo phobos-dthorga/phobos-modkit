@@ -162,6 +162,24 @@ class News(unittest.TestCase):
                                               "For modders": ["KettleDef gains a whistle field."]})
         self.assertEqual(page.headline, "A kettle can be heard")
 
+    def test_opening_drops_quiet_sentences_and_older_needs(self):
+        # 1.256.3: each version opened "No setting is new or changed. Needs <mod> <version>.", and a page of eight versions showed
+        # eight such lines, since only a whole quiet line was dropped and each Needs line differed.
+        text = "\n".join([
+            "# Changelog", "",
+            "## [0.3.0] - 2026-12-15 - Draft", "",
+            "No setting is new or changed. Needs Kettle Framework 0.9.0.", "",
+            "### Fixed", "", "- **The lid stays on.**", "",
+            "## [0.2.0] - 2026-12-14 - Draft", "",
+            "No setting is new or changed. Needs Kettle Framework 0.8.0. Fixes from a tidy-up.", "",
+            "### Fixed", "", "- **The spout pours.**", "",
+            "## [0.1.0] - 2026-12-13 - Draft", "",
+            "Needs Kettle Framework 0.7.0 and nothing else.", "",
+            "### Added", "", "- **A kettle.**", ""])
+        page = news.page(news.entries(text), "0.3.0", "", True)
+        self.assertEqual(page.opening, ["Needs Kettle Framework 0.9.0.", "Fixes from a tidy-up.",
+                                        "Needs Kettle Framework 0.7.0 and nothing else."])
+
     def test_headline_looks_back_and_skips_modder_items(self):
         page = news.pages(CHANGELOG, [{"version": "0.1.0"}, {"version": "0.2.0"}], "0.2.0")[-1]
         self.assertEqual(page.headline, "")

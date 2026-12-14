@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.256.3] - 2026-12-15
+
+### Fixed
+
+- **A news page no longer repeats each version's "No setting is new or changed. Needs ..." line.** Seen by the owner in
+  phobos-rimworld's news, 15 Dec 2026: Signals and Society's page of ten versions opened with eight such lines. The quiet sentence
+  was dropped only when it was a whole line; now it goes wherever it stands, and a "Needs <mod> <version>." sentence is kept only
+  from the newest version that names that mod. welcome/news.py, docs/welcome-kit.md.
+
 ## [1.256.2] - 2026-12-15
 
 ### Changed

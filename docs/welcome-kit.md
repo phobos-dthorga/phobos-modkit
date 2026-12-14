@@ -21,7 +21,8 @@ is phobos-rimworld's `docs/modding/welcome-kit.md`.
   starts "For modders:".
 - **Sections merge across a page's versions** in the order Added, Changed, Fixed, Balance, Dependencies, Save compatibility,
   Compatibility and limits, then any other heading. A line repeated word for word is kept once, and "No setting is new or changed."
-  is left out.
+  is left out wherever it stands in a line. **A "Needs <mod> <version>." sentence is kept only from the newest version** that has one
+  for that mod (1.256.3), so a page of eight versions says once which Framework it needs, not eight times.
 - **A changelog in Keep a Changelog's form works as it is** (`## [1.2.0] - 2026-11-08`), as does ours (`... - Draft`). Text keeps
   **bold**; a link keeps its words; backticks go.
 - **Features come from the bullets under `[h2]What it does[/h2]`**: a bullet's bold lead is the label (a trailing colon dropped), the
