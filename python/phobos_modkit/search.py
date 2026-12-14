@@ -38,8 +38,8 @@ from .query import like
 CACHE_FOLDER = "search"
 INDEX_FORMAT = "1"
 # Sources, in the order an overview lists them; each a `Source` id. A game adapter gives the ones it can read.
-DATA, SAVE, LOG, SETTINGS = "data", "save", "log", "settings"
-SOURCE_IDS = (DATA, SAVE, LOG, SETTINGS)
+DATA, SAVE, LOG, SETTINGS, RECORDINGS = "data", "save", "log", "settings", "recordings"
+SOURCE_IDS = (DATA, SAVE, LOG, SETTINGS, RECORDINGS)
 WORDS, LETTERS = "words", "letters"
 MODES = (WORDS, LETTERS)
 FILTER_KEYS = ("mod", "kind", "in", "id", "def")
@@ -534,6 +534,67 @@ def doc_tables_settings(roots, game):
                             if setting.file else {})
 
     return Source(SETTINGS, title, "each mod's settings, as its source code and language files declare them", stamp, rows)
+
+
+# Who a recording's method belongs to that Search keeps (`sampling` owners): the mods', the game's and its engine's. .NET's and
+# libraries' own methods are on nearly every stack and would only crowd a search out.
+RECORDING_OWNERS = ("mod", "game", "engine")
+RECORDING_MIN_MS = 1.0          # below about one sample, a method's time is chance (sampling's own warning)
+
+
+def recordings_source(folder, index_name, record_how="Make one on the Performance page."):
+    """The methods in every performance recording kept in `folder` (1.255.0; the owner's answer on D'thorga Companion's Decisions
+    page, 15 Dec 2026: "Add recordings as a source"). Game-free: each recording is a folder holding a `sampling` index named
+    `index_name`, as the game's own recorder writes it. One row per method a recording saw on its stacks for at least a millisecond,
+    in the mod (or the game) it belongs to, with its time in that recording; each recording is read once, when it is first indexed,
+    and again only when the set of recordings changes."""
+    folder = Path(folder) if folder else None
+    title = "Methods in your performance recordings"
+
+    def kept():
+        if folder is None or not folder.is_dir():
+            return []
+        return sorted(p for p in folder.iterdir() if (p / index_name).is_file())
+
+    def stamp():
+        found = kept()
+        if not found:
+            raise Missing(f"No performance recordings are kept yet. {record_how}".strip())
+        import hashlib
+        digest = hashlib.sha256()
+        for recording in found:
+            info = (recording / index_name).stat()
+            digest.update(f"{recording.name}|{info.st_size}|{info.st_mtime_ns}\n".encode())
+        return {"recordings_sha": digest.hexdigest()[:derived.DIGEST_LENGTH], "recordings": len(found)}
+
+    def rows(progress):
+        from .sampling import Recording, SamplingError
+        found = kept()
+        for step, recording in enumerate(found, 1):
+            progress(f"Reading the methods in {recording.name}", step, len(found))
+            try:
+                rec = Recording(recording / index_name)
+            except (SamplingError, sqlite3.Error, OSError, ValueError):
+                continue
+            samples = [(node, kind, ms) for _, node, kind, ms in rec.samples]   # every thread's
+            whole = sum(ms for _, _, ms in samples) or 1.0
+            label = rec.meta.get("label") or ""
+            when = rec.meta.get("recorded_at") or recording.name
+            seconds = rec.meta.get("seconds") or ""
+            methods = rec.inclusive_methods(samples, lambda owner, patched: owner.kind in RECORDING_OWNERS)
+            for (method, owner, patched), share in sorted(methods.items(), key=lambda item: -item[1].total):
+                if share.total < RECORDING_MIN_MS:
+                    continue
+                # Only the method's own words are searched: the recording's label and folder name would otherwise match every
+                # method in it. Which recording it is travels in the target, for the window to show.
+                yield Entry(name=method, label=f"{share.total:,.0f} ms, recorded {when}",
+                            description=f"On the stack for {share.total:,.0f} ms, {100 * share.total / whole:.1f}% of everything "
+                                        "sampled" + (f" in {seconds} seconds" if seconds else "") + ".",
+                            group=owner.name, mods=(owner.name,),
+                            kind=f"{owner.kind.capitalize()} method" + (", rewritten by Harmony" if patched else ""),
+                            target={"kind": "recording", "recording": recording.name, "label": label, "method": method})
+
+    return Source(RECORDINGS, title, "every method each kept performance recording saw on its stacks, by mod", stamp, rows)
 
 
 def plain_log(name, app_id=None, data=None, log=None):

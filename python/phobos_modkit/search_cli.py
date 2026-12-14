@@ -60,6 +60,9 @@ def sources_for(options):
                                              f"The tools cannot read {shown}'s data files yet."))
         elif source_id == search.SAVE:
             found.append(search.unavailable(search.SAVE, "A save", f"The tools cannot read {shown}'s saves yet."))
+        elif source_id == search.RECORDINGS:
+            found.append(search.unavailable(search.RECORDINGS, "Methods in your performance recordings",
+                                             f"The tools cannot record {shown}'s performance yet."))
     return found
 
 

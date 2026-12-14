@@ -7,6 +7,7 @@
 - **The save**: the newest save, or the one named: its pawns by name, its things by kind (one row a kind, with how many), its
   factions and its world objects, each in the mod whose Def it is, where the Def index knows.
 - **The log**: Player.log's messages, grouped as rimworld-log groups them, in the mod the strongest clue names.
+- **Recordings** (1.255.0): every method in each kept `rimworld-perf` recording, by mod (`search.recordings_source`).
 
 The mods' settings are a source no game owns (`search.doc_tables_settings`). Building a source may build the index it reads first
 (the Def index takes minutes on a large mod list; the save index a minute on a large save): that is what building ahead is for.
@@ -39,7 +40,15 @@ def sources(options):
     defs_cache = derived.folder(defs.CACHE_FOLDER, None, environ, settings_file)
     return {search.DATA: _defs_source(install, defs_cache, environ, settings_file),
             search.SAVE: _save_source(options, defs_cache, install),
-            search.LOG: _log_source(environ, settings_file, install)}
+            search.LOG: _log_source(environ, settings_file, install),
+            search.RECORDINGS: _recordings_source(environ, settings_file)}
+
+
+def _recordings_source(environ, settings_file):
+    """The kept performance recordings, where `rimworld-perf record` keeps them."""
+    from .perf_cli import CACHE_FOLDER, INDEX_NAME
+    return search.recordings_source(derived.folder(CACHE_FOLDER, None, environ, settings_file), INDEX_NAME,
+                                    "Make one on the Performance page, or with: rimworld-perf record")
 
 
 # ---- Defs, as patched ----

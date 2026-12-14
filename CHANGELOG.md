@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.255.0] - 2026-12-15
+
+### Added
+
+- **Search finds the methods in your performance recordings** (the owner's answer on the Companion's Decisions page, 15 Dec 2026:
+  "Add recordings as a source"). A fifth source, `recordings`, holds every method each kept recording saw on its stacks for a
+  millisecond or more, in the mod it belongs to (or the game, or its engine), with its time in that recording, so "which recording
+  had RadioTick in it?" is one search. Only the method's name is searched, so a recording's label never matches every method in it.
+  The index is built again only when a recording is added or removed: the owner's kept recordings gave 80,448 methods in about 10 s.
+  The source is game-free (`search.recordings_source` over a folder of `sampling` indexes); RimWorld names `rimworld-perf`'s
+  folder, and another game is told its tools cannot record it yet.
+
 ## [1.254.0] - 2026-12-15
 
 ### Added

@@ -20,6 +20,7 @@ python -m phobos_modkit search all --game rimworld --words "ste" --mode letters
 | `save` | RimWorld: the newest save (or `--save`): pawns by name, things by kind (one row a kind, with how many), factions, world objects | RimWorld; others told in words |
 | `log` | The game's log, grouped as log triage groups it. RimWorld names the mods; any other game's log is read by the signs most logs share (`game-files log`'s reader), with no mod named | Every game whose log is found |
 | `settings` | The mods' settings each repository lists as a `mod-settings` table in `config/doc-tables.json`, read by the game's adapter | Every game with such a table and an adapter that reads them |
+| `recordings` | **Methods in your performance recordings** (1.255.0): every method each kept recording saw on its stacks for a millisecond or more, by the mod it belongs to (or the game, or its engine; .NET's and libraries' own are left out), with its time in that recording. Only the method's name is searched, never the recording's label, so a word in a label does not match every method in it; which recording it was is in the match's `target` (`recording`, `label`, `method`). Built again only when the set of recordings changes (about 10 s for the owner's 80,000 methods, 15 Dec 2026) | RimWorld (`rimworld-perf`'s recordings); a game whose tools cannot record is told so. A next game's adapter names its recordings folder and index file, as `sampling` writes them |
 
 D'thorga Companion adds its own sources (Go to anything's, counted in the window) and the Explorer's held snapshot (the heap
 reader's `types` request, through rimworld-perf's `look-serve` `search` request), neither of which is an index here.
@@ -67,13 +68,13 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | all | a repository of the game's mods (repeat for each) |  |
 | `--cache VALUE` | all | where the indexes are kept (else PHOBOS_MODKIT_CACHE, settings, the temp folder) |  |
 | `--settings VALUE` | all | a JSON settings file of the kit's |  |
-| `--source VALUE` | `build` | only this source (repeat for more); else every one this game has. One of `data`, `log`, `save`, `settings`. |  |
+| `--source VALUE` | `build` | only this source (repeat for more); else every one this game has. One of `data`, `log`, `recordings`, `save`, `settings`. |  |
 | `--rebuild` | `build` | build again even where the index is current |  |
 | `--words VALUE` | all but `sources`, `build` | what to look for, with any filters (mod:, kind:, in:, id:, def:). Required. |  |
 | `--mode VALUE` | all but `sources`, `build` | words: whole words (default); letters: any three letters or more | `words` |
 | `--page N` | `group`, `all` | which page of matches (default 1) | `1` |
 | `--per N` | `group`, `all` | matches a page (default 25). One of `100`, `25`, `50`. | `25` |
-| `--source VALUE` | `group` | the source the group is in. Required. One of `data`, `log`, `save`, `settings`. |  |
+| `--source VALUE` | `group` | the source the group is in. Required. One of `data`, `log`, `recordings`, `save`, `settings`. |  |
 | `--group VALUE` | `group` | the group: a mod's name as the overview gives it ("" for none). Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
