@@ -34,7 +34,8 @@ Each row holds exactly one of:
 | `"undecided": true` | Not decided yet | Never: it is listed as waiting |
 
 and may carry a `note`. A good with no row fails, and so does a row naming a good found nowhere. Where the game is not installed (a
-CI runner) only the rows are checked, and the report says so.
+CI runner) only the rows are checked, and the report says so. **`"requireTech": true`** at the top of the table fails, with the game
+read, every good not sold by nobody that names no tech level (1.251.0; a good with none passes every trader's tech limit).
 
 What a trader kind *can* stock is not what one carries on a given visit: the game draws each visit's stock at random from it.
 

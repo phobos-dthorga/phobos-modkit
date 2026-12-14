@@ -109,6 +109,17 @@ class TradeStockTests(unittest.TestCase):
         self.assertNotIn("My_Seed", problems)
         self.assertEqual(judged.count("undecided"), 1)
 
+    def test_a_table_may_require_tech_levels(self):
+        reading = rimworld.read(self.repo, {}, self.game)
+        entries = {"My_Pill": {"undecided": True}, "My_Radio": {"undecided": True}, "My_Story": {"nobody": "a story item"}}
+        judged = trade_stock.judge(reading, self.table(entries))
+        self.assertFalse(any("tech level" in p for _, p in judged.problems))      # not asked
+        table = dict(self.table(entries), requireTech=True)
+        problems = {r.good.name: p for r, p in trade_stock.judge(reading, table).problems if r}
+        self.assertIn("no tech level", problems["My_Pill"])
+        self.assertNotIn("My_Radio", problems)                                    # writes Industrial
+        self.assertNotIn("My_Story", problems)                                    # nobody sells it
+
     def test_without_the_game_only_rows_are_checked(self):
         reading = rimworld.read(self.repo, {}, None)
         self.assertFalse(reading.game_read)

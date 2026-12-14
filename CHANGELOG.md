@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.251.0] - 2026-12-14
+
+### Added
+
+- **trade-stock check can require every good to name its tech level**: a table with "requireTech": true fails, where the game is
+  read, on a good not sold by nobody that names none, since such a good passes every trader's tech limit, tribal ones included.
+  phobos-rimworld asks for it (the owner's card ts-tech-levels of 14 Dec 2026: a tech level on every good).
+
 ## [1.250.0] - 2026-12-14
 
 ### Added

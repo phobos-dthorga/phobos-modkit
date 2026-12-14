@@ -122,6 +122,11 @@ def judge(reading: Reading, table: dict) -> Judgement:
                         row.problems.append(f"{seller} cannot stock it")
         elif form == "nobody" and reading.game_read and good.tradeable and good.reached_by:
             row.problems.append(f"the table says nobody sells it, but {', '.join(good.reached_by)} can")
+        # A table may ask every good a trader could carry to name its tech level (phobos-rimworld, the owner's card ts-tech-levels of
+        # 14 Dec 2026): a good with none passes every trader's tech limit. Judged only with the game read, as a tech level may be
+        # inherited from one of the game's own Defs.
+        if table.get("requireTech") and reading.game_read and form != "nobody" and not good.tech:
+            row.problems.append("no tech level: it passes every trader's tech limit, tribal ones included")
         rows.append(row)
     found = {g.name for g in reading.goods} | (reading.known or set())
     return Judgement(rows, sorted(set(entries) - found))
