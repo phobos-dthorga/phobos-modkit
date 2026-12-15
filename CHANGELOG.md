@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.272.0] - 2026-12-16
+
+### Added
+
+- **A save check can hold a record to the maps the save has.** RimWorld's save checks give every rule the name `maps`, the unique ids
+  of the maps the save holds, beside `now` and `ofPlayer`, so a component's record that names a map by its id can be checked with
+  `not contains(maps, map)`. First for D'thorga Framework's places that rest (phobos-rimworld, docs/development/places-that-sleep.md,
+  PS15: a resting place names a map that exists). Live checks give None. checks.py, games/rimworld/save_checks.py,
+  [Checks](docs/checks.md).
+
 ## [1.271.0] - 2026-12-16
 
 ### Changed

@@ -156,6 +156,13 @@ class SaveReader:
             self._now = int(row[0]) if row and row[0] is not None else None
         return self._now
 
+    def map_ids(self):
+        """The unique ids of the maps the save holds, in save order (1.272.0): a record of ours that names a map by its id can be held to
+        the maps there are."""
+        if not hasattr(self, "_maps"):
+            self._maps = [int(r[0]) for r in self.conn.execute("SELECT unique_id FROM map ORDER BY position") if r[0] is not None]
+        return self._maps
+
     def player_factions(self):
         """The player's factions as a thing saves them ("Faction_" and the load ID)."""
         if not hasattr(self, "_players"):
@@ -227,6 +234,7 @@ def _rows_for(check, reader):
             values = read_values(saved, check.read)
             values.setdefault("now", reader.now())
             values.setdefault("ofPlayer", of_player)
+            values.setdefault("maps", reader.map_ids())
         rows.append(Row(ident, label, values, kind))
     return rows
 

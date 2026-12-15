@@ -314,6 +314,18 @@ class SaveChecks(unittest.TestCase):
         self.assertTrue(all("now " in f["text"] for f in findings))
         self.assertIn("mine True", " ".join(f["text"] for f in findings if f["id"] == "Human200"))
 
+    def test_a_rule_knows_the_saves_maps(self):
+        """1.272.0: maps, so a record of ours naming a map by its id can be held to the maps the save holds."""
+        self.write({"id": "there", "title": "Names a map there is", "source": "save",
+                    "select": {"component": "Example.GameComponent_Rooms", "list": "Rooms_Ledgers"},
+                    "read": {"key": "Room_Key"}, "fault": "contains(maps, 0) and not contains(maps, 99)", "says": "{key}: maps {maps}"},
+                   change=(self.ROOMS,))
+        code, text = self.run_main("--json")
+        self.assertEqual(code, EXIT_OK)
+        findings = json.loads(text)["data"]["checks"][0]["findings"]
+        self.assertTrue(findings)
+        self.assertIn("deck: maps 0", [f["text"] for f in findings])   # a list of one reads as its item
+
     def test_a_rule_reads_a_held_things_stack_from_the_index(self):
         self.write({"id": "carry", "title": "Nobody carries meals", "source": "save", "select": {"class": "Pawn", "def": "Human"},
                     "read": {"stacks": "inventory/innerContainer/innerList/li[*]/stackCount",

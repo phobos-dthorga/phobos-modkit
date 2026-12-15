@@ -34,9 +34,10 @@ from . import games_list
 from .report import Bullets, Report, Table
 
 SOURCES = ("save", "live")
-# Names every rule may use besides those it reads (1.131.0 adds now and ofPlayer): the thing's id and label; the game's own clock when
-# the state was read; whether the thing is the player's. An adapter that cannot tell gives None, so a comparison with it is false.
-BUILT_IN_NAMES = ("id", "label", "now", "ofPlayer")
+# Names every rule may use besides those it reads (1.131.0 adds now and ofPlayer; 1.272.0 maps): the thing's id and label; the game's own
+# clock when the state was read; whether the thing is the player's; the ids of the maps the save holds, for a record that names one. An
+# adapter that cannot tell gives None, so a comparison with it is false.
+BUILT_IN_NAMES = ("id", "label", "now", "ofPlayer", "maps")
 LEVELS = ("fault", "look")
 LEVEL_WORDS = {"fault": "Fault", "look": "Worth a look"}
 MAX_SHOWN = 20          # findings listed per check; the count says how many in all
@@ -520,6 +521,7 @@ def judge(check, rows, limits=()):
         values.setdefault("label", row.label)
         values.setdefault("now", None)
         values.setdefault("ofPlayer", None)
+        values.setdefault("maps", None)
         if check.when is not None and not check.when(values):
             continue
         if check.fault is not None and check.fault(values):
