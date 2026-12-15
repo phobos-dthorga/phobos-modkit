@@ -29,6 +29,21 @@ def steam_workshop(app_id, environ):
     return steam / "steamapps" / "workshop" / "content" / str(app_id)
 
 
+# (game, Steam app ID, the setting that names its Workshop folder): one row per game whose Workshop the kit looks after (1.268.0:
+# the look after a power cut notices one that has gone, and the safe copies keep its mods). RimWorld's setting is its game module's.
+STEAM_WORKSHOPS = (
+    ("rimworld", 294100, "workshopPath"),
+    ("project-zomboid", 108600, "zomboidWorkshopPath"),
+    ("kenshi", 233860, "kenshiWorkshopPath"),
+    ("ostranauts", 1022980, "ostranautsWorkshopPath"),
+)
+
+
+def steam_app(game):
+    """A game's Steam app ID from STEAM_WORKSHOPS, or None."""
+    return next((app for name, app, _ in STEAM_WORKSHOPS if name == game), None)
+
+
 # (key, environment variable, game, what it is, the default as a function of the environment)
 FOLDERS = (
     ("rimsortPath", "PHOBOS_RIMSORT", "rimworld", "RimSort's own folder: its settings, your rules and each instance's mod notes",
@@ -40,9 +55,9 @@ FOLDERS = (
      "Where Project Zomboid keeps its saves, settings, logs and local mods", lambda environ: _home(environ) / "Zomboid"),
     # 1.267.0: each game's Workshop folder, found by its Steam app ID. RimWorld's is its game module's (workshopPath).
     ("zomboidWorkshopPath", "PHOBOS_ZOMBOID_WORKSHOP", "project-zomboid", "Project Zomboid's Steam Workshop folder",
-     lambda environ: steam_workshop(108600, environ)),
+     lambda environ: steam_workshop(steam_app("project-zomboid"), environ)),
     ("kenshiWorkshopPath", "PHOBOS_KENSHI_WORKSHOP", "kenshi", "Kenshi's Steam Workshop folder",
-     lambda environ: steam_workshop(233860, environ)),
+     lambda environ: steam_workshop(steam_app("kenshi"), environ)),
     ("ostranautsWorkshopPath", "PHOBOS_OSTRANAUTS_WORKSHOP", "ostranauts", "Ostranauts' Steam Workshop folder",
-     lambda environ: steam_workshop(1022980, environ)),
+     lambda environ: steam_workshop(steam_app("ostranauts"), environ)),
 )

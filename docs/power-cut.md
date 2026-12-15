@@ -24,6 +24,8 @@ morning (phobos-rimworld-19's and phobos-rimworld-c8's); the owner chose it by c
 - **D'thorga Companion runs this look by itself once after each cut**, through `zeroed check` (1.193.0): the same judge and
   places, over the days back to the shutdown, without `git fsck` and without the worth-a-look parsing. A whole look by this
   command counts as that check, so the Companion does not look again after one.
+- **A Workshop folder that has gone is found too** (1.268.0): files that are no longer there cannot be opened, so the look also
+  counts each game's Workshop mods. See [A Workshop folder that has gone](#a-workshop-folder-that-has-gone-12680).
 - **`git fsck` reads every object of every repository and takes minutes**; `--no-fsck` leaves it out.
 - **Windows only, for finding the cut.** Elsewhere, or when the log has no cut, give `--since`; without it the last six hours are read.
 
@@ -42,7 +44,7 @@ python -m phobos_modkit power-cut --since "2026-12-06 06:00"   # from a time of 
 <!-- generated: options power-cut -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: reads only. Reads only and deletes nothing; exits 1 when a file is damaged or git fsck finds a fault.
+Effect: reads only. Reads only and deletes nothing; exits 1 when a file is damaged, git fsck finds a fault or a Workshop folder is gone.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -67,6 +69,37 @@ Effect: reads only. Reads only and deletes nothing; exits 1 when a file is damag
 | The kit's cache | `modkitCachePath` | Deleted: the tool that made it makes it again |
 | Agents' notes | `~/.claude/projects/*/memory` and `~/.claude/plans` | The safe copies' notes list |
 
+## A Workshop folder that has gone (1.268.0)
+
+On 15 Dec 2026 a breaker cut at 20:26 led Steam, when it started again at 20:35, to delete all of RimWorld's Workshop folder
+(`steamapps\workshop\content\294100`; Steam's `logs\content_log.txt` showed 105,940 files at 19:18, then nothing) and its
+record of it (`appworkshop_294100.acf`). The subscriptions survived, as Steam keeps them for the account (`logs\workshop_log.txt`).
+This look and `zeroed check` said "nothing damaged": they open files, and those were gone. So both now count, for each game on the
+games list that Steam has installed (`workshop_look.py`):
+
+| Found | When |
+| --- | --- |
+| The folder is gone | No `content/<app id>` folder |
+| Far fewer mods | The folder holds at most half of what Steam's record or the last safe copy lists, and at least 5 fewer (both agent defaults) |
+| Steam's record is gone | No `appworkshop_<app id>.acf` |
+
+**Only a game that shows it had Workshop mods is reported**: Steam's record lists some, the safe copies on the plain folder (K:)
+hold some of the game's Workshop set, or Steam's Workshop log names a subscription for the app. A mod the safe copies marked gone
+after the cut still counts, since the next daily run after a cut marks Steam's deletions gone.
+
+How they come back, in the report beside each game:
+
+1. **Steam downloads them again**: start Steam, start the game from Steam once and leave it at its menu until Steam's Downloads page
+   is done (seen on 15 Dec 2026).
+2. **Or from the safe copies**, when they hold the game's Workshop set: `safe-copies restore --game G --set workshop-mods --to
+   FOLDER`, into a new, empty folder, then, with Steam closed, the mods needed moved into the Workshop folder. The safe copies never
+   write into a game's folder themselves (the kit's safety rules). With Steam's record gone too, let Steam download first: it may
+   otherwise remove mods it has no record of.
+
+Each game is a row of `game_folders.STEAM_WORKSHOPS` (its game, Steam app ID and the setting naming its Workshop folder), so a next
+game needs one row there and a `workshop-mods` set in its safe-copies list. `--root` and `--no-games` leave the Workshop out. The
+JSON carries the findings as `data.workshop`, each with `problems`, `recover` and `restore` (the command, or null).
+
 ## What counts as damage
 
 | Damage | Worth a look (never counted as damage) |
@@ -81,7 +114,7 @@ Empty by design, never flagged: build stamps (`*.Up2Date`, `*.lscache.stamp`, `*
 | Code | When |
 | --- | --- |
 | 0 | Nothing damaged, and git fsck found nothing (or `--cuts`) |
-| 1 | A file is damaged, or git fsck found a fault: the report lists each |
+| 1 | A file is damaged, git fsck found a fault, or a Workshop folder has gone: the report lists each |
 | 2 | The command line was wrong |
 
 ## Limits

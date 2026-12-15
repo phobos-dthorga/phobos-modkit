@@ -104,6 +104,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `bundle.py`, `bundle_cli.py` | A script and the kit modules it imports written as one file that runs with Python alone ([bundle](bundle.md)) |
 | `heap_reader.py`, `dotnet_diagnostics.py`, `dotnet_snapshots.py`, `sampling.py`, `nettrace.py`, `dotnet_events.py`, `process_memory.py` | Looking at a running .NET program from outside: heap snapshots, Microsoft's diagnostics tools, sampled stacks, a trace's own events (lock waits, allocations), memory over time |
 | `crashdump.py`, `windows_dumps.py`, `zeroed.py` | Windows crash dumps; Windows' dump setting; files a crash left full of zeros |
+| `workshop_look.py` | After a cut: a game's Steam Workshop folder gone or emptied, or Steam's record of it gone (power-cut's and zeroed's look) |
 | `mod_list.py`, `mod_lists.py`, `mod_runs.py`, `mod_sort.py`, `mod_settings.py`, `mod_databases.py`, `workshop_updates.py` | A game's active-mod list checked, kept, compared and sorted; a mod's settings read from its source, through the adapter; the community lists a mod manager downloads, fetched by the kit (1.144.0); `workshop_updates.py`, the Workshop items Steam has not brought up to date (1.147.0) |
 | `installs.py`, `install_checks.py`, `backup_archive.py` | A repository's installed mods, their records and zipped backups, and what moving between them changes |
 | `packed.py` | Files kept compressed with zstd, checked before anything is let go: one file packed in place, or a store keeping each file once (1.149.0) |

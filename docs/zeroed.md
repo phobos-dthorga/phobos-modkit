@@ -19,6 +19,9 @@ choice: a check to run after a crash, by hand or from D'thorga Companion.
   those days (or no event log to read), every file written in them is opened, as before. Every file git sees as changed is opened
   whatever its time. A crash damages only what it interrupts. Their dates come with the folder listing, so the rest cost almost
   nothing; every folder is still listed (see [Near the cut](#near-the-cut-12120)).
+- **`check` also finds a game's Workshop folder that has gone** (1.268.0), as power-cut does: see power-cut's
+  [A Workshop folder that has gone](power-cut.md#a-workshop-folder-that-has-gone-12680). Its JSON carries them as `data.workshop`,
+  which D'thorga Companion's Home shows. Left out with `--root`, and by `restore` and `status`.
 - **Right after a restart it takes about two minutes**, while Windows lists folders it has not cached; a few seconds after that.
 - **Some files are all zeros by design** (a placeholder, an empty image). Each found file says where it is, so one can be told
   apart; nothing is changed unless `restore --apply` is asked for, and then only tracked files.

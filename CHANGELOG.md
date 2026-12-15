@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.268.0] - 2026-12-16
+
+### Added
+
+- **The look after a power cut notices a Workshop folder that has gone.** On 15 Dec 2026 a breaker cut at 20:26 led Steam, when it
+  started again at 20:35, to delete all of RimWorld's Workshop folder and its record of it (`appworkshop_294100.acf`), and
+  `power-cut` and `zeroed check` said "nothing damaged", since they open only files that are there. Both now count, for each game on
+  the games list that Steam has installed: a Workshop folder missing, or holding at most half of what Steam's record or the last safe
+  copy lists (and at least 5 fewer; agent defaults), or Steam's record missing. Only a game that shows it had Workshop mods is reported
+  (Steam's record, the safe copies on K:, or a subscription in Steam's Workshop log). Each comes with how its mods come back: Steam's
+  download, or `safe-copies restore --game G --set workshop-mods --to FOLDER` from the K: copies, into a new folder. The JSON carries
+  them as `data.workshop`, for D'thorga Companion's Home; `power-cut` exits 1 when one is found. Each game is a row of
+  `game_folders.STEAM_WORKSHOPS`. workshop_look.py, power_cut.py, zeroed.py, game_folders.py,
+  [Power cut](docs/power-cut.md#a-workshop-folder-that-has-gone-12680).
+
 ## [1.267.0] - 2026-12-15
 
 ### Added

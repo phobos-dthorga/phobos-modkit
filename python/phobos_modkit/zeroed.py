@@ -1,5 +1,5 @@
 """zeroed: files a crash or power cut damaged, and putting back the ones git keeps (1.81.0). Game-free. Since 1.193.0 its check is
-power-cut's look, so D'thorga Companion's look after a cut finds all that power-cut finds.
+power-cut's look, so D'thorga Companion's look after a cut finds all that power-cut finds. Since 1.268.0 it notices a game's Workshop folder that has gone, as power-cut does.
 
     zeroed check [--days N | --all] [--root PATH ...] [--games FILE]   every damaged file, what it is and what puts it right
     zeroed restore [--days N | --all] [--root PATH ...] [--apply]      put each damaged file git keeps back from the last commit
@@ -222,12 +222,15 @@ def main(argv=None, environ=None, out=None, home=None, recorded=None):
             "windows": [{"from": _utc(a), "to": _utc(b)} for a, b in windows] if windows else None}
     if args.report == "restore" and args.apply:
         data.update(restored=restore(rows), applied=True)
+    from . import workshop_look
+    data["workshop"] = workshop = [] if args.root or args.report != "check" else workshop_look.look(environ, args.games, since)
     if not rows:
-        report = Report(f"Damaged files: none in {len(places)} places")
+        report = Report(f"Damaged files: none in {len(places)} places"
+                        + (f"; {workshop_look.title(workshop)}" if workshop else ""))
         report.lines.append("Nothing a crash left empty or filled with zeros was found"
                             + ("." if args.all else f" among files written {_when(args.days, windows)}."))
     else:
-        report = Report(f"Damaged files: {len(rows)} found")
+        report = Report(f"Damaged files: {len(rows)} found" + (f"; {workshop_look.title(workshop)}" if workshop else ""))
         report.section("Found, newest first", Table(["File", "What is wrong", "Kind", "What puts it right"],
                                                     [[r["path"], r["what"], r["kind"], r["advice"]] for r in rows]))
         if args.report == "restore":
@@ -237,6 +240,7 @@ def main(argv=None, environ=None, out=None, home=None, recorded=None):
                 report.lines.append("**Preview only. Add --apply to write the tracked ones back.**")
     if rows and not args.all:
         report.lines.append(f"Opened: files written {_when(args.days, windows)}, and every file git sees as changed.")
+    workshop_look.add_to(report, workshop)
     report.section("Looked through", Bullets([p.label for p in places] or ["No folder: name one with --root."]))
     out.write((envelope_text("zeroed", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_OK

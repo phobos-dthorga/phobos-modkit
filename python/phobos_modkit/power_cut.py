@@ -14,6 +14,11 @@ outputs included, and `git fsck` on each; every file git sees as changed, whatev
 adapter (installed mods, the Workshop's copies, saves, settings); D'thorga Companion's data (the claims board with it); the kit's cache;
 and the agents' notes (~/.claude: every memory folder and plans). Every file changed since a little before the cut is read.
 
+A Workshop folder that has gone is noticed too (1.268.0; after 15 Dec 2026, when Steam deleted all of RimWorld's after a cut, and
+this look said "nothing damaged"): for each listed game Steam has installed, a Workshop folder missing or holding far fewer mods than
+Steam's record or the last safe copy lists, or Steam's record of them (appworkshop_<app id>.acf) missing, with how they come back
+(workshop_look.py). Left out with --root, and with --no-games.
+
 The cut's time comes from Windows' System log, event 6008 ("the previous shutdown was unexpected"): its time is the system's last
 regular note that it was running, so the cut came a little after it; the scan starts --before minutes before it (default 30).
 """
@@ -539,6 +544,8 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
     places = (root_places(args.root) if args.root else
               default_places(environ, home=home, with_games=not args.no_games))
     scan(places, start.timestamp(), fsck=not args.no_fsck, claims=board_claims(environ))
+    from . import workshop_look
+    workshop = [] if args.root or args.no_games else workshop_look.look(environ, since=start.timestamp())
     if not args.root:
         from .zeroed import remember_check
         remember_check(environ)
@@ -548,8 +555,11 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
     title = (f"Power cut: {len(damaged)} damaged file{'' if len(damaged) == 1 else 's'}" if damaged else "Power cut: nothing damaged")
     if bad_fsck:
         title += f"; git found faults in {len(bad_fsck)} repositor{'y' if len(bad_fsck) == 1 else 'ies'}"
+    if workshop:
+        title += f"; {workshop_look.title(workshop)}"
     shown = Report(title)
     shown.lines.append(f"Files changed {why}, and every file git sees as changed. Nothing was changed or deleted.")
+    workshop_look.add_to(shown, workshop)
     if damaged:
         shown.section("Damaged, and how each comes back", Table(["Where", "File", "What is wrong", "How it comes back"],
                                                                 [[d["place"], d["file"], d["what"], d["comesBack"]] for d in damaged]))
@@ -564,16 +574,17 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
     if quiet:
         shown.lines.append(f"{quiet} other place{'' if quiet == 1 else 's'} had no file changed since then.")
     data = {"since": start.isoformat(), "cuts": [{k: v.isoformat() for k, v in c.items()} for c in recorded[:1]],
-            "damaged": damaged, "worthALook": looks,
+            "damaged": damaged, "worthALook": looks, "workshop": workshop,
             "places": [{"label": p.label, "kind": p.kind, "folder": str(p.folder), "read": p.checked, "damaged": len(p.damaged),
                         "fsck": p.fsck} for p in places]}
     out.write((envelope_text("power-cut", shown, redact, data) if args.json else render_markdown(shown, redact)) + "\n")
-    return EXIT_DAMAGED if damaged or bad_fsck else EXIT_OK
+    return EXIT_DAMAGED if damaged or bad_fsck or workshop else EXIT_OK
 
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "question": "After a power cut, which files came back empty or full of zero bytes, and how does each come back?",
-            "note": "reads only and deletes nothing; exits 1 when a file is damaged or git fsck finds a fault"}
+            "note": "reads only and deletes nothing; exits 1 when a file is damaged, git fsck finds a fault or a Workshop folder "
+                    "is gone"}
 
 
 if __name__ == "__main__":
