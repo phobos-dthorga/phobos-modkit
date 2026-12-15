@@ -23,6 +23,12 @@ etc.?"); the design and the owner's answers are in phobos-rimworld's `docs/devel
   each changed file**, so a broken update, or a mod taken off the Workshop, can be stepped back from. They are `game-derived`:
   K: only, never a repository. A Workshop folder that is missing, as Steam leaves it mid-download, is a note, and every copy
   stays. **One mod back**: `safe-copies restore --root KIT --game rimworld --set workshop-mods --unit 3014915404 --to FOLDER`.
+- **Every mod back into the Workshop folder** (1.269.0; the owner's answer of 16 Dec 2026, "Yes: restore straight into the Workshop
+  folder, on my press and yes"): `safe-copies restore-workshop --game rimworld` says what it would copy; with `--apply`, and Steam
+  closed, it copies the game's whole `workshop-mods` set into its Workshop folder, making the folder if Steam deleted it. A file
+  there that differs from the copy (a newer download, say) is left as it is and counted; nothing is deleted. It is refused while
+  Steam runs, and when the copies hold none of the game's mods. Steam's own record (`appworkshop_<app id>.acf`) is not copied, so
+  Steam may still download again or remove mods it has no record of. D'thorga Companion's Home offers it as a button after a cut.
 - **A save that is a folder is copied, kept and let go whole** (1.71.0): `units` with `newest` takes the newest few folders,
   each dated by its newest file; `unitExclude` leaves autosave folders out by name; `status` offers a save that left the
   rotation as one copy, and `let-go` removes all of it.
@@ -105,6 +111,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `status` | Each set's copies, what changed since, and anything never copied. | reads only |
 | `verify` | Hashes every copy again against its record. | reads only |
 | `restore` | Copies a set back out into a folder you name. Copies a set into a folder the owner names; never over a different file unasked. | writes |
+| `restore-workshop` | Copies a game's Workshop mods back into its Workshop folder, only with Steam closed and `--apply`; never over a different file. Copies a game's Workshop mods from the safe copies into its Workshop folder, only with Steam closed; never over a different file, never deletes. | writes, with `--apply` |
 | `mark` | Marks a folder as a destination, on the owner's word. Writes .safe-copies.json in the folder named, on the owner's word. | writes |
 | `let-go` | Removes copies the list no longer takes, on request; a preview without `--apply`. Removes copies the list no longer takes, each named, from the plain folder; never a source and never a copy in use. | writes, with `--apply` |
 | `run-all` | Runs every list of every repository on the games list (the daily run). Runs every list of every repository on the games list, as run does, then checks every copy with `--verify`. | writes |
@@ -123,6 +130,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--from VALUE` | `restore` | which copy to restore from. One of `local`, `repository`. | `local` |
 | `--overwrite` | `restore` | replace files there that are older than the copy |  |
 | `--overwrite-newer` | `restore` | with `--overwrite`, replace newer files too |  |
+| `--games VALUE` | `restore-workshop`, `run-all`, `schedule` | the games list (default: as D'thorga Companion finds it) |  |
+| `--game VALUE` | `restore-workshop` | the game whose Workshop mods to copy back, such as rimworld. Required. |  |
+| `--apply` | `restore-workshop` | copy them; without it, only say what would be copied |  |
 | `--to VALUE` | `mark` | the folder to mark. Required. |  |
 | `--local` | `mark` | a plain folder for our own files only |  |
 | `--private-local` | `mark` | a plain folder on a local, unsynced disk: game-derived too |  |
@@ -130,7 +140,6 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--file VALUE` | `let-go` | a copy as status lists it, such as rimworld/saves/PG15.rws (repeatable) |  |
 | `--all` | `let-go` | every copy status lists as no longer taken |  |
 | `--apply` | `let-go` | remove them; without it, only say what would go |  |
-| `--games VALUE` | `run-all`, `schedule` | the games list (default: as D'thorga Companion finds it) |  |
 | `--settle` | `run-all` | leave files written in the last two minutes for next time |  |
 | `--verify` | `run-all` | then hash every copy again against its record |  |
 | `--at VALUE` | `schedule` | set or move the daily run to this time of day, HH:MM |  |

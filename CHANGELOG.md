@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.269.0] - 2026-12-16
+
+### Added
+
+- **A game's Workshop mods can be restored from the safe copies straight into its Workshop folder.** The owner's answer on D'thorga
+  Companion's Decisions page, 16 Dec 2026: "Yes: restore straight into the Workshop folder, on my press and yes".
+  `safe-copies restore-workshop --game G` says what it would copy, and with `--apply` copies the game's `workshop-mods` set back,
+  making the folder when Steam deleted it. Only while Steam is closed; a file that differs from the copy is left as it is and
+  counted; nothing is deleted. The kit's safety rules name it as the one game folder the safe copies write. The look after a cut
+  now gives this command. `restore` gained the two options it needs (keep a different file, preview). safe_copies.py,
+  workshop_look.py, AGENTS.md, [Safe copies](docs/safe-copies.md).
+
 ## [1.268.0] - 2026-12-16
 
 ### Added

@@ -7,6 +7,7 @@
     safe-copies status  [--root REPO]                         each set's copies, what changed since, and anything never copied
     safe-copies verify  [--root REPO]                         hashes every copy again against its record
     safe-copies restore --set NAME [--unit NAME] --to FOLDER [--from local|repository] [--overwrite] [--overwrite-newer]
+    safe-copies restore-workshop --game GAME [--apply]        a game's Workshop mods back into its Workshop folder, Steam closed
     safe-copies mark    --to FOLDER (--local | --private-local | --repository)
     safe-copies let-go  [--root REPO] (--file COPY ... | --all) [--apply]
                                                               removes copies the list no longer takes; a preview without --apply
@@ -1028,9 +1029,11 @@ def verify(environ=None, settings_file=None, progress=None):
 
 
 def restore(game, set_name, to, unit=None, source="local", overwrite=False, overwrite_newer=False, environ=None,
-            settings_file=None):
+            settings_file=None, keep_different=False, apply=True):
     """Copies a set (or one unit) back out of a destination into a folder the owner names. Refuses to write over a different
-    file there unless overwrite, and over one newer than the copy unless overwrite_newer too."""
+    file there unless overwrite, and over one newer than the copy unless overwrite_newer too. With keep_different (1.269.0, for
+    the Workshop folder), a different file there is left as it is and counted, never refused or replaced; without apply nothing
+    is written, and the counts say what would be."""
     destination = next(d for d in destinations(environ, settings_file) if d.name == source)
     if destination.problem:
         raise SafeCopiesError(f"the {source} copy {destination.problem}")
@@ -1053,18 +1056,24 @@ def restore(game, set_name, to, unit=None, source="local", overwrite=False, over
                 same += 1
                 continue
             newer = target.stat().st_mtime_ns > int(record.get("mtime_ns") or 0)
+            if keep_different:
+                conflicts.append({"path": str(target), "newer": newer, "kept": True})
+                continue
             conflicts.append({"path": str(target), "newer": newer})
             if not overwrite or (newer and not overwrite_newer):
                 continue
         work.append((destination.path / key, target, record))
-    blocked = [c for c in conflicts if not overwrite or (c["newer"] and not overwrite_newer)]
+    blocked = [c for c in conflicts if not c.get("kept") and (not overwrite or (c["newer"] and not overwrite_newer))]
     if blocked:
         raise SafeCopiesError(f"{len(blocked)} files there differ from the copy ({blocked[0]['path']} first"
                               + (", newer than the copy" if blocked[0]["newer"] else "") + "): nothing was written. "
                               "--overwrite replaces older ones; --overwrite-newer newer ones too")
-    for copy, target, record in work:
-        _copy(copy, target, record["sha256"], record.get("mtime_ns"))
-    return {"from": source, "to": str(to), "restored": len(work), "same": same, "replaced": len(conflicts)}
+    if apply:
+        for copy, target, record in work:
+            _copy(copy, target, record["sha256"], record.get("mtime_ns"))
+    kept = sum(1 for c in conflicts if c.get("kept"))
+    return {"from": source, "to": str(to), "restored": len(work), "same": same, "replaced": len(conflicts) - kept, "kept": kept,
+            "applied": apply}
 
 
 def mark(to, kind, now=None):
@@ -1098,13 +1107,18 @@ def _parser():
         "status": sub.add_parser("status", help="each set's copies, what changed since, and anything never copied"),
         "verify": sub.add_parser("verify", help="hashes every copy again against its record"),
         "restore": sub.add_parser("restore", help="copies a set back out into a folder you name"),
+        "restore-workshop": sub.add_parser("restore-workshop", help="copies a game's Workshop mods back into its Workshop folder, "
+                                           "only with Steam closed and --apply; never over a different file"),
         "mark": sub.add_parser("mark", help="marks a folder as a destination, on the owner's word"),
         "let-go": sub.add_parser("let-go", help="removes copies the list no longer takes, on request; a preview without --apply"),
         "run-all": sub.add_parser("run-all", help="runs every list of every repository on the games list (the daily run)"),
         "schedule": sub.add_parser("schedule", help="the daily run: how it stands, or set it with --at, or remove it with --off"),
     }
-    for name in ("run-all", "schedule"):
+    for name in ("run-all", "schedule", "restore-workshop"):
         commands[name].add_argument("--games", help="the games list (default: as D'thorga Companion finds it)")
+    workshop_parser = commands["restore-workshop"]
+    workshop_parser.add_argument("--game", required=True, help="the game whose Workshop mods to copy back, such as rimworld")
+    workshop_parser.add_argument("--apply", action="store_true", help="copy them; without it, only say what would be copied")
     run_all_parser = commands["run-all"]
     run_all_parser.add_argument("--settle", action="store_true", help="leave files written in the last two minutes for next time")
     run_all_parser.add_argument("--verify", action="store_true", help="then hash every copy again against its record")
@@ -1300,6 +1314,27 @@ def _daily(args, environ, answer, run=subprocess.run):
     return EXIT_OK
 
 
+def _restore_workshop(args, environ, answer):
+    """restore-workshop (1.269.0): the owner's answer of 16 Dec 2026, "Yes: restore straight into the Workshop folder, on my press
+    and yes", in workshop_look."""
+    from . import workshop_look
+    try:
+        done = workshop_look.restore_into_workshop(args.game, environ, args.games, args.apply)
+    except workshop_look.RestoreRefused as refused:
+        answer(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
+        return EXIT_REFUSED
+    if done["applied"]:
+        report = Report(f"Restored {done['restored']:,} files of {done['mods']:,} {args.game} Workshop mods")
+    else:
+        report = Report(f"Would restore {done['restored']:,} files of {done['mods']:,} {args.game} Workshop mods")
+        report.lines.append("**Preview only. Add --apply, with Steam closed, to copy them.**"
+                            + (" Steam is running now." if done["steamRunning"] else ""))
+    report.lines.append(f"Into {done['folder']}. {done['same']:,} were already there unchanged; {done['kept']:,} differ from the "
+                        "copy and were left as they are. Nothing was deleted.")
+    answer(report, {"ok": True, **done})
+    return EXIT_OK
+
+
 def main(argv=None, out=None, environ=None):
     out = out or sys.stdout
     try:
@@ -1319,6 +1354,8 @@ def main(argv=None, out=None, environ=None):
             return EXIT_OK
         if args.report in ("run-all", "schedule"):
             return _daily(args, environ, answer)
+        if args.report == "restore-workshop":
+            return _restore_workshop(args, environ, answer)
         root = Path(args.root)
         settings_file = _settings_file(root)
         if args.report == "plan":
@@ -1403,6 +1440,9 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                                 "the repository's copy; lets go only earlier copies beyond a set's keepEarlier"},
                         "restore": {"effect": WRITES, "note": "copies a set into a folder the owner names; never over a "
                                     "different file unasked"},
+                        "restore-workshop": {"effect": WRITES, "when": "--apply", "question": None,
+                                             "note": "copies a game's Workshop mods from the safe copies into its Workshop "
+                                             "folder, only with Steam closed; never over a different file, never deletes"},
                         "mark": {"effect": WRITES, "note": "writes .safe-copies.json in the folder named, on the owner's word"},
                         "let-go": {"effect": WRITES, "when": "--apply", "note": "removes copies the list no longer takes, each "
                                    "named, from the plain folder; never a source and never a copy in use"},

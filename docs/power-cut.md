@@ -91,10 +91,10 @@ How they come back, in the report beside each game:
 
 1. **Steam downloads them again**: start Steam, start the game from Steam once and leave it at its menu until Steam's Downloads page
    is done (seen on 15 Dec 2026).
-2. **Or from the safe copies**, when they hold the game's Workshop set: `safe-copies restore --game G --set workshop-mods --to
-   FOLDER`, into a new, empty folder, then, with Steam closed, the mods needed moved into the Workshop folder. The safe copies never
-   write into a game's folder themselves (the kit's safety rules). With Steam's record gone too, let Steam download first: it may
-   otherwise remove mods it has no record of.
+2. **Or from the safe copies**, when they hold the game's Workshop set: close Steam, then `safe-copies restore-workshop --game G
+   --apply` (1.269.0, the owner's answer of 16 Dec 2026; D'thorga Companion's Home has a button for it). It never replaces a file
+   that differs from the copy and deletes nothing. With Steam's record gone too, Steam may download again or remove mods it has no
+   record of when it starts.
 
 Each game is a row of `game_folders.STEAM_WORKSHOPS` (its game, Steam app ID and the setting naming its Workshop folder), so a next
 game needs one row there and a `workshop-mods` set in its safe-copies list. `--root` and `--no-games` leave the Workshop out. The

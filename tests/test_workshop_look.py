@@ -72,8 +72,8 @@ class WorkshopLook(unittest.TestCase):
         self.assertEqual((each["game"], each["items"], each["steamRecord"], each["copied"]), ("spacegame", None, None, 12))
         self.assertIn("Workshop folder is gone", each["problems"][0])
         self.assertIn(f"appworkshop_{APP}.acf", each["problems"][1])
-        self.assertEqual(each["restore"], "safe-copies restore --game spacegame --set workshop-mods --to FOLDER")
-        self.assertIn("let Steam download first", each["recover"][1])
+        self.assertEqual(each["restore"], "safe-copies restore-workshop --game spacegame --apply")
+        self.assertIn("may download again or remove", each["recover"][1])
 
     def test_a_folder_far_below_steams_record_is_found(self):
         self.items(2)
@@ -110,6 +110,50 @@ class WorkshopLook(unittest.TestCase):
         self.copied(12)
         (self.steam / "steamapps" / f"appmanifest_{APP}.acf").unlink()
         self.assertEqual(self.look(), [])
+
+    def real_copy(self):
+        """One mod copied for real, with its record, as a run leaves it."""
+        text = b"<ModMetaData/>"
+        target = self.copies / "spacegame" / "workshop-mods" / "1000" / "About" / "About.xml"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(text)
+        (self.copies / "_safe-copies").mkdir(exist_ok=True)
+        (self.copies / "_safe-copies" / "state.json").write_text(json.dumps({"format": 1, "files": {
+            "spacegame/workshop-mods/1000/About/About.xml": {
+                "set": "workshop-mods", "unit": "1000", "size": len(text), "sha256": sc.sha256_file(target),
+                "mtime_ns": target.stat().st_mtime_ns, "copied": "2026-12-15T10:00:00+00:00"}}}), encoding="utf-8")
+        return self.content / "1000" / "About" / "About.xml"
+
+    def restore(self, apply, running=()):
+        return wl.restore_into_workshop("spacegame", self.environ, str(self.games), apply, running=list(running))
+
+    def test_restoring_previews_first_and_writes_only_with_apply_and_steam_closed(self):
+        back = self.real_copy()
+        preview = self.restore(False)
+        self.assertEqual((preview["restored"], preview["applied"]), (1, False))
+        self.assertFalse(self.content.exists(), "a preview writes nothing, not even the folder")
+        with self.assertRaises(wl.RestoreRefused):
+            self.restore(True, running=["steam.exe"])
+        self.assertFalse(back.exists())
+        done = self.restore(True)
+        self.assertEqual((done["restored"], done["mods"]), (1, 1))
+        self.assertEqual(back.read_bytes(), b"<ModMetaData/>")
+
+    def test_restoring_never_replaces_a_file_that_differs(self):
+        back = self.real_copy()
+        back.parent.mkdir(parents=True)
+        back.write_bytes(b"Steam's newer copy")
+        done = self.restore(True)
+        self.assertEqual((done["restored"], done["kept"]), (0, 1))
+        self.assertEqual(back.read_bytes(), b"Steam's newer copy")
+
+    def test_restoring_is_refused_without_copies_or_an_installed_game(self):
+        with self.assertRaises(wl.RestoreRefused):
+            self.restore(True)
+        self.real_copy()
+        (self.steam / "steamapps" / f"appmanifest_{APP}.acf").unlink()
+        with self.assertRaises(wl.RestoreRefused):
+            self.restore(True)
 
     def test_zeroeds_check_reports_it_and_carries_it_in_its_data(self):
         self.copied(12)

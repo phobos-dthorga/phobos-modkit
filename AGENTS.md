@@ -51,10 +51,15 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   and never writes to it; **ask before every snapshot of the owner's game**, as for every tool that attaches to one. **One more, for
   safe copies** (owner's go-ahead, 21 November 2026, with the art backups plan): `safe-copies run`, `restore` and `mark` write only into
   the folders the owner chose and marked, and a restore folder the owner names, and push only to the private repository the owner
-  chose; they never write to a game's folders, and never delete anything but earlier copies beyond the number a set keeps
+  chose; they never write to a game's folders but one (below), and never delete anything but earlier copies beyond the number a set keeps
   (`keepEarlier`, the owner's word of 22 November 2026, for the saves), inside a destination's own `_safe-copies/earlier`, and, on
   request with `--apply`, `safe-copies let-go`'s copies of files the list no longer takes, each named (1.69.0). **Anything made from a game's files goes only to a folder marked
-  private and local**, never to a repository. `safe-copies run-all` is `run` for every list on the games list. **`safe-copies
+  private and local**, never to a repository. **The one game folder they write: a game's Steam Workshop folder** (the owner's
+  answer on D'thorga Companion's Decisions page, 16 Dec 2026, "Yes: restore straight into the Workshop folder, on my press and
+  yes"): `safe-copies restore-workshop --game G --apply` copies the game's Workshop mods back from the plain folder, only with
+  `--apply`, only while Steam is closed, never over a file that differs from the copy, and it never deletes anything; it may make
+  the folder when Steam deleted it. **Agents never run it with `--apply`** on the owner's PC; the owner does, or presses the
+  Companion's button. `safe-copies run-all` is `run` for every list on the games list. **`safe-copies
   schedule --at` or `--off` sets or removes one Windows scheduled task of the owner's own**, "D'thorga Safe Copies" (the owner's word
   of 22 November 2026, for the daily run), and touches no other task; without them it only reads. Release and publishing tools write only inside the repository they are run on, and only
   when asked (`--write`, `--apply`, an upload's records).
