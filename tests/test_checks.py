@@ -344,6 +344,72 @@ class SaveChecks(unittest.TestCase):
         code, text = self.run_main()
         self.assertIn("2 found nothing", text)
 
+    ROOMS = ("    </maps>\n  </game>", """    </maps>
+    <components>
+      <li Class="Example.GameComponent_Rooms">
+        <Rooms_Ledgers>
+          <li>
+            <Room_Key>deck</Room_Key>
+            <Room_Closed>True</Room_Closed>
+            <Room_HeldCount>2</Room_HeldCount>
+            <Room_Held>
+              <innerList>
+                <li Class="ThingWithComps">
+                  <def>Steel</def>
+                  <id>Steel501</id>
+                  <stackCount>40</stackCount>
+                </li>
+                <li Class="ThingWithComps">
+                  <def>MealSimple</def>
+                  <id>MealSimple502</id>
+                  <stackCount>3</stackCount>
+                </li>
+              </innerList>
+            </Room_Held>
+          </li>
+          <li>
+            <Room_Key>plant</Room_Key>
+            <Room_Closed>True</Room_Closed>
+            <Room_HeldCount>1</Room_HeldCount>
+            <Room_OpenMap>Map_0</Room_OpenMap>
+          </li>
+        </Rooms_Ledgers>
+      </li>
+    </components>
+  </game>""")
+
+    def test_a_component_list_gives_a_row_for_each_item(self):
+        """1.264.0: D'thorga Framework's rooms that close save each closed room in a game component, not on a thing."""
+        self.write({"id": "held", "title": "A closed room holds what it wrote", "source": "save",
+                    "select": {"component": "*.GameComponent_Rooms", "list": "Rooms_Ledgers"},
+                    "read": {"held": "Room_Held/innerList/li[*]/id", "stacks": "Room_Held/innerList/li[*]/stackCount",
+                             "written": "Room_HeldCount", "key": "Room_Key"},
+                    "fault": "count(held) != written", "says": "{key}: {count(held)} held, {written} written"},
+                   {"id": "open", "title": "A closed room names no open map", "source": "save",
+                    "select": {"component": "Example.GameComponent_Rooms", "list": "Rooms_Ledgers"},
+                    "read": {"closed": "Room_Closed", "map": "Room_OpenMap", "key": "Room_Key"},
+                    "fault": "closed == True and map != None", "says": "{key} is closed and names {map}"},
+                   {"id": "whole", "title": "The component as a whole", "source": "save",
+                    "select": {"component": "Example.GameComponent_Rooms"},
+                    "read": {"stacks": "**/stackCount"}, "fault": "sum(stacks) != 43", "says": "{sum(stacks)}"},
+                   change=(self.ROOMS,))
+        code, text = self.run_main("--json")
+        self.assertEqual(code, EXIT_OK)
+        found = {c["id"]: c["findings"] for c in json.loads(text)["data"]["checks"]}
+        self.assertEqual([f["id"] for f in found["held"]], ["GameComponent_Rooms Rooms_Ledgers[1]"])
+        self.assertIn("plant: 0 held, 1 written", found["held"][0]["text"])
+        self.assertIn("of GameComponent_Rooms, the game's component", found["held"][0]["label"])
+        self.assertEqual(len(found["open"]), 1)
+        self.assertIn("plant is closed and names Map_0", found["open"][0]["text"])
+        self.assertEqual(found["whole"], [])
+
+    def test_a_component_select_takes_no_thing_fields(self):
+        self.write({"id": "mixed", "title": "Mixed", "source": "save", "select": {"component": "Example.*", "def": "Steel"},
+                    "read": {"x": "x"}, "fault": "x == 1"}, change=(self.ROOMS,))
+        code, text = self.run_main()
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("takes only component and list, not def", text)
+
     def test_a_check_with_no_select_cannot_run_and_says_why(self):
         self.write({"id": "all", "title": "Everything", "source": "save", "read": {"x": "def"}, "fault": "x == 'Steel'"})
         code, text = self.run_main()

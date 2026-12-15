@@ -16,12 +16,20 @@ Two kinds of check need no rule of their own, because the adapter knows what to 
   with it. `without` lists package IDs to count as already switched off, so a save can be checked before a mod is taken away. It
   needs no `select`: every faction is read.
 
+**A game component's saved state** (1.264.0): a `select` of `component` (its class, with * and ?) reads the game's, the world's or
+a map's component instead of things, and with `list` (the name of a list it saves) gives one row for each item of that list, its
+paths read from inside the item: `{"component": "Phobos.Framework.Rooms.GameComponent_PhobosRooms", "list": "PhobosRooms_Ledgers"}`
+reads each saved room as a row, so `PhobosRoom_Held/innerList/li[*]/id` lists what it holds. Things it holds are cut out as a
+holder's are, keeping their def, id and stack. `component` and `list` take no `def`, `class`, `place` or `map` beside them.
+
 Every rule also has `now`, the game's tick when the save was written, and `ofPlayer`, whether the thing's saved faction is the
-player's (1.131.0): a vehicle another faction keeps off a map is not updated, so its saved histories can be months old.
+player's (1.131.0; None for a component's row, which belongs to no faction): a vehicle another faction keeps off a map is not updated, so its saved histories can be months old.
 """
 from __future__ import annotations
 
 import re
+import sqlite3
+import xml.etree.ElementTree as ET
 
 from ...checks import Expression, Row, judge, Result
 from ...query import Filters
@@ -68,11 +76,15 @@ def read_values(rows, read):
     return found
 
 
+THING_SELECT = ("def", "class", "place", "map")
+COMPONENT_SELECT = ("component", "list")
+
+
 def select_things(conn, select):
     """The things a check's `select` names: (row id, thing ID, def, class, start, end, place, map, x, z), in index order."""
-    unknown = sorted(set(select) - {"def", "class", "place", "map"})
+    unknown = sorted(set(select) - set(THING_SELECT))
     if unknown:
-        raise ValueError("select takes def, class, place and map, not " + ", ".join(unknown))
+        raise ValueError("select takes def, class, place and map, or component and list, not " + ", ".join(unknown))
     filters = Filters()
     filters.text("t.def", select.get("def"))
     filters.text("t.class", select.get("class"))
@@ -81,6 +93,41 @@ def select_things(conn, select):
     sql = ("SELECT t.id, t.thing_id, t.def, t.class, t.start, t.\"end\", pl.place, t.map, t.pos_x, t.pos_z "
            "FROM thing t LEFT JOIN thing_place pl ON pl.id = t.id" + filters.where + " ORDER BY t.id")
     return conn.execute(sql, filters.params).fetchall()
+
+
+def select_components(conn, select):
+    """The components a `select` of `component` names: (row id, class, start, end, scope, map position), in index order."""
+    unknown = sorted(set(select) - set(COMPONENT_SELECT))
+    if unknown:
+        raise ValueError("a select of component takes only component and list, not " + ", ".join(unknown))
+    if not select.get("component"):
+        raise ValueError("a select of component needs the component's class")
+    filters = Filters()
+    filters.text("c.class", select["component"])
+    sql = ("SELECT c.id, c.class, c.start, c.\"end\", "
+           "CASE WHEN e.path LIKE 'savegame/game/maps/%' THEN 'map' WHEN e.path LIKE 'savegame/game/world/%' THEN 'world' "
+           "ELSE 'game' END, m.position "
+           "FROM component c JOIN element_path e ON e.id = c.path_id LEFT JOIN map m ON m.id = c.map"
+           + filters.where + " ORDER BY c.id")
+    try:
+        return conn.execute(sql, filters.params).fetchall()
+    except sqlite3.OperationalError as problem:  # an index built before 1.225.0 does not say where a component sits
+        if "no such column" in str(problem):
+            raise ValueError("this save's index was built before components' places were recorded: run it again with "
+                             "--rebuild") from None
+        raise
+
+
+def list_items(saved, name):
+    """{item number: its (path, value) rows, paths from inside the item} for the list <name> in a component's saved rows."""
+    head = re.compile(re.escape(name) + r"/li\[(\d+)\]((?:[/@\[].*)?)$", re.IGNORECASE | re.DOTALL)
+    items = {}
+    for path, value in saved:
+        found = head.match(path)
+        if found:
+            rest = found.group(2)
+            items.setdefault(int(found.group(1)), []).append((rest[1:] if rest.startswith("/") else rest, value))
+    return items
 
 
 def where_text(place, map_, x, z):
@@ -116,18 +163,59 @@ class SaveReader:
                                                                           (PLAYER_FACTION_PREFIX + "%",))}
         return self._players
 
+    def component_values(self, component):
+        """(path, value) for everything one component saved, the things it holds cut out as a holder's are."""
+        row_id, _, start, end = component[:4]
+        key = ("component", row_id)
+        if key not in self._values:
+            if start is None or end is None:
+                raise ValueError("this save's index does not say where its components sit: run it again with --rebuild")
+            inside = self.conn.execute("SELECT thing_id, def, start, \"end\", stack FROM thing WHERE start >= ? AND \"end\" <= ? "
+                                       "ORDER BY start", (start, end)).fetchall()
+            outermost, reach = [], -1
+            for held in inside:
+                if held[2] >= reach:
+                    outermost.append(held)
+                    reach = held[3]
+            data = save_thing._cut_held(save_thing._read_slice(self.save, self.meta, start, end), start, outermost)
+            try:
+                self._values[key] = save_thing.flatten(ET.fromstring(data))
+            except ET.ParseError as problem:
+                raise save_thing.ThingError(f"A component's part of the save could not be read as XML ({problem}).") from None
+        return self._values[key]
+
     def thing_ids(self):
         if self._ids is None:
             self._ids = {r[0].lower() for r in self.conn.execute("SELECT thing_id FROM thing WHERE thing_id IS NOT NULL")}
         return self._ids
 
 
-def _rows_for(check, reader, things):
+def _subjects(check, reader):
+    """(id, label, kind, saved rows, whether the player's or None) for each thing or component item the select names."""
+    if "component" in check.select or "list" in check.select:
+        name = check.select.get("list")
+        for component in select_components(reader.conn, check.select):
+            cls, scope, map_ = component[1] or "", component[4], component[5]
+            short = cls.rsplit(".", 1)[-1]
+            where = f"map {map_}'s" if scope == "map" else f"the {scope}'s"
+            saved = reader.component_values(component)
+            if not name:
+                yield short, f"{short}, {where} component", cls, saved, None
+                continue
+            for number, rows in sorted(list_items(saved, name).items()):
+                yield (f"{short} {name}[{number}]", f"{name} item {number} of {short}, {where} component", cls, rows, None)
+        return
+    for thing in select_things(reader.conn, check.select):
+        saved = reader.values(thing)
+        faction = next((v for p, v in saved if p == "faction"), None)
+        yield (thing[1], f"{thing[1]}, {where_text(*thing[6:10])}", thing[2] or "", saved,
+               faction is not None and faction.strip() in reader.player_factions())
+
+
+def _rows_for(check, reader):
     rows = []
     paths = path_pattern(check.options.get("paths", DEFAULT_PATHS)) if check.kind in KINDS else None
-    for thing in things:
-        saved = reader.values(thing)
-        label = f"{thing[1]}, {where_text(*thing[6:10])}"
+    for ident, label, kind, saved, of_player in _subjects(check, reader):
         if check.kind == "numbers":
             values = {"bad": [p for p, v in saved if paths.fullmatch(p) and v.strip().lower() in
                               ("nan", "infinity", "-infinity", "∞", "-∞")]}
@@ -138,9 +226,8 @@ def _rows_for(check, reader, things):
         else:
             values = read_values(saved, check.read)
             values.setdefault("now", reader.now())
-            faction = next((v for p, v in saved if p == "faction"), None)
-            values.setdefault("ofPlayer", faction is not None and faction.strip() in reader.player_factions())
-        rows.append(Row(thing[1], label, values, thing[2] or ""))
+            values.setdefault("ofPlayer", of_player)
+        rows.append(Row(ident, label, values, kind))
     return rows
 
 
@@ -186,8 +273,7 @@ def run(conn, save, meta, checks, faction_types=None):
                 continue
             if not check.select:
                 raise ValueError("it needs \"select\", saying which things to read (reading every thing would take minutes)")
-            things = select_things(conn, check.select)
-            results.append(judge(check, _rows_for(check, reader, things)))
+            results.append(judge(check, _rows_for(check, reader)))
         except (ValueError, save_thing.ThingError) as problem:
             results.append(Result(check, problem=str(problem)))
     return results

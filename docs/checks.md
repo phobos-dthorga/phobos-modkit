@@ -58,7 +58,7 @@ game's checks with nothing typed. The report's facts name the files it ran.
 | `source` | `save` (read from a save) or `live` (read from a snapshot of the running game) |
 | `level` | `fault` (the design says it cannot happen; the default) or `look` (worth a look; may be fine) |
 | `kind` | `rule` (the default), or a kind the game's adapter builds itself (RimWorld's save checks: `numbers`, `references`, `factions`) |
-| `select` | Which things to read. Save checks (RimWorld): `def`, `class` (both take `*` and `?`), `place`, `map`; required, as reading every thing would take minutes. Live checks: `type` (a kind's full name, as `look` lists it; required), `subclasses` (kinds below it too), `take` (objects, default 5,000) and `items` (items opened per path on one object, default 1,000) |
+| `select` | Which things to read. Save checks (RimWorld): `def`, `class` (both take `*` and `?`), `place`, `map`; required, as reading every thing would take minutes. Or (1.264.0) `component`, a game, world or map component's class (`*` and `?` too), with `list`, the name of a list it saves, for one row per item: see [A component's saved list](#a-components-saved-list). Live checks: `type` (a kind's full name, as `look` lists it; required), `subclasses` (kinds below it too), `take` (objects, default 5,000) and `items` (items opened per path on one object, default 1,000) |
 | `read` | Each value's name and its path. A name is letters, digits and `_`, and not a function's name |
 | `when` | Optional: a condition saying which things the rule applies to |
 | `fault` | The condition that makes it a fault. A rule needs it, or a `note`, or both |
@@ -159,6 +159,22 @@ hour).
  "when": "heater == True and count(samples(coolant, -60, 200)) >= 100",
  "note": {"key": "check.vehicle.camp-coolant", "mod": "D'thorga Framework",
           "figures": {"low": "min(tail(samples(coolant, -60, 200), 100))", "high": "max(tail(samples(coolant, -60, 200), 100))"}}}
+```
+
+### A component's saved list (1.264.0)
+
+Some state is saved on no thing: in a component of the game, the world or a map. A `select` of `component` reads one, and with
+`list` gives **one row for each item of the list it names**, its paths read from inside the item. Things the component holds are cut
+out as a holder's are and keep their `def`, `id` and `stackCount`. Without `list`, the whole component is one row. A row's id is the
+class's last part with the item's number (`GameComponent_PhobosRooms PhobosRooms_Ledgers[0]`); `ofPlayer` is None, since a
+component belongs to no faction. `component` and `list` take no `def`, `class`, `place` or `map` beside them. An index built before
+1.225.0 does not say where components sit: rebuild it.
+
+```json
+{"id": "room-held", "title": "A closed room holds what it wrote when it closed", "source": "save",
+ "select": {"component": "Phobos.Framework.Rooms.GameComponent_PhobosRooms", "list": "PhobosRooms_Ledgers"},
+ "read": {"closed": "PhobosRoom_Closed", "held": "PhobosRoom_Held/innerList/li[*]/id", "written": "PhobosRoom_HeldCount"},
+ "when": "closed == True", "fault": "count(held) != written", "says": "{count(held)} held, {written} written at closing"}
 ```
 
 ### RimWorld's own kinds (save checks)

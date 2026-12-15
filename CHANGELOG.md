@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.264.0] - 2026-12-15
+
+### Added
+
+- **A save check can read a game component's saved list, one row for each item.** D'thorga Framework 0.706.0 saves each closed
+  room in its own game component, `GameComponent_PhobosRooms`, on no thing, so a check's `select`, which chose only things, could
+  not reach it. `select` now takes `component` (its class, with `*` and `?`) and `list` (the list it saves): each item is a row,
+  read from inside the item, with the things it holds cut out as a holder's are. Without `list` the whole component is one row.
+  save_checks.py, [Checks](docs/checks.md#a-components-saved-list).
+
 ## [1.263.0] - 2026-12-15
 
 ### Added
