@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Project Zomboid's own files, the owner's (docs/safe-copies.md; 1.71.0). Agent defaults of 22 Nov 2026, following the owner's RimWorld choices, for the owner to change: each save is a folder under its game mode, so the newest two Sandbox saves, five earlier copies of each file kept on K:; and the game's options, sandbox presets and server settings. Personal, so K: only. The mods folder is left out: it mixes other authors' mods with the owner's design notes.",
+  "description": "Project Zomboid's own files, the owner's (docs/safe-copies.md; 1.71.0). Agent defaults of 22 Nov 2026, following the owner's RimWorld choices, for the owner to change: each save is a folder under its game mode, so the newest two Sandbox saves, five earlier copies of each file kept on K:; and the game's options, sandbox presets and server settings. Personal, so K: only. The mods folder is left out: it mixes other authors' mods with the owner's design notes. The owner's choices of 15 Dec 2026, after a power cut left Steam deleting every RimWorld Workshop mod: other authors' mods are kept too, from the Workshop folder and the game's own mods folder, three earlier copies of each changed file, so a broken update or a mod taken off the Workshop can be stepped back from. Other authors' files, so game-derived: K: only, never a repository. Our own mods are left out: git keeps them. The mods folder's design notes come with it, which game-derived keeps as privately as personal.",
   "game": "project-zomboid",
   "sets": [
     {
@@ -15,8 +15,33 @@
     {
       "name": "game-settings",
       "root": "zomboidDataPath",
-      "include": ["options.ini", "Sandbox Presets/**", "Server/*.ini", "Server/*.lua", "Server/*.txt"],
+      "include": [
+        "options.ini",
+        "Sandbox Presets/**",
+        "Server/*.ini",
+        "Server/*.lua",
+        "Server/*.txt"
+      ],
       "kind": "personal"
+    },
+    {
+      "name": "workshop-mods",
+      "root": "zomboidWorkshopPath",
+      "units": true,
+      "keepEarlier": 3,
+      "kind": "game-derived"
+    },
+    {
+      "name": "local-mods",
+      "root": "zomboidDataPath",
+      "folder": "mods",
+      "exclude": [
+        "Phobos*",
+        "Dthorga*",
+        "D'thorga*"
+      ],
+      "keepEarlier": 3,
+      "kind": "game-derived"
     }
   ]
 }

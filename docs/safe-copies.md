@@ -16,6 +16,13 @@ etc.?"); the design and the owner's answers are in phobos-rimworld's `docs/devel
   RimWorld, Ostranauts, Kenshi and Project Zomboid). **A new game needs that one file**, and a row in `game_folders.py` for
   where it keeps them. Commands read it with `--game GAME`; D'thorga Companion and the daily run find every such list
   through the repositories on the owner's games list.
+- **Other authors' mods are kept too** (1.267.0, the owner's choices of 15 Dec 2026, after a power cut left Steam deleting every
+  RimWorld Workshop mod): each game's list has a `workshop-mods` set, one unit per Workshop item, from the game's Workshop folder
+  (found by its Steam app ID, in the Steam library that holds the game: `game_folders.steam_workshop`), and, where the game's
+  own mods folder is known, a `local-mods` set that leaves our own (`Phobos*`, `Dthorga*`) to git. **Three earlier copies of
+  each changed file**, so a broken update, or a mod taken off the Workshop, can be stepped back from. They are `game-derived`:
+  K: only, never a repository. A Workshop folder that is missing, as Steam leaves it mid-download, is a note, and every copy
+  stays. **One mod back**: `safe-copies restore --root KIT --game rimworld --set workshop-mods --unit 3014915404 --to FOLDER`.
 - **A save that is a folder is copied, kept and let go whole** (1.71.0): `units` with `newest` takes the newest few folders,
   each dated by its newest file; `unitExclude` leaves autosave folders out by name; `status` offers a save that left the
   rotation as one copy, and `let-go` removes all of it.

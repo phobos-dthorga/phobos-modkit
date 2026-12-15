@@ -1,19 +1,25 @@
 {
   "schemaVersion": 1,
-  "description": "RimWorld's own files, the owner's (docs/safe-copies.md). Moved here from phobos-rimworld's list in 1.71.0 with the same set names, so their copies stay as they are. The owner's choices of 22 Nov 2026: RimWorld's Config folder and RimSort's own settings, rules and mod notes, personal, so K: only; and the saves, the newest pair of the owner's rotation (autosaves left out), five earlier copies of each kept on K:, older ones let go.",
+  "description": "RimWorld's own files, the owner's (docs/safe-copies.md). Moved here from phobos-rimworld's list in 1.71.0 with the same set names, so their copies stay as they are. The owner's choices of 22 Nov 2026: RimWorld's Config folder and RimSort's own settings, rules and mod notes, personal, so K: only; and the saves, the newest pair of the owner's rotation (autosaves left out), five earlier copies of each kept on K:, older ones let go. The owner's choices of 15 Dec 2026, after a power cut left Steam deleting every RimWorld Workshop mod: other authors' mods are kept too, from the Workshop folder and the game's own mods folder, three earlier copies of each changed file, so a broken update or a mod taken off the Workshop can be stepped back from. Other authors' files, so game-derived: K: only, never a repository. Our own mods are left out: git keeps them.",
   "game": "rimworld",
   "sets": [
     {
       "name": "game-settings",
       "root": "rimworldConfigPath",
-      "include": ["**"],
+      "include": [
+        "**"
+      ],
       "kind": "personal"
     },
     {
       "name": "saves",
       "root": "rimworldSavesPath",
-      "include": ["*.rws"],
-      "exclude": ["Autosave-*"],
+      "include": [
+        "*.rws"
+      ],
+      "exclude": [
+        "Autosave-*"
+      ],
       "newest": 2,
       "keepEarlier": 5,
       "kind": "personal"
@@ -21,8 +27,32 @@
     {
       "name": "rimsort",
       "root": "rimsortPath",
-      "include": ["settings.json", "dbs/userRules.json", "dbs/ignore.json", "instances/*/aux_metadata.db"],
+      "include": [
+        "settings.json",
+        "dbs/userRules.json",
+        "dbs/ignore.json",
+        "instances/*/aux_metadata.db"
+      ],
       "kind": "personal"
+    },
+    {
+      "name": "workshop-mods",
+      "root": "workshopPath",
+      "units": true,
+      "keepEarlier": 3,
+      "kind": "game-derived"
+    },
+    {
+      "name": "local-mods",
+      "root": "rimworldPath",
+      "folder": "Mods",
+      "exclude": [
+        "Phobos*",
+        "Dthorga*",
+        "D'thorga*"
+      ],
+      "keepEarlier": 3,
+      "kind": "game-derived"
     }
   ]
 }

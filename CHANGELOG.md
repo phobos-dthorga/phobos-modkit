@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.267.0] - 2026-12-15
+
+### Added
+
+- **Safe copies keep other authors' mods too.** The owner's choices of 15 Dec 2026, after a power cut left Steam deleting every
+  RimWorld Workshop mod: each game's list gains a `workshop-mods` set (the Workshop folder, found by the game's Steam app ID) and,
+  where the game's mods folder is known, a `local-mods` set without our own, both game-derived, with three earlier copies of each
+  changed file. Kenshi needs a setting for its install folder before its mods folder can be listed, and Ostranauts' is not yet
+  confirmed. game_folders.py, kit_settings.py, config/safe-copies/, [Safe copies](docs/safe-copies.md).
+
 ## [1.266.0] - 2026-12-15
 
 ### Added

@@ -72,6 +72,9 @@ NAMES = {
     "ostranautsDataPath": "Ostranauts' data folder",
     "kenshiDataPath": "Kenshi's saves",
     "zomboidDataPath": "Project Zomboid's data folder",
+    "zomboidWorkshopPath": "Project Zomboid's Workshop folder",
+    "kenshiWorkshopPath": "Kenshi's Workshop folder",
+    "ostranautsWorkshopPath": "Ostranauts' Workshop folder",
     "companionGamesPath": "Your games list",
 }
 
@@ -126,7 +129,8 @@ def _declared_by_kit():
         Setting(*assembly_archive.ARCHIVE, "Where every kept version of the game's and tied mods' assemblies is stored", "folder"),
         Setting(*compare.DECOMPILER, "The decompiler used to compare two builds (ilspycmd)", "file"),
         Setting(*rimworld.GAME, "The RimWorld folder", "folder", "rimworld", default_of(rimworld.default_game)),
-        Setting(*rimworld.WORKSHOP, "RimWorld's Steam Workshop folder", "folder", "rimworld"),
+        Setting(*rimworld.WORKSHOP, "RimWorld's Steam Workshop folder", "folder", "rimworld",
+                lambda environ: game_folders.steam_workshop(294100, environ)),
         Setting(*rimworld.LOGS, "Where RimWorld writes Player.log", "folder", "rimworld", default_of(rimworld.default_logs)),
         Setting(*rimworld.SAVES, "Where RimWorld keeps its saves", "folder", "rimworld",
                 lambda environ: rimworld.default_user_data() / "Saves"),

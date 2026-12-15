@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Ostranauts' own files, the owner's (docs/safe-copies.md; 1.71.0). Agent defaults of 22 Nov 2026, following the owner's RimWorld choices, for the owner to change: each save is a folder (pg23, pg24), so the newest two save folders, autosave folders left out, five earlier copies of each file kept on K:; and the game's settings files. Personal, so K: only. The art needs no list here: its masters are committed and pushed in phobos-ostranauts.",
+  "description": "Ostranauts' own files, the owner's (docs/safe-copies.md; 1.71.0). Agent defaults of 22 Nov 2026, following the owner's RimWorld choices, for the owner to change: each save is a folder (pg23, pg24), so the newest two save folders, autosave folders left out, five earlier copies of each file kept on K:; and the game's settings files. Personal, so K: only. The art needs no list here: its masters are committed and pushed in phobos-ostranauts. The owner's choices of 15 Dec 2026, after a power cut left Steam deleting every RimWorld Workshop mod: other authors' mods are kept too, from the Workshop folder and the game's own mods folder, three earlier copies of each changed file, so a broken update or a mod taken off the Workshop can be stepped back from. Other authors' files, so game-derived: K: only, never a repository. Our own mods are left out: git keeps them. Ostranauts' own Mods folder is not listed until where it lives is confirmed on the owner's PC.",
   "game": "ostranauts",
   "sets": [
     {
@@ -8,7 +8,9 @@
       "root": "ostranautsDataPath",
       "folder": "Saves",
       "units": true,
-      "unitExclude": ["autosave*"],
+      "unitExclude": [
+        "autosave*"
+      ],
       "newest": 2,
       "keepEarlier": 5,
       "kind": "personal"
@@ -16,8 +18,19 @@
     {
       "name": "game-settings",
       "root": "ostranautsDataPath",
-      "include": ["settings.json", "controls.json", "console_params.json"],
+      "include": [
+        "settings.json",
+        "controls.json",
+        "console_params.json"
+      ],
       "kind": "personal"
+    },
+    {
+      "name": "workshop-mods",
+      "root": "ostranautsWorkshopPath",
+      "units": true,
+      "keepEarlier": 3,
+      "kind": "game-derived"
     }
   ]
 }

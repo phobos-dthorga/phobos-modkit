@@ -594,5 +594,48 @@ class GameListTests(Fixture):
         self.assertNotIn(("plans", None), collection.walked)
 
 
+class ModsTests(unittest.TestCase):
+    """1.267.0: other authors' mods are kept too, from each game's Workshop folder, found by its Steam app ID."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp(prefix="safe-copies-mods-"))
+        self.addCleanup(shutil.rmtree, self.base, onerror=_remove)
+
+    def test_the_workshop_folder_is_in_the_library_that_holds_the_game(self):
+        from phobos_modkit import game_folders
+        steam, other = self.base / "Steam", self.base / "Games"
+        (steam / "steamapps").mkdir(parents=True)
+        (other / "steamapps").mkdir(parents=True)
+        (steam / "steamapps" / "libraryfolders.vdf").write_text(
+            '"libraryfolders"\n{\n "0" { "path" "%s" }\n "1" { "path" "%s" }\n}\n'
+            % (str(steam).replace("\\", "\\\\"), str(other).replace("\\", "\\\\")), encoding="utf-8")
+        (other / "steamapps" / "appmanifest_294100.acf").write_text('"AppState" { "appid" "294100" }', encoding="utf-8")
+        environ = {"PHOBOS_STEAM": str(steam)}
+        self.assertEqual(game_folders.steam_workshop(294100, environ),
+                         other / "steamapps" / "workshop" / "content" / "294100")
+        self.assertEqual(game_folders.steam_workshop(108600, environ),
+                         steam / "steamapps" / "workshop" / "content" / "108600", "a game not installed: Steam's own folder")
+
+    def test_every_games_list_the_kit_keeps_reads_and_keeps_mods_only_privately(self):
+        lists = sorted((support.ROOT / sc.LISTS).glob("*.json"))
+        self.assertTrue(lists)
+        for path in lists:
+            config = sc.load_config(support.ROOT, path.stem)
+            mods = [s for s in config.sets if s.name in ("workshop-mods", "local-mods")]
+            self.assertTrue(mods, f"{path.name} keeps no mods")
+            for spec in mods:
+                self.assertEqual(spec.kind, sc.GAME_DERIVED, f"{path.name}: {spec.name} is other authors' files")
+                self.assertEqual(spec.keep_earlier, 3, f"{path.name}: the owner's three earlier copies")
+
+    def test_our_own_mods_are_left_out_of_a_games_mods_folder(self):
+        mods = self.base / "Mods"
+        for name in ("PhobosFramework", "DthorgaLaunchSiteOdds", "SomeoneElses"):
+            (mods / name / "About").mkdir(parents=True)
+            (mods / name / "About" / "About.xml").write_text("<ModMetaData/>", encoding="utf-8")
+        spec = next(s for s in sc.load_config(support.ROOT, "rimworld").sets if s.name == "local-mods")
+        found = [relative for relative, _, _ in sc._walk(mods, spec, [], spec.name)]
+        self.assertEqual(found, ["SomeoneElses/About/About.xml"])
+
+
 if __name__ == "__main__":
     unittest.main()
