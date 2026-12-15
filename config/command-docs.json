@@ -66,6 +66,7 @@
     "zeroed": "docs/zeroed.md",
     "safe-copies": "docs/safe-copies.md",
     "products": "docs/products.md",
+    "guide": "docs/guide.md",
     "rules": "rules/README.md",
     "effects": "docs/effects.md",
     "trade-stock": "docs/trade-stock.md",

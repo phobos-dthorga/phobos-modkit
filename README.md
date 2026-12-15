@@ -72,6 +72,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`game-runs`](docs/game-runs.md) | any | the game started by the tools to check itself at start-up, and what its log said; refuses an upload while a finding stands |
 | [`game-tools`](docs/game-tools.md) | any | a game's own tools as a package apart from the kit: make, check, sign, list and fetch one |
 | [`gate`](docs/gate.md) | any | run a repository's checks before a commit and report only what failed |
+| [`guide`](docs/guide.md) | any | a repository's player guide as its in-game guide reads it: the pages each mod ships, what opens them, checks |
 | [`history`](docs/history.md) | any | what happened to a game's products over time, and any changelog as it stood at any moment |
 | [`installs`](docs/installs.md) | any | what each installed mod would gain or lose by updating or going back to a backup; backs up, goes back, installs |
 | [`issue-links`](docs/issue-links.md) | any | where a fault in a mod is reported, and GitHub's new-issue form filled in for a person to send |

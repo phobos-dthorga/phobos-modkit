@@ -32,6 +32,7 @@ _REST = {
     "makeup": (".makeup_cli", "what a repository is made of, how it grew, where the work goes, and what each product holds"),
     "repos": (".repos", "each repository's commits not pushed, files changed, and whether GitHub's checks passed for its last push"),
     "issue-links": (".issue_links", "where a fault in a mod is reported, and GitHub's new-issue form filled in for a person to send"),
+    "guide": (".guide_cli", "a repository's player guide as its in-game guide reads it: the pages each mod ships, what opens them, checks"),
     "feeds": (".feeds","a feed folder's index and checks, and reading feeds from GitHub with the last good copy kept"),
     "pins": (".pins", "which version of this tool kit each repository pins, and what moving the pin would bring"),
     "screen-notes": (".screen_notes", "what the owner flagged or asked about in D'thorga Companion; marks a note dealt with"),

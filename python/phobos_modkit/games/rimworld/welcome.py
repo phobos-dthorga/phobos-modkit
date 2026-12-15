@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
+from .guide import guide_files  # noqa: F401 (the in-game guide rides with the welcome files, 1.265.0; docs/guide.md)
+
 NEWS_FILE = "Defs/PhobosWorkshopNews.xml"
 FEATURES_FILE = "Defs/PhobosSetupFeatures.xml"
 NEWS_TYPE = "Phobos.Framework.News.PhobosNewsDef"

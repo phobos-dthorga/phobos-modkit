@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.265.0] - 2026-12-15
+
+### Added
+
+- **A player guide can be shown in the game, made from the same Markdown pages.** The owner's go of 15 Dec 2026 for slice 1 of
+  phobos-rimworld's in-game guide, which must never be written twice. A repository opts in with `config/guide.json`. Each page ships
+  with the mod its index row names first, by `config/products.json`'s names. A page says what it covers in a comment the web never
+  shows (`<!-- guide covers: NAMES at anchor -->`), and the game opens it there for those things. `guide/pages.py` reads headings,
+  paragraphs, lists, tables, pictures, links and code, game-free; Mermaid diagrams are left out. RimWorld's renderer writes D'thorga
+  Framework's `PhobosGuideDef` and the pictures as textures. They ride with the welcome files, so every install and upload carries
+  them, never committed. `guide list`, `show` and `check` (for a gate). guide/, guide_cli.py, games/rimworld/guide.py,
+  steam/publish/welcome_files.py, games/packages.json, [The in-game guide](docs/guide.md).
+
 ## [1.264.0] - 2026-12-15
 
 ### Added

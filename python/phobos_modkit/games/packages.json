@@ -7,6 +7,7 @@
       "stays": [
         "__init__.py",
         "data-names.json",
+        "guide.py",
         "installs.py",
         "loading.py",
         "log.py",
