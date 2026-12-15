@@ -1,0 +1,19 @@
+{
+  "_about": "RimWorld's part of the kit's per-place report (place_costs.py, 1.273.0): D'thorga Framework's rimworld.map.ms (0.725.0), each map's own milliseconds, tagged map (\"map ID: place\") and work; from Framework 0.727.0 also kind. Names are the meter's own, from src/PhobosFramework/Debug/GameMeterMaps.cs in phobos-rimworld.",
+  "counter": "rimworld.map.ms",
+  "placeTag": "map",
+  "workTag": "work",
+  "kindTag": "kind",
+  "ticking": ["things", "pre-tick", "post-tick"],
+  "drawing": ["update"],
+  "placeWord": "map",
+  "drawingWord": "frame update",
+  "kinds": {
+    "home": "the player's home",
+    "pocket": "a pocket map (a cabin, a machine's inside)",
+    "resting": "resting (places that sleep)",
+    "other": "another map (a site, an encounter, a camp)"
+  },
+  "noKind": "not said (the meter names kinds from D'thorga Framework 0.727.0)",
+  "source": "D'thorga Framework 0.725.0 and newer"
+}

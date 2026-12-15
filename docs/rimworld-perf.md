@@ -296,6 +296,14 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
   read, and nothing reads it before a recording, so its first reading covers the time since the game loaded (a window opened,
   an autosave, the game left in the background). The report shows it as its own row, never as the recording's longest frame;
   `reindex` counts a recording's kept `counters.json` again, so older recordings get the same.
+- **Each map's own cost** (1.273.0): D'thorga Framework 0.725.0 and newer time each map on its own while a recording listens
+  (`rimworld.map.ms`: its things' ticks, its two map ticks, its frame update). The report gives a row for each map, named by its
+  id and place and by what it is (the player's home, a pocket map such as a vehicle's cabin, a place resting under places that
+  sleep, another map; the kind from Framework 0.727.0, "not said" before), with its ticking in milliseconds a second and a tick,
+  its share of every map's ticking and of the sampler's ticking, and its frame update; a second table splits each by work. A
+  map that went to rest or woke while recording has a row for each kind. The arithmetic is game-free (`place_costs.py`); what
+  RimWorld's counter is called, its tags and what each kind is called are data (`games/rimworld/perf-maps.json`). A recording
+  without the counter has no such section.
 - **`trend [NAME]`** (1.151.0): the share of ticking the mods matching a name caused in every recording kept, oldest first (by
   default `D'thorga*`, our own, the adapter's `OWN_MODS`), with their milliseconds a tick where the game's meter ran, the busiest
   of them, and a mark where the share moved 2 points or more from the earlier recordings' middle value; then each of them in the

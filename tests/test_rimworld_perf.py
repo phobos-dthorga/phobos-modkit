@@ -27,6 +27,7 @@ from phobos_modkit.sampling import ENGINE, GAME, LIBRARY, MOD, RUNTIME, UNKNOWN,
 
 TRACE = FIXTURES / "rimworld" / "perf" / "main-loop.speedscope.json"
 COUNTERS = FIXTURES / "rimworld" / "perf" / "counters.json"
+MAP_COUNTERS = FIXTURES / "rimworld" / "perf" / "counters-maps.json"
 MODS = {"examplemedical": "Example Medical", "othermod": "Other Mod"}
 
 
@@ -386,6 +387,24 @@ class CommandTests(unittest.TestCase):
         self.assertIn("| The main thread's ticking, a tick | 1.12 ms | - |", text)      # 70 ms over 570 a second for 0.11 s
         code, text = self.run_cli("index", str(TRACE), "--label", "no meter", *self.common, now=datetime(2026, 11, 17, 19, 0, 0))
         self.assertIn("need D'thorga Framework 0.380.0 or newer running", text)
+
+    def test_each_map_s_own_cost(self):
+        """1.273.0: the Framework's rimworld.map.ms (0.725.0) as a section of its own, each map named by what it is."""
+        self.assertEqual(perf_cli.EXIT_OK, self.run_cli("index", str(TRACE), "--counters", str(MAP_COUNTERS), "--label", "maps",
+                                                        *self.common)[0])
+        code, text = self.run_cli("report", *self.common)
+        self.assertEqual(perf_cli.EXIT_OK, code, text)
+        self.assertIn("## Each map's own cost", text)
+        # Every map's ticking: home 16 a second for 2 s, the cabin 2 for 2 s, Kestrel Rock 8 for 1 s awake, then resting: 44 ms.
+        self.assertIn("| map 0: Amber Eyrie | the player's home | 16.00 | 0.027 | 72.7% |", text)
+        self.assertIn("| map 5: cabin of Osprey | a pocket map (a cabin, a machine's inside) | 2.00 | 0.003 | 9.1% |", text)
+        self.assertIn("| map 7: Kestrel Rock | another map (a site, an encounter, a camp) | 8.00 | 0.007 | 18.2% |", text)
+        self.assertIn("| map 7: Kestrel Rock | resting (places that sleep) | 0.00 | 0.000 | 0.0% |", text)
+        self.assertIn("| map 0: Amber Eyrie | the player's home | 12.00 | 1.00 | 3.00 | 2.00 |", text)       # by work
+        self.assertLess(text.index("## The game, as it counts itself"), text.index("## Each map's own cost"))
+        # A recording without the counter has no such section.
+        self.run_cli("index", str(TRACE), "--counters", str(COUNTERS), "--label", "one", *self.common, now=datetime(2026, 11, 17, 19, 0, 0))
+        self.assertNotIn("Each map's own cost", self.run_cli("report", *self.common)[1])
 
     def test_compare_says_what_each_recording_was_of(self):
         for label, hour, save in (("before", 18, "Colony1"), ("after", 19, "Colony2")):

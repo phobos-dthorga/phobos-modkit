@@ -32,6 +32,9 @@ COUNTER_SETS = ("System.Runtime", GAME_METER)
 SPEEDS = {0: "paused", 1: "normal", 2: "fast", 3: "superfast", 4: "ultrafast"}
 OWN_MODS = "D'thorga*"               # trend's default: the brand's mods, by their display names (the shared brand rule)
 THREADS_FILE = Path(__file__).with_name("perf-threads.json")
+# D'thorga Framework 0.725.0's rimworld.map.ms, each map's own milliseconds: what the kit's per-place report (place_costs.py, 1.273.0)
+# needs to read it, as data.
+MAPS_FILE = Path(__file__).with_name("perf-maps.json")
 
 
 def phases():

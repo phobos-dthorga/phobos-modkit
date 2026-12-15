@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.273.0] - 2026-12-16
+
+### Added
+
+- **A performance report shows each map's own cost.** D'thorga Framework 0.725.0 times each map on its own while a recording
+  listens (`rimworld.map.ms`), and `rimworld-perf report` (phobos-rimworld's `scripts/perf.py report`) now gives it a section of
+  its own, after the game's own figures: a row for each map, named by its id and place and by what it is (the player's home, a
+  pocket map such as the Osprey's cabin, a place resting under places that sleep, another map), with its ticking in milliseconds
+  a second and a tick, its share of every map's ticking and of the sampler's ticking, its frame update, and a second table by
+  work. A map that went to rest or woke while recording has a row for each. What a map is comes from the meter's `kind` tag
+  (Framework 0.727.0); earlier recordings say "not said". This is what the owner's next recordings need to show a room's own cost:
+  CB0 with the cabin closed and M2 with a second map open (phobos-rimworld, docs/development/rooms-that-close.md and
+  places-that-sleep.md). The arithmetic is game-free (place_costs.py); RimWorld's counter, its tags and the kinds' names are data
+  (games/rimworld/perf-maps.json). games/rimworld/perf.py, perf_cli.py, [rimworld-perf](docs/rimworld-perf.md).
+
 ## [1.272.0] - 2026-12-16
 
 ### Added

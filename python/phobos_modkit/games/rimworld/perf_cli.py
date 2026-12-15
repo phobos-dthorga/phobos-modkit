@@ -77,6 +77,7 @@ from ... import history
 from ... import heap_reader as hreader
 from ...nettrace import NettraceError
 from ... import savings
+from ... import place_costs
 from ...code import index as code_index
 from ... import checks as check_engine
 from ... import checks_live
@@ -1078,7 +1079,28 @@ def game_section(rec, report, main, tick_ms):
                    Table(["Measure", "Average", "Worst or most"], rows))
 
 
-LOG_ERRORS_FINDING = 10             # errors logged while recording are a finding from 10, ranked a point for each 10, to 30
+MAPS_NOTE = ("Each map's own work, from D'thorga Framework's meter (rimworld.map.ms), timed in the game while the recording "
+             "listened: its things' ticks (timed on one tick in four and scaled up), its two map ticks (every mod's map components "
+             "among them) and its frame update. **Ticking** is the first three. Its share of every map's ticking says which map "
+             "costs what; its share of the sampled ticking sets it beside the sampler's own ticking on the main thread, which also "
+             "holds the world's work and the timing's own cost, so the two never match exactly. A map that went to rest or woke "
+             "while recording has a row for each.")
+
+
+def maps_section(rec, report, tick_ms):
+    """Each map's own cost (1.273.0), from the Framework's per-map counter (0.725.0); nothing when the recording has none."""
+    spec = place_costs.load(perf.MAPS_FILE)
+    found = place_costs.places(rec.counters_named(spec.counter), spec)
+    if not found:
+        return
+    rate = rec.counter("rimworld.ticks")
+    ticks = rate[0] * rate[2] if rate else None
+    report.section("Each map's own cost", MAPS_NOTE,
+                   Table(place_costs.headers(spec), place_costs.rows(found, spec, ticks, tick_ms)),
+                   Table(place_costs.work_headers(spec), place_costs.work_rows(found, spec)))
+
+
+LOG_ERRORS_FINDING = 10            # errors logged while recording are a finding from 10, ranked a point for each 10, to 30
 LOG_LEVELS = ("FATAL", "ERROR", "EXCEPTION")
 
 
@@ -1268,6 +1290,7 @@ def summary_report(rec, folder, top, patch_lookup=None, keep_summary=None):
         report.lines.append(NO_TIMELINE.format(name=folder.name))
     tick_ms = tick_share.total if tick_share else 0.0
     game_section(rec, report, main, tick_ms)
+    maps_section(rec, report, tick_ms)
     report.facts = report_facts(rec, main, tick_ms)
     wait_sections(rec, report, main, top, roles, found, packages)
     heaviest = allocation_sections(rec, report, main, top, packages)
