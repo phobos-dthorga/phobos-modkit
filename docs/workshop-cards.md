@@ -36,7 +36,9 @@ D'thorga Companion's Publish page calls them from its Pictures tab.
 - **`request` writes a night request and never starts a run** (1.253.0): the run waits for the owner's go, and its tries reach
   the Picks page through the game's own tools. It reads how its game makes one from **`config/workshop-night.json`** in the
   repository; without that file `gaps` still lists the tiles and `request` refuses. **A tile already named in a request is never
-  asked twice**, and an entry already in a request file is never changed: entries are only added.
+  asked twice, unless the owner declined every try** ("none of these" on the Picks page, 1.262.0): then a later night may ask
+  for it again, in words that differ from the declined ones. An entry already in a request file is never changed: entries are
+  only added.
 - **A tile's subject is typed in plain words** (what is seen: shapes, materials, colours), never made from its label: a subject
   that is the label itself, or under 8 characters, is refused.
 - **Drawing needs Pillow** (the owner's choice by card, 14 Dec 2026, kit-wide): `python -m pip install Pillow`. Without it `draw`
@@ -227,10 +229,12 @@ The title gives how many pictures a tile may take. The JSON envelope's `data`: `
 
 ### gaps, request and fill (1.253.0)
 
-Each grid tile with no `icon` or `paint` is in one of four states: **gap** (no request names it), **waiting** (a request names it
-and no try is made), **tried** (tries are made: the owner picks on the Picks page) and **arrived** (the pick is at the place the
-request ships it to, so `fill` can name it as the tile's icon). A request names its tile by `art_plan.tile` (`list`, `card`,
-`label`), or in words as `art_plan.for`, `LIST, the tile "Label"`, as night requests written by hand do; it ships to
+Each grid tile with no `icon` or `paint` is in one of five states: **gap** (no request names it), **waiting** (a request names it
+and no try is made), **tried** (tries are made: the owner picks on the Picks page), **declined** (1.262.0: the owner answered
+"none of these" on the Picks page, the tile's `declinedWords` saying why; `request` may ask for it again in new words) and
+**arrived** (the pick is at the place the request ships it to, so `fill` can name it as the tile's icon). When several nights
+name one tile, the latest night's entry is the one read, by the night number in its file name. A request names its tile by
+`art_plan.tile` (`list`, `card`, `label`), or in words as `art_plan.for`, `LIST, the tile "Label"`, as night requests written by hand do; it ships to
 `art_plan.ships_as`, else the first `.png` its `how_it_ships` names, else the settings' `shipsAs`.
 
 `gaps`: the JSON envelope's `data` has `list`, `settings` (the settings file, or null), `nextNight` and `nextFile` (where a request

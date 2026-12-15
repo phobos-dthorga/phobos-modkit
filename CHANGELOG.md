@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.262.0] - 2026-12-15
+
+### Added
+
+- **A Workshop tile whose every try was declined can be asked for again, in new words.** The owner, 15 Dec 2026, of night
+  31's Ships on a chart: "this can be done better with the use of actual, charting tools in the mix". `workshop-cards
+  request` refused it as already asked. Now `gaps` reads the owner's "none of these" on the Picks page as a fifth state,
+  **declined**, with their words as `declinedWords`. `request` asks for a declined tile on a later night, and refuses the
+  declined words again. When several nights name one tile, the latest night is read, by its number (night 10 after night 9).
+  workshop_cards_night.py, [Workshop cards](docs/workshop-cards.md).
+
 ## [1.261.0] - 2026-12-15
 
 ### Added

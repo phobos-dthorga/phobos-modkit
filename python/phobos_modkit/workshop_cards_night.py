@@ -7,12 +7,15 @@ of four states, read from the repository alone:
 - gap: no night request names it;
 - waiting: a request names it and its run has made no tries yet;
 - tried: the run made tries, for the owner to pick on the Picks page;
+- declined: the owner answered "none of these" on the Picks page (1.262.0), so the tile may be asked for again, in new words, on a
+  later night; the latest night's entry for a tile is the one read;
 - arrived: the pick is shipped where the request says it ships, so `fill` can name it as the tile's icon.
 
 What makes a request in one game's art style is that game's data, `config/workshop-night.json` in its repository: where requests
 and tries live, the entry's engine and seeds, the prompt around each tile's subject, and where a pick ships. The kit knows no game.
 Writing a request never starts a run: a run waits for the owner's go, and its tries reach the Picks page through the game's own
-tools. A request entry a person wrote is never changed; a tile already named in one is never asked twice.
+tools. A request entry a person wrote is never changed; a tile already named in one is never asked twice, unless every try of it
+was declined.
 """
 from __future__ import annotations
 
@@ -23,7 +26,8 @@ from pathlib import Path
 from .files import atomic_write
 
 NIGHT_FILE = "config/workshop-night.json"
-STATES = ("gap", "waiting", "tried", "arrived")
+STATES = ("gap", "waiting", "tried", "declined", "arrived")
+ASKABLE = ("gap", "declined")   # the states a request may name a tile in
 MAX_SUBJECT = 300
 MIN_SUBJECT = 8
 MAX_TILES = 100
@@ -33,6 +37,7 @@ SHIPPED_IN_WORDS = re.compile(r"(?<![\w/.-])([\w./-]+\.png)\b")
 NIGHT_IN_NAME = re.compile(r"^night-(\d+)-")
 MAX_TRIES_LISTED = 12           # try files `gaps` lists per tile (1.256.0): far more than a night run makes of one
 PICK_ID = re.compile(r"[^a-z0-9._-]+")
+DECLINED = "none"               # the Picks page's answer when no try was right (picks.NONE)
 
 
 class NightError(ValueError):
@@ -72,11 +77,16 @@ def _inside(root: Path, relative: str, what: str) -> Path:
 
 
 def requests_of(root: Path, night: dict):
-    """Every request file in the game's requests folder, as (relative path, entries): files that are not a list are left out."""
+    """Every request file in the game's requests folder, as (relative path, entries), in night order (files not named for a night
+    first, by name): files that are not a list are left out."""
     folder = _inside(root, night["requests"], "the requests folder")
     found = []
     if folder.is_dir():
-        for path in sorted(folder.glob("*.json")):
+        def order(path):
+            numbered = NIGHT_IN_NAME.match(path.name)
+            return (int(numbered[1]) if numbered else 0, path.name)
+
+        for path in sorted(folder.glob("*.json"), key=order):
             try:
                 entries = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -128,13 +138,19 @@ def pick_id(name: str) -> str:
     return (PICK_ID.sub("-", name.lower()).strip("-._") or "pick")[:80]
 
 
-def _offered(root: Path) -> set:
-    """The ids of the picks the repository offers on the Picks page now; none when its picks file cannot be read."""
+def _offered(root: Path) -> dict:
+    """The picks the repository offers on the Picks page now, by id, each with the owner's answer to it or None; none when its picks
+    file cannot be read. An answer that cannot be read counts as none given."""
     from . import picks
     try:
-        return {pick["id"] for pick in picks.read_file(root)[1]}
+        offered = picks.read_file(root)[1]
     except (picks.PickError, OSError, ValueError):
-        return set()
+        return {}
+    try:
+        given = picks.answers_for(root, offered)
+    except (picks.PickError, OSError, ValueError):
+        given = {}
+    return {pick["id"]: given.get(pick["id"]) for pick in offered}
 
 
 def _references(cards, card, night):
@@ -170,9 +186,9 @@ def read(root, listing):
         for request, entries in requests_of(cards.root, night):
             for entry in entries:
                 tile = _named_tile(entry)
-                if tile and tile[0] == cards.name:
-                    named.setdefault((tile[1], tile[2]), (request, entry))
-                    named.setdefault((None, tile[2]), (request, entry))
+                if tile and tile[0] == cards.name:   # a later night's entry for a tile replaces an earlier night's (1.262.0)
+                    named[(tile[1], tile[2])] = (request, entry)
+                    named[(None, tile[2])] = (request, entry)
     tiles, offered = [], None
     for card in cards.spec["cards"]:
         if card.get("layout") != "grid":
@@ -183,7 +199,7 @@ def read(root, listing):
             label = tile.get("label") or f"tile {index + 1}"
             entry = {"card": card["name"], "index": index, "label": label, "line": tile.get("line", ""), "state": "gap",
                      "request": None, "entry": None, "subject": None, "shipsAs": None, "tries": 0, "tryFiles": [],
-                     "pick": None,
+                     "pick": None, "declinedWords": None,
                      "references": _references(cards, card, night) if night else []}
             found = named.get((card["name"], label)) or named.get((None, label))
             if found:
@@ -194,6 +210,10 @@ def read(root, listing):
                 if offered is None:
                     offered = _offered(cards.root)
                 wanted = pick_id(str(asked.get("name", "")))
+                answer = offered.get(wanted)
+                if state == "tried" and answer and answer.get("pick") == DECLINED:
+                    state = "declined"
+                    entry["declinedWords"] = answer.get("words") or None
                 entry.update(state=state, request=request, entry=asked.get("name"), subject=asked.get("subject"),
                              shipsAs=ships, tries=len(files), tryFiles=files[:MAX_TRIES_LISTED],
                              pick=wanted if wanted in offered else None, references=asked.get("references") or [])
@@ -268,8 +288,12 @@ def request(root, listing, asked: dict):
         if key in seen:
             raise NightError(f"{key[1]} is named twice")
         seen.add(key)
-        if tile["state"] != "gap":
-            raise NightError(f"{tile['label']} is already asked for in {tile['request']} ({tile['state']}), so it is not asked twice")
+        if tile["state"] not in ASKABLE:
+            raise NightError(f"{tile['label']} is already asked for in {tile['request']} ({tile['state']}), so it is not asked "
+                             "twice: only a tile whose every try was declined on the Picks page is asked again")
+        if tile["state"] == "declined" and " ".join(str(tile.get("subject") or "").split()).lower() == \
+                " ".join(str(wanted.get("subject") or "").split()).lower():
+            raise NightError(f"{tile['label']}: its tries in these words were declined; say what is seen in new words")
         subject = " ".join(str(wanted.get("subject") or "").split())
         if not MIN_SUBJECT <= len(subject) <= MAX_SUBJECT:
             raise NightError(f"{tile['label']}: say what is seen in {MIN_SUBJECT} to {MAX_SUBJECT} characters (its shapes, "

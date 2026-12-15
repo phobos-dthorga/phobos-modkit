@@ -701,6 +701,7 @@ def _write_text(args, write):
 
 
 GAP_WORDS = {"gap": "no picture, not asked for", "waiting": "waiting for a night run", "tried": "tries made: pick on the Picks page",
+             "declined": "none of the tries was right: ask again in new words",
              "arrived": "the pick is in: fill puts it in the tile"}
 
 
@@ -714,7 +715,7 @@ def _gaps(args, write):
         return EXIT_REFUSED
     counts = found["counts"]
     report = Report(f"Tiles with no picture: {len(found['tiles'])} ({counts['gap']} not asked for, {counts['waiting']} waiting, "
-                    f"{counts['tried']} tried, {counts['arrived']} arrived)")
+                    f"{counts['tried']} tried, {counts['declined']} declined, {counts['arrived']} arrived)")
     if found["settings"]:
         report.lines.append(f"A request would be written into {found['nextFile']} (night {found['nextNight']}), as "
                             f"{found['settings']} says.")

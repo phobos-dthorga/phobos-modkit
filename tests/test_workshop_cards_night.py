@@ -112,6 +112,42 @@ class NightTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("night 3", data["refusal"])
 
+    def test_a_tile_whose_tries_were_all_declined_is_asked_again_in_new_words(self):
+        """1.262.0: "none of these" on the Picks page makes the tile declined, and a later night may ask for it again."""
+        from phobos_modkit import picks
+        environ = {"PHOBOS_PICKS": str(Path(self.temp.name) / "answers")}
+        patch = mock.patch.dict("os.environ", environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ask(("Held towns", "three small grey houses behind a wall"), night=2)
+        tries = self.root / "art" / "generated" / "n2-held-towns"
+        tries.mkdir(parents=True)
+        Image.new("RGBA", (4, 4)).save(tries / "n2-held-towns-201.png")
+        (self.root / "config" / "picks.json").write_text(json.dumps({"schemaVersion": 1, "picks": [
+            {"id": "n2-held-towns", "title": "Held towns", "kind": "picture", "tries": [
+                {"id": "201", "label": "201", "path": str(tries / "n2-held-towns-201.png")}]}]}), encoding="utf-8")
+        code, data = self.ask(("Held towns", "three grey houses behind a stone wall with a flag"))
+        self.assertEqual(code, 3)
+        self.assertIn("not asked twice", data["refusal"])
+        picks.answer(self.root, "n2-held-towns", "none", words="needs a flag", environ=environ)
+        tile = self.gaps()["Held towns"]
+        self.assertEqual((tile["state"], tile["declinedWords"]), ("declined", "needs a flag"))
+        code, data = self.ask(("Held towns", "three small grey houses behind a wall"))
+        self.assertEqual(code, 3)
+        self.assertIn("new words", data["refusal"])
+        code, data = self.ask(("Held towns", "three grey houses behind a stone wall with a flag"))
+        self.assertEqual((code, data["night"]), (0, 3), data)
+        tile = self.gaps()["Held towns"]
+        self.assertEqual((tile["state"], tile["entry"], tile["request"]), ("waiting", "n3-held-towns", "art/requests/night-3-pages.json"))
+        self.assertTrue((self.root / "art" / "requests" / "night-2-pages.json").is_file())
+
+    def test_the_latest_night_is_read_whatever_the_file_names_sort_as(self):
+        for number in (9, 10):
+            written = [{"name": f"n{number}-towns", "subject": f"towns {number}", "art_plan": {
+                "for": 'page/cards.json, the tile "Held towns"', "how_it_ships": "exported to page/pictures/towns.png"}}]
+            (self.root / "art" / "requests" / f"night-{number}-pages.json").write_text(json.dumps(written), encoding="utf-8")
+        self.assertEqual(self.gaps()["Held towns"]["entry"], "n10-towns")
+
     def test_an_arrived_pick_is_filled_into_its_tile(self):
         self.ask(("Held towns", "three small grey houses behind a wall"))
         (self.root / "page" / "pictures").mkdir()
