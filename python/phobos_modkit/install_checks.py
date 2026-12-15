@@ -40,6 +40,14 @@ WAITING = ("open", "partial", "seen")
 
 # ---------------------------------------------------------------- files
 
+def install_only_matches(relative, patterns):
+    """Whether a file only an install has: a pattern with no "/" matches the file's name, one with a "/" its path in the mod
+    (1.266.0, for the in-game guide's pictures under Textures/PhobosGuide/, whose names are ordinary). Case is ignored."""
+    relative = relative.lower()
+    name = relative.rsplit("/", 1)[-1]
+    return any(fnmatch(relative if "/" in p else name, p.lower()) for p in patterns)
+
+
 def files_of(folder, install_only=()):
     """{relative path: (size, mtime)} of a mod folder, leaving out build clutter, sync conflict copies and install-only files."""
     folder = Path(folder)
@@ -47,9 +55,10 @@ def files_of(folder, install_only=()):
     for current, dirnames, filenames in os.walk(folder):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for name in filenames:
-            if name.endswith(SKIP_SUFFIXES) or SYNC_CONFLICT.search(name) or any(fnmatch(name.lower(), p.lower()) for p in install_only):
-                continue
             path = Path(current) / name
+            if (name.endswith(SKIP_SUFFIXES) or SYNC_CONFLICT.search(name)
+                    or install_only_matches(path.relative_to(folder).as_posix(), install_only)):
+                continue
             try:
                 stat = path.stat()
             except OSError:

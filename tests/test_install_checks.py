@@ -50,7 +50,8 @@ class FileTests(unittest.TestCase):
             write(repository / "1.7" / "Assemblies" / "Thing.dll", "dll")
             write(installed / "1.7" / "Assemblies" / "Thing.dll", "dll-old")
             write(repository / "obj" / "x.cache", "clutter")
-            found = checks.compare_files(installed, repository, ["InstallRecord.json", "*.dds"])
+            write(installed / "Textures" / "PhobosGuide" / "banners" / "Radar.png", "png")    # 1.266.0: a path pattern
+            found = checks.compare_files(installed, repository, ["InstallRecord.json", "*.dds", "Textures/PhobosGuide/*"])
             self.assertEqual(found["total"], 4)
             self.assertEqual(found["counts"], {"code": 1, "defs": 1, "textures": 2})
             changes = {p["path"]: p["change"] for p in found["paths"]}

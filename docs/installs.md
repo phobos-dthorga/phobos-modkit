@@ -77,7 +77,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `settings` | Optional: a settings file the adapter reads the game's folder from |
 | `sharedSources` | Optional: folders shared by every mod, whose uncommitted changes count against each mod |
 | `install` | The repository's own install command; `{python}` is the running Python, `{mod}` the mod's folder name (an element that is exactly `{mod}` becomes every mod named) |
-| `installOnly` | Optional: file names only an install has (patterns), left out of the file comparison; the install record always is |
+| `installOnly` | Optional: files only an install has (patterns), left out of the file comparison; the install record always is. A pattern with no `/` matches a file's name; one with a `/` its path in the mod, such as `Textures/PhobosGuide/*` (1.266.0) |
 | `build` | Optional: `projects` (a glob of C# projects), `modProperty` (the project property naming the mod it builds into), `shared` (root build files every project reads) and `command` (the repository's build command) |
 | `settingsChanges` | Optional: a command printing, as JSON, the settings added, removed or given a new default since `{commit}`: `mod`, `key`, `label`, `what`, `before`, `after` |
 | `settingsHistory` | Optional (1.40.0): a command printing, as JSON, every setting change in the repository's history, oldest first: `time`, `commit` (null for what is not committed yet), `subject`, and the fields above. `installs settings` gives it newest first, with each mod's product name; `history timeline` adds the committed ones as facts |

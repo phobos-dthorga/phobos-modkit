@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.266.0] - 2026-12-15
+
+### Added
+
+- **A file only an install has can be named by its path in the mod.** An `installOnly` pattern with a `/` now matches the file's path
+  (`Textures/PhobosGuide/*`); one without matches its name, as before. The in-game guide's pictures have ordinary names, so naming
+  them by name alone would have hidden every picture of that name. install_checks.py, [Installs](docs/installs.md).
+
 ## [1.265.1] - 2026-12-15
 
 ### Fixed
