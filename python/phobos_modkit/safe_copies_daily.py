@@ -9,6 +9,11 @@ in its folder (safe-copies/last-run-all.json).
 `schedule` sets the daily run as a Windows scheduled task of the owner's own (no administrator, no password): at the time they
 choose, caught up at the next sign-in when the PC was off, never two at once, at low priority and with no window. It runs this
 copy of the kit, with the Python that set it.
+
+**Several runs a day, if the owner wants** (1.270.0; the owner, 16 Dec 2026: "there needs to be a sub-setting for it to run
+multiple times a day, for if the user desires"): `schedule --at HH:MM --times N` runs it N times a day, evenly from that time (N one
+of TIMES), through the task's own repetition. A run of several a day checks every copy (`--verify-daily`) only when the last check
+is 20 hours old or more, since hashing every copy takes long on the Workshop sets.
 """
 from __future__ import annotations
 
@@ -32,6 +37,9 @@ TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 LIMIT = "PT3H"                        # a run that has not ended in three hours is stopped; the next day's starts afresh
 TASK_NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 NO_WINDOW = 0x08000000
+TIMES = (1, 2, 3, 4, 6, 8, 12)       # runs a day: each divides the day into whole hours (agent default)
+VERIFY_EVERY_H = 20                  # --verify-daily checks every copy when the last check is this old (agent default)
+INTERVAL = re.compile(r"^PT(\d+)H$")
 
 
 class DailyError(sc.SafeCopiesError):
@@ -59,10 +67,25 @@ def daily_record(environ=None):
     return companion_data(environ) / "safe-copies" / "last-run-all.json"
 
 
-def run_all(environ=None, games=None, settle=False, verify=False, push=True, now=None, progress=None, runner=None):
-    """Runs every list on the games list, one after another, then checks every copy if asked. A list that is refused, or a
-    repository that is not there, is a row of its own; the others still run."""
+def verify_due(environ=None, now=None):
+    """Whether the last run-all's check of every copy is VERIFY_EVERY_H hours old or more (or never ran), and when it was."""
+    last = (last_run_all(environ) or {}).get("verified")
+    try:
+        age = (sc._now(now) - datetime.fromisoformat(last)).total_seconds() / 3600 if last else None
+    except (TypeError, ValueError):
+        age = None
+    return age is None or age >= VERIFY_EVERY_H, last
+
+
+def run_all(environ=None, games=None, settle=False, verify=False, push=True, now=None, progress=None, runner=None,
+            verify_daily=False):
+    """Runs every list on the games list, one after another, then checks every copy if asked (with verify_daily, only when the
+    last check is VERIFY_EVERY_H hours old). A list that is refused, or a repository that is not there, is a row of its own; the
+    others still run."""
     progress = progress or silent()
+    verified = None
+    if verify_daily and not verify:
+        verify, verified = verify_due(environ, now)
     path = games_file(games, environ)
     rows = []
     for repository in repositories(path):
@@ -85,7 +108,7 @@ def run_all(environ=None, games=None, settle=False, verify=False, push=True, now
             rows.append(row)
     checked = sc.verify(environ, None, progress) if verify else None
     summary = {"time": sc._iso(now), "kit": __version__, "games": str(path), "lists": rows, "settled": settle,
-               "checked": checked, "ok": all(r["ok"] for r in rows) and not any(c["problems"] for c in checked or [])}
+               "checked": checked, "verified": sc._iso(now) if verify else verified, "ok": all(r["ok"] for r in rows) and not any(c["problems"] for c in checked or [])}
     sc._write_json(daily_record(environ), summary)
     return summary
 
@@ -112,15 +135,25 @@ def program(python=None):
     return quiet if quiet.is_file() else python
 
 
-def task_xml(at, games, python=None, folder=None, user=None, today=None):
-    """The task's definition, as Task Scheduler reads it."""
+def _times(times):
+    if times not in TIMES:
+        raise DailyError(f"{times!r} runs a day is not offered: choose one of {', '.join(map(str, TIMES))}")
+    return times
+
+
+def task_xml(at, games, python=None, folder=None, user=None, today=None, times=1):
+    """The task's definition, as Task Scheduler reads it: once a day at `at`, or `times` a day, evenly from it."""
     match = TIME.match(at or "")
     if not match:
         raise DailyError(f"{at!r} is not a time of day as HH:MM, such as 04:00")
+    times = _times(times)
     folder = Path(folder or Path(__file__).resolve().parents[1])
     start = datetime.combine(today or datetime.now().date(), datetime.min.time()).replace(hour=int(match[1]),
                                                                                             minute=int(match[2]))
-    arguments = f'-m phobos_modkit safe-copies run-all --settle --verify --games "{games}"'
+    check = "--verify" if times == 1 else "--verify-daily"
+    arguments = f'-m phobos_modkit safe-copies run-all --settle {check} --games "{games}"'
+    repeat = ("" if times == 1 else f"\n      <Repetition><Interval>PT{24 // times}H</Interval><Duration>P1D</Duration>"
+              "<StopAtDurationEnd>false</StopAtDurationEnd></Repetition>")
     user = user or os.environ.get("USERNAME", "")
 
     def text(value):
@@ -134,7 +167,7 @@ def task_xml(at, games, python=None, folder=None, user=None, today=None):
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
-      <StartBoundary>{start.isoformat(timespec="seconds")}</StartBoundary>
+      <StartBoundary>{start.isoformat(timespec="seconds")}</StartBoundary>{repeat}
       <Enabled>true</Enabled>
       <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
     </CalendarTrigger>
@@ -174,10 +207,10 @@ def _schtasks(*arguments, run=subprocess.run):
                creationflags=NO_WINDOW if sys.platform == "win32" else 0)
 
 
-def schedule_set(at, games, run=subprocess.run, python=None, folder=None):
-    """Sets (or moves) the daily run to `at`, HH:MM local time."""
+def schedule_set(at, games, run=subprocess.run, python=None, folder=None, times=1):
+    """Sets (or moves) the daily run to `at`, HH:MM local time, `times` a day."""
     _windows()
-    definition = task_xml(at, games, python, folder)
+    definition = task_xml(at, games, python, folder, times=times)
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "task.xml"
         path.write_text(definition, encoding="utf-16")
@@ -211,16 +244,21 @@ def schedule_read(run=subprocess.run):
         return {"set": True, "supported": True, "at": None}
     ns = {"t": TASK_NS}
     start = tree.findtext(".//t:CalendarTrigger/t:StartBoundary", default="", namespaces=ns)
+    interval = INTERVAL.match(tree.findtext(".//t:CalendarTrigger/t:Repetition/t:Interval", default="", namespaces=ns) or "")
+    times = 24 // int(interval[1]) if interval and int(interval[1]) else 1
     enabled = tree.findtext(".//t:Settings/t:Enabled", default="true", namespaces=ns) == "true"
-    return {"set": True, "supported": True, "enabled": enabled, "at": start[11:16] or None,
+    return {"set": True, "supported": True, "enabled": enabled, "at": start[11:16] or None, "times": times,
             "command": tree.findtext(".//t:Exec/t:Command", default="", namespaces=ns),
             "arguments": tree.findtext(".//t:Exec/t:Arguments", default="", namespaces=ns),
             "folder": tree.findtext(".//t:Exec/t:WorkingDirectory", default="", namespaces=ns)}
 
 
-def next_run(at, now=None):
-    """When a daily run at HH:MM next starts, as local time."""
+def next_run(at, now=None, times=1):
+    """When a run set at HH:MM, `times` a day, next starts, as local time."""
     now = now or datetime.now()
     hour, minute = (int(part) for part in at.split(":"))
-    moment = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    return moment if moment > now else moment + timedelta(days=1)
+    moment = now.replace(hour=hour, minute=minute, second=0, microsecond=0) - timedelta(days=1)
+    step = timedelta(hours=24 // max(1, times))
+    while moment <= now:
+        moment += step
+    return moment

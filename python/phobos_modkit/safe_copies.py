@@ -1122,10 +1122,14 @@ def _parser():
     run_all_parser = commands["run-all"]
     run_all_parser.add_argument("--settle", action="store_true", help="leave files written in the last two minutes for next time")
     run_all_parser.add_argument("--verify", action="store_true", help="then hash every copy again against its record")
+    run_all_parser.add_argument("--verify-daily", action="store_true",
+                                help="hash every copy again only when the last check is 20 hours old or more")
     run_all_parser.add_argument("--no-push", action="store_true", help="commit the repository's copy but do not push it")
     when = commands["schedule"].add_mutually_exclusive_group()
     when.add_argument("--at", help="set or move the daily run to this time of day, HH:MM")
     when.add_argument("--off", action="store_true", help="remove the daily run; the copies stay")
+    commands["schedule"].add_argument("--times", type=int, default=1, choices=(1, 2, 3, 4, 6, 8, 12),
+                                      help="with --at, runs a day, evenly from that time")
     for name in ("plan", "run", "status", "verify", "restore", "let-go"):
         commands[name].add_argument("--root", default=".", help="the repository whose config/safe-copies.json to read")
     for name in ("plan", "run", "status", "let-go"):
@@ -1275,7 +1279,8 @@ def _daily(args, environ, answer, run=subprocess.run):
     """run-all and schedule (1.71.0), in safe_copies_daily."""
     from . import safe_copies_daily as daily
     if args.report == "run-all":
-        summary = daily.run_all(environ, args.games, args.settle, args.verify, not args.no_push, progress=Progress(environ))
+        summary = daily.run_all(environ, args.games, args.settle, args.verify, not args.no_push, progress=Progress(environ),
+                                verify_daily=args.verify_daily)
         rows = summary["lists"]
         copied = sum(r.get("copied", 0) for r in rows)
         report = Report(f"Safe copies of everything: {copied} files copied"
@@ -1291,19 +1296,23 @@ def _daily(args, environ, answer, run=subprocess.run):
         answer(report, summary)
         return EXIT_OK if summary["ok"] else EXIT_PROBLEMS
     if args.at:
-        found = daily.schedule_set(args.at, daily.games_file(args.games, environ), run)
+        found = daily.schedule_set(args.at, daily.games_file(args.games, environ), run, times=args.times)
     elif args.off:
         found = daily.schedule_off(run)
     else:
         found = daily.schedule_read(run)
     last = daily.last_run_all(environ)
-    data = {"ok": True, "schedule": found, "next": daily.next_run(found["at"]).isoformat(timespec="minutes")
+    data = {"ok": True, "schedule": found, "next": daily.next_run(found["at"], times=found.get("times", 1)).isoformat(
+                timespec="minutes")
             if found.get("at") else None,
             "last": {"time": last.get("time"), "ok": last.get("ok"),
                      "copied": sum(r.get("copied", 0) for r in last.get("lists", [])),
                      "problems": [f"{r['repository']}: {r.get('problem') or str(r.get('failed')) + ' failed'}"
                                   for r in last.get("lists", []) if not r.get("ok")][:SHOWN]} if last else None}
-    title = (f"Daily safe copies: every day at {found['at']}" if found.get("set") and found.get("at")
+    times = found.get("times", 1)
+    title = (f"Daily safe copies: {times} times a day, every {24 // times} hours from {found['at']}"
+             if found.get("set") and found.get("at") and times > 1
+             else f"Daily safe copies: every day at {found['at']}" if found.get("set") and found.get("at")
              else "Daily safe copies: set, at a time Task Scheduler did not say" if found.get("set")
              else "Daily safe copies: not set" if found.get("supported", True) else "Daily safe copies: Windows only")
     report = Report(title)

@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.270.0] - 2026-12-16
+
+### Added
+
+- **The daily safe copies can run several times a day.** The owner, 16 Dec 2026: "there needs to be a sub-setting for it to run
+  multiple times a day, for if the user desires". `safe-copies schedule --at HH:MM --times N` (1, 2, 3, 4, 6, 8 or 12; agent
+  defaults) repeats the run every 24/N hours from that time, in the one scheduled task. The check of every copy still runs once a
+  day: `run-all --verify-daily` hashes them only when the last check is 20 hours old or more. `schedule` reads `times` back, and
+  `next` is the next of the day's runs. safe_copies_daily.py, safe_copies.py, [Safe copies](docs/safe-copies.md).
+
 ## [1.269.0] - 2026-12-16
 
 ### Added

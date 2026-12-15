@@ -1,6 +1,6 @@
 """safe-copies run-all and schedule (1.71.0): every list on the games list, and the daily run as a scheduled task. Task Scheduler
 is a stand-in here; nothing is scheduled for real."""
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import subprocess
@@ -44,6 +44,15 @@ class RunAllTests(Fixture):
         self.assertTrue(summary["checked"] and not summary["checked"][0]["problems"])
         self.assertEqual(daily.last_run_all(self.environ)["time"], summary["time"], "kept for the Companion")
 
+    def test_a_run_of_several_a_day_checks_every_copy_only_once_a_day(self):
+        first = daily.run_all(self.environ, str(self.games), push=False, now=NOW, verify_daily=True)
+        self.assertIsNotNone(first["checked"], "never checked before, so checked now")
+        later = daily.run_all(self.environ, str(self.games), push=False, now=NOW + timedelta(hours=6), verify_daily=True)
+        self.assertIsNone(later["checked"])
+        self.assertEqual(later["verified"], first["verified"], "the last check is carried on")
+        next_day = daily.run_all(self.environ, str(self.games), push=False, now=NOW + timedelta(hours=21), verify_daily=True)
+        self.assertIsNotNone(next_day["checked"])
+
     def test_the_command_says_what_each_list_did(self):
         out = __import__("io").StringIO()
         code = sc.main(["run-all", "--games", str(self.games), "--no-push", "--json"], out=out, environ=self.environ)
@@ -67,6 +76,20 @@ class TaskTests(unittest.TestCase):
         for bad in ("4am", "24:00", "04:60", "", None):
             with self.assertRaises(daily.DailyError):
                 daily.task_xml(bad, "g.json")
+
+    def test_several_runs_a_day_take_the_next_one(self):
+        self.assertEqual(daily.next_run("04:00", datetime(2026, 11, 22, 5, 0), times=4), datetime(2026, 11, 22, 10, 0))
+        self.assertEqual(daily.next_run("04:00", datetime(2026, 11, 22, 23, 0), times=4), datetime(2026, 11, 23, 4, 0))
+        self.assertEqual(daily.next_run("04:00", datetime(2026, 11, 22, 2, 0), times=4), datetime(2026, 11, 22, 4, 0))
+
+    def test_several_runs_a_day_repeat_in_the_task_and_check_every_copy_once_a_day(self):
+        xml = daily.task_xml("04:00", "C:/Games/games.json", python="C:/Python/python.exe", folder="C:/kit/python",
+                             user="tester", today=datetime(2026, 11, 22).date(), times=4)
+        self.assertIn("<Interval>PT6H</Interval><Duration>P1D</Duration>", xml)
+        self.assertIn("--verify-daily", xml)
+        self.assertNotIn("<Repetition>", daily.task_xml("04:00", "g.json", today=datetime(2026, 11, 22).date()))
+        with self.assertRaises(daily.DailyError):
+            daily.task_xml("04:00", "g.json", times=5)
 
     def test_the_next_run_is_today_or_tomorrow(self):
         self.assertEqual(daily.next_run("04:00", datetime(2026, 11, 22, 3, 0)), datetime(2026, 11, 22, 4, 0))
@@ -104,8 +127,10 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual((found["set"], found["at"]), (True, "04:00"))
         self.assertIn("run-all", found["arguments"])
         self.assertEqual(daily.schedule_set("19:30", "C:/Games/games.json", scheduler)["at"], "19:30")
+        self.assertEqual(daily.schedule_read(scheduler)["times"], 1)
+        self.assertEqual(daily.schedule_set("04:00", "C:/Games/games.json", scheduler, times=4)["times"], 4)
         self.assertFalse(daily.schedule_off(scheduler)["set"])
-        self.assertEqual([c[1] for c in scheduler.calls].count("/Create"), 2)
+        self.assertEqual([c[1] for c in scheduler.calls].count("/Create"), 3)
 
     def test_a_refusal_says_task_schedulers_words(self):
         def refusing(command, **kwargs):

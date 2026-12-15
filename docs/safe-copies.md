@@ -83,6 +83,7 @@ python -m phobos_modkit safe-copies mark --to K:\phobos-modkit\safe-copies\dthor
 python -m phobos_modkit safe-copies run-all --settle --verify      every list on the games list, then every copy checked
 python -m phobos_modkit safe-copies schedule                        whether the daily run is set, when, and how the last went
 python -m phobos_modkit safe-copies schedule --at 04:00             set or move it
+python -m phobos_modkit safe-copies schedule --at 04:00 --times 4   four runs a day: 04:00, 10:00, 16:00, 22:00
 python -m phobos_modkit safe-copies schedule --off                  remove it (the copies stay)
 ```
 
@@ -97,6 +98,11 @@ python -m phobos_modkit safe-copies schedule --off                  remove it (t
   hours, at low priority and with no window (`pythonw.exe`). It runs `run-all --settle --verify` with the copy of the kit and
   the Python that set it, so set it from D'thorga Companion, whose kit moves with its updates. Windows only; elsewhere, run
   `run-all` from cron.
+- **Several runs a day, if you want** (1.270.0; the owner, 16 Dec 2026: "there needs to be a sub-setting for it to run multiple
+  times a day, for if the user desires"): `--times N` (1, 2, 3, 4, 6, 8 or 12; agent defaults, each a whole number of hours apart)
+  repeats the run every 24/N hours from `--at`, through the task's own repetition. Each run copies what changed; the check of every
+  copy runs once a day only (`run-all --verify-daily`: when the last check is 20 hours old or more), as hashing every copy takes long
+  once the Workshop sets are kept. `schedule` says `times` in its JSON, and `next` is the next of the day's runs.
 - **No graphics card**: it reads and writes disks and pushes to GitHub, so it may run mid-game, as the owner's runs do.
 
 ## Reports and options
@@ -142,8 +148,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--apply` | `let-go` | remove them; without it, only say what would go |  |
 | `--settle` | `run-all` | leave files written in the last two minutes for next time |  |
 | `--verify` | `run-all` | then hash every copy again against its record |  |
+| `--verify-daily` | `run-all` | hash every copy again only when the last check is 20 hours old or more |  |
 | `--at VALUE` | `schedule` | set or move the daily run to this time of day, HH:MM |  |
 | `--off` | `schedule` | remove the daily run; the copies stay |  |
+| `--times N` | `schedule` | with `--at`, runs a day, evenly from that time. One of `1`, `12`, `2`, `3`, `4`, `6`, `8`. | `1` |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--game`, `--json` and `--no-redact`, which many commands share.
