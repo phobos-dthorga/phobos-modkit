@@ -59,7 +59,7 @@ BARE_AMPERSAND = re.compile(r"&(?!#?\w+;)")
 WORKSHOP_NUMBER = re.compile(r"(?:[?&]id=|CommunityFilePage/|^)(\d{5,})(?:\D|$)")
 VERSION_NAME = re.compile(r"\d+(?:\.\d+)*")
 SPEC_KEYS = {"name", "appId", "metadata", "preview", "tags", "idFile", "reminders", "facts", "hook", "layout", "title",
-             "previewRules", "refuse", "footer", "required", "welcome"}
+             "previewRules", "refuse", "footer", "required", "welcome", "guide"}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 CATALOGUE_FIELD = "catalogue:"
 
@@ -184,6 +184,9 @@ class DataAdapter(Adapter):
         self.hook = import_module(spec["hook"], package) if spec.get("hook") and package else None
         # 1.244.0: the welcome kit's renderer, a module beside the game file (welcome_files.py).
         self.welcome = import_module(spec["welcome"], package) if spec.get("welcome") and package else None
+        # 1.265.1: the in-game guide's renderer, named apart from the welcome one, so the welcome tool's one-file bundle does not
+        # carry the guide and every module it reads (welcome_files.guide).
+        self.guide = import_module(spec["guide"], package) if spec.get("guide") and package else None
 
     # ---- reading a mod ----
 

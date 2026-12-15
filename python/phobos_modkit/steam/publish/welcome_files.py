@@ -98,16 +98,17 @@ def generated(project, mod, version=None):
     if hasattr(render, "loads_root") and not render.loads_root(project.path("mod", mod)):
         raise PublishError(f"{mod}: its LoadFolders.xml does not load the mod's root folder, where the welcome files go")
     files = render.render(mod, pages(project, mod, version), features(project, mod) or [], link(project, mod))
-    files.update(guide(project, mod, render))
+    files.update(guide(project, mod))
     return files
 
 
-def guide(project, mod, render):
+def guide(project, mod):
     """The in-game guide's files for the mod (1.265.0; docs/guide.md): the pages of the repository's player guide that it ships,
-    as the game's renderer writes them. None for a repository with no config/guide.json, or a game with no guide renderer."""
+    as the game's renderer writes them (its workshop.json's "guide" module, 1.265.1). None for a repository with no config/guide.json,
+    or a game with no guide renderer."""
     from ... import products
     from ...guide import pages as guide_pages
-    write = getattr(render, "guide_files", None)
+    write = getattr(getattr(project.adapter, "guide", None), "guide_files", None)
     try:
         config = guide_pages.load_config(project.root)
         if config is None or write is None:

@@ -244,6 +244,13 @@ class WithTheWelcomeFiles(Fixture):
         (self.root / "config/guide.json").unlink()
         self.assertNotIn(rimworld.GUIDE_FILE, welcome_files.generated(self.project(), "Kitchen"))
 
+    def test_the_welcome_bundle_leaves_the_guide_out(self):
+        # 1.265.1: the welcome module named the guide, and the one-file welcome tool could no longer be bundled (an import loop
+        # through products, changes and installs). The guide's renderer is named in the game's workshop.json instead.
+        from phobos_modkit import bundle
+        made = bundle.bundle(Path(__file__).resolve().parents[1] / "bundles" / "dthorga-welcome.py")
+        self.assertNotIn("phobos_modkit.guide", made.text)
+
 
 class Command(Fixture):
     def run_guide(self, *args):

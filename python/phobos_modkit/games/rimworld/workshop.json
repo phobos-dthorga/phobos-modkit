@@ -28,6 +28,7 @@
     "format": "text"
   },
   "welcome": ".welcome",
+  "guide": ".guide",
   "reminders": [
     "RimWorld: check the item shows its Mod and game-version tags (such as 1.7); players and mod managers filter by them. The Steam client route sets them; SteamCMD cannot."
   ],

@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.265.1] - 2026-12-15
+
+### Fixed
+
+- **The one-file welcome tool can be bundled again.** 1.265.0's welcome module named the in-game guide, which brought products,
+  changes and installs into the bundle, and they import one another in a loop. The guide's renderer is now named in the game's own
+  file (`"guide": ".guide"` in games/rimworld/workshop.json), beside the welcome renderer, and the welcome module no longer names it.
+  steam/publish/game_data.py, steam/publish/welcome_files.py, games/rimworld/welcome.py.
+
 ## [1.265.0] - 2026-12-15
 
 ### Added
