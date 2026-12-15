@@ -60,6 +60,16 @@ def entries(path):
     return found
 
 
+def root(path):
+    """The folder a games list's repositories are named under, or None when it names none (1.263.0): the owner's GitHub folder,
+    which bounds where a session-start hook on their PC speaks."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        raise GamesListError(f"the games list {path} could not be read: {error}") from None
+    return Path(data["root"]) if isinstance(data, dict) and data.get("root") else None
+
+
 def repositories(path):
     """Every repository folder on a games list, each once, in the list's order."""
     return [entry.folder for entry in entries(path)]

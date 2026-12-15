@@ -57,6 +57,11 @@ theirs by the agent that moved them, for the owner to revise.
   where `.claude/` is not ignored, an ignored `.claude/settings.local.json` (the hook is in the kit's `docs/decisions.md`), and any
   session acts on what it lists. **A repository gets the hook in the commit that gives it its first `config/decisions.json`**
   (owner, 15 Dec 2026): before then it has nothing to report.
+- **Every session hears of the owner's open screen notes as it starts** (owner, 15 Dec 2026, by card: "Yes, make it a shared
+  rule", after their note on Companion's Mods page reached no session). On the owner's PC one start-up hook in their own Claude
+  settings runs `screen-notes brief --session-start` for every repository in their GitHub folder (their choice the same day: "One
+  hook in my own settings"), so no repository carries its own. **Raise each note it lists with the owner before other work**, and
+  once it is dealt with, `screen-notes resolve ID --how` says what was done and in which version; never delete a note.
 - **Write plainly**: answer first, short sentences, **bold** for must-dos, tables for comparisons. Diagrams are Mermaid in the
   Markdown; never use Figma.
 

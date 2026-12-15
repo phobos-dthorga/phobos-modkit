@@ -7,11 +7,15 @@ read and resolve them.
 
 - **Agent sessions read the open notes at the start of a session** in any repository the Companion shows: `python -m
   phobos_modkit screen-notes list`. Each note's picture is `picture.png` in its folder; read it to see the page as the owner saw it.
-- **A repository's start-up hook brings them to the session by itself** (1.261.0; the owner, 15 Dec 2026: their note on the Mods
-  page reached no session working in the game's repository). `screen-notes brief --root REPO` prints the open notes on that
-  repository's game's pages, by the games list, and nothing when there are none; a repository the list does not name gets every
-  open note. **D'thorga Companion's own repository passes `--every-game`**, since any note may be the Companion's to fix. Run it
-  beside `decisions brief`, as a second SessionStart hook (below).
+- **One start-up hook in the owner's own Claude settings brings them to every session by itself** (1.263.0; the owner, 15 Dec
+  2026: their note on the Mods page reached no session working in the game's repository, and by card, "One hook in my own
+  settings", since only 3 of 23 repositories pin the kit). `screen-notes brief --root DIR --session-start` takes wherever the
+  session opened: inside a listed repository (a worktree included) it prints the open notes on that repository's game's pages,
+  and every game's for **D'thorga Companion's own repository**, since any note may be the Companion's to fix; in the games list's
+  root but no listed repository, every open note; anywhere else, or with no games list, nothing. It prints nothing when no note
+  concerns the folder. The shared rule is in `rules/every-session.md`. **A repository needs no hook of its own**: one that has
+  one (from 1.261.0) drops it, so the notes are not told twice.
+- **`brief --root REPO` without `--session-start`** (1.261.0) is for a look by hand: an unlisted folder gets every note.
 - **A long page's picture comes in parts** (Companion 0.187.0): `picture.png` first, then `picture-2.png`, `picture-3.png` and on,
   top to bottom, each about as tall as it is wide, so a reader that fits a picture to its window keeps the words readable. `show`
   and `list --json` name them all (`pictures`); read every part.
@@ -35,12 +39,11 @@ python -m phobos_modkit screen-notes reopen 20261119-101500
 python -m phobos_modkit screen-notes brief --root ../phobos-rimworld   # what a session there is told as it starts
 ```
 
-A repository's start-up hooks, in its `.claude/settings.json` (a consumer pinning the kit at `external/phobos-modkit`):
+The start-up hook, once, in the owner's own `~/.claude/settings.json`, run from this kit's own checkout (`KIT` is its folder):
 
 ```json
 {"hooks": {"SessionStart": [{"hooks": [
-  {"type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR/external/phobos-modkit/python\" && python -m phobos_modkit decisions brief --root \"$CLAUDE_PROJECT_DIR\""},
-  {"type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR/external/phobos-modkit/python\" && python -m phobos_modkit screen-notes brief --root \"$CLAUDE_PROJECT_DIR\""}]}]}}
+  {"type": "command", "command": "cd \"KIT/python\" && python -m phobos_modkit screen-notes brief --root \"$CLAUDE_PROJECT_DIR\" --session-start 2>/dev/null || true"}]}]}}
 ```
 
 ## Reports and options
@@ -63,6 +66,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--how VALUE` | `resolve` | how it was dealt with, or the answer to its question, in a sentence or two. Required. |  |
 | `--root VALUE` | `brief` | the repository (default: the current folder) | `.` |
 | `--every-game` | `brief` | every open note, whatever game its page showed: for D'thorga Companion's own repository, which draws them all |  |
+| `--session-start` | `brief` | for one hook in the owner's own settings: `--root` is wherever the session opened, and only the owner's repositories, by the games list, are told anything |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.

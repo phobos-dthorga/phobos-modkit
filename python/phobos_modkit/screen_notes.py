@@ -5,6 +5,7 @@
     screen-notes resolve ID --how WORDS    marks a note dealt with, saying how (or answering its question)
     screen-notes reopen ID                 marks a dealt-with note open again
     screen-notes brief --root REPO         the open notes on that repository's game's pages, for a session's start (1.261.0)
+    screen-notes brief --root DIR --session-start   the same from one hook in the owner's own settings, for any folder (1.263.0)
 
 The owner presses one key on any page of the Companion ("something's off"), adds a few words or none, and the Companion writes a
 folder for the note: `picture.png`, the page as it was, and `note.json` (when, the game, the page, its address, the words, the
@@ -168,6 +169,35 @@ def reopen(where, note_id):
     return read_note(found)
 
 
+# The repositories whose sessions are told of every game's notes: D'thorga Companion draws every game's pages (1.263.0).
+EVERY_GAME_REPOSITORIES = ("phobos-companion",)
+
+
+def _within(child, parent):
+    """Whether a folder is another or inside it, however its letter case and slashes are written."""
+    child, parent = os.path.normcase(os.path.abspath(child)), os.path.normcase(os.path.abspath(parent))
+    return child == parent or child.startswith(parent.rstrip(os.sep) + os.sep)
+
+
+def session_start(found, folder, environ=None):
+    """What one start-up hook in the owner's own settings tells a session opened in any folder (1.263.0; the owner's choice by
+    card, 15 Dec 2026: "One hook in my own settings"): `(notes, game_name)`. A folder inside a listed repository (a worktree, a
+    subfolder) is that repository: its game's notes, or every game's for D'thorga Companion's own. One under the games list's
+    root but in no listed repository gets every note, as `concerning` does. Anywhere else, or with no list to read, gets none:
+    a session outside the owner's repositories is told nothing."""
+    try:
+        path = games_list.games_file(None, environ)
+        listed, top = games_list.entries(path), games_list.root(path)
+    except games_list.GamesListError:
+        return [], None
+    mine = max((entry for entry in listed if _within(folder, entry.folder)), key=lambda e: len(str(e.folder)), default=None)
+    if mine is None:
+        return (found, None) if top is not None and _within(folder, top) else ([], None)
+    if mine.name in EVERY_GAME_REPOSITORIES:
+        return found, None
+    return [n for n in found if n["gameId"] == mine.game or (not n["gameId"] and n["game"] == mine.game_name)], mine.game_name
+
+
 def concerning(found, root, environ=None):
     """The notes that concern a repository, and why: those on its game's pages, by the games list (`(notes, game_name)`). A
     repository the games list does not name, or a list that cannot be read, gets every note (`game_name` None): better a note too
@@ -219,6 +249,9 @@ def _parser():
     b.add_argument("--root", default=".", help="the repository (default: the current folder)")
     b.add_argument("--every-game", action="store_true",
                    help="every open note, whatever game its page showed: for D'thorga Companion's own repository, which draws them all")
+    b.add_argument("--session-start", action="store_true",
+                   help="for one hook in the owner's own settings: --root is wherever the session opened, and only the owner's "
+                        "repositories, by the games list, are told anything")
     b.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     b.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -280,7 +313,12 @@ def main(argv=None, out=None, environ=None):
                    else render_markdown(report, redact)) + "\n")
         return EXIT_OK
     if args.report == "brief":
-        found, game_name = (notes(where), None) if args.every_game else concerning(notes(where), args.root, environ)
+        if args.every_game:
+            found, game_name = notes(where), None
+        elif args.session_start:
+            found, game_name = session_start(notes(where), args.root, environ)
+        else:
+            found, game_name = concerning(notes(where), args.root, environ)
         report = brief_report(found, game_name)
         if args.json:
             out.write(envelope_text("screen-notes", report or Report("Screen notes: none open"), redact,

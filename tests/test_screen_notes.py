@@ -161,6 +161,36 @@ class BriefAndPartsTests(unittest.TestCase):
         self.assertTrue(note["picture"].endswith("picture.png"))
         self.assertIn("4 parts from top to bottom", screen_notes.render_markdown(screen_notes.show_report(note), str))
 
+    def test_one_hook_in_the_owners_settings_speaks_only_inside_their_repositories(self):
+        """1.263.0: the owner's choice by card, 15 Dec 2026, "One hook in my own settings", for every repository at once."""
+        write_note(self.folder, "20261215-100950", "2026-12-14T23:10:04Z", "Meep o..o;;")
+        write_note(self.folder, "20261215-110000", "2026-12-15T00:00:00Z", "Another game's page", address="dthorga://mods/other")
+        start = lambda folder: self.brief(folder, "--session-start")[1]
+        self.assertIn("1 open on Sample Game's pages", start("repo"))
+        self.assertNotIn("Another game's page", start("repo"))
+        # A worktree or a subfolder is its repository.
+        (self.base / "repo" / ".claude" / "worktrees" / "w1").mkdir(parents=True)
+        self.assertIn("Meep o..o;;", start("repo/.claude/worktrees/w1"))
+        # D'thorga Companion's own repository draws every game's pages, so hears of every note.
+        (self.base / "phobos-companion").mkdir()
+        games = json.loads((self.base / "games.json").read_text(encoding="utf-8"))
+        games["games"].append({"id": "tools", "name": "Tools", "repositories": ["phobos-companion"]})
+        (self.base / "games.json").write_text(json.dumps(games), encoding="utf-8")
+        self.assertIn("2 open on every game's pages", start("phobos-companion"))
+        # In the owner's GitHub folder but on no list: every note, one too many beats one missed.
+        (self.base / "new-repo").mkdir()
+        self.assertIn("Another game's page", start("new-repo"))
+        # Anywhere else on the PC, nothing at all.
+        with tempfile.TemporaryDirectory() as elsewhere:
+            out = io.StringIO()
+            screen_notes.main(["brief", "--root", elsewhere, "--session-start"], out, self.environ)
+            self.assertEqual(out.getvalue(), "")
+        # With no games list to read, nothing either: the hook never guesses.
+        out = io.StringIO()
+        screen_notes.main(["brief", "--root", str(self.base / "repo"), "--session-start"], out,
+                          {**self.environ, "PHOBOS_COMPANION_GAMES": str(self.base / "missing.json")})
+        self.assertEqual(out.getvalue(), "")
+
     def test_the_game_of_an_address(self):
         self.assertEqual(screen_notes.game_of_address("dthorga://mods/rimworld?tab=installed"), "rimworld")
         self.assertEqual(screen_notes.game_of_address("https://example.com/mods"), "")

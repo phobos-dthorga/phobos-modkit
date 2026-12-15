@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.263.0] - 2026-12-15
+
+### Added
+
+- **A shared rule: every session hears of the owner's open screen notes as it starts.** The owner chose it by card, 15 Dec
+  2026: "Yes, make it a shared rule". **One start-up hook in their own Claude settings** serves every repository, since only 3
+  of their 23 repositories pin the kit (their choice the same day: "One hook in my own settings"). `screen-notes brief
+  --session-start` takes wherever the session opened. A listed repository, or a worktree inside one, hears its game's notes, and
+  D'thorga Companion's own repository hears every game's. A folder in the games list's root but in no listed repository hears
+  every note, and anywhere else nothing. screen_notes.py, games_list.py, rules/every-session.md, [Screen notes](docs/screen-notes.md).
+
 ## [1.262.0] - 2026-12-15
 
 ### Added
