@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.261.0] - 2026-12-15
+
+### Added
+
+- **`screen-notes brief` tells a session as it starts which of the owner's screen notes concern its repository.** The owner,
+  15 Dec 2026, of the Companion's Something's off: sessions don't see notes. Their note on the Mods page reached no session
+  working in phobos-rimworld, so they pasted its picture in by hand. The brief lists the open notes on the repository's game's
+  pages, by the games list, and prints nothing when there are none; D'thorga Companion's repository passes `--every-game`. It
+  runs as a second SessionStart hook beside `decisions brief`. screen_notes.py, [Screen notes](docs/screen-notes.md).
+- **A note's picture may come in parts**, `picture.png` then `picture-2.png` and on, top to bottom, for Companion 0.187.0's
+  pictures of long pages (the owner's other choice of the same day: long pictures are unreadable). `show` names every part,
+  and the JSON carries `pictures` and `gameId`.
+
 ## [1.260.1] - 2026-12-15
 
 ### Fixed

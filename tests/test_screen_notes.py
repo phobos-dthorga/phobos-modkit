@@ -106,5 +106,66 @@ class ScreenNotesTests(unittest.TestCase):
         self.assertIn("Moved the legend", text)
 
 
+class BriefAndPartsTests(unittest.TestCase):
+    """1.261.0: the owner's screen note of 15 Dec 2026 reached no session in the game's repository, and its picture of a long page
+    was one strip 16,123 pixels tall."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        base = Path(self.temp.name)
+        self.folder = base / "screen-notes"
+        (base / "repo").mkdir()
+        (base / "other").mkdir()
+        (base / "games.json").write_text(json.dumps({"root": str(base), "games": [
+            {"id": "sample", "name": "Sample Game", "repositories": ["repo"]},
+            {"id": "other", "name": "Other Game", "repositories": ["other"]}]}), encoding="utf-8")
+        self.base = base
+        self.environ = {screen_notes.VARIABLE: str(self.folder), "PHOBOS_COMPANION_GAMES": str(base / "games.json")}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def brief(self, root, *more):
+        out = io.StringIO()
+        code = screen_notes.main(["brief", "--root", str(self.base / root), *more], out, self.environ)
+        return code, out.getvalue()
+
+    def test_a_brief_names_the_open_notes_on_its_repositorys_game(self):
+        write_note(self.folder, "20261215-100950", "2026-12-14T23:10:04Z", "Meep o..o;;")
+        write_note(self.folder, "20261215-110000", "2026-12-15T00:00:00Z", "Another game's page", address="dthorga://mods/other")
+        resolved = write_note(self.folder, "20261214-090000", "2026-12-13T22:00:00Z", "Dealt with")
+        (resolved / "resolved.json").write_text(json.dumps({"format": 1, "time": "x", "how": "fixed"}), encoding="utf-8")
+        code, text = self.brief("repo")
+        self.assertEqual(code, 0)
+        self.assertIn("1 open on Sample Game's pages", text)
+        self.assertIn("Meep o..o;;", text)
+        self.assertNotIn("Another game's page", text)
+        self.assertNotIn("Dealt with", text)
+        _, every = self.brief("repo", "--every-game")
+        self.assertIn("Another game's page", every)
+
+    def test_a_brief_says_nothing_when_nothing_concerns_it(self):
+        write_note(self.folder, "20261215-110000", "2026-12-15T00:00:00Z", "Another game's page", address="dthorga://mods/other")
+        (self.base / "repo2").mkdir()
+        self.assertEqual(self.brief("repo")[1], "")
+        # A repository the games list does not name sees every open note: one too many beats one missed.
+        self.assertIn("Another game's page", self.brief("repo2")[1])
+
+    def test_a_long_pages_picture_in_parts_is_read_top_to_bottom(self):
+        where = write_note(self.folder, "20261215-100950", "2026-12-14T23:10:04Z", "Meep")
+        for name in ("picture-10.png", "picture-2.png", "picture-3.png", "picture-x.png"):
+            (where / name).write_bytes(b"\x89PNG\r\n\x1a\n")
+        note = screen_notes.read_note(where)
+        self.assertEqual([Path(p).name for p in note["pictures"]],
+                         ["picture.png", "picture-2.png", "picture-3.png", "picture-10.png"])
+        self.assertTrue(note["picture"].endswith("picture.png"))
+        self.assertIn("4 parts from top to bottom", screen_notes.render_markdown(screen_notes.show_report(note), str))
+
+    def test_the_game_of_an_address(self):
+        self.assertEqual(screen_notes.game_of_address("dthorga://mods/rimworld?tab=installed"), "rimworld")
+        self.assertEqual(screen_notes.game_of_address("https://example.com/mods"), "")
+        self.assertEqual(screen_notes.game_of_address(""), "")
+
+
 if __name__ == "__main__":
     unittest.main()

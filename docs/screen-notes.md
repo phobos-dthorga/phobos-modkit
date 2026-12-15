@@ -7,6 +7,14 @@ read and resolve them.
 
 - **Agent sessions read the open notes at the start of a session** in any repository the Companion shows: `python -m
   phobos_modkit screen-notes list`. Each note's picture is `picture.png` in its folder; read it to see the page as the owner saw it.
+- **A repository's start-up hook brings them to the session by itself** (1.261.0; the owner, 15 Dec 2026: their note on the Mods
+  page reached no session working in the game's repository). `screen-notes brief --root REPO` prints the open notes on that
+  repository's game's pages, by the games list, and nothing when there are none; a repository the list does not name gets every
+  open note. **D'thorga Companion's own repository passes `--every-game`**, since any note may be the Companion's to fix. Run it
+  beside `decisions brief`, as a second SessionStart hook (below).
+- **A long page's picture comes in parts** (Companion 0.187.0): `picture.png` first, then `picture-2.png`, `picture-3.png` and on,
+  top to bottom, each about as tall as it is wide, so a reader that fits a picture to its window keeps the words readable. `show`
+  and `list --json` name them all (`pictures`); read every part.
 - **The owner may paste a line naming one note**, copied by the Companion: `screen-notes show ID` prints that note whole, with the
   text of the part it is about, so nothing has to be read off the picture.
 - **A note may be a question** (`kind` `question`, 1.166.0): answer the owner, and give the answer to `resolve --how` too, so the
@@ -24,6 +32,15 @@ python -m phobos_modkit screen-notes list --all      # dealt-with notes too
 python -m phobos_modkit screen-notes show 20261203-051200   # one note whole, with the page's own text
 python -m phobos_modkit screen-notes resolve 20261119-101500 --how "Moved the legend under the chart (Companion 0.22.1)"
 python -m phobos_modkit screen-notes reopen 20261119-101500
+python -m phobos_modkit screen-notes brief --root ../phobos-rimworld   # what a session there is told as it starts
+```
+
+A repository's start-up hooks, in its `.claude/settings.json` (a consumer pinning the kit at `external/phobos-modkit`):
+
+```json
+{"hooks": {"SessionStart": [{"hooks": [
+  {"type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR/external/phobos-modkit/python\" && python -m phobos_modkit decisions brief --root \"$CLAUDE_PROJECT_DIR\""},
+  {"type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR/external/phobos-modkit/python\" && python -m phobos_modkit screen-notes brief --root \"$CLAUDE_PROJECT_DIR\""}]}]}}
 ```
 
 ## Reports and options
@@ -37,16 +54,19 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `show` | One note whole: its words, the page's own text and where its picture is. | reads only |
 | `resolve` | Marks a note dealt with, saying how. Writes resolved.json beside one note; nothing is deleted. | writes |
 | `reopen` | Marks a dealt-with note open again. Removes one note's resolved.json, so it is open again. | writes |
+| `brief` | The open notes on a repository's game's pages, for a session's start; nothing when none. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--all` | `list` | the dealt-with notes too |  |
-| `ID` | `show`, `resolve`, `reopen` | the note's name, as list shows it |  |
+| `ID` | all but `list`, `brief` | the note's name, as list shows it |  |
 | `--how VALUE` | `resolve` | how it was dealt with, or the answer to its question, in a sentence or two. Required. |  |
+| `--root VALUE` | `brief` | the repository (default: the current folder) | `.` |
+| `--every-game` | `brief` | every open note, whatever game its page showed: for D'thorga Companion's own repository, which draws them all |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
-- [Common options](common-options.md) explains `--json` and `--no-redact`, which many commands share.
+- [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
 
 ## Inputs

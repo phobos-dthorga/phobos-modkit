@@ -4,10 +4,13 @@
     screen-notes show ID                   one note whole: its words, the page's own text and where its picture is
     screen-notes resolve ID --how WORDS    marks a note dealt with, saying how (or answering its question)
     screen-notes reopen ID                 marks a dealt-with note open again
+    screen-notes brief --root REPO         the open notes on that repository's game's pages, for a session's start (1.261.0)
 
 The owner presses one key on any page of the Companion ("something's off"), adds a few words or none, and the Companion writes a
 folder for the note: `picture.png`, the page as it was, and `note.json` (when, the game, the page, its address, the words, the
-Companion's version, the window's size). Since 1.166.0 a note may be a question (`kind`: "Is this all good?"), and may carry the text
+Companion's version, the window's size). A long page's picture comes in parts from Companion 0.187.0, top to bottom:
+`picture.png`, then `picture-2.png`, `picture-3.png` and on, each about as tall as it is wide, so a reader that fits a picture to
+its window can still read the words (the owner, 15 Dec 2026: one picture 16,123 pixels tall was unreadable). Since 1.166.0 a note may be a question (`kind`: "Is this all good?"), and may carry the text
 of the part it is about (`shown`), so nothing has to be read off the picture. A session reads the picture with its own file
 reader. Resolving writes `resolved.json` beside them; nothing is ever deleted, so the owner can look back at what was flagged and what was done.
 
@@ -25,6 +28,9 @@ from pathlib import Path
 import re
 import sys
 
+from urllib.parse import urlparse
+
+from . import games_list
 from .manifest import READS, WRITES
 from .paths import companion_data
 from .report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -35,6 +41,7 @@ VARIABLE = "PHOBOS_SCREEN_NOTES"
 NOTE_FILE = "note.json"
 RESOLVED_FILE = "resolved.json"
 PICTURE_FILE = "picture.png"
+PICTURE_PART = re.compile(r"^picture-(?P<part>[0-9]{1,3})\.png$")    # the second part on: picture-2.png, picture-3.png...
 RESOLVED_FORMAT = 1
 NOTE_ID = re.compile(r"^[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?$")
 MAX_HOW = 2000
@@ -67,13 +74,31 @@ def _text(value, limit=4000):
     return value[:limit] if isinstance(value, str) else ""
 
 
+def pictures(where):
+    """A note's pictures, top to bottom: picture.png, then its further parts by number; empty when none was kept."""
+    if not (where / PICTURE_FILE).is_file():
+        return []
+    parts = sorted((int(found.group("part")), child) for child in where.iterdir()
+                   if child.is_file() and (found := PICTURE_PART.match(child.name)) and int(found.group("part")) >= 2)
+    return [where / PICTURE_FILE] + [child for _, child in parts]
+
+
+def game_of_address(address):
+    """The game a note's page was showing, from its address (dthorga://mods/rimworld?tab=installed gives rimworld), or ""."""
+    try:
+        parsed = urlparse(address or "")
+    except ValueError:
+        return ""
+    return parsed.path.strip("/").split("/")[0] if parsed.scheme == "dthorga" else ""
+
+
 def read_note(where):
     """One note as a dict, or None when its folder holds no readable note."""
     note = _read_json(where / NOTE_FILE)
     if note is None:
         return None
     resolved = _read_json(where / RESOLVED_FILE)
-    picture = where / PICTURE_FILE
+    drawn = pictures(where)
     window = note.get("window") if isinstance(note.get("window"), dict) else {}
     return {
         "id": where.name,
@@ -86,7 +111,9 @@ def read_note(where):
         "shown": _text(note.get("shown"), SHOWN_MAX),
         "version": _text(note.get("version"), 40),
         "window": {k: window.get(k) for k in ("width", "height") if isinstance(window.get(k), int)},
-        "picture": str(picture) if picture.is_file() else None,
+        "picture": str(drawn[0]) if drawn else None,
+        "pictures": [str(p) for p in drawn],
+        "gameId": game_of_address(note.get("address")),
         "folder": str(where),
         "resolved": ({"time": _text(resolved.get("time"), 40), "how": _text(resolved.get("how"))}
                      if resolved is not None else None),
@@ -141,6 +168,37 @@ def reopen(where, note_id):
     return read_note(found)
 
 
+def concerning(found, root, environ=None):
+    """The notes that concern a repository, and why: those on its game's pages, by the games list (`(notes, game_name)`). A
+    repository the games list does not name, or a list that cannot be read, gets every note (`game_name` None): better a note too
+    many at a session's start than one missed."""
+    try:
+        listed = games_list.entries(games_list.games_file(None, environ))
+    except games_list.GamesListError:
+        listed = []
+    here = Path(root).resolve()
+    mine = next((entry for entry in listed if entry.folder.resolve() == here), None)
+    if mine is None:
+        return found, None
+    return [n for n in found if n["gameId"] == mine.game or (not n["gameId"] and n["game"] == mine.game_name)], mine.game_name
+
+
+def brief_report(found, game_name):
+    """A few lines for a session's start: the open notes that concern its repository, or None when there are none."""
+    if not found:
+        return None
+    where = f"on {game_name}'s pages" if game_name else "on every game's pages"
+    report = Report(f"Screen notes: {len(found)} open {where}, flagged by the owner in D'thorga Companion")
+    report.section("Notes", Table(["Note", "Kind", "When", "Page", "Words", "Pictures"],
+                                  [[n["id"], n["kind"], n["time"], n["page"], _short(n["words"]) or "(no words)",
+                                    f"{len(n['pictures']):,}"] for n in found]))
+    report.section("What to do", Bullets([
+        "Raise each with the owner before other work: screen-notes show ID prints it whole, with where its pictures are; read them",
+        "A note may be the Companion's to fix rather than this repository's: say which",
+        "When one is dealt with: screen-notes resolve ID --how \"what was done, and in which version\""]))
+    return report
+
+
 def _parser():
     p = argparse.ArgumentParser(prog="screen-notes", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -157,6 +215,12 @@ def _parser():
         s2.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    b = sub.add_parser("brief", help="the open notes on a repository's game's pages, for a session's start; nothing when none")
+    b.add_argument("--root", default=".", help="the repository (default: the current folder)")
+    b.add_argument("--every-game", action="store_true",
+                   help="every open note, whatever game its page showed: for D'thorga Companion's own repository, which draws them all")
+    b.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    b.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
 
 
@@ -171,7 +235,9 @@ def show_report(note):
     lines = [f"The owner's words: {' '.join(note['words'].split()) or '(none)'}",
              f"Page: {note['page']}" + (f" ({note['game']})" if note["game"] else "") + f", {note['address']}",
              f"When: {note['time']}, Companion {note['version']}",
-             f"Picture: {note['picture']}" if note["picture"] else "No picture was kept."]
+             (f"Picture: {note['picture']}" if len(note["pictures"]) == 1 else
+              f"Pictures, {len(note['pictures'])} parts from top to bottom: " + ", ".join(note["pictures"]))
+             if note["pictures"] else "No picture was kept."]
     if note["resolved"]:
         lines.append(f"Dealt with {note['resolved']['time']}: {note['resolved']['how']}")
     report.section("The note", Bullets(lines))
@@ -213,6 +279,16 @@ def main(argv=None, out=None, environ=None):
         out.write((envelope_text("screen-notes", report, redact, {"note": note}) if args.json
                    else render_markdown(report, redact)) + "\n")
         return EXIT_OK
+    if args.report == "brief":
+        found, game_name = (notes(where), None) if args.every_game else concerning(notes(where), args.root, environ)
+        report = brief_report(found, game_name)
+        if args.json:
+            out.write(envelope_text("screen-notes", report or Report("Screen notes: none open"), redact,
+                                    {"repository": Path(args.root).resolve().name, "game": game_name, "open": len(found),
+                                     "notes": found}) + "\n")
+        elif report is not None:
+            out.write(render_markdown(report, redact) + "\n")
+        return EXIT_OK
     found = notes(where, include_resolved=args.all)
     open_count = sum(1 for n in found if n["resolved"] is None)
     report = Report(f"Screen notes: {open_count} open" + (f", {len(found) - open_count} dealt with" if args.all else ""))
@@ -223,7 +299,8 @@ def main(argv=None, out=None, environ=None):
                                         _short(n["resolved"]["how"]) if n["resolved"] else ""] for n in found]))
         report.section("Reading one", Bullets([
             "One note whole, with the page's own text where it was kept: screen-notes show ID.",
-            "Each note's picture is picture.png in its folder; read it to see the page as the owner saw it.",
+            "Each note's picture is picture.png in its folder, and a long page's further parts picture-2.png and on: read them to "
+            "see the page as the owner saw it.",
             "A question wants an answer: tell the owner, and give it to resolve too, so the Companion shows it.",
             "When it is dealt with: screen-notes resolve ID --how \"what was done\"."]))
     else:
@@ -237,5 +314,6 @@ def main(argv=None, out=None, environ=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "What has the owner flagged or asked about in the Companion?"},
                         "show": {},
+                        "brief": {"question": "Which of the owner's screen notes concern this repository, as a session starts?"},
                         "resolve": {"effect": WRITES, "note": "writes resolved.json beside one note; nothing is deleted"},
                         "reopen": {"effect": WRITES, "note": "removes one note's resolved.json, so it is open again"}}}
