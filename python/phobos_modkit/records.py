@@ -113,9 +113,22 @@ def sources(environ=None):
     return found
 
 
+# Where the copies go when nobody chose (1.271.0; the owner, 16 Dec 2026, after an install wiped the Companion's data folder:
+# "turn records backups on by default to a safe folder"). Outside the data folder, so neither an uninstaller nor the person's
+# deleting that folder takes the copies with it; the name has no apostrophe, so no shell reads it as a quote (agent default).
+DEFAULT_FOLDER = ("Documents", "Dthorga Companion records")
+
+
+def default_backup_folder(environ=None):
+    """The folder the copies go to when recordsBackupPath is not set: Documents in the person's home folder."""
+    environ = os.environ if environ is None else environ
+    home = environ.get("USERPROFILE") or environ.get("HOME")
+    return (Path(home) if home else Path.home()).joinpath(*DEFAULT_FOLDER)
+
+
 def backup_folder(explicit=None, environ=None):
-    """Where the copies go, or None when the owner has not chosen yet."""
-    return resolve(*BACKUP, None, explicit, environ)
+    """Where the copies go: the chosen folder, else the default one."""
+    return resolve(*BACKUP, default_backup_folder(environ), explicit, environ)
 
 
 def _read_copy(child):

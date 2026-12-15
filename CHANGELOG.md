@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.271.0] - 2026-12-16
+
+### Changed
+
+- **Copies of the Companion's records are on by default, in a folder outside its data folder.** The owner, 16 Dec 2026, after
+  reinstalling D'thorga Companion wiped its data folder (verdicts, history, screen notes, shortcuts and settings, the chosen copies
+  folder with them): "turn records backups on by default to a safe folder". With `recordsBackupPath` not set, `records` now copies
+  to `Documents\Dthorga Companion records` in the person's home folder (agent default; no apostrophe, so no shell reads the name
+  as a quote), so the Companion's timer makes copies from its first start; a folder the person chooses still wins. records.py,
+  kit_settings.py, [Records](docs/records.md).
+
 ## [1.270.0] - 2026-12-16
 
 ### Added

@@ -105,7 +105,7 @@ def _declared_by_kit():
         Setting(*history.LOG, "Where the record of what happened on this PC is kept: installs, go-backs, backups, builds, encoded "
                 "textures", "folder", default=lambda environ: paths.companion_data(environ) / "history"),
         Setting(*records.BACKUP, "Where copies of the Companion's own records go: choose a folder your NAS or other backup keeps",
-                "folder"),
+                "folder", default=records.default_backup_folder),
         Setting(*safe_copies.LOCAL, "Where safe copies of training sets and models go as plain files: a local disk that is not "
                 "synced, so files made from a game's own may go there too", "folder"),
         Setting(*safe_copies.REPOSITORY, "A clone of the private repository that keeps safe copies of our own files (never anything "

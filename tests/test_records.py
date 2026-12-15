@@ -48,12 +48,16 @@ class RecordsTests(unittest.TestCase):
         names = [name for name, _ in records.sources(self.environ)]
         self.assertIn("elsewhere-history", names)
 
-    def test_no_folder_chosen_is_refused_and_status_says_never(self):
-        with self.assertRaises(records.RecordsError):
-            records.backup(None, self.environ)
-        found = records.status(None, self.environ, NOW)
-        self.assertIsNone(found["folder"])
+    def test_no_folder_chosen_copies_to_the_default_outside_the_data_folder(self):
+        # 1.271.0: an install wiped the data folder, so copies are on by default, in Documents, never inside the data folder.
+        found = records.status(None, self.environ, NOW, every_hours=6)
+        default = Path(self.temp.name) / "Documents" / "Dthorga Companion records"
+        self.assertEqual(found["folder"], str(default))
         self.assertTrue(found["stale"])
+        self.assertTrue(found["due"])
+        made = records.backup(None, self.environ, NOW)
+        self.assertTrue(Path(made["path"]).is_relative_to(default))
+        self.assertFalse(default.is_relative_to(self.data))
 
     def test_a_copy_is_dated_whole_and_never_replaces_another(self):
         first = records.backup(str(self.target), self.environ, NOW)
@@ -157,7 +161,7 @@ class RecordsTests(unittest.TestCase):
 
     def test_a_copy_is_due_when_none_is_made_or_the_newest_is_old_enough(self):
         # The owner's choice (20 Nov 2026): every few hours while the Companion is open, a missed one made at the next chance.
-        self.assertFalse(records.status(None, self.environ, NOW, every_hours=6)["due"])          # no folder: nothing to do
+        self.assertTrue(records.status(None, self.environ, NOW, every_hours=6)["due"])           # the default folder (1.271.0)
         self.assertTrue(records.status(str(self.target), self.environ, NOW, every_hours=6)["due"])
         records.backup(str(self.target), self.environ, NOW - timedelta(hours=5), automatic=True)
         found = records.status(str(self.target), self.environ, NOW, every_hours=6)
@@ -186,7 +190,7 @@ class RecordsTests(unittest.TestCase):
         self.assertEqual(records.main(["status"], out, self.environ), 0)
         self.assertIn("never copied", out.getvalue())
         out = io.StringIO()
-        self.assertEqual(records.main(["backup"], out, self.environ), records.EXIT_REFUSED)
+        self.assertEqual(records.main(["backup"], out, self.environ), 0)                         # the default folder (1.271.0)
         out = io.StringIO()
         self.assertEqual(records.main(["backup", "--to", str(self.target), "--json"], out, self.environ), 0)
         self.assertEqual(json.loads(out.getvalue())["data"]["copy"]["files"], 2)

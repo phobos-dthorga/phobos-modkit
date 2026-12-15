@@ -5,7 +5,9 @@ The Companion's Settings page and Home use it, and the Companion also copies by 
 
 ## Read this first
 
-- **Choose the folder first**: `recordsBackupPath` (or `PHOBOS_RECORDS_BACKUP`), on the Companion's Settings page or with
+- **The folder is `Documents\Dthorga Companion records` in your home folder until you choose another** (1.271.0, so the
+  copies are on from the first start, outside the data folder an uninstaller could delete); choose one your NAS keeps with
+  `recordsBackupPath` (or `PHOBOS_RECORDS_BACKUP`), on the Companion's Settings page or with
   `settings set`. A folder the owner's NAS or other backup keeps is the point: the Companion's own folder sits in the local
   application data, which Synology does not back up.
 - **The Companion copies by itself** (owner, 20 Nov 2026: "every few hours when it's open, and if the schedule is missed, the
