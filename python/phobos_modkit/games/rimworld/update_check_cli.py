@@ -1,10 +1,10 @@
 """rimworld-update-check: the game or mods updated; what does it mean for ours?
 
-    rimworld-update-check --root REPO                     all four answers, for updates the archive kept in the last 7 days
+    rimworld-update-check --root REPO                     all five answers, for updates the archive kept in the last 7 days
     rimworld-update-check --root REPO --since 2026-11-19T10:00:00Z   for updates kept since a moment (a last session)
     rimworld-update-check --root REPO --only names,xml    some of them
 
-Four answers from one run, for an agent session and for D'thorga Companion's "Since you last played":
+Five answers from one run, for an agent session and for D'thorga Companion's "Since you last played":
 
   names      does every member our C# names by string still exist in the game and the active mods (rimworld-targets' check)
   temporary  for each patch of ours for another author's fault, did an update change the members that fault lives in? A change
@@ -13,6 +13,8 @@ Four answers from one run, for an agent session and for D'thorga Companion's "Si
              gains a feature may now do something ours also does
   xml        whether each of our XML patches still finds the Def it names, and, where its xpath is simple, the node inside it,
              in the Defs as the active mods write them
+  steam      whether the game's Steam library still has what uploading through the Steam client needs, read from its file
+             (steam/library_check.py, 1.275.0): heard of here, after the game updates, rather than on Publish's press
 
 The repository says what is ours in config/update-check.json: {"ourPackageIds": ["Author.*"], "targets": {"sources": [...],
 "assemblies": [...], "typeLookups": [...]}, "temporaryPatches": "config/temporary-patches.json"}. The temporary patches file
@@ -41,12 +43,13 @@ from ...installs import version_tuple
 from ...manifest import RUNS
 from ...progress import Progress
 from ...report import Report, Table, envelope_text, home_redactor, keep, render_markdown
+from ...steam import client as steam_client, library_check
 from . import defs, patched_defs, paths
 from .patches import PatchesError
 from .targets_cli import check as check_targets
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
-PARTS = ("names", "temporary", "updates", "xml")
+PARTS = ("names", "temporary", "updates", "xml", "steam")
 CONFIG = "config/update-check.json"
 DEFAULT_DAYS = 7
 NEW_TYPES_SHOWN = 12
@@ -452,7 +455,7 @@ def _parser():
     p = argparse.ArgumentParser(prog="rimworld-update-check", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("--root", default=".", help="the repository holding our C#, our mods and config/update-check.json")
-    p.add_argument("--only", help="some of " + ", ".join(PARTS) + ", by commas (default: all four)")
+    p.add_argument("--only", help="some of " + ", ".join(PARTS) + ", by commas (default: all five)")
     p.add_argument("--since", help="count updates the archive kept since this moment (ISO, UTC unless it says otherwise)")
     p.add_argument("--days", type=int, default=DEFAULT_DAYS, help=f"without --since: the last N days (default {DEFAULT_DAYS})")
     p.add_argument("--game", help="the RimWorld folder (else RIMWORLD_PATH, the settings file, Steam's default)")
@@ -555,6 +558,27 @@ def xml_section(report, data, result, top):
     report.section("Our XML patches", *blocks)
 
 
+def steam_section(report, data, result, since):
+    """The game's Steam library, as an upload through the Steam client would meet it (1.275.0)."""
+    if result.get("changed"):
+        result["changedInWindow"] = result["changed"] >= since[:16].replace("T", " ")
+    data["steam"] = result
+    titles = {"ok": "Steam library: ready for uploads", "newer": "Steam library: newer than uploads were checked with",
+              "none": "Steam library: Publish through the Steam client will stop",
+              "missing": "Steam library: Publish through the Steam client will stop",
+              "absent": "Steam library: not found"}
+    lead = result["detail"]
+    if result.get("changedInWindow"):
+        lead = f"The game's Steam library changed on {result['changed']} UTC, in the window. " + lead
+    blocks = [lead]
+    if result.get("offered"):
+        blocks.append(Table(["Interface", "The library offers", "Uploads use", "Checked with"],
+                            [[family, ", ".join(f"v{n:03d}" for n in numbers) or "none",
+                              f"v{result['chosen'][family]:03d}" if result["chosen"][family] else "none",
+                              f"v{result['readWith'][family]:03d}"] for family, numbers in result["offered"].items()]))
+    report.section(titles[result["status"]], *blocks)
+
+
 def build_report(args, parts, config, environ, settings_file, now, progress, run=None):
     report, data = Report("rimworld-update-check"), {"since": None, "parts": list(parts)}
     since = window_start(args.since, args.days, now)
@@ -630,6 +654,10 @@ def build_report(args, parts, config, environ, settings_file, now, progress, run
         report.lines.append("XML patches are checked against the Defs as written, then against what earlier patches add: a "
                             "node an earlier patch adds only by a path past the simple form still reads as missing, so read the "
                             "row before acting on it.")
+    if "steam" in parts:
+        step += 1
+        progress("Reading the game's Steam library", step, total)
+        steam_section(report, data, library_check.check(steam_client.library_path(game) if game else None), since)
     report.lines.append("A pass says names and nodes still exist, not that anything works in play; it is not a test in game.")
     return report, data
 

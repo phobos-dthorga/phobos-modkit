@@ -1,6 +1,6 @@
 # rimworld-update-check: the game or mods updated; what does it mean for ours?
 
-**One run answers four questions after an update**, for an agent session and for D'thorga Companion's "Since you last played",
+**One run answers five questions after an update**, for an agent session and for D'thorga Companion's "Since you last played",
 where an agent had answered them by hand with five tools.
 
 ## Read this first
@@ -12,7 +12,7 @@ where an agent had answered them by hand with five tools.
 ## Examples
 
 ```text
-python -m phobos_modkit rimworld-update-check --root REPO                     all four, for updates kept in the last 7 days
+python -m phobos_modkit rimworld-update-check --root REPO                     all five, for updates kept in the last 7 days
 python -m phobos_modkit rimworld-update-check --root REPO --since 2026-11-19T10:00:00Z   updates kept since a moment
 python -m phobos_modkit rimworld-update-check --root REPO --only names,xml    some of them
 ```
@@ -27,7 +27,7 @@ Effect: runs other programs. Runs ilspycmd on archived assemblies and the kit's 
 | Option | What it does | Default |
 | --- | --- | --- |
 | `--root VALUE` | the repository holding our C#, our mods and config/update-check.json | `.` |
-| `--only VALUE` | some of names, temporary, updates, xml, by commas (default: all four) |  |
+| `--only VALUE` | some of names, temporary, updates, xml, steam, by commas (default: all five) |  |
 | `--since VALUE` | count updates the archive kept since this moment (ISO, UTC unless it says otherwise) |  |
 | `--days N` | without `--since`: the last N days (default 7) | `7` |
 | `--game VALUE` | the RimWorld folder (else RIMWORLD_PATH, the settings file, Steam's default) |  |
@@ -68,7 +68,7 @@ change (a fix can be a new constructor).
 
 ## Outputs
 
-### The four parts
+### The five parts
 
 | Part | The question | How | What it cannot say |
 | --- | --- | --- | --- |
@@ -76,6 +76,7 @@ change (a fix can be a new constructor).
 | `temporary` | Did an update touch the method a temporary patch's fault lives in? | The archive's newest two builds of the file, compared for the members listed | Whether the fault is fixed: a change is a reason to read it |
 | `updates` | How big was each update, and what new types did it bring? | Every file the archive kept a new build of in the window, compared whole | What the new types do |
 | `xml` | Do our XML patches still find their Defs, and the node inside? | The [Def index](rimworld-defs.md), then the patched-Defs file for what an earlier patch adds | An xpath past the simple form, or a Def selected other than by defName |
+| `steam` | Does the game's Steam library still have what uploading through the Steam client needs? | Its file's name table, never loaded: each accessor version it offers against the newest an upload has gone through with (`client.READ_WITH`), and every function the uploader binds, learned from the uploader itself ([steam/library_check.py](../python/phobos_modkit/steam/library_check.py), 1.275.0) | Whether an upload through a newer version works: the first upload confirms it |
 
 ### Reading the answers
 

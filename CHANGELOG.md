@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.275.0] - 2026-12-17
+
+### Added
+
+- **A game's update that changes its Steam library is heard of before Publish is pressed.** After 1.274.1's fix the owner asked
+  for "the update-check warning too" (17 Dec 2026). `rimworld-update-check` gains a fifth answer, `steam`: the game's Steam library,
+  read from its file and never loaded, with each accessor version it offers against the newest an upload has gone through with
+  (`client.READ_WITH`, SteamUGC v021 and SteamUtils v010 until an upload through v011 works), and every function the uploader
+  binds. It says the library is ready, newer than uploads were checked with (Publish should still work, and the first upload
+  confirms it), or that Publish through the Steam client will stop (a function gone, or no accessor at all), and whether the file
+  changed in the window. Which functions the uploader binds is learned from `client.Library` itself, handed a recorder, so the
+  list cannot drift from the code. Game-free: a next game's tool calls `library_check.check` with its game folder.
+  steam/library_check.py, games/rimworld/update_check_cli.py, [rimworld-update-check](docs/rimworld-update-check.md).
+
 ## [1.274.1] - 2026-12-17
 
 ### Fixed

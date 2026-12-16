@@ -63,6 +63,12 @@ ERROR_TEXT = 1024            # SteamErrMsg's size
 # unless it drops one of those functions, which _bind names (1.274.1).
 UGC_VERSIONS = tuple(f"SteamAPI_SteamUGC_v{n:03d}" for n in range(40, 16, -1))
 UTILS_VERSIONS = tuple(f"SteamAPI_SteamUtils_v{n:03d}" for n in range(30, 8, -1))
+# The newest accessor versions an upload has gone through with (RimWorld's library before its update of 17 Dec 2026). A newer one
+# is tried as above; library_check says so beforehand, so a game's update is heard of before Publish is pressed (1.275.0). Raise
+# a number once an upload through that version has worked.
+READ_WITH = {"SteamUGC": 21, "SteamUtils": 10}
+# Functions bound only when present: their absence changes nothing anyone must act on.
+OPTIONAL = frozenset({"SteamAPI_ISteamUGC_SetAllowCachedResponse"})
 
 # Uploading (1.98.0): Valve's numbers, from the Steamworks headers (isteamugc.h, steamclientpublic.h).
 RESULT_OK = 1                                  # EResult k_EResultOK
@@ -126,11 +132,15 @@ def state_words(state):
 class Library:
     """The flat Steamworks functions this module uses, bound with their types from a steam_api library."""
 
-    def __init__(self, path):
-        try:
-            self.dll = ctypes.CDLL(str(path))
-        except OSError as error:
-            raise SteamError(f"The game's Steam library could not be loaded ({error}).") from error
+    def __init__(self, path, dll=None):
+        """`dll` stands in for the loaded library: library_check hands in a recorder to learn every name bound (1.275.0)."""
+        if dll is not None:
+            self.dll = dll
+        else:
+            try:
+                self.dll = ctypes.CDLL(str(path))
+            except OSError as error:
+                raise SteamError(f"The game's Steam library could not be loaded ({error}).") from error
         u64, boolean, ptr = ctypes.c_uint64, ctypes.c_bool, ctypes.c_void_p
         self._bind("SteamAPI_InitFlat", ctypes.c_int, [ctypes.c_char_p])
         self._bind("SteamAPI_Shutdown", None, [])
@@ -188,7 +198,7 @@ class Library:
         self._bind("SteamAPI_ISteamUGC_SendQueryUGCRequest", u64, [ptr, u64])
         self._bind("SteamAPI_ISteamUGC_GetQueryUGCResult", boolean, [ptr, u64, u32, ptr])
         self._bind("SteamAPI_ISteamUGC_ReleaseQueryUGCRequest", boolean, [ptr, u64])
-        cached = getattr(self.dll, "SteamAPI_ISteamUGC_SetAllowCachedResponse", None)
+        cached = getattr(self.dll, next(iter(OPTIONAL)), None)
         if cached is not None:
             cached.restype, cached.argtypes = boolean, [ptr, u64, u32]
         self.allow_cached = cached
