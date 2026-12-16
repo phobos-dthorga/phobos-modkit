@@ -63,6 +63,11 @@ QUESTIONS = (CONDITIONAL, "PatchOperationTest", "PatchOperationFindMod")
 BUILD_PREFIX = 12
 # Operations whose value can make a node an xpath later names.
 ADDS = ("PatchOperationAdd", "PatchOperationInsert", "PatchOperationAddModExtension")
+# What the XML step says under its bar while it waits or builds (1.277.0).
+WAITING_FOR_DEFS = "Waiting for another run to finish reading every active mod's Defs"
+BUILDING_DEFS = "Reading every active mod's Defs again, as the game, a mod or the mod list changed"
+WAITING_FOR_PATCHED = "Waiting for another run to finish reading the patched-Defs file"
+BUILDING_PATCHED = "Reading the patched-Defs file the game last wrote"
 
 
 class UpdateCheckError(RuntimeError):
@@ -666,11 +671,17 @@ def build_report(args, parts, config, environ, settings_file, now, progress, run
         step += 1
         progress("Checking our XML patches", step, total)
         install = defs.Install(game, workshop, mods_config)
-        index, _ = defs.ensure(install, derived.folder(defs.CACHE_FOLDER, args.cache, environ, settings_file))
+        # 1.277.0: said under the bar, which otherwise sat still for minutes while another run built the index (the owner's
+        # screen note of 17 Dec 2026, "This seems to have stalled?").
+        index, _ = defs.ensure(install, derived.folder(defs.CACHE_FOLDER, args.cache, environ, settings_file),
+                               waiting=lambda: progress(detail=WAITING_FOR_DEFS),
+                               building=lambda: progress(detail=BUILDING_DEFS))
         dump = paths.patched_defs_path(None, environ, settings_file, mods_config)
         patched_index = None
         if dump and Path(dump).is_file():
-            patched_index, _ = patched_defs.ensure(dump, derived.folder(defs.CACHE_FOLDER, args.cache, environ, settings_file))
+            patched_index, _ = patched_defs.ensure(dump, derived.folder(defs.CACHE_FOLDER, args.cache, environ, settings_file),
+                                                   waiting=lambda: progress(detail=WAITING_FOR_PATCHED),
+                                                   building=lambda: progress(detail=BUILDING_PATCHED))
         with closing(derived.open_read_only(index)) as conn:
             if patched_index:
                 with closing(derived.open_read_only(patched_index)) as patched:

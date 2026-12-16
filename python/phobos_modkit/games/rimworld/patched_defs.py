@@ -20,8 +20,9 @@ from ... import cache as derived
 from ...report import Code, Report
 from .defs import element_xml, local_mods_changed_since
 
-INDEX_NAME = "patched-defs.sqlite"
+# Raise whenever what the index holds would differ: kits of one format share the file, the kit's version no longer decides (1.277.0).
 INDEX_FORMAT = "1"
+INDEX_NAME = derived.shared_name("patched-defs", INDEX_FORMAT)
 FOLDERS_NAMED = 5
 SCHEMA = """
 CREATE TABLE pdef (id INTEGER PRIMARY KEY, def_type TEXT NOT NULL, def_name TEXT, name TEXT, parent TEXT,
@@ -47,11 +48,13 @@ def tidy(element):
 
 
 def provenance(dump):
-    return {"index_format": INDEX_FORMAT, "kit_version": __version__, **derived.file_stamp(dump, "dump")}
+    return {"index_format": INDEX_FORMAT, **derived.file_stamp(dump, "dump")}
 
 
-def ensure(dump, cache):
-    """The index of a patched-Defs file, built when missing or when the file changed. Returns (path, seconds or None)."""
+def ensure(dump, cache, waiting=None, building=None):
+    """The index of a patched-Defs file, built when missing or when the file changed. Returns (path, seconds or None).
+
+    `waiting()` is called once if another run is building it and this one waits; `building()` once this run starts (1.277.0)."""
     dump = Path(dump)
     if not dump.is_file():
         raise PatchedError(f"No patched-Defs file at {dump}. A mod has to write one from a running game first (in "
@@ -61,10 +64,12 @@ def ensure(dump, cache):
     if derived.is_current(target, expected):
         return target, None
     target.parent.mkdir(parents=True, exist_ok=True)
-    with derived.one_builder(target, PatchedError):
+    with derived.one_builder(target, PatchedError, waiting=waiting):
         # The run this one waited for may have built it just now (1.128.1).
         if derived.is_current(target, expected):
             return target, None
+        if building:
+            building()
         return target, _build(dump, target, expected)
 
 
@@ -95,7 +100,8 @@ def _build(dump, target, expected):
                 element.clear()
         except ET.ParseError as error:
             raise PatchedError(f"{dump} is not readable XML ({error}); write it again from the game") from None
-        derived.write_meta(conn, {**expected, **{f"dump_{k}": v for k, v in root_attributes.items()}, "defs": count})
+        derived.write_meta(conn, {**expected, "kit_version": __version__,
+                                  **{f"dump_{k}": v for k, v in root_attributes.items()}, "defs": count})
         conn.commit()
     derived.remove(target)
     temporary.replace(target)

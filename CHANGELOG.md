@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.277.0] - 2026-12-17
+
+### Fixed
+
+- **Kits of different versions share the Def index instead of rebuilding each other's.** The Def and patched-Defs indexes
+  expected the kit version that built them, so D'thorga Companion's own kit (1.275.0) and the repository's pinned one (1.276.0)
+  each threw the other's index away, and every other run waited silently on the build lock for up to 20 minutes: the owner's
+  screen note of 17 Dec 2026, "Checking our XML patches 4 of 5" that "seems to have stalled". They now expect only their format,
+  which is raised whenever what they hold changes, and keep each format in its own file (`defs.v5.sqlite`,
+  `patched-defs.v1.sqlite`, named by `cache.shared_name`); the version that built them is still recorded. The old `defs.sqlite`
+  and `patched-defs.sqlite` are left for older kits. games/rimworld/defs.py, games/rimworld/patched_defs.py, cache.py.
+
+### Added
+
+- **A run that waits on a build lock, or builds the Def index, says so.** `file_lock.held` and `cache.one_builder` take a
+  callback heard once a run has to wait, and `defs.ensure` and `patched_defs.ensure` take `waiting` and `building`;
+  `rimworld-update-check`'s XML step passes both to its progress line as a detail, so the bar says what step 4 is doing.
+  file_lock.py, games/rimworld/update_check_cli.py.
+
 ## [1.276.0] - 2026-12-17
 
 ### Added

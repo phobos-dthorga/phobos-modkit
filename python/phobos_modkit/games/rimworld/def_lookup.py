@@ -56,8 +56,8 @@ class DefSource:
     """Defs from the patched index when it has them, else from the written index. Every lookup is cached."""
 
     def __init__(self, written=None, patched=None):
-        self.written = written      # sqlite3 connection to defs.sqlite, or None
-        self.patched = patched      # sqlite3 connection to patched-defs.sqlite, or None
+        self.written = written      # sqlite3 connection to the Def index (defs.vN.sqlite), or None
+        self.patched = patched      # sqlite3 connection to the patched-Defs index (patched-defs.vN.sqlite), or None
         self._files = {}
         self._found = {}
         self.used = set()           # which sources answered: "patched", "written"

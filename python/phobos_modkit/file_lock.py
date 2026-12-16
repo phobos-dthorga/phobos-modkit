@@ -130,8 +130,11 @@ def _take(lock):
 
 
 @contextmanager
-def held(lock, wait_s, stale_s, poll_s=POLL_S, clock=time.monotonic, now=time.time, sleep=time.sleep):
-    """Holds the lock file `lock` while the block runs; raises LockBusy when another run holds it past `wait_s`."""
+def held(lock, wait_s, stale_s, poll_s=POLL_S, clock=time.monotonic, now=time.time, sleep=time.sleep, busy=None):
+    """Holds the lock file `lock` while the block runs; raises LockBusy when another run holds it past `wait_s`.
+
+    `busy()`, when given, is called once, the first time this run has to wait, so a program can say why it is not moving
+    (1.277.0: a progress bar sat still for minutes while another run held a lock, and the owner read it as stalled)."""
     lock = Path(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
     deadline = clock() + wait_s
@@ -150,6 +153,8 @@ def held(lock, wait_s, stale_s, poll_s=POLL_S, clock=time.monotonic, now=time.ti
                 continue
             if clock() >= deadline:
                 raise LockBusy(str(lock)) from None
+            if busy and polls == 0:
+                busy()
             polls += 1
             sleep(poll_s)
     try:

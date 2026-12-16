@@ -7,7 +7,10 @@ a `meta` table of provenance keys saying what it was built from. Common keys:
     schema_sha                              a hash of the schema or rules that shaped it
     kit_version                             the kit that built it
 
-A file is current when every expected key matches; otherwise the tool rebuilds it. Because every derived file is
+A file is current when every expected key matches; otherwise the tool rebuilds it. A file several kits share in one cache
+(D'thorga Companion's own kit beside a repository's pinned one) does not expect kit_version: it records it, and its format key
+says when what it holds changed. Two kits that each rebuilt it whenever the other had last built it kept every other run
+waiting on the build (1.277.0, the owner's screen note of 17 Dec 2026). `shared_name` keeps each format in a file of its own. Because every derived file is
 SQLite, one tool can read another's with ATTACH, and a question that crosses tools is one query.
 """
 from __future__ import annotations
@@ -35,17 +38,23 @@ class CacheError(RuntimeError):
     pass
 
 
+def shared_name(stem, format_key, suffix=".sqlite"):
+    """A shared derived file's name with its format in it ("defs.v5.sqlite"), so kits that read different formats each keep
+    their own file instead of rebuilding one another's (1.277.0)."""
+    return f"{stem}.v{format_key}{suffix}"
+
+
 @contextmanager
-def one_builder(target, error=CacheError, wait_s=BUILD_WAIT_S, stale_s=BUILD_STALE_S):
+def one_builder(target, error=CacheError, wait_s=BUILD_WAIT_S, stale_s=BUILD_STALE_S, waiting=None):
     """Holds the build lock of the derived file `target` (a `.lock` file beside it) while the block builds it.
 
     Inside the block, a caller checks again whether the file is current: the run it waited for may have just built it. Raises
-    `error` when another run held the lock for longer than `wait_s`.
+    `error` when another run held the lock for longer than `wait_s`. `waiting()` is called once if this run has to wait.
     """
     target = Path(target)
     lock = target.with_name(target.name + ".lock")
     try:
-        with file_lock.held(lock, wait_s, stale_s):
+        with file_lock.held(lock, wait_s, stale_s, busy=waiting):
             yield
     except file_lock.LockBusy:
         raise error(f"Another run has been building {target.name} for over {wait_s / 60:.0f} minutes. Try again once it has "

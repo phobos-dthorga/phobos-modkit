@@ -33,8 +33,10 @@ from .loading import bare_id, load_folders, may_load, may_register_parent, read_
 from .mods import ModIndex, default_roots
 
 CACHE_FOLDER = "rimworld-defs"
-INDEX_NAME = "defs.sqlite"
-INDEX_FORMAT = "5"   # raise when the tables or their order change (4: patch_def, 1.185.0; 5: the game build's file order, 1.276.0)
+# Raise whenever what an index holds would differ (its tables, their order, what is read into them): kits of one format share the
+# file, so the kit's version no longer decides (1.277.0). 4: patch_def, 1.185.0; 5: the game build's file order, 1.276.0.
+INDEX_FORMAT = "5"
+INDEX_NAME = derived.shared_name("defs", INDEX_FORMAT)
 MANIFEST_NAME = "appworkshop_294100.acf"
 DEF_NAME_IN_XPATH = re.compile(r"""defName\s*=\s*["']([^"']+)["']""")
 DEF_TYPE_IN_XPATH = re.compile(r"^/?Defs/([A-Za-z_*][\w.]*)")
@@ -154,7 +156,7 @@ def provenance(install):
     """The meta keys a current index of this install carries."""
     if not install.mods_config.is_file():
         raise DefsError(f"No ModsConfig.xml in {install.config}. Name the folder with --config.")
-    keys = {"index_format": INDEX_FORMAT, "kit_version": __version__, **derived.file_stamp(install.mods_config,
+    keys = {"index_format": INDEX_FORMAT, **derived.file_stamp(install.mods_config,
                                                                                          "modsconfig")}
     for path, prefix in ((install.manifest, "workshop_manifest"), (install.version_file, "game_version_file")):
         if path.is_file():
@@ -217,7 +219,7 @@ def added_defs(element, cls, xpath):
             if isinstance(child.tag, str) and _text(child, "defName") and (child.get("Abstract") or "").lower() != "true"]
 
 def build(install, cache, scan=None):
-    """Index every active mod's Defs and patches into cache/defs.sqlite. Returns Built; raises DefsError."""
+    """Index every active mod's Defs and patches into cache/INDEX_NAME (defs.v5.sqlite). Returns Built; raises DefsError."""
     started = time.monotonic()
     meta = provenance(install)
     version, full_version, active_ids = read_mods_config(install.mods_config)
@@ -310,7 +312,7 @@ def build(install, cache, scan=None):
                          [(position, def_type, name, f"(made by the game from {source})", source)
                           for def_type, name, position, source in made])
         conn.executescript("UPDATE def SET wins = 0;" + WINNERS + ";" + INDEXES)
-        derived.write_meta(conn, {**meta, "game_version": version, "game_version_full": full_version,
+        derived.write_meta(conn, {**meta, "kit_version": __version__, "game_version": version, "game_version_full": full_version,
                                   "source": "ModsConfig.xml", "active_mods": len(active)})
         conn.commit()
     derived.remove(index)
@@ -319,16 +321,21 @@ def build(install, cache, scan=None):
                  time.monotonic() - started, len(made))
 
 
-def ensure(install, cache, rebuild=False, scan=None):
-    """(index path, Built or None): the current index, built only when missing or stale."""
+def ensure(install, cache, rebuild=False, scan=None, waiting=None, building=None):
+    """(index path, Built or None): the current index, built only when missing or stale.
+
+    `waiting()` is called once if another run is building it and this one waits; `building()` once this run starts building it
+    (1.277.0), so a program can say which of the two is taking the time."""
     index = index_path(cache)
     if not rebuild and derived.is_current(index, provenance(install)):
         return index, None
     Path(cache).mkdir(parents=True, exist_ok=True)
-    with derived.one_builder(index, DefsError):
+    with derived.one_builder(index, DefsError, waiting=waiting):
         # The run this one waited for may have built it just now (1.128.1).
         if not rebuild and derived.is_current(index, provenance(install)):
             return index, None
+        if building:
+            building()
         built = build(install, cache, scan)
     return built.index, built
 

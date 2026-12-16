@@ -112,6 +112,26 @@ class Held(unittest.TestCase):
         thread.join()
         self.assertEqual(order, ["first in", "first out", "second in"])
 
+    def test_a_run_that_waits_says_so_once_and_one_that_does_not_never(self):
+        # 1.277.0: the owner's screen note of 17 Dec 2026, a bar that sat still while another run held the Def index's lock.
+        said = []
+        with file_lock.held(self.lock, 5, 60, busy=lambda: said.append("free")):
+            pass
+        self.assertEqual(said, [])
+
+        def first():
+            with file_lock.held(self.lock, 5, 60):
+                time.sleep(0.2)
+
+        thread = threading.Thread(target=first)
+        thread.start()
+        while not self.lock.exists():
+            time.sleep(0.01)
+        with file_lock.held(self.lock, 5, 60, poll_s=0.01, busy=lambda: said.append("waiting")):
+            pass
+        thread.join()
+        self.assertEqual(said, ["waiting"])
+
 
 class ToolBuilds(unittest.TestCase):
     def setUp(self):

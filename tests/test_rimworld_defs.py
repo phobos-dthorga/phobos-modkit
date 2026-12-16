@@ -240,6 +240,31 @@ class Building(Install):
         waiting.join(30)
         self.assertEqual(found["second"], (index, None))
 
+    def test_a_waiting_run_says_it_waits_and_a_building_run_says_it_builds(self):
+        # 1.277.0: the owner's screen note of 17 Dec 2026, "Checking our XML patches 4 of 5" sat still with no word why.
+        index, said = defs.index_path(self.cache), []
+        self.cache.mkdir(parents=True)
+        with derived.one_builder(index):
+            waiting = threading.Thread(target=lambda: defs.ensure(self.install, self.cache,
+                                                                  waiting=lambda: said.append("waiting"),
+                                                                  building=lambda: said.append("building")))
+            waiting.start()
+            time.sleep(0.2)
+            defs.build(self.install, self.cache)
+        waiting.join(30)
+        self.assertEqual(said, ["waiting"])
+        defs.ensure(self.install, self.cache, rebuild=True, building=lambda: said.append("building"))
+        self.assertEqual(said, ["waiting", "building"])
+
+    def test_an_index_another_kit_version_built_in_the_same_format_is_used(self):
+        # 1.277.0: D'thorga Companion's kit and the repository's pinned one rebuilt each other's index, and kept other runs waiting.
+        index, _ = self.built()
+        with closing(sqlite3.connect(index)) as conn:
+            derived.write_meta(conn, {"kit_version": "0.0.1"})
+            conn.commit()
+        self.assertEqual(defs.ensure(self.install, self.cache), (index, None))
+        self.assertEqual(index.name, f"defs.v{defs.INDEX_FORMAT}.sqlite")
+
     def test_counts_and_mods(self):
         _, built = self.built()
         self.assertEqual((built.mods, built.patches), (4, 6))
