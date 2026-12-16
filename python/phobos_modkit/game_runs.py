@@ -34,6 +34,10 @@ saving a picture of each; `screens`, `accept`, `flag` and `publish` compare them
 they are shown. How is in `game_screens`. A kind may name the mod lists it runs with (`"mods": ["all"]`: a save made with the whole
 list loads only with it); a kind with a save is due like a run of ours, when an install of ours or the game's build changed.
 
+**Round trips** (1.274.0, rooms that close RL8 and SB6 in phobos-rimworld): a kind with a save may list `trips`, places the game
+puts away and brings back many times on the copy, printing each before and after; `place_trips` compares the prints, and a trip
+that came back changed is a finding of the run. How is in `game_trips`; the result keeps each place's tally under `trips`.
+
 **A finding holds commits to its mod** (1.236.0, the owner's choice of 13 Dec 2026, "Block commits to that mod only"): the commit
 guard (`gate --verify-staged`) refuses a commit that changes a mod's files (its folder, and the `paths` of config/products.json) while
 the last run that loaded the version the mod's changelog still names found a problem naming it. Raising the mod's version in the
@@ -57,6 +61,7 @@ import subprocess
 import sys
 
 from . import game_screens
+from . import game_trips
 from .game_screens import ScreensError
 from .log_guard import LogGuard, LogGuardError
 from .manifest import READS, RUNS, WRITES
@@ -320,6 +325,12 @@ def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run
     plan = {"kind": kind, "mods": mods, "program": str(program), "arguments": arguments, "folder": str(place),
             "loads": len(ids) if ids is not None else None, "leftOut": left_out, "applied": bool(apply)}
     screens = bool(run_kind.get("save") or run_kind.get("screens"))
+    try:
+        trips = game_trips.trips_of(run_kind)
+    except game_trips.TripsConfigError as refused:
+        raise GameRunsError(str(refused)) from None
+    if trips and not run_kind.get("save"):
+        raise GameRunsError(f"{kind} lists trips, which need a save: give it \"save\": true")
     if screens:
         try:
             game_screens.screens_of(run_kind)
@@ -378,6 +389,9 @@ def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run
         if run_kind.get("save") and not result["screens"]["loaded"] and run is not None:
             found.insert(0, {"level": "FATAL", "headline": "The game did not load the standard save, so no screens were opened",
                              "count": 1, "line": 0, "id": "save-not-loaded", "mods": [], "marks": [], "why": "the run did not finish"})
+    if trips:
+        result["trips"], trip_findings = game_trips.collect(written, trips)
+        found.extend(trip_findings)
     place.mkdir(parents=True, exist_ok=True)
     (place / RESULT_FILE).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     with open(place.parent / HISTORY_FILE, "a", encoding="utf-8") as history:

@@ -24,6 +24,7 @@
     python -m phobos_modkit rimworld-save mood                        where the colony's mood suffers, and who may break
     python -m phobos_modkit rimworld-save mood --pawn Annie           one pawn's remembered events and needs
     python -m phobos_modkit rimworld-save checks --checks config/checks.json   wrong states a repository's rules name
+    python -m phobos_modkit rimworld-save places --history "PG*"     closed rooms and resting places followed save by save
     python -m phobos_modkit rimworld-save sql "SELECT def, COUNT(*) FROM thing GROUP BY def"
 
 The first question about a save indexes a frozen copy of it (about a second and a half for 300 MB with the
@@ -65,13 +66,14 @@ from . import save_diff
 from . import save_maps
 from . import save_reports as reports
 from . import save_checks
+from . import save_places
 from . import save_thing
 from ... import checks as check_engine
 from ...manifest import READS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "mods", "parts", "world", "components", "grid", "planet", "terrain",
-           "climate", "atlas", "mood", "diff", "checks", "sql")
+           "climate", "atlas", "mood", "diff", "checks", "places", "sql")
 
 
 def _parser():
@@ -231,6 +233,12 @@ def _parser():
                          ("--config", "the folder holding ModsConfig.xml, for a factions check's Defs")):
         ck.add_argument(option, help=text)
     ck.add_argument("--no-defs", action="store_true", help="read no Defs: a factions check then cannot run, and says so")
+    pl = sub.add_parser("places", parents=[common], help="places a repository puts away (closed rooms, resting places) followed "
+                                                          "through a series of saves: their states, and every thing they held")
+    pl.add_argument("--places", dest="places_file",
+                    help="the places file (default: config/place-trips.json here, else in RimWorld's repositories on the games list)")
+    pl.add_argument("--history", metavar="PATTERN", default="*",
+                    help="the saves to follow, by name with * and ? (default every save of the chosen save's world)")
     q = sub.add_parser("sql", parents=[common], help="any read-only SQL query over the index")
     q.add_argument("query", help="one read-only SQL statement, in quotes")
     return p
@@ -410,6 +418,21 @@ def _checks(conn, args, save, meta, environ=None, settings_file=None):
     return report
 
 
+def _places(conn, args, environ=None, settings_file=None):
+    """The places' history across saves of the chosen save's world (1.274.0)."""
+    try:
+        kinds = save_places.load_places(save_places.places_files(args.places_file, environ))
+    except save_places.PlacesError as problem:
+        raise saves.SaveError(str(problem)) from None
+    row = conn.execute("SELECT world_seed FROM game").fetchone()
+    folder = paths.saves_path(args.saves, environ, settings_file)
+    chosen = save_places.chosen_saves(folder, args.history)
+    if not chosen:
+        raise saves.SaveError(f"No save in {folder} matches {args.history}.")
+    cache = derived.folder(saves.CACHE_FOLDER, args.cache, environ, settings_file)
+    return save_places.report(chosen, kinds, cache, args.indexer, environ, row[0] if row else None, args.top)
+
+
 def _faction_types(args, environ, settings_file):
     """({FactionDef name: (mod name, package ID)} from the installed mods' Defs, or None; notes), for a factions check (1.237.0)."""
     defs, notes = _written_defs(args, environ, settings_file)
@@ -481,6 +504,8 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
         return _mood(conn, args, environ, settings_file, top)
     if args.report == "checks":
         return _checks(conn, args, save, meta, environ, settings_file)
+    if args.report == "places":
+        return _places(conn, args, environ, settings_file)
     if args.report == "diff":
         other_index, other_name, this_name = other
         return save_diff.diff(conn, Path(other_index).resolve().as_uri() + "?mode=ro", other_name, this_name,
@@ -598,4 +623,5 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
                 "note": "reads the installed game's assembly for its noise table"},
     "mood": {"question": "Where is my colony's mood suffering?"},
     "checks": {"question": "Is anything in my save in a state it should never be?", "waits": "waiting"},
+    "places": {"question": "Has any closed room or resting place lost what it held, save by save?", "waits": "waiting"},
 }}

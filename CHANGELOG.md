@@ -4,6 +4,30 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.274.0] - 2026-12-16
+
+### Added
+
+- **Whether a place put away comes back as it went, for any game.** phobos-rimworld's rooms that close (a room kept as a saved list
+  off any map) and places that sleep (a map at rest) asked the kit for "a round-trip check and a replay for any game whose places can
+  be put to sleep" (the strategic submarine's hub, "What it changes elsewhere"). `place-trips compare` sets a place's print before it
+  was put away against its print after (each thing's def, id, cell, turn, stack, hit points and quality, matched by id: missing,
+  extra, changed, moved, and the place's own layers), the comparison D'thorga Framework's `RoomRoundTripRule` makes in the game;
+  `place-trips runs` judges a run of many trips, each place's exact trips and the rest, and the whole run's drift from its first
+  print to its last; `place-trips history` follows places through a series of saves and finds a count that disagrees with what was
+  written, a thing in two places, a thing that left while the place stayed away, and a place gone with its things, with a thing not
+  seen after opening as worth a look. Game-free: the game writes the prints and snapshots. place_trips.py,
+  [place-trips](docs/place-trips.md).
+- **A RimWorld save series, place by place.** `rimworld-save places --history PATTERN` reads every save of the chosen save's world,
+  oldest first, through the save index, and runs place-trips' history over them. Where each kind of place keeps its record (its
+  component, list, name, state and held things) is the repository's data, `config/place-trips.json`, found as save checks find
+  theirs. games/rimworld/save_places.py, [rimworld-save](docs/rimworld-save.md).
+- **Round trips in a game run.** A `game-runs` kind with a save may list `trips` (`key`, `select`, `times`, a hundred by default):
+  the request asks the game for each, the game writes its prints to `trips.jsonl`, and a changed or refused trip, drift, an empty
+  select or a missing file is a finding, holding the mod's commits and uploads as any finding does. For rooms that close's step 5,
+  the hundred-times run on a copy of the owner's save. game_trips.py, game_runs.py, game_screens.py,
+  [game-runs](docs/game-runs.md).
+
 ## [1.273.0] - 2026-12-16
 
 ### Added

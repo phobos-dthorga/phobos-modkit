@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 
+from . import game_trips
 from .paths import cache_root
 from .png import PngError, files_differ, likeness
 
@@ -137,13 +138,15 @@ def choose_standard(root, adapter, save=None, apply=False, environ=None, now=Non
 
 # -------------------------------------------------- before and after a run
 
-def request_text(save_name, screens):
+def request_text(save_name, screens, trips=()):
+    """The run's request: its save, its screens, and (1.274.0) its round trips' lines (game_trips.request_lines)."""
     lines = ["# What the tools ask of this run (phobos-modkit's game-runs screens); the game reads it, fields apart by tabs."]
     if save_name:
         lines.append(f"save\t{save_name}")
     for screen in screens:
         fields = [f"{f}={screen[f]}" for f in GAME_FIELDS if isinstance(screen.get(f), str) and screen[f]]
         lines.append("\t".join(["screen", screen["key"], *fields]))
+    lines.extend(trips)
     return "\n".join(lines) + "\n"
 
 
@@ -162,7 +165,12 @@ def prepare(root, run_kind, adapter, data, written, environ=None):
     written.mkdir(parents=True, exist_ok=True)
     for old in [*written.glob("*.png"), written / SCREENS_FILE]:
         old.unlink(missing_ok=True)
-    (written / REQUEST_FILE).write_text(request_text(save_name, screens_of(run_kind)), encoding="utf-8", newline="\n")
+    try:
+        trips = game_trips.request_lines(game_trips.trips_of(run_kind))
+    except game_trips.TripsConfigError as refused:
+        raise ScreensError(str(refused)) from None
+    game_trips.clear(written)
+    (written / REQUEST_FILE).write_text(request_text(save_name, screens_of(run_kind), trips), encoding="utf-8", newline="\n")
     return save_name
 
 

@@ -86,6 +86,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`picks`](docs/picks.md) | any | the pictures and sounds waiting for the owner to pick one, with their tries; records picks |
 | [`pictures`](docs/pictures.md) | any | whether the pictures a game takes of our own screens are older than the code that draws them; starts the game to take them again |
 | [`pins`](docs/pins.md) | any | which version of this tool kit each repository pins, and what moving the pin would bring |
+| [`place-trips`](docs/place-trips.md) | any | whether a place put away (closed, rested, asleep) comes back as it went: one trip, a run of many, and a series of saves followed |
 | [`plugins`](docs/plugins.md) | any | plugins for D'thorga Companion: start, check, try, pack and sign one, and the public list of them |
 | [`power-cut`](docs/power-cut.md) | any | after a power cut, which files came back empty or full of zero bytes, and how each comes back |
 | [`products`](docs/products.md) | any | each mod, tool and program under one fixed ID, with every name it goes by, and what is installed |

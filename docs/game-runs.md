@@ -175,6 +175,15 @@ python -m phobos_modkit game-runs publish --root ../phobos-rimworld --apply     
 In the cache: the run's pictures in `game-runs/<repository>/<kind>-all/pictures/`, the accepted ones and `accepted.json` (when, at
 which commit, and any flags) in `game-runs/<repository>/accepted/<kind>/`.
 
+## Round trips: places put away and brought back, on a copy of a save (1.274.0)
+
+A kind with `"save": true` may list `trips`, each `{"key", "select", "times"}` (times 100 when left out, at most 1,000). The request
+gains a line for each (`trip KEY select=... times=N`); the game puts every place `select` names away and brings it back that many
+times, writing a print before and after each trip into `trips.jsonl`; the tools compare them with [place-trips](place-trips.md). A
+trip that came back changed, a refused trip, a run whose first and last prints differ, a select that found nothing, and a missing or
+unreadable `trips.jsonl` are findings, so they hold the mod's commits and uploads. The result keeps each place's tally under `trips`.
+First for phobos-rimworld's rooms that close (step 5, RL8: "a hundred times, on a copy of the owner's save").
+
 ## For a new game
 
 A game's adapter answers `log_folder`, `run_mods`, `prepare_run`, `run_arguments`, `run_logs` and `parse_log` (RimWorld's, in

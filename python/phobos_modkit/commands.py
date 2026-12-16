@@ -51,6 +51,8 @@ _REST = {
     "search": (".search_cli", "everything the tools read for a game, overview first: counts by source and by mod, then the matches"),
     "game-files": (".game_files", "what a game writes and what Steam records: what changed since you last played, saves, screenshots, space"),
     "mod-review": (".mod_review", "which mods are new, switched or updated since the last review, and whether each is safe"),
+    "place-trips": (".place_trips", "whether a place put away (closed, rested, asleep) comes back as it went: one trip, a run of many, "
+                    "and a series of saves followed"),
     "patch-watch": (".patch_watch", "our patches waiting on another mod gaining a feature, and whether an update brought it"),
     "mod-list": (".mod_list_cli", "what is wrong with a game's list of active mods and why; safe changes, each after a backup"),
     "plugins": (".plugins.cli", "plugins for D'thorga Companion: start, check, try, pack and sign one, and the public list of them"),
