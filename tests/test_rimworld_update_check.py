@@ -269,6 +269,48 @@ class AddingPatchTests(XmlFixture):
         self.assertNotIn("addedBy", rows["Quiet_Thing"])
 
 
+LATE_PATCHES = """<Patch>
+  <Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Quiet_Thing"]/comps</xpath><value><li/></value></Operation>
+  <Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Quiet_Thing"]</xpath><value><comps /></value></Operation>
+  <Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Gun_Truck"]</xpath><value><comps /></value></Operation>
+  <Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Gun_Truck"]/comps</xpath><value><li/></value></Operation>
+  <Operation Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Gun_Truck"]</xpath><value><comps /></value></Operation>
+</Patch>"""
+
+
+class LateAddingPatchTests(XmlFixture):
+    """A patch that needs a node only a later patch adds runs too soon and finds nothing, as when a game update changes the
+    order a mod's files are read in (RimWorld 1.7.5041, 17 Dec 2026). The patched-Defs file shows the node, added late, so it
+    must not hide the fault. A node an earlier patch adds is found, even when a later one adds it again."""
+    defs_xml, our_patches = ADDING_DEFS, LATE_PATCHES
+
+    def rows(self, patched=None):
+        return {r["def"]: r for r in uc.xml_rows(self.conn, ["PhobosDthorga.*"], patched)["rows"]
+                if r["xpath"].endswith("/comps")}
+
+    def test_only_a_later_patch_adds_it(self):
+        rows = self.rows()
+        self.assertEqual({"Quiet_Thing": "loads-late", "Gun_Truck": "found"}, {n: r["status"] for n, r in rows.items()})
+        self.assertEqual(("Patches/Ours.xml", "D'thorga Patches"),
+                         (rows["Quiet_Thing"]["addedLate"], rows["Quiet_Thing"]["addedLateBy"]))
+        self.assertIn("loads after this one", rows["Quiet_Thing"]["detail"])
+
+    def test_the_patched_defs_file_does_not_hide_it(self):
+        patched = sqlite3.connect(":memory:")
+        with closing(patched):
+            patched.executescript(patched_defs.SCHEMA)
+            patched.execute("INSERT INTO pdef (def_type, def_name, abstract, xml) VALUES ('ThingDef', 'Quiet_Thing', 0, "
+                            "'<ThingDef><defName>Quiet_Thing</defName><comps><li/></comps></ThingDef>')")
+            self.assertEqual("loads-late", self.rows(patched)["Quiet_Thing"]["status"])
+
+    def test_the_section_leads_with_it(self):
+        report = uc.Report("x")
+        uc.xml_section(report, {}, uc.xml_rows(self.conn, ["PhobosDthorga.*"]), 10)
+        text = uc.render_markdown(report, lambda text: text)
+        self.assertIn("only a later patch adds", text)
+        self.assertIn("loads-late", text)
+
+
 ASKING_PATCHES = """<Patch>
   <Operation Class="PatchOperationConditional"><xpath>Defs/ThingDef[defName="Cargo_Plane"]/comps</xpath>
     <match Class="PatchOperationAdd"><xpath>Defs/ThingDef[defName="Cargo_Plane"]/comps</xpath><value><li/></value></match>

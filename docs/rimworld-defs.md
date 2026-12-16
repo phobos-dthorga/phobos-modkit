@@ -94,6 +94,7 @@ Summarised in our own words from the RimWorld 1.7 game code (November 2026):
 | Mods load in ModsConfig.xml's order; `x_steam` is the Workshop copy of a mod also installed locally | ModsConfig, ModLister |
 | LoadFolders.xml: the game's version block, else the newest lower one; IfModActive (any), IfModActiveAll (all), IfModNotActive (none). Without it: the root, Common and the newest version folder not above the game's | ModContentPack |
 | Two load folders with the same file path: the later-listed folder's file loads, silently | DirectXmlLoader |
+| The order a mod's files are read in, which decides which of its patches runs first and which copy of a Def it holds twice keeps. **Up to 1.7.5028**: every file by its path inside its load folder, case ignored, whatever folder holds it. **From 1.7.5041** (read 17 Dec 2026): load folders from the last listed to the first, and inside each, files fewer folders deep first, then by name. The index follows the build in the game's `Version.txt`, since ModsConfig.xml still names the old build until the game is started (1.276.0) | DirectXmlLoader.XmlAssetsInModFolder |
 | MayRequire: every listed mod active; MayRequireAnyOf: at least one. IDs compared without case or `_steam` | LoadedModManager |
 | A later mod's Def replaces an earlier mod's Def of the same type and name; a second one inside one mod is skipped with an error | DefDatabase |
 | `Abstract="true"` Defs (in any letter case) never load | DirectXmlToObjectNew |

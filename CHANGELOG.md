@@ -4,6 +4,30 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.276.0] - 2026-12-17
+
+### Added
+
+- **A patch that needs a node only a later patch adds is named: `loads-late`.** RimWorld's update of 17 Dec 2026 (1.7.5041)
+  changed the order a mod's XML files are read in, and the owner asked for a warning "when a patch depends on a file that now
+  loads after it". `rimworld-update-check`'s XML answer gains the status, with `addedLate` and `addedLateBy` naming the patch, and
+  the lead counts them. It is looked for before the patched-Defs file is read, since that file shows the node, added late, and
+  would hide the fault; a patch that asks first (a Conditional with a `nomatch`) is still found, as before. On the owner's mods
+  today: none. games/rimworld/update_check_cli.py, [rimworld-update-check](docs/rimworld-update-check.md).
+
+### Changed
+
+- **The Def index reads a mod's files in the order the installed game build does.** Up to 1.7.5028 the game read every file by
+  its path inside its load folder, case ignored, whatever folder held it; from 1.7.5041 it reads load folders from the last listed
+  to the first, and inside each, files fewer folders deep first, then by name (read in Verse.DirectXmlLoader, 17 Dec 2026). The
+  index had used an order of its own, load folders first to last, so "earlier" and "later" between patches, and which copy of a
+  Def a mod holds twice keeps, could differ from the game's in both builds. `loading.file_order` names the way for a build, and
+  `xml_files` takes the build's text; the old order uses the machine's own separator, as a backslash and a slash rank differently
+  against digits and `_`. The build comes from the game's `Version.txt`, not ModsConfig.xml, which still names the old build
+  until the game is started; a file whose name starts with a dot is left out, as the game leaves it. The index format is 5, so
+  every index is built again. Game-free in shape: a next game's adapter names its own order. games/rimworld/loading.py,
+  games/rimworld/defs.py, [rimworld-defs](docs/rimworld-defs.md).
+
 ## [1.275.0] - 2026-12-17
 
 ### Added

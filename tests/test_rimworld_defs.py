@@ -172,6 +172,48 @@ class LoadRules(unittest.TestCase):
         self.assertEqual(skipped, [("root", "Defs/a.xml", "1.7")])
 
 
+class FileOrder(unittest.TestCase):
+    """The order a mod's patch files are read in, which RimWorld 1.7.5041 changed (17 Dec 2026)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.common, self.tie_in = self.root / "Common", self.root / "Mods" / "Other"
+        for path in ("Common/Patches/Zebra.xml", "Common/Patches/Deep/Apple.xml", "Common/Patches/b_two.xml",
+                     "Common/Patches/B1.xml", "Common/Patches/._Mac.xml", "Mods/Other/Patches/Aardvark.xml"):
+            write(self.root / path, "<Patch />")
+
+    def order(self, version, separator="\\"):
+        files, _ = loading.xml_files([self.common, self.tie_in], "Patches", version, separator)
+        return [(folder.name, path.split("/", 1)[1]) for folder, path in files]
+
+    def test_which_builds_read_which_way(self):
+        self.assertEqual("path", loading.file_order("1.7.5028 rev893"))
+        self.assertEqual("depth", loading.file_order("1.7.5041 rev1065"))
+        self.assertEqual("depth", loading.file_order("1.8.4000"))
+        self.assertEqual("depth", loading.file_order("1.7"))
+        self.assertEqual("path", loading.file_order("1.6.4633 rev1261"))
+
+    def test_from_1_7_5041_the_last_load_folder_first_then_the_shallowest_file(self):
+        self.assertEqual([("Other", "Aardvark.xml"), ("Common", "B1.xml"), ("Common", "b_two.xml"), ("Common", "Zebra.xml"),
+                          ("Common", "Deep/Apple.xml")], self.order("1.7.5041 rev1065"))
+
+    def test_before_it_every_path_by_name_whatever_its_folder_and_the_separator_counts(self):
+        # Upper case first, as .NET's OrdinalIgnoreCase does: "B1" before "B_TWO", since "1" ranks before "_".
+        self.assertEqual([("Other", "Aardvark.xml"), ("Common", "B1.xml"), ("Common", "b_two.xml"), ("Common", "Deep/Apple.xml"),
+                          ("Common", "Zebra.xml")], self.order("1.7.5028 rev893"))
+        write(self.root / "Common/Patches/Deep1.xml", "<Patch />")
+        # "DEEP\APPLE" after "DEEP1": a backslash ranks after the digits; a slash would rank before them.
+        self.assertLess(self.order("1.7.5028", "\\").index(("Common", "Deep1.xml")),
+                        self.order("1.7.5028", "\\").index(("Common", "Deep/Apple.xml")))
+        self.assertGreater(self.order("1.7.5028", "/").index(("Common", "Deep1.xml")),
+                           self.order("1.7.5028", "/").index(("Common", "Deep/Apple.xml")))
+
+    def test_a_dot_file_is_never_read(self):
+        self.assertNotIn(("Common", "._Mac.xml"), self.order("1.7.5041"))
+
+
 class Folders(Install):
     def test_load_folders_with_every_condition(self):
         local = self.install.game / "Mods" / "Example Local"
@@ -232,6 +274,14 @@ class Building(Install):
                                 ("PatchOperationAdd", "ThingDef", "Example Widgets")])
         targets = self.query("SELECT def_name FROM patch_target ORDER BY patch_id, def_name")
         self.assertEqual(targets, [("Steel",), ("Steel",), ("Steel",), ("Gun_A",), ("Steel",)])
+
+    def test_the_installed_build_names_the_game_version_over_the_mod_list(self):
+        # The game updated but has not been started since: ModsConfig.xml still names the old build, Version.txt the new one.
+        write(self.install.game / "Version.txt", "1.7.5041 rev1065\n")
+        write(self.install.mods_config, self.install.mods_config.read_text(encoding="utf-8").replace("1.7.9999 rev1",
+                                                                                                    "1.7.5028 rev893"))
+        index, _ = self.built()
+        self.assertEqual("1.7.5041 rev1065", derived.read_meta(index)["game_version_full"])
 
     def test_defs_a_patch_adds_whole(self):
         added = self.query("SELECT def_type, def_name, label, conditional, file FROM patch_def ORDER BY id")

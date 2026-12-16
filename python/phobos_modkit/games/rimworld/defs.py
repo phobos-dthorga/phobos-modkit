@@ -34,7 +34,7 @@ from .mods import ModIndex, default_roots
 
 CACHE_FOLDER = "rimworld-defs"
 INDEX_NAME = "defs.sqlite"
-INDEX_FORMAT = "4"   # raise when the tables change (4: patch_def, 1.185.0)
+INDEX_FORMAT = "5"   # raise when the tables or their order change (4: patch_def, 1.185.0; 5: the game build's file order, 1.276.0)
 MANIFEST_NAME = "appworkshop_294100.acf"
 DEF_NAME_IN_XPATH = re.compile(r"""defName\s*=\s*["']([^"']+)["']""")
 DEF_TYPE_IN_XPATH = re.compile(r"^/?Defs/([A-Za-z_*][\w.]*)")
@@ -111,6 +111,14 @@ class Built:
     problems: int
     seconds: float
     implied: int = 0
+
+
+def installed_build(install):
+    """The game build's text from its Version.txt ("1.7.5041 rev1065"), or "" when the file is missing or unreadable."""
+    try:
+        return install.version_file.read_text(encoding="utf-8-sig").strip().splitlines()[0].strip()
+    except (OSError, IndexError, UnicodeDecodeError):
+        return ""
 
 
 def index_path(cache):
@@ -213,6 +221,9 @@ def build(install, cache, scan=None):
     started = time.monotonic()
     meta = provenance(install)
     version, full_version, active_ids = read_mods_config(install.mods_config)
+    # The file order follows the build the game will run (its Version.txt), not the one that last wrote ModsConfig.xml: after an
+    # update the game has not yet been started, that file still names the old build.
+    full_version = installed_build(install) or full_version
     installed = (scan or (lambda: ModIndex.scan(default_roots(install.game, install.workshop)).mods))()
     active = resolve_active(installed, active_ids)
     active_bare = {bare_id(a.listed_id) for a in active}
@@ -240,8 +251,8 @@ def build(install, cache, scan=None):
             folders = load_folders(mod.folder, version, active_bare)
             rel = lambda folder: folder.relative_to(mod.folder).as_posix() if folder != mod.folder else ""
             defs = patches = 0
-            def_files, skipped_defs = xml_files(folders, "Defs")
-            patch_files, skipped_patches = xml_files(folders, "Patches")
+            def_files, skipped_defs = xml_files(folders, "Defs", full_version)
+            patch_files, skipped_patches = xml_files(folders, "Patches", full_version)
             for skipped, winner in skipped_defs + skipped_patches:
                 problem(a.position, "shadowed", skipped.relative_to(mod.folder).as_posix(),
                         f"never loaded: the game loads {winner.relative_to(mod.folder).as_posix()} instead")

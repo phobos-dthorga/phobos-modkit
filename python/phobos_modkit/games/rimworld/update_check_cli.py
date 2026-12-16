@@ -317,6 +317,28 @@ def _added_by(earlier, name, rest, parsed):
     return None
 
 
+def _added_late(conn, name, position, pid, rest, parsed, inactive):
+    """{mod, file} of the first patch loading after patch `pid` (of the mod at `position`) whose value adds the node `rest` to
+    the Def `name`, when no patch before it does; else None. The order is the index's, which follows the game build's
+    (loading.file_order): a game update that changes it can put a patch after the one that needed its node."""
+    def rows(after):
+        where = ("p.mod_position > ? OR (p.mod_position = ? AND p.id > ?)" if after else
+                 "p.mod_position < ? OR (p.mod_position = ? AND p.id < ?)")
+        return [r for r in conn.execute(
+            "SELECT p.operation, p.xpath, p.load_folder, p.file, m.folder, p.find_mods, p.may_require, m.name FROM patch p "
+            "JOIN patch_target t ON t.patch_id = p.id JOIN mod m ON m.position = p.mod_position WHERE t.def_name = ? AND ("
+            + where + ") ORDER BY p.mod_position, p.id", (name, position, position, pid)).fetchall()
+            if r[4] and not inactive(r[5], r[6])]
+
+    if _added_by([r[:5] for r in rows(False)], name, rest, parsed):
+        return None
+    for row in rows(True):
+        file = _added_by([row[:5]], name, rest, parsed)
+        if file:
+            return {"mod": row[7], "file": file}
+    return None
+
+
 def _answered_both_ways(root, kind, xpath):
     """Whether every `kind` operation at `xpath` in this patch file runs only once a Conditional has found that node, and the
     Conditional says what to do without it. Such an operation never runs on a missing node, and the nomatch branch, which has rows of
@@ -352,9 +374,11 @@ def _patched_has(patched, name, def_type, rest):
 
 def xml_rows(conn, ours, patched=None):
     """{checked, skipped: {why: count}, rows: [{mod, file, operation, xpath, def, status, detail, definedBy}]} for our patches.
-    Status: missing (no active mod defines the Def), node-missing (the Def, but not the node), patched (not in the Def as
-    written, but there once every patch has run, by the patched-Defs file `patched`), found (with `addedBy` when an earlier
-    patch's value adds the node, or when the patch asks first and its nomatch does the work without it), made (the game makes the Def in code, so only its name is checked)."""
+    Status: missing (no active mod defines the Def), node-missing (the Def, but not the node), loads-late (only a patch that
+    loads after this one adds the node, named by `addedLate` and `addedLateBy`: in the game this one finds nothing, even though
+    the patched-Defs file shows the node), patched (not in the Def as written, but there once every patch has run, by the
+    patched-Defs file `patched`), found (with `addedBy` when an earlier patch's value adds the node, or when the patch asks
+    first and its nomatch does the work without it), made (the game makes the Def in code, so only its name is checked)."""
     active_names = {r[0] for r in conn.execute("SELECT name FROM mod WHERE installed = 1") if r[0]}
     active_ids = {r[0].lower() for r in conn.execute("SELECT package_id FROM mod WHERE installed = 1") if r[0]}
     patches = conn.execute("SELECT p.id, p.mod_position, p.operation, p.xpath, p.def_type, p.find_mods, p.may_require, "
@@ -417,6 +441,17 @@ def xml_rows(conn, ours, patched=None):
             if _rest_found(simple.group("rest"), elements):
                 rows.append({**row, "status": "found", "detail": "the Def and the node exist"})
                 continue
+            folder = conn.execute("SELECT folder FROM mod WHERE position = ?", (position,)).fetchone()[0]
+            if folder and _answered_both_ways(_patch_root(Path(folder) / where, parsed), row["operation"], xpath):
+                rows.append({**row, "status": "found", "detail": "not there, and the patch asks first and has another way for that "
+                                                                 "(its Conditional's nomatch)"})
+                continue
+            late = _added_late(conn, name, position, pid, simple.group("rest"), parsed, inactive)
+            if late:
+                rows.append({**row, "status": "loads-late", "addedLate": late["file"], "addedLateBy": late["mod"],
+                             "detail": f"not in the Def as written; a patch that loads after this one adds it ({late['mod']}, "
+                                       f"{late['file']}), so this one finds nothing when it runs"})
+                continue
             once_patched = _patched_has(patched, name, def_type, simple.group("rest")) if patched is not None else None
             if once_patched:
                 rows.append({**row, "status": "patched", "detail": "not in the Def as written, but there once every patch has "
@@ -434,17 +469,12 @@ def xml_rows(conn, ours, patched=None):
                 rows.append({**row, "status": "found", "addedBy": adder,
                              "detail": f"not in the Def as written; an earlier patch adds it ({adder})"})
                 continue
-            folder = conn.execute("SELECT folder FROM mod WHERE position = ?", (position,)).fetchone()[0]
-            if folder and _answered_both_ways(_patch_root(Path(folder) / where, parsed), row["operation"], xpath):
-                rows.append({**row, "status": "found", "detail": "not there, and the patch asks first and has another way for that "
-                                                                 "(its Conditional's nomatch)"})
-                continue
             rows.append({**row, "status": "node-missing", "earlierPatches": earlier,
                          "detail": f"the Def exists but not {simple.group('rest').strip('/')} in it as written"
                                    + (f"; {earlier} earlier {'patch names' if earlier == 1 else 'patches name'} this Def and may add it"
                                       if earlier else "; no earlier patch names this Def")
                                    + ("; not in the patched-Defs file either" if once_patched is False else "")})
-    order = {"missing": 0, "node-missing": 1, "patched": 2, "made": 3, "found": 4}
+    order = {"missing": 0, "node-missing": 1, "loads-late": 2, "patched": 3, "made": 4, "found": 5}
     rows.sort(key=lambda r: (order[r["status"]], r["mod"].lower(), r["file"], r["def"]))
     return {"checked": checked, "skipped": dict(sorted(skipped.items())), "rows": rows}
 
@@ -534,10 +564,14 @@ def updates_section(report, data, rows, top):
 def xml_section(report, data, result, top):
     data["xml"] = result
     rows = result["rows"]
-    problems = [r for r in rows if r["status"] in ("missing", "node-missing")]
+    problems = [r for r in rows if r["status"] in ("missing", "node-missing", "loads-late")]
     lead = (f"{result['checked']} Def names checked in our patches; {len(problems)} find nothing as the mods write them."
             if problems else f"{result['checked']} Def names checked in our patches; every one found.")
     patched = sum(1 for r in rows if r["status"] == "patched")
+    late = sum(1 for r in rows if r["status"] == "loads-late")
+    if late:
+        lead += (f" **{late} {'needs a node' if late == 1 else 'need nodes'} that only a later patch adds**: the game runs "
+                 f"{'it' if late == 1 else 'them'} too soon, and {'it finds' if late == 1 else 'they find'} nothing.")
     added = sum(1 for r in rows if r.get("addedBy"))
     if added:
         lead += (f" {added} of them {'is' if added == 1 else 'are'} not in the Def as written, but an earlier patch's value adds"
@@ -653,7 +687,9 @@ def build_report(args, parts, config, environ, settings_file, now, progress, run
         xml_section(report, data, result, args.top)
         report.lines.append("XML patches are checked against the Defs as written, then against what earlier patches add: a "
                             "node an earlier patch adds only by a path past the simple form still reads as missing, so read the "
-                            "row before acting on it.")
+                            "row before acting on it. Earlier and later follow the order the installed game reads files in, which "
+                            "1.7.5041 changed: load folders from the last listed to the first, and in each, files fewer folders "
+                            "deep first.")
     if "steam" in parts:
         step += 1
         progress("Reading the game's Steam library", step, total)

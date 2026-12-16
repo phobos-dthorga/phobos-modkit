@@ -11,7 +11,9 @@ install:
   IfModNotActive (none of them) make it conditional. Without LoadFolders.xml the game loads the mod's root, Common
   and the newest version folder not above its own.
 - Defs and Patches files are keyed by their path inside a load folder; when two load folders hold the same path,
-  the later-listed folder's file loads and the other is skipped without a message.
+  the later-listed folder's file loads and the other is skipped without a message. A file whose name starts with a dot
+  ("._x.xml") is never read. The rest are read in an order that changed in 1.7.5041 (file_order; read in the game's
+  code, 17 Dec 2026): it decides which patch runs first, and which copy of a Def a mod holds twice keeps.
 - A top-level Def with MayRequire loads only when every listed mod is active; with MayRequireAnyOf, when at least one
   is. Package IDs are compared without case and without the "_steam" suffix. Abstract="true" Defs never load.
 - ParentName: a node with a Name registers as a parent when its MayRequire is met; a second node with that Name in
@@ -20,6 +22,7 @@ install:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -196,9 +199,45 @@ def files_the_game_loads(folder_files):
     return loaded, skipped
 
 
-def xml_files(folders, kind):
+DEPTH_FIRST_FROM = (1, 7, 5041)
+
+
+def file_order(full_version):
+    """Which order this game build reads a mod's XML files in: "path" before 1.7.5041, "depth" from it (and for a version
+    text with no build number, the newest way).
+
+    Summarised from the game's code (Verse.DirectXmlLoader.XmlAssetsInModFolder, builds 1.7.5028 and 1.7.5041, read 17 Dec
+    2026). Up to 1.7.5028 every file the mod loads was read in the order of its path inside its load folder, with case ignored
+    and no regard to which load folder held it. From 1.7.5041 the load folders are read from the last listed to the first,
+    and inside each folder a file fewer folders deep comes first, then by name, folder by folder, case ignored and then
+    exact."""
+    numbers = re.match(r"(\d+)\.(\d+)\.(\d+)", full_version or "")
+    if numbers and tuple(int(n) for n in numbers.groups()) < DEPTH_FIRST_FROM:
+        return "path"
+    return "depth"
+
+
+def _ignore_case(text):
+    """Text as .NET's OrdinalIgnoreCase compares it: upper case, then code unit by code unit."""
+    return text.upper()
+
+
+def _depth_key(path):
+    """1.7.5041's order inside one load folder, for a path inside its Defs or Patches folder written with "/"."""
+    parts = path.split("/")
+    return len(parts), tuple((_ignore_case(part), part) for part in parts)
+
+
+def _path_key(path, separator=os.sep):
+    """1.7.5028's order: the whole path, with the separator the game saw on this machine, case ignored. A backslash ranks
+    after the digits and before "_", where a slash ranks before both, so the separator changes the order."""
+    return _ignore_case(path.replace("/", separator))
+
+
+def xml_files(folders, kind, full_version="", separator=os.sep):
     """[(load folder, path inside it)] of the XML files under each folder's Defs or Patches that the game loads, in
-    a stable order, and the skipped ones as [(file, file loaded instead)]."""
+    the order this game build reads them (file_order), and the skipped ones as [(file, file loaded instead)].
+    `separator` is the one the game's paths use (the machine's own)."""
     folder_files = []
     for folder in folders:
         try:
@@ -206,11 +245,16 @@ def xml_files(folders, kind):
         except OSError:
             sub = None
         paths = sorted(p.relative_to(folder).as_posix() for p in sub.rglob("*")
-                       if p.is_file() and p.suffix.lower() == ".xml") if sub is not None else []
+                       if p.is_file() and p.suffix.lower() == ".xml"
+                       and not p.name.startswith(".")) if sub is not None else []
         folder_files.append((folder, paths))
     loaded, skipped = files_the_game_loads(folder_files)
-    order = {folder: i for i, folder in enumerate(folders)}
-    files = sorted(((folder, path) for path, folder in loaded.items()), key=lambda fp: (order[fp[0]], fp[1]))
+    if file_order(full_version) == "path":
+        files = sorted(((folder, path) for path, folder in loaded.items()), key=lambda fp: _path_key(fp[1], separator))
+    else:
+        files = []
+        for folder, paths in reversed(folder_files):
+            files += sorted(((folder, p) for p in paths if loaded[p] == folder), key=lambda fp: _depth_key(fp[1].split("/", 1)[-1]))
     return files, [(folder / path, winner / path) for folder, path, winner in skipped]
 
 
