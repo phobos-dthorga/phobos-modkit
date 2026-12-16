@@ -105,6 +105,22 @@ class Sessions(unittest.TestCase):
         self.assertEqual(client.state_words(SUBSCRIBED | DOWNLOADING), "downloading")
         self.assertEqual(client.state_words(0), "not subscribed")
 
+    def test_a_newer_interface_version_is_found_and_the_newest_wins(self):
+        # RimWorld's update of 17 Dec 2026 brought SteamUtils_v011, which the fixed list of 1.274.0 refused (1.274.1).
+        class Exports:
+            def __init__(self, names):
+                for name in names:
+                    setattr(self, name, lambda: None)
+
+        library = client.Library.__new__(client.Library)
+        library.dll = Exports(["SteamAPI_SteamUtils_v009", "SteamAPI_SteamUtils_v011", "SteamAPI_SteamUGC_v021"])
+        self.assertIs(library._first(client.UTILS_VERSIONS), library.dll.SteamAPI_SteamUtils_v011)
+        self.assertIs(library._first(client.UGC_VERSIONS), library.dll.SteamAPI_SteamUGC_v021)
+        library.dll = Exports(["SteamAPI_SteamUtils_v008"])
+        with self.assertRaises(SteamError) as said:
+            library._first(client.UTILS_VERSIONS)
+        self.assertIn("v009 to SteamAPI_SteamUtils_v030", str(said.exception))
+
     def test_the_games_library_is_found_in_its_folder_or_below(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIsNone(client.library_path(tmp))

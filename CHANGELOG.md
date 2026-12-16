@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.274.1] - 2026-12-17
+
+### Fixed
+
+- **Uploads through the Steam client work again after a game's Steam library moves on.** RimWorld's update of 17 Dec 2026 brought a
+  `steam_api64.dll` whose ISteamUtils is `v011`, and D'thorga Companion's Publish page stopped every upload with "The game's Steam
+  library has none of the interface versions the tools know": the kit knew only `v010` and `v009` (the owner's screen note of
+  17 Dec, "I have no idea what's going on"). Every function the tools call is bound by its own unversioned name, and all 32 are
+  still in the new library, so only the accessor's name had moved. The tools now try every accessor from `SteamUGC_v040` and
+  `SteamUtils_v030` down to the oldest they have read, newest first, so the next raise of a version no longer stops Publish, and
+  the message names the range tried. steam/client.py.
+
 ## [1.274.0] - 2026-12-16
 
 ### Added

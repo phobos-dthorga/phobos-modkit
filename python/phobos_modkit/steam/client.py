@@ -57,8 +57,12 @@ INIT_OK = 0
 CALL_SECONDS = 30            # the longest one subscribe or unsubscribe call is waited for (agent default)
 PUMP_SECONDS = 0.1
 ERROR_TEXT = 1024            # SteamErrMsg's size
-UGC_VERSIONS = ("SteamAPI_SteamUGC_v021", "SteamAPI_SteamUGC_v020", "SteamAPI_SteamUGC_v018", "SteamAPI_SteamUGC_v017")
-UTILS_VERSIONS = ("SteamAPI_SteamUtils_v010", "SteamAPI_SteamUtils_v009")
+# The accessors' names carry their interface's version, which Valve raises when it adds a function (RimWorld's update of
+# 17 Dec 2026 brought SteamUtils_v011, and Publish stopped). Every function used here is bound by its own unversioned flat name,
+# so any version from the oldest the tools have read up to well past today's is tried, newest first: a future library then works
+# unless it drops one of those functions, which _bind names (1.274.1).
+UGC_VERSIONS = tuple(f"SteamAPI_SteamUGC_v{n:03d}" for n in range(40, 16, -1))
+UTILS_VERSIONS = tuple(f"SteamAPI_SteamUtils_v{n:03d}" for n in range(30, 8, -1))
 
 # Uploading (1.98.0): Valve's numbers, from the Steamworks headers (isteamugc.h, steamclientpublic.h).
 RESULT_OK = 1                                  # EResult k_EResultOK
@@ -157,7 +161,8 @@ class Library:
                 function.restype = ctypes.c_void_p
                 function.argtypes = []
                 return function
-        raise SteamError("The game's Steam library has none of the interface versions the tools know.")
+        raise SteamError(f"The game's Steam library has none of the interface versions the tools know "
+                         f"({names[-1]} to {names[0]}).")
 
     def bind_upload(self):
         """The upload functions, bound only when an upload needs them, so Subscribe works with an older library."""
