@@ -361,5 +361,95 @@ class EntryTests(unittest.TestCase):
         self.assertEqual((found.additions, len(found.hunks[0]["lines"]), found.truncated, found.language), (50, 10, True, "lua"))
 
 
+def init(root):
+    root.mkdir(parents=True, exist_ok=True)
+    git(root, "init", "-q")
+    git(root, "config", "core.fsmonitor", "false")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "core.autocrlf", "false")
+
+
+def commit_all(root, message):
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", message)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def with_submodule(tmp):
+    """A repository holding another as a submodule (a gitlink), whose pin moves on two commits of the inner one: the first writes
+    an entry and code, the second only code. Returns the outer root, the moving commit, and the inner's three commits."""
+    outer = Path(tmp) / "outer"
+    inner = outer / "external" / "kit"
+    init(outer)
+    init(inner)
+    write(inner / "CHANGELOG.md", "# Kit changelog\n\n## [1.0.0]\n\n- **Starts.** It starts.\n")
+    first = commit_all(inner, "1.0.0: starts")
+    write(outer / "CHANGELOG.md", "# Outer changelog\n\n## [0.1.0]\n\n- **Holds the kit.**\n")
+    git(outer, "add", "CHANGELOG.md", "external/kit")
+    git(outer, "commit", "-q", "-m", "0.1.0")
+    write(inner / "CHANGELOG.md", "# Kit changelog\n\n## [1.1.0]\n\n- **Reads boats.** Boats are read.\n\n## [1.0.0]\n\n"
+          "- **Starts.** It starts.\n")
+    write(inner / "boats.py", "BOATS = 1\n")
+    second = commit_all(inner, "1.1.0: reads boats")
+    write(inner / "boats.py", "BOATS = 2\n")
+    third = commit_all(inner, "1.1.1: two boats")
+    write(outer / "CHANGELOG.md", "# Outer changelog\n\n## [0.2.0]\n\n- **Kit 1.1.1.**\n\n## [0.1.0]\n\n- **Holds the kit.**\n")
+    moved = commit_all(outer, "0.2.0: kit 1.1.1")
+    return outer, moved, (first, second, third)
+
+
+class InsideTests(unittest.TestCase):
+    """1.280.0: a commit that moves a submodule's pin shows the submodule's own commits between the pins."""
+
+    def test_a_moved_pin_lists_the_submodules_commits_with_their_entries_and_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outer, moved, (first, second, third) = with_submodule(tmp)
+            out = io.StringIO()
+            code = changes_cli.main(["entry", "--root", str(outer), "--commit", moved, "--changelog", "CHANGELOG.md", "--json"],
+                                    environ=support.isolated_environ(), out=out)
+            data = json.loads(out.getvalue())["data"]
+            self.assertEqual(code, 0)
+            self.assertEqual([f["submodule"] for f in data["files"] if f["path"] == "external/kit"], [True])
+            [move] = data["inside"]
+            self.assertEqual((move["path"], move["old"], move["new"], move["direction"], move["commitsInAll"], move["reason"]),
+                             ("external/kit", first, third, "forward", 2, None))
+            self.assertEqual([c["hash"] for c in move["commits"]], [third, second])
+            newest, older = move["commits"]
+            self.assertEqual((newest["paths"], newest["changelogs"]), (["boats.py"], []))
+            self.assertEqual(sorted(older["paths"]), ["CHANGELOG.md", "boats.py"])
+            self.assertEqual(older["changelogs"], [{"changelog": "CHANGELOG.md", "entries": ["**Reads boats.** Boats are read."]}])
+            # Each is opened like any other commit, with the submodule as the repository.
+            inner = changes.commit_code(outer / "external" / "kit", "CHANGELOG.md", second)
+            self.assertEqual((inner.written_with, [f.path for f in inner.files]), (["**Reads boats.** Boats are read."], ["boats.py"]))
+            markdown = io.StringIO()
+            changes_cli.main(["entry", "--root", str(outer), "--commit", moved, "--changelog", "CHANGELOG.md"],
+                             environ=support.isolated_environ(), out=markdown)
+            self.assertIn("Inside external/kit", markdown.getvalue())
+
+    def test_a_pin_moved_back_lists_what_it_took_away(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outer, _moved, (first, second, third) = with_submodule(tmp)
+            move = changes.inside_commits(outer, "external/kit", third, first)
+            self.assertEqual((move["direction"], [c["hash"] for c in move["commits"]]), ("back", [third, second]))
+
+    def test_what_the_checkout_cannot_answer_is_said_in_words_and_never_fetched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outer, _moved, (first, _second, _third) = with_submodule(tmp)
+            unknown = "f" * 40
+            move = changes.inside_commits(outer, "external/kit", first, unknown)
+            self.assertEqual((move["commits"], move["direction"]), ([], None))
+            self.assertIn("ffffffffffff", move["reason"])
+            self.assertIn("not checked out", changes.inside_commits(outer, "external/none", first, unknown)["reason"])
+            self.assertEqual(changes.inside_commits(outer, "external/kit", None, first)["direction"], "added")
+
+    def test_only_a_pin_is_a_pin(self):
+        pin = ("diff --git a/external/kit b/external/kit\nindex 1b5b331..d77f5de 160000\n--- a/external/kit\n+++ b/external/kit\n"
+               "@@ -1 +1 @@\n-Subproject commit " + "a" * 40 + "\n+Subproject commit " + "b" * 40 + "-dirty\n")
+        self.assertEqual(changes.pin_move(changes.parse_diff(pin)[0]), ("a" * 40, "b" * 40))
+        text = "diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-old\n+Subproject commit x\n"
+        self.assertIsNone(changes.pin_move(changes.parse_diff(text)[0]))
+
+
 if __name__ == "__main__":
     unittest.main()

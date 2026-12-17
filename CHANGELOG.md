@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.280.0] - 2026-12-17
+
+### Added
+
+- **`changes entry` shows what a moved submodule pin brought: an `inside` list, one for each submodule whose pin the commit
+  moved.** A commit that only moves a pin showed one line taken out and one put in, and the code it stood for could not be reached:
+  D'thorga Companion 0.195.1 moved its kit from 1.278.0 to 1.279.0, and kit commit d77f5de was nowhere to be seen. Now each move
+  lists the submodule's own commits between the old pin and the new, newest first (at most 100, with `commitsInAll`), each with
+  the changelog entries it wrote, the files it changed and its lines added and removed. A pin moved back lists the commits it took
+  away (`direction` `back`), and one moved to another line of history lists the new side's (`sideways`). They are read from the
+  submodule's checkout and **never fetched**: a checkout that does not hold a pin, or a submodule not checked out, says so in
+  words (`reason`). Each commit opens like any other, with `--root` on the submodule. Each file now says whether it is a pin
+  (`submodule`). The owner's request of 17 Dec 2026, for the Companion's code viewer. changes.py (`pin_move`, `inside_commits`,
+  `inside_moves`), changes_cli.py, docs/changes.md.
+
 ## [1.279.0] - 2026-12-17
 
 ### Changed

@@ -133,9 +133,11 @@ def entry_report(root, changelog, text, top, progress, commit=None, environ=None
              else changes.entry_code(root, changelog, text, kept_commits(root, [changelog], environ)))
     progress("Reading what it changed", 2, 2)
     commit = found.commit
+    moves = changes.inside_moves(root, found.files)
     files = [{"path": f.path, "oldPath": f.old_path if f.change == "renamed" else None, "change": f.change, "kind": f.kind,
               "language": f.language, "binary": f.binary, "additions": f.additions, "deletions": f.deletions, "hunks": f.hunks,
-              "truncated": f.truncated, "media": f.media, "sizeBefore": f.size_before, "sizeAfter": f.size_after}
+              "truncated": f.truncated, "media": f.media, "sizeBefore": f.size_before, "sizeAfter": f.size_after,
+              "submodule": changes.pin_move(f) is not None}
              for f in found.files]
     if commit:
         title = f"Changes: this entry was written by {commit.hash[:8]}, which changed {len(files):,} other files"
@@ -152,12 +154,34 @@ def entry_report(root, changelog, text, top, progress, commit=None, environ=None
     report.section("Files", Table(["File", "Kind", "Change", "Added", "Removed"],
                                   [[f["path"], f["kind"], f["change"], f"{f['additions']:,}", f"{f['deletions']:,}"] for f in files[:top]],
                                   total=len(files)))
+    for move in moves:
+        _inside_section(report, move, top)
     data = {"repository": Path(root).name, "changelog": changelog,
             "commit": {"hash": commit.hash, "time": _when(commit.time), "author": commit.author, "subject": commit.subject}
             if commit else None,
             "writtenWith": found.written_with, "files": files, "filesLeftOut": found.files_left_out,
-            "additions": sum(f["additions"] for f in files), "deletions": sum(f["deletions"] for f in files)}
+            "additions": sum(f["additions"] for f in files), "deletions": sum(f["deletions"] for f in files),
+            "inside": [{**m, "commits": [{**c, "time": _when(c["time"])} for c in m["commits"]]} for m in moves]}
     return report, data
+
+
+INSIDE_WORDS = {"forward": "its pin moved on {count:,} commit{s}", "back": "its pin moved back, taking away {count:,} commit{s}",
+                "sideways": "its pin moved to another line of history, with {count:,} commit{s} the old pin did not have"}
+
+
+def _inside_section(report, move, top):
+    """One submodule whose pin moved (1.280.0): its commits between the pins, each openable with --root on the submodule."""
+    title = f"Inside {move['path']}"
+    if move["reason"] or move["direction"] not in INSIDE_WORDS:
+        report.section(title, Bullets([move["reason"] or "its pin did not move"]))
+        return
+    count = move["commitsInAll"]
+    report.lines.append(f"**{move['path']}: {INSIDE_WORDS[move['direction']].format(count=count, s='' if count == 1 else 's')}**, "
+                        f"{move['old'][:8]} to {move['new'][:8]}; each one's code: changes entry --root {move['path']} --commit HASH.")
+    report.section(title, Table(["Commit", "When", "Subject", "Files", "Entries written"],
+                                [[c["hash"][:8], _when(c["time"]), c["subject"][:100], f"{c['files']:,}",
+                                  f"{sum(len(log['entries']) for log in c['changelogs']):,}"] for c in move["commits"][:top]],
+                                total=count))
 
 
 def commits_report(root, top, skip, progress):

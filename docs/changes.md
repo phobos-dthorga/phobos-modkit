@@ -104,6 +104,26 @@ A file that isn't text has no lines to show, so it says what it is instead: `med
 disk), null on the side where it did not exist. A program draws the pictures and plays the sounds itself, from bytes it reads with
 git; the kit never decodes them.
 
+### Inside a submodule whose pin moved (`inside`, 1.280.0)
+
+A commit that moves a submodule's pin changes one line of the repository (`Subproject commit` and a hash), so its diff alone shows
+nothing of the code the move stood for. `changes entry` therefore gives `inside`: one item for each file of the answer that is a
+pin (each file's `submodule` says which), read from the submodule's own checkout at that path.
+
+| Field | What it holds |
+| --- | --- |
+| `path` | The submodule's path in the repository |
+| `old`, `new` | The pins before and after, full hashes; `old` is null where the commit added the submodule, `new` where it removed it |
+| `direction` | `forward` (the new pin comes after the old), `back` (the commits listed are the ones the move took away), `sideways` (another line of history: the new pin's commits the old did not have), `added`, `removed` or `same`; null when the checkout could not say |
+| `commits` | Newest first, at most 100: `hash`, `time`, `author`, `subject`, `files` (how many it changed), `additions`, `deletions`, `paths` (the first 40 it changed), and `changelogs`, each `changelog` with the `entries` that commit wrote into it (their first lines, as written) |
+| `commitsInAll` | How many commits lie between the pins, listed or not |
+| `reason` | Why nothing is listed, in words: a submodule not checked out, a pin the checkout does not hold, or a submodule that came or went with the commit |
+
+Each commit opens like any other: `changes entry --root REPO/PATH --commit HASH --changelog ITS-CHANGELOG`. **Nothing is ever
+fetched**: a checkout that does not hold a pin says so, and fetching is left to the person. Changelogs are those the checkout has
+now, so an entry written into a changelog since moved or removed is not named. A submodule inside a submodule is read the same way,
+one level at a time, from the inner commit's own answer.
+
 ### What `pending` and `commits` hold
 
 `changes pending --root REPO [--root REPO ...]` lists what each changelog has not released yet: entries with no version

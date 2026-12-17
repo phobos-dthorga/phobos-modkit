@@ -504,6 +504,117 @@ def commit_code(root, changelog, commit_hash):
     return EntryCode(commit, files[:MAX_FILES], written, max(0, len(files) - MAX_FILES))
 
 
+# ---------------------------------------------------------------- inside a submodule whose pin moved (1.280.0)
+
+MAX_INSIDE_COMMITS = 100         # a moved pin's commits listed (agent default: well past any one move of the owner's)
+MAX_INSIDE_PATHS = 40            # changed files named for each of them
+_PIN = re.compile(r"^Subproject commit ([0-9a-f]{40})(?:-dirty)?$")
+
+
+def pin_move(found):
+    """(old, new) full hashes when a FileChange is a submodule's pin (git's "Subproject commit" lines); either side None where the
+    submodule was added or removed. None for any other file."""
+    old = new = None
+    seen = False
+    for hunk in found.hunks:
+        for line in hunk["lines"]:
+            pin = _PIN.match(line["text"])
+            if pin and line["kind"] in "+-":
+                seen = True
+                if line["kind"] == "-":
+                    old = pin.group(1)
+                else:
+                    new = pin.group(1)
+    return (old, new) if seen else None
+
+
+def _is_commit(root, revision):
+    return git(root, "cat-file", "-t", revision, check=False).strip() == "commit"
+
+
+def _ancestor(root, older, newer):
+    command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(root), "merge-base", "--is-ancestor", older,
+               newer]
+    try:
+        return subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_TIMEOUT).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def inside_commits(root, path, old, new):
+    """What a moved pin brought (or took away), read from the submodule's own checkout at root/path, never fetched: its commits
+    between the two pins, newest first, each with the changelog entries it wrote (in the changelogs the checkout has now) and the
+    files it changed. A pin the checkout does not hold, or a submodule not checked out, is said in words (`reason`)."""
+    move = {"path": path, "old": old, "new": new, "direction": None, "commits": [], "commitsInAll": 0, "reason": None}
+    if old is None or new is None:
+        move["direction"] = "added" if old is None else "removed"
+        move["reason"] = ("the submodule came with this commit, so all of its history did" if old is None
+                          else "the submodule was taken out with this commit")
+        return move
+    if old == new:
+        move["direction"] = "same"
+        return move
+    sub = Path(root) / path
+    if not (sub / ".git").exists():
+        move["reason"] = f"{path} is not checked out here, so its commits cannot be read (git submodule update --init)"
+        return move
+    missing = [h[:12] for h in (old, new) if not _is_commit(sub, h)]
+    if missing:
+        move["reason"] = (f"this checkout of {path} does not hold {' or '.join(missing)}; the tools never fetch, so update it "
+                          "yourself (git fetch in it, or git submodule update) to read them")
+        return move
+    if _ancestor(sub, old, new):
+        move["direction"], span = "forward", f"{old}..{new}"
+    elif _ancestor(sub, new, old):
+        move["direction"], span = "back", f"{new}..{old}"     # the commits this move took away
+    else:
+        move["direction"], span = "sideways", f"{old}..{new}"  # the commits on the new pin's side only
+    counted = git(sub, "rev-list", "--count", span, check=False).strip()
+    move["commitsInAll"] = int(counted) if counted.isdigit() else 0
+    out = git(sub, "log", f"-n{MAX_INSIDE_COMMITS}", "--format=%x1e%H%x1f%at%x1f%an%x1f%s", "--numstat", "--no-renames",
+              "--no-color", span, check=False)
+    listed, by_hash = [], {}
+    for record in out.split("\x1e"):
+        lines = record.strip("\n").split("\n")
+        head = lines[0].split("\x1f") if lines and lines[0] else []
+        if len(head) != 4:
+            continue
+        stats = [line.split("\t", 2) for line in lines[1:] if line.count("\t") >= 2]
+        found = {"hash": head[0], "time": int(head[1] or 0), "author": head[2], "subject": head[3], "files": len(stats),
+                 "additions": sum(int(s[0]) for s in stats if s[0].isdigit()),
+                 "deletions": sum(int(s[1]) for s in stats if s[1].isdigit()),
+                 "paths": [s[2] for s in stats[:MAX_INSIDE_PATHS]], "changelogs": []}
+        listed.append(found)
+        by_hash[found["hash"]] = found
+    logs = changelogs(sub)
+    if listed and logs:
+        history = git(sub, "log", f"-n{MAX_INSIDE_COMMITS}", "-p", "--format=%x00%H", "--unified=0", "--no-color",
+                      "--no-ext-diff", "--no-renames", span, "--", *logs, check=False)
+        commit = log = None
+        for line in history.split("\n"):
+            if line.startswith("\x00"):
+                commit, log = by_hash.get(line[1:].strip()), None
+            elif commit is not None and (head := _DIFF_HEAD.match(line)):
+                log = {"changelog": head.group(2), "entries": []}
+                commit["changelogs"].append(log)
+            elif log is not None and line.startswith(("+- ", "+* ")):
+                log["entries"].append(" ".join(line[3:].split()))
+        for found in listed:
+            found["changelogs"] = [c for c in found["changelogs"] if c["entries"]]
+    move["commits"] = listed
+    return move
+
+
+def inside_moves(root, files):
+    """inside_commits for every file of an answer that is a submodule's pin, in the files' order."""
+    moves = []
+    for found in files:
+        pins = pin_move(found)
+        if pins:
+            moves.append(inside_commits(root, found.path, *pins))
+    return moves
+
+
 # ---------------------------------------------------------------- commits, for a repository with no changelog
 
 MAX_COMMITS = 200                # commits listed at once
