@@ -1,7 +1,9 @@
 """Answers kept by what they depend on, and git asked once a run (1.211.0, the owner's choice by card of 7 Dec 2026 for the Mods
 page). Every repository is made by hand in a temporary folder; each batched answer is held to the per-question answer it stands for."""
+from contextlib import closing
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -50,12 +52,29 @@ class AnswersTests(unittest.TestCase):
             self.assertEqual(remembered.Answers("installs", tmp, environ).get("q", "a"), {"found": [1, 2]})
             self.assertIsNone(answers.get("q", "b"))
 
-    def test_a_file_another_kit_wrote_starts_again_empty(self):
+    def test_a_kit_of_another_version_keeps_the_answers(self):
+        # 1.279.0: Companion's own kit and a repository's pinned one share the file instead of emptying it for each other.
+        with tempfile.TemporaryDirectory() as tmp:
+            environ = support.isolated_environ(tmp)
+            answers = remembered.Answers("installs", tmp, environ)
+            answers.put("q", "a", 1)
+            # The file records the kit that made it; a kit of another version takes its answers all the same.
+            with closing(sqlite3.connect(answers.path)) as conn:
+                conn.execute("UPDATE meta SET value = '0.0.1' WHERE key = 'kit_version'")
+                conn.commit()
+            self.assertEqual(remembered.Answers("installs", tmp, environ).get("q", "a"), 1)
+            meta = remembered.derived.read_meta(answers.path)
+            self.assertEqual((meta["format"], meta["kit_version"]), (remembered.FORMAT, "0.0.1"))
+
+    def test_a_file_of_another_format_starts_again_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
             answers = remembered.Answers("installs", tmp, support.isolated_environ(tmp))
             answers.put("q", "a", 1)
-            answers.expected = {**answers.expected, "kit_version": "0.0.1"}
+            answers.expected = {"format": "0"}
             self.assertIsNone(answers.get("q", "a"))
+
+    def test_an_answer_worked_out_another_way_is_not_taken(self):
+        self.assertNotEqual(remembered.digest("entry-commits", 1, "x"), remembered.digest("entry-commits", 2, "x"))
 
 
 class SourceChangesTests(unittest.TestCase):

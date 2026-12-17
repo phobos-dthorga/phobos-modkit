@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.279.0] - 2026-12-17
+
+### Changed
+
+- **`changes list` and `changes entry` remember each changelog's entry commits**, in the store `installs status` has used since
+  1.211.0, so the two pages spare each other the walk of git's history. Finding which commit wrote each entry replays every
+  change ever made to the changelog (`git log -p`), and that was 8.4 of the Changes page's 9.2 seconds on phobos-rimworld. Now
+  git is asked again only for a changelog with a new commit or an edit not committed yet. On phobos-rimworld (12 changelogs) it
+  took 12.3 s with nothing remembered and 0.5 s after, with the same answer byte for byte. The owner's go-ahead, 17 Dec 2026.
+  changes_cli.py (`kept_commits`), changes.py (`entry_code` takes `commits`), docs/changes.md.
+- **Kits of different versions share the remembered answers instead of emptying them for each other.** A file another kit
+  version wrote was started again empty, so D'thorga Companion's own kit and a repository's pinned one each threw the other's
+  answers away, as they did the Def index until 1.277.0. Now each kind of answer carries its own way's number in what it depends
+  on (`changes.ENTRY_COMMITS_WAY`, `install_checks.SETTINGS_CHANGES_WAY`), raised whenever a kit works that answer out
+  differently, so no kit takes an answer worked out another way. The file's format is now 2, so every store starts once afresh.
+  remembered.py.
+
 ## [1.278.0] - 2026-12-17
 
 ### Added

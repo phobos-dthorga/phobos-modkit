@@ -66,14 +66,23 @@ def _entry(entry, commits=None):
             "aboutSaves": entry.about_saves, "commit": commit[:12] if commit else None}
 
 
-def list_report(root, versions, top, progress):
+def kept_commits(root, changelogs, environ=None):
+    """entry_commits answered from the kit's cache where nothing it depends on changed (1.279.0): the same answers the Mods
+    page's `installs status` keeps (1.211.0), so either page reading a changelog spares the other its walk of git's history."""
+    from .install_checks import ANSWERS
+    from .remembered import Answers
+    return changes.KeptEntryCommits(root, changelogs, Answers(ANSWERS, root, environ))
+
+
+def list_report(root, versions, top, progress, environ=None):
     found = changes.changelogs(root)
     identities = products.by_changelog(products.load_or_none(root))
+    kept = kept_commits(root, found, environ)
     logs = []
     for position, path in enumerate(found, 1):
         progress(f"Reading {path}", position, len(found))
         log = changes.read_listed(root, path)
-        commits = changes.entry_commits(root, path)
+        commits = kept(path)
         order = [v for v in log.headings if v == UNRELEASED and any(e.version == v for e in log.entries)]
         named = [v for v in log.headings if v != UNRELEASED]
         order += named if versions == 0 else named[:max(1, versions)]
@@ -118,9 +127,10 @@ def _when(seconds):
     return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds") if seconds else None
 
 
-def entry_report(root, changelog, text, top, progress, commit=None):
+def entry_report(root, changelog, text, top, progress, commit=None, environ=None):
     progress("Finding the commit that wrote this entry" if not commit else "Reading the commit", 1, 2)
-    found = changes.commit_code(root, changelog, commit) if commit else changes.entry_code(root, changelog, text)
+    found = (changes.commit_code(root, changelog, commit) if commit
+             else changes.entry_code(root, changelog, text, kept_commits(root, [changelog], environ)))
     progress("Reading what it changed", 2, 2)
     commit = found.commit
     files = [{"path": f.path, "oldPath": f.old_path if f.change == "renamed" else None, "change": f.change, "kind": f.kind,
@@ -179,7 +189,7 @@ def main(argv=None, environ=None, out=None):
         if args.report == "pending":
             report, data = pending_report([Path(r).resolve() for r in (args.root or ["."])], args.top, progress)
         elif args.report == "list":
-            report, data = list_report(root, args.versions, args.top, progress)
+            report, data = list_report(root, args.versions, args.top, progress, environ)
         elif args.report == "commits":
             report, data = commits_report(root, args.top, args.skip, progress)
         else:
@@ -190,7 +200,7 @@ def main(argv=None, environ=None, out=None):
             if args.text and len(args.text) > MAX_TEXT:
                 raise changes.ChangesError("That entry's text is too long to look for.")
             changelog = args.changelog.replace("\\", "/") if args.changelog else None
-            report, data = entry_report(root, changelog, args.text, args.top, progress, args.commit)
+            report, data = entry_report(root, changelog, args.text, args.top, progress, args.commit, environ)
     except (changes.ChangesError, OSError) as error:
         if not args.json:
             print(redact(str(error)), file=sys.stderr)

@@ -76,6 +76,13 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
    characters and the bold opening, longest first).
 3. That commit's diff is read (`git show`), or `git diff HEAD` when no commit holds the entry.
 
+**Each changelog's answer is remembered** (1.279.0, as `installs status` has since 1.211.0, and in the same store, so either
+spares the other): in the kit's cache (`installs/answers-<repository>-<tag>.sqlite`), with what it depends on, the newest commit
+that touched the changelog and the changelog's size and time on disk. A commit to it, or an edit not committed yet, reads git again
+for that changelog only. On phobos-rimworld (12 changelogs, 17 Dec 2026) `changes list` took 12.3 s with nothing remembered and
+0.5 s after, the same answer byte for byte. `changes entry` takes its entry's commit from the same answers. Kits of different
+versions share them; each kind of answer names its own way of working out in what it depends on (`remembered.py`).
+
 ## Outputs
 
 ### What the answer holds (`data`)
@@ -108,7 +115,8 @@ count of every commit. `changes entry --commit HASH` then shows one without `--c
 
 ## Effects
 
-- **It only reads**, with git's optional locks and file watcher off.
+- **It only reads**, with git's optional locks and file watcher off. Its one write is the kit's own cache of remembered answers
+  (above), which a program may delete at any time: the next run is only slower.
 
 ## Failures and exit codes
 

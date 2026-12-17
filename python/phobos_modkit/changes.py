@@ -267,6 +267,11 @@ def last_commits(root, paths):
     return found if stopped or code == 0 else None
 
 
+# How entry_commits works its answer out: raised whenever it does so differently, so a kept answer from a kit that worked it out
+# another way is never taken (remembered.py, 1.279.0).
+ENTRY_COMMITS_WAY = 1
+
+
 class KeptEntryCommits:
     """entry_commits for a repository's changelogs, kept in the kit's cache (remembered.Answers, 1.211.0) by what each answer
     depends on: the newest commit that touched the changelog (one walk of git's history for them all) and the changelog's size and
@@ -286,7 +291,7 @@ class KeptEntryCommits:
                 stamp = [info.st_size, info.st_mtime_ns]
             except OSError:
                 stamp = None
-            depends = digest("entry-commits", changelog, self.lasts.get(changelog), stamp)
+            depends = digest("entry-commits", ENTRY_COMMITS_WAY, changelog, self.lasts.get(changelog), stamp)
             kept = self.answers.get(f"entry-commits {changelog}", depends)
             if isinstance(kept, dict):
                 return {**{(v, k): c for v, k, c in kept.get("placed", [])}, **{k: c for k, c in kept.get("added", [])}}
@@ -556,8 +561,9 @@ def new_files_diff(root):
     return "".join(parts)
 
 
-def entry_code(root, changelog, text):
-    """The code behind one entry of a changelog: its commit's changes, or the uncommitted changes when no commit holds it."""
+def entry_code(root, changelog, text, commits=None):
+    """The code behind one entry of a changelog: its commit's changes, or the uncommitted changes when no commit holds it.
+    commits answers entry_commits for a changelog (a KeptEntryCommits, 1.279.0); by default git is asked."""
     log = read(root, changelog)
     flat = " ".join(text.split())
     entry = next((e for e in log.entries if " ".join(e.text.split()) == flat or e.lead == flat), None)
@@ -565,7 +571,7 @@ def entry_code(root, changelog, text):
         raise ChangesError("That entry is not in this changelog as it stands now.")
     text = entry.text
     # The same answer the list gives: the commit that first added the entry's first line, else a search for its opening.
-    known = commit_of(entry, entry_commits(root, changelog))
+    known = commit_of(entry, (commits or (lambda path: entry_commits(root, path)))(changelog))
     commit = describe(root, known) if known else first_commit(root, changelog, text)
     if commit is None:
         diff = git(root, "diff", "HEAD", "--find-renames", "--unified=3", "--no-color", "--no-ext-diff") + new_files_diff(root)

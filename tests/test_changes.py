@@ -55,7 +55,7 @@ class ChangelogsTests(unittest.TestCase):
     def test_list_gives_the_newest_versions_with_their_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
-            code = changes_cli.main(["list", "--root", str(repository(tmp)), "--versions", "1", "--json"], environ={}, out=out)
+            code = changes_cli.main(["list", "--root", str(repository(tmp)), "--versions", "1", "--json"], environ=support.isolated_environ(), out=out)
             log = json.loads(out.getvalue())["data"]["changelogs"][0]
             self.assertEqual((code, log["product"], log["versionsInAll"]), (0, "Thing", 2))
             self.assertEqual([v["version"] for v in log["versions"]], ["0.2.0"])
@@ -66,7 +66,7 @@ class ChangelogsTests(unittest.TestCase):
     def test_list_gives_every_version_when_asked_for_none_in_particular(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
-            changes_cli.main(["list", "--root", str(repository(tmp)), "--versions", "0", "--json"], environ={}, out=out)
+            changes_cli.main(["list", "--root", str(repository(tmp)), "--versions", "0", "--json"], environ=support.isolated_environ(), out=out)
             log = json.loads(out.getvalue())["data"]["changelogs"][0]
             self.assertEqual([v["version"] for v in log["versions"] if v["version"] != "Unreleased"], ["0.2.0", "0.1.0"])
 
@@ -90,7 +90,7 @@ class PendingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
             out = io.StringIO()
             code = changes_cli.main(["pending", "--root", str(repository(one)), "--root", str(repository(two)), "--json"],
-                                    environ={}, out=out)
+                                    environ=support.isolated_environ(), out=out)
             data = json.loads(out.getvalue())["data"]
             self.assertEqual(code, 0)
             self.assertEqual([len(r["pending"]) for r in data["repositories"]], [1, 1])
@@ -170,12 +170,59 @@ class CommitMapTests(unittest.TestCase):
     def test_the_list_gives_each_entry_its_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
-            changes_cli.main(["list", "--root", str(repository(tmp)), "--json"], environ={}, out=out)
+            changes_cli.main(["list", "--root", str(repository(tmp)), "--json"], environ=support.isolated_environ(), out=out)
             versions = json.loads(out.getvalue())["data"]["changelogs"][0]["versions"]
             newest = {e["commit"] for e in versions[0]["entries"]}
             self.assertEqual(len(newest), 1)
             self.assertNotIn(None, newest)
             self.assertNotEqual(newest, {e["commit"] for e in versions[1]["entries"]})
+
+
+class RememberedTests(unittest.TestCase):
+    """The list and an entry's code take each changelog's entry commits from the kit's cache (1.279.0), as installs status does."""
+
+    def run_list(self, root, environ):
+        out = io.StringIO()
+        changes_cli.main(["list", "--root", str(root), "--json"], environ=environ, out=out)
+        return json.loads(out.getvalue())["data"]["changelogs"]
+
+    def test_the_list_asks_git_again_only_once_the_changelog_changed(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache:
+            root, environ = repository(tmp), support.isolated_environ(cache)
+            first = self.run_list(root, environ)
+            asked = []
+            original = changes.entry_commits
+
+            def counted(*args, **kwargs):
+                asked.append(args[1])
+                return original(*args, **kwargs)
+
+            changes.entry_commits = counted
+            try:
+                self.assertEqual(self.run_list(root, environ), first)
+                self.assertEqual(asked, [])
+                write(root / "mods" / "Thing" / "CHANGELOG.md", HEAD.rstrip("\n") + "\n\n- **Oars.** Boats row.\n\n" + V2 + V1)
+                again = self.run_list(root, environ)
+                self.assertEqual(asked, ["mods/Thing/CHANGELOG.md"])
+                oars = next(e for v in again[0]["versions"] for e in v["entries"] if e["lead"] == "Oars.")
+                self.assertIsNone(oars["commit"])
+            finally:
+                changes.entry_commits = original
+
+    def test_an_entrys_code_takes_its_commit_from_the_same_answers(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache:
+            root, environ = repository(tmp), support.isolated_environ(cache)
+            self.run_list(root, environ)
+            original = changes.entry_commits
+            changes.entry_commits = lambda *a, **k: self.fail("asked git again")
+            try:
+                out = io.StringIO()
+                code = changes_cli.main(["entry", "--root", str(root), "--changelog", "mods/Thing/CHANGELOG.md", "--text",
+                                         "Boats float.", "--json"], environ=environ, out=out)
+            finally:
+                changes.entry_commits = original
+            self.assertEqual(code, 0)
+            self.assertIn("Thing 0.2.0", json.dumps(json.loads(out.getvalue())["data"]))
 
 
 class EntryTests(unittest.TestCase):
@@ -267,7 +314,7 @@ class EntryTests(unittest.TestCase):
             self.assertEqual((newest["subject"], newest["files"], newest["binary"]), ("Thing 0.2.0: boats", 5, 1))
             self.assertEqual(changes.commits(root, top=5, skip=1)["commits"][0]["subject"], "Thing 0.1.0: wheels")
             out = io.StringIO()
-            changes_cli.main(["commits", "--root", str(root), "--top", "5", "--json"], environ={}, out=out)
+            changes_cli.main(["commits", "--root", str(root), "--top", "5", "--json"], environ=support.isolated_environ(), out=out)
             data = json.loads(out.getvalue())["data"]
             self.assertEqual((data["total"], len(data["commits"])), (2, 2))
 
@@ -276,20 +323,20 @@ class EntryTests(unittest.TestCase):
             root = repository(tmp)
             newest = changes.commits(root, top=1)["commits"][0]["hash"]
             out = io.StringIO()
-            changes_cli.main(["entry", "--root", str(root), "--commit", newest, "--json"], environ={}, out=out)
+            changes_cli.main(["entry", "--root", str(root), "--commit", newest, "--json"], environ=support.isolated_environ(), out=out)
             data = json.loads(out.getvalue())["data"]
             self.assertIsNone(data["changelog"])
             self.assertEqual(data["writtenWith"], [])
             self.assertIn("mods/Thing/CHANGELOG.md", [f["path"] for f in data["files"]])
             out = io.StringIO()
-            code = changes_cli.main(["entry", "--root", str(root), "--text", "Sails.", "--json"], environ={}, out=out)
+            code = changes_cli.main(["entry", "--root", str(root), "--text", "Sails.", "--json"], environ=support.isolated_environ(), out=out)
             self.assertEqual((code, json.loads(out.getvalue())["data"]["ok"]), (1, False))
 
     def test_the_entry_answer_carries_each_files_media_and_sizes(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
             changes_cli.main(["entry", "--root", str(repository(tmp)), "--changelog", "mods/Thing/CHANGELOG.md", "--text", "Sails.",
-                              "--json"], environ={}, out=out)
+                              "--json"], environ=support.isolated_environ(), out=out)
             files = {f["path"]: f for f in json.loads(out.getvalue())["data"]["files"]}
             self.assertEqual({k: files["mods/Thing/Boat.png"][k] for k in ("media", "sizeBefore", "sizeAfter")},
                              {"media": "picture", "sizeBefore": None, "sizeAfter": 12})
@@ -304,7 +351,7 @@ class EntryTests(unittest.TestCase):
                 changes.entry_code(root, "../elsewhere/CHANGELOG.md", "Boats float.")
             out = io.StringIO()
             code = changes_cli.main(["entry", "--root", str(root), "--changelog", "src/Wheel.cs", "--text", "x", "--json"],
-                                    environ={}, out=out)
+                                    environ=support.isolated_environ(), out=out)
             self.assertEqual((code, json.loads(out.getvalue())["data"]["ok"]), (1, False))
 
     def test_long_files_are_cut_and_say_so(self):

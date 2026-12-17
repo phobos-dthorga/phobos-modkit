@@ -378,6 +378,10 @@ NUL = chr(0)
 ANSWERS = "installs"      # the kit cache's folder for the answers installs status keeps (remembered.Answers)
 
 
+# How settings_changes reads the repository's command: raised whenever it does so differently (remembered.py, 1.279.0).
+SETTINGS_CHANGES_WAY = 1
+
+
 def remembered_settings_changes(root, config, commit, state, answers, run=subprocess.run):
     """settings_changes, kept by what it depends on (1.211.0): the command, the commit, and the tree's state (tree_state). The
     repository's command reads its working tree, so any commit or uncommitted change works it out afresh. Only an answer that
@@ -385,7 +389,7 @@ def remembered_settings_changes(root, config, commit, state, answers, run=subpro
     if not config.get("settingsChanges") or not commit or state is None or answers is None:
         return settings_changes(root, config, commit, run)
     from .remembered import digest
-    question, depends = f"settings-changes {commit}", digest(config.get("settingsChanges"), commit, state)
+    question, depends = f"settings-changes {commit}", digest(SETTINGS_CHANGES_WAY, config.get("settingsChanges"), commit, state)
     kept = answers.get(question, depends)
     if isinstance(kept, list):
         return kept, None
