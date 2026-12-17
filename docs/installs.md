@@ -26,6 +26,8 @@ python -m phobos_modkit installs install --root REPO --mod NAME [--mod OTHER ...
 python -m phobos_modkit installs build --root REPO
 python -m phobos_modkit installs dedupe --root REPO [--mod NAME] [--identical-only]
 python -m phobos_modkit installs settings --root REPO
+python -m phobos_modkit installs committed --root REPO                       what is committed, on GitHub and safe, and what waits
+python -m phobos_modkit installs install-committed --root REPO --plan FINGERPRINT
 ```
 
 ## Reports and options
@@ -43,6 +45,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `dedupe` | Remove every backup that repeats the one before it (the same, or only rebuilt), keeping the oldest of each run. Deletes backups that repeat the one before them file for file; the oldest of each run is kept. | writes |
 | `pack` | Turn every backup still kept as a folder into a zip, each checked file for file before its folder goes. Turns backups kept as folders into zips, each checked file for file before its folder goes. | writes |
 | `settings` | Every setting the repository's mods ever added, removed or gave a new default, with when, newest first. The history of the mods' settings; for a program to list. | reads only |
+| `committed` | What installing only what is committed, on GitHub and safe would bring, and why each other update waits. | reads only |
+| `install-committed` | Build and install the committed plan from a clean copy of the last pushed commit. Builds and installs the committed plan from a clean copy of the last pushed commit, in the kit's cache; its backups go to the repository's own folder. | runs other programs |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -54,6 +58,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--backup VALUE` | `restore` | the backup's folder name, as status lists it. Required. |  |
 | `--mod VALUE` | `install` | a mod's folder name (repeatable). Required. |  |
 | `--identical-only` | `dedupe` | remove only backups that are the same file for file, not those only rebuilt |  |
+| `--plan VALUE` | `install-committed` | the plan's fingerprint, as committed gives it. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--settings`, `--top`, `--json` and `--no-redact`, which many commands share.
@@ -206,6 +211,36 @@ moved, and never raises, since the move has already succeeded: it returns what i
 repository's install command runs it itself (deploy.py in phobos-rimworld), so `install` does not run it a second time.
 Removing a repeat keeps the oldest of its run, so the backup a go-back just made, or the one it put back, may be the one that
 goes when an older twin holds the same files; the report says which.
+
+### Installing only what is committed, on GitHub and safe (1.278.0)
+
+**The owner, 17 Dec 2026**, for D'thorga Companion's Mods page: a press that "will only install/compile new updates ... that are
+both safe and are fully committed", because agent sessions keep working in the repository while the owner waits to play. Their
+choices by card the same day: build from **a clean copy of the last commit**; leave a mod out when **a session holds a claim on its
+next version**, when **its commits are not on GitHub yet**, or when **its update warns about saves**; and **one yes** before it runs.
+The code is `installs_committed.py`.
+
+- **`committed` only reads.** The commit is the newest one both on the branch and on its upstream (`git merge-base HEAD
+  @{upstream}`), as this checkout last saw the upstream: nothing is fetched, and a push from here keeps it current. A branch with no
+  upstream is refused. For each **installed** mod it says `goes`, `waits` (with each reason) or `same`. A mod never installed is
+  left out: this never installs one for the first time.
+- **What is an update**: its install record names another commit, and a file the mod is built from changed between the two (its
+  mod folder, its product's `paths` and its projects' inputs, read from the working tree's projects: a project added or moved
+  since is missed, an agent's simplification). An install with no commit recorded is compared by its changelog.
+- **Why one waits**: `claimed` (a claim on the board names its product at the commit's newest version or later, by any of its
+  names, as `claims` matches them); `saves` (a Save compatibility entry that warns: a sentence saying not safe, a new save or
+  colony, something lost or failing to load, unless it is about removing the mod, which an update never does; the agent's reading of
+  phobos-rimworld's entries, where nearly all say "Safe ..."); `goes-back` (the installed copy has entries that commit lacks); and
+  `unknown` (git lacks the commit it was installed from and the changelog shows nothing new).
+- **The plan's fingerprint** covers the commit and each mod that goes with its installed and new versions. `install-committed`
+  reads the plan again and refuses when the fingerprint differs, or while the game runs.
+- **The clean copy** is a `git clone --shared` (it borrows the repository's stored history) in `cleanCopiesPath`
+  (`PHOBOS_CLEAN_COPIES`), by default `clean-copies/<hash>/<repository>` in the kit's cache, so install records still name the
+  repository. It is checked out at the commit, cleared of files git does not keep (ignored build output stays, so builds are
+  incremental), and its submodules are cloned from the repository's own. **Two ignored paths are lent**: the local settings file is
+  copied in, and the backups folder becomes a link (a junction on Windows) to the repository's own, refused when git does not ignore
+  it. Then the repository's install command runs inside the copy. The repository itself is only read. On phobos-rimworld the copy
+  took 10 seconds to make and 2 to reuse (17 Dec 2026), before its first build.
 
 ## Failures and exit codes
 

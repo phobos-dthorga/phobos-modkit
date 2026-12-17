@@ -51,6 +51,7 @@ NAMES = {
     "claudeHomePath": "Claude Code's own folder",
     "modListPath": "Mod-list memory and list backups",
     "claimsPath": "Agent sessions' claims board",
+    "cleanCopiesPath": "Clean copies for installing",
     "companionDecisionsPath": "Your answers to decisions",
     "steamPath": "Steam's own folder",
     "modkitCachePath": "What the tools work out (cache)",
@@ -89,7 +90,8 @@ def _known():
 
 def _declared_by_kit():
     """The settings the kit itself reads, each from the module that owns it."""
-    from . import assembly_archive, claims, decisions, game_files, game_folders, history, mod_list, records, safe_copies
+    from . import assembly_archive, cache, claims, decisions, game_files, game_folders, history, installs_committed, mod_list
+    from . import records, safe_copies
     from . import safe_copies_daily
     from .code import compare
     from .games.rimworld import paths as rimworld
@@ -116,6 +118,9 @@ def _declared_by_kit():
                 "lists of active mods", "folder", default=lambda environ: paths.companion_data(environ) / "mod-list"),
         Setting(*claims.BOARD, "The board where agent sessions say what they are working on", "file",
                 default=lambda environ: paths.companion_data(environ) / "claims.json"),
+        Setting(*installs_committed.CLEAN, "Where clean copies of your repositories are kept, to build and install only what is "
+                "committed and on GitHub: a local disk with room for one copy of each repository's files", "folder",
+                default=lambda environ: cache.folder(installs_committed.CLEAN_FOLDER, environ=environ)),
         Setting(*decisions.ANSWERS, "Where your answers to waiting decisions are kept (one file for each repository)", "folder",
                 default=lambda environ: paths.companion_data(environ) / "decisions"),
         Setting(*game_files.STEAM, "Steam's own folder, where it records every installed game and Workshop item", "folder",

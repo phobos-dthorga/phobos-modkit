@@ -209,6 +209,17 @@ def listed(path, now=None):
     return found
 
 
+def meanings(path, known=None, now=None):
+    """Every claim on the board, oldest first, with what its words mean (1.278.0, for `installs committed`): the version it names and
+    the IDs of the products it could be of. A claim naming no version, or no product the games list knows, has none."""
+    known = known or Known()
+    found = []
+    for claim in listed(path, now):
+        key = _key(claim["what"], known)
+        found.append({**claim, "version": key.version, "products": sorted(key.products)})
+    return found
+
+
 def _check_words(what, by):
     what, by = " ".join(str(what or "").split()), " ".join(str(by or "").split())
     if not what or len(what) > MAX_WORDS:

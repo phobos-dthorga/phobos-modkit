@@ -10,6 +10,11 @@ would gain or lose by their changelogs; and the three ways to move.
     installs install --root REPO --mod NAME         run the repository's own install command (it builds, backs up, copies);
                                                     --mod again for more mods, installed in one run
     installs build --root REPO                      run the repository's own build command (writes only inside the repository)
+    installs committed --root REPO                  what installing only what is committed, on GitHub and safe would bring,
+                                                    and why each other update waits (only reads)
+    installs install-committed --root REPO --plan FINGERPRINT
+                                                    build and install that plan from a clean copy of the last pushed commit;
+                                                    refused when the plan changed since its fingerprint was read
 
 The repository's config/installs.json names its game, its mods folder, its backups folder and its install command
 (docs/installs.md). restore and install refuse while the game runs. Nothing here touches saves or a mod manager's lists.
@@ -22,7 +27,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import changes, install_checks as checks, installs, products
+from . import changes, install_checks as checks, installs, installs_committed as committed, products
 from .manifest import READS, RUNS, WRITES
 from .progress import Progress
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -42,13 +47,17 @@ def _parser():
              "build": "run the repository's own build command; it writes only inside the repository",
              "dedupe": "remove every backup that repeats the one before it (the same, or only rebuilt), keeping the oldest of each run",
              "pack": "turn every backup still kept as a folder into a zip, each checked file for file before its folder goes",
-             "settings": "every setting the repository's mods ever added, removed or gave a new default, with when, newest first"}
+             "settings": "every setting the repository's mods ever added, removed or gave a new default, with when, newest first",
+             "committed": "what installing only what is committed, on GitHub and safe would bring, and why each other update waits",
+             "install-committed": "build and install the committed plan from a clean copy of the last pushed commit"}
     for name, helptext in helps.items():
         s = sub.add_parser(name, help=helptext)
         s.add_argument("--root", help="the repository (default: the current folder)")
         if name == "install":
             s.add_argument("--mod", action="append", required=True, help="a mod's folder name (repeatable)")
-        elif name not in ("build", "settings"):
+        elif name == "install-committed":
+            s.add_argument("--plan", required=True, help="the plan's fingerprint, as committed gives it")
+        elif name not in ("build", "settings", "committed"):
             s.add_argument("--mod", required=name not in ("status", "dedupe", "pack"),
                            help="the mod's folder name" + (" (default: every mod)" if name in ("status", "dedupe", "pack") else ""))
         if name == "restore":
@@ -241,6 +250,36 @@ def status_report(where, states, running, top, progress=None):
     return report, data
 
 
+_WAIT_WORDS = {committed.CLAIMED: "a session is partway through it", committed.SAVES: "a save warning",
+               committed.GOES_BACK: "it would go back", committed.UNKNOWN: "what changed cannot be told"}
+
+
+def committed_report(where, found, running, top):
+    goes, waits = found.goes, [c for c in found.choices if c.state == committed.WAITS]
+    report = Report(f"Committed and safe: {len(goes):,} mod{'' if len(goes) == 1 else 's'} to install, {len(waits):,} waiting")
+    report.lines.append(f"From commit {found.commit[:12]}, the newest on both this branch and {found.upstream}. Work not committed "
+                        "and commits not pushed are left out: the install is built from a clean copy of that commit.")
+    if found.behind:
+        report.lines.append(f"{found.behind:,} commit{'' if found.behind == 1 else 's'} on this branch {'is' if found.behind == 1 else 'are'} "
+                            "not on GitHub yet, so they wait.")
+    if not found.guarded:
+        report.lines.append("**This repository's commit guard is off** (core.hooksPath is not set), so a commit may not have passed its checks.")
+    if not found.claims_read:
+        report.lines.append("**The claims board could not be read**, so no mod was held back for a session's claim.")
+    if running:
+        report.lines.append(f"**The game is running ({', '.join(running)}): installing waits until it closes.**")
+    report.section("To install", Table(["Mod", "Installed", "Becomes", "New entries", "Left out"],
+                                       [[c.name, c.installed or "-", c.version or "-", f"{len(c.gain):,}",
+                                         f"{c.left_out:,} files not committed" if c.left_out else ""] for c in goes[:top]],
+                                       total=len(goes)))
+    if waits:
+        report.section("Waiting", Bullets([f"**{c.name}** ({_WAIT_WORDS[c.reasons[0]['kind']]}): "
+                                           + "; ".join(r["words"] for r in c.reasons) for c in waits[:top]]))
+    data = {"repository": where.root.name, "gameRunning": running, "cleanCopy": str(committed.clean_copy_path(where)),
+            **found.data()}
+    return report, data
+
+
 def _done(title, lines, data):
     report = Report(title)
     report.lines.extend(lines)
@@ -321,6 +360,22 @@ def main(argv=None, environ=None, out=None, now=None, running=None, run=None):
                 "ok": True, "mod": args.mod, "backup": args.backup, "replacedBy": replaced,
                 "removedRepeats": [r for r in removed if r["kind"] != installs.PACKED],
                 "packed": [r for r in removed if r["kind"] == installs.PACKED], "tidyProblem": problem})
+        elif args.report == "committed":
+            progress("Reading which updates are committed, on GitHub and safe")
+            found = committed.plan(where)
+            report, data = committed_report(where, found, running(where.game.PROCESSES), args.top)
+        elif args.report == "install-committed":
+            progress("Starting the install of what is committed and safe")
+            found, exit_code, lines, copy = committed.install(where, args.plan, run, running, progress)
+            ok = exit_code == 0
+            code = EXIT_OK if ok else EXIT_REFUSED
+            names = ", ".join(c.name for c in found.goes)
+            report, data = _done(f"Installed {names} from commit {found.commit[:12]}" if ok
+                                 else f"The install from commit {found.commit[:12]} failed (exit {exit_code})",
+                                 [f"Built in the clean copy, {copy}. Its last lines of output follow."],
+                                 {"ok": ok, "commit": found.commit, "mods": [c.mod for c in found.goes], "exitCode": exit_code,
+                                  "output": lines, "cleanCopy": str(copy)})
+            report.blocks.append(Bullets(lines or ["(no output)"]))
         elif args.report == "build":
             progress("Starting the build")
             exit_code, lines = installs.build(where, run, progress)
@@ -358,6 +413,10 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "install": {"effect": RUNS, "note": "runs the repository's own install command, which builds and copies"},
                         "build": {"effect": RUNS, "note": "runs the repository's own build command, which writes only inside it"},
                         "settings": {"note": "the history of the mods' settings; for a program to list"},
+                        "committed": {"question": "Which of my mods' updates are committed, on GitHub and safe to install now?"},
+                        "install-committed": {"effect": RUNS,
+                                              "note": "builds and installs the committed plan from a clean copy of the last pushed "
+                                                      "commit, in the kit's cache; its backups go to the repository's own folder"},
                         "dedupe": {"effect": WRITES,
                                    "note": "deletes backups that repeat the one before them file for file; the oldest of each run is kept"},
                         "pack": {"effect": WRITES,

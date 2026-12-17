@@ -4,6 +4,30 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.278.0] - 2026-12-17
+
+### Added
+
+- **Install only what is committed, on GitHub and safe: `installs committed` and `installs install-committed`.** The owner, 17 Dec
+  2026, for D'thorga Companion's Mods page: a press that installs "only ... new updates ... that are both safe and are fully
+  committed", for when agent sessions are still at work and the owner wants to play. Their choices by card the same day: build
+  from a clean copy of the last commit; leave a mod out when a session holds a claim on its next version, when its commits are not
+  on GitHub yet, or when its update warns about saves; and one yes first. `committed` only reads: from the newest commit on both
+  the branch and its upstream, each installed mod `goes`, `waits` (claimed, a save warning, would go back, or cannot be told) or is
+  the `same`, with a fingerprint of the plan. `install-committed --plan FINGERPRINT` refuses a plan that changed and refuses while
+  the game runs; otherwise it checks out that commit in a clean copy (a `git clone --shared` in the kit's cache, its submodules
+  cloned from the repository's, the local settings lent and the backups folder linked to the repository's own) and runs the
+  repository's install command there, so work not committed never reaches the game and the repository is only read. On
+  phobos-rimworld on 17 Dec 2026 the plan put 6 mods in and held 1 for a session's claims, and the copy took 10 seconds to make and
+  2 to reuse; no install was run, as the game was open. The save warnings are the agent's reading of that repository's 700-odd Save
+  compatibility entries: only a sentence saying not safe, a new save or colony, something lost or failing to load holds one back,
+  unless it is about removing the mod. Only phobos-rimworld and its private sibling keep `config/installs.json` so far; another
+  game's repository needs only that file and an install command. installs_committed.py, installs_cli.py, docs/installs.md.
+- **`claims.meanings`**: each claim on the board with the version and products its words name, as the board's clash check reads
+  them. claims.py.
+- **A setting for where clean copies live: `cleanCopiesPath`** ("Clean copies for installing", `PHOBOS_CLEAN_COPIES`), by default
+  `clean-copies` in the kit's cache. kit_settings.py.
+
 ## [1.277.0] - 2026-12-17
 
 ### Fixed
