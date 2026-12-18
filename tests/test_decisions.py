@@ -60,6 +60,26 @@ class DecisionsTests(unittest.TestCase):
             with self.assertRaises(decisions.DecisionError):
                 decisions.read_config(self.root)
 
+    def test_one_refused_file_is_its_own_repositorys_and_the_others_are_listed(self):
+        # 1.281.0, the owner's card decisions-page-refusal: one bad card emptied the whole Decisions page.
+        bad = Path(self.temp.name) / "bad-repo"
+        (bad / "config").mkdir(parents=True)
+        (bad / "config" / "decisions.json").write_text(json.dumps({"decisions": [
+            {"id": "ls-collapse", "question": "q", "options": [{"id": "x1.5"}, {"id": "keep"}]}]}), encoding="utf-8")
+        for report in ("list", "brief"):
+            out = io.StringIO()
+            code = decisions.main([report, "--root", str(bad), "--root", str(self.root), "--json"], out, self.environ)
+            self.assertEqual(decisions.EXIT_OK, code)
+            first, second = json.loads(out.getvalue())["data"]["repositories"]
+            self.assertIn("'x1.5'", first["refusal"])
+            self.assertNotIn("refusal", second)
+            if report == "list":
+                self.assertEqual(([], 2), (first["decisions"], len(second["decisions"])))
+        out = io.StringIO()
+        decisions.main(["list", "--root", str(bad), "--root", str(self.root)], out, self.environ)
+        self.assertIn("bad-repo: its decisions file is refused", out.getvalue())
+        self.assertIn("page-keys", out.getvalue())
+
     def test_no_config_is_no_decisions(self):
         (self.root / "config" / "decisions.json").unlink()
         self.assertEqual(decisions.listed(self.root, self.environ), [])

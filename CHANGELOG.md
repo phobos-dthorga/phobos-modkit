@@ -20,6 +20,10 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   as the repository holding it, a bare path claimed before still clashes with the same path in any repository, and a refusal now
   says why in its title, not only in JSON. The owner's answer of 18 Dec 2026, card `claims-one-name`. claims.py (`in_repository`,
   `clash`), docs/claims.md.
+- **`decisions list` and `brief` keep a refused file to its own repository**: its entry has no decisions and a `refusal` with the
+  reader's reason, and every other repository is listed as before. One refused file had refused the whole run, so the Companion's
+  Decisions page, which reads every repository at once, showed nobody's cards. The owner's answer of 18 Dec 2026, card
+  `decisions-page-refusal`. decisions.py (`_each`), docs/decisions.md.
 
 ## [1.280.0] - 2026-12-17
 

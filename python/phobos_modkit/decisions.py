@@ -319,33 +319,37 @@ def main(argv=None, out=None, environ=None):
             write(Report(f"Settled: {args.id}"), {"ok": True, "settled": line})
             return EXIT_OK
         if args.report == "brief":
-            briefs = [{"repository": Path(root).resolve().name, "root": str(Path(root).resolve()), "toActOn": to_act_on(root, environ)}
-                      for root in args.root or ["."]]
+            briefs = [_each(root, "toActOn", lambda r: to_act_on(r, environ), {}) for root in args.root or ["."]]
             count = sum(len(ids) for each in briefs for ids in each["toActOn"].values())
+            refused = [each for each in briefs if each.get("refusal")]
             if args.json:
                 write(Report(f"Decisions: {count} to act on"), {"toActOn": count, "repositories": briefs})
-            elif count:
-                report = Report(f"Decisions: {count} answered by the owner, waiting for a session to act on them")
+            elif count or refused:
+                report = Report(f"Decisions: {count} answered by the owner, waiting for a session to act on them" if count
+                                else "Decisions: a decisions file the kit cannot read")
                 for each in briefs:
                     if each["toActOn"]:
                         report.section(each["repository"], Bullets([f"{source}: {', '.join(ids)} ({len(ids)})"
                                                                     for source, ids in each["toActOn"].items()]))
+                    if each.get("refusal"):
+                        report.section(f"{each['repository']}: its decisions file is refused", Bullets([
+                            each["refusal"], "Put it right first: until then the Decisions page shows none of its cards"]))
                 report.section("What to do", Bullets([
                     "This session may act on them: they belong to the record that asked, not to the session that did",
                     "decisions list --root REPO shows each answer; act on it, then remove it from config/decisions.json in the same commit",
                     "a RAISED question is written into config/decisions.json with your lean, then decisions settle --root REPO --id ID"]))
                 write(report, None)
             return EXIT_OK
-        repositories = []
-        for root in args.root or ["."]:
-            repositories.append({"repository": Path(root).resolve().name, "root": str(Path(root).resolve()),
-                                 "decisions": listed(root, environ)})
+        repositories = [_each(root, "decisions", lambda r: listed(r, environ), []) for root in args.root or ["."]]
     except DecisionError as refused:
-        write(Report("Refused"), {"ok": False, "refusal": str(refused)})
+        write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED
     waiting = sum(1 for r in repositories for d in r["decisions"] if d["answer"] is None)
     report = Report(f"Decisions: {waiting} waiting")
     for repository in repositories:
+        if repository.get("refusal"):
+            report.section(f"{repository['repository']}: its decisions file is refused", Bullets([
+                repository["refusal"], "None of its cards can be shown until the file is put right"]))
         if not repository["decisions"]:
             continue
         lines = []
@@ -369,6 +373,17 @@ def main(argv=None, out=None, environ=None):
             "an answer already given carries over: act on it as on any other"]))
     write(report, {"waiting": waiting, "repositories": repositories})
     return EXIT_OK
+
+
+def _each(root, key, read, empty):
+    """One repository's entry for `list` or `brief`: what read gives under key, or, when its file is refused, empty and the reason
+    (1.281.0; the owner's card decisions-page-refusal: one repository's bad card emptied the whole Decisions page)."""
+    entry = {"repository": Path(root).resolve().name, "root": str(Path(root).resolve())}
+    try:
+        entry[key] = read(root)
+    except DecisionError as refused:
+        entry[key], entry["refusal"] = empty, str(refused)
+    return entry
 
 
 def _check_main(root, environ, write):

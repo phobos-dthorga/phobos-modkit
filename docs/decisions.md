@@ -94,7 +94,8 @@ Companion's folder (`companionDecisionsPath`, `PHOBOS_DECISIONS`). The last line
 
 ## Failures and exit codes
 
-- A malformed config is refused with its reason, never half-read.
+- A malformed config is refused with its reason, never half-read. **In `list` and `brief` the refusal is that repository's
+  alone** (1.281.0): its entry has no decisions and a `refusal` saying why, and every other repository is listed as ever.
 - `check` exits 1 with the reader's reason when it would refuse the file, and 0 when it reads it or there is none. Every
   repository's gate runs it as its step "decisions file", on what is staged too (1.281.0, `docs/gate.md`); `picks check` is its
   twin for `config/picks.json`.
