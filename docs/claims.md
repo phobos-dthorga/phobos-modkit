@@ -8,6 +8,11 @@ The claims board, with its rule in `rules/every-session.md`. D'thorga Companion'
   share one machine and one set of repositories; the board replaces asking each of them in a message.
 - **A thing is its words**, compared ignoring case and spacing: say it the way others will ("phobos-modkit 1.44.0", "phobos-rimworld
   row 237", "D'thorga Framework 0.174.0").
+- **A file is named with its repository for you** (1.281.0; the owner's card `claims-one-name`): `take` and `release`, run inside
+  a repository, turn a path ("config/decisions.json", or an absolute one) into "phobos-rimworld config/decisions.json", the path from
+  the repository's top, so two sessions writing it differently hold one claim. Inside a submodule's checkout
+  (`external/phobos-modkit/python`) the repository is the one that holds it; in a worktree, its repository. A bare path claimed
+  before still clashes with the same path in any repository, and is let go by its own words.
 - **A session names itself as other sessions address it** (`phobos-rimworld-11`), so a refused claim tells you whom to ask.
 - **Nothing expires by itself.** A claim older than a day is shown as old; `--force` takes it over or lets it go once its session
   has ended or agreed.

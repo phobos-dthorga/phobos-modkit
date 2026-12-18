@@ -15,6 +15,11 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   and `picks check`; both run again at the commit on what is staged. The owner's answer of 18 Dec 2026, card
   `gate-reads-decisions`. gate/runner.py (`kit_steps`), decisions.py and picks.py (`parse_config`, `parse_file`, `check`),
   gate/tree.py (`one_text`), docs/gate.md.
+- **`claims take` and `release`, run inside a repository, name a file as "<repository> <path>"**, so "config/decisions.json" and
+  "phobos-rimworld config/decisions.json" are one claim; on 18 Dec 2026 sessions held both at once. A submodule's checkout counts
+  as the repository holding it, a bare path claimed before still clashes with the same path in any repository, and a refusal now
+  says why in its title, not only in JSON. The owner's answer of 18 Dec 2026, card `claims-one-name`. claims.py (`in_repository`,
+  `clash`), docs/claims.md.
 
 ## [1.280.0] - 2026-12-17
 

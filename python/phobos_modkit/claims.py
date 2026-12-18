@@ -13,9 +13,13 @@ the same thing worded differently:
   a package ID), from the products of every repository on the games list. A repository's name before them narrows it to that
   repository's products; words that could name several products clash with each of them.
 - test rows: "row 2245", "rows 2246-2247" and "rows 12, 14 to 16" clash when a number is in both, unless they name different
-  repositories. A session names itself as other sessions
-address it (phobos-rimworld-11). A claim never expires by itself: one older than a day is shown as old, so a session that ended
-without letting go is easy to see, and --force lets another session take it over.
+  repositories.
+- a file (1.281.0; the owner's answer of 18 Dec 2026, card claims-one-name, after "config/decisions.json" and "phobos-rimworld
+  config/decisions.json" were both held at once): `take` and `release`, run inside a repository, turn a path into the repository's
+  name and the path from its top, so both spellings are one claim. A submodule's checkout counts as inside the repository that holds
+  it, and a worktree as its repository. A claim taken before, with a bare path, still clashes with the same path in any repository.
+A session names itself as other sessions address it (phobos-rimworld-11). A claim never expires by itself: one older than a day
+is shown as old, so a session that ended without letting go is easy to see, and --force lets another session take it over.
 
 The board is one file, claims.json in D'thorga Companion's folder (claimsPath, PHOBOS_CLAIMS), changed under a lock file and
 written whole; the Companion's Home shows it (owner's go-ahead, 19 Nov 2026, the Companion's docs/later.md item 3).
@@ -94,6 +98,73 @@ def _inside(part, whole):
     return bool(part) and any(whole[i:i + len(part)] == part for i in range(len(whole) - len(part) + 1))
 
 
+_PATH = re.compile(r"^\S*(?:[/\\]\S*|\.[A-Za-z][A-Za-z0-9]*)$")
+
+
+def _path_like(word):
+    """Whether one word reads as a file's path: it has a folder in it, or ends in a file's extension ("config/x.json",
+    "CHANGELOG.md"), never a version ("1.44.0")."""
+    return bool(_PATH.match(word))
+
+
+def _repository_of(start):
+    """(the repository's name, its checkout's top folder) holding a folder, or None outside one (1.281.0). A submodule's checkout
+    belongs to the repository that holds it, and a worktree to its repository, under the worktree's own top."""
+    for folder in [start, *start.parents]:
+        marker = folder / ".git"
+        if marker.is_dir():
+            return folder.name, folder
+        if marker.is_file():
+            try:
+                pointer = marker.read_text(encoding="utf-8").strip()
+            except OSError:
+                return folder.name, folder
+            gitdir = Path(pointer.removeprefix("gitdir:").strip().replace("\\", "/"))
+            parts = gitdir.parts
+            if "worktrees" in parts:
+                main = Path(*parts[:parts.index("worktrees")])
+                main = (folder / main).resolve() if not main.is_absolute() else main
+                return (main.parent.name if main.name == ".git" else main.name), folder
+            if "modules" in parts:
+                outer = _repository_of(folder.parent)
+                if outer is not None:
+                    return outer
+            return folder.name, folder
+    return None
+
+
+def in_repository(what, cwd=None):
+    """A path named inside a repository, as "<repository> <path from its top>" (1.281.0); any other words as they are. A relative
+    path is taken from the current folder when it is there, and from the repository's top otherwise; an absolute one names its own
+    repository. A path with a space in it stays as it is: the words cannot tell it from a sentence."""
+    words = " ".join(str(what or "").split())
+    if not words or " " in words or not _path_like(words):
+        return words
+    here = Path(cwd or os.getcwd()).resolve()
+    given = Path(words.replace("\\", "/"))
+    found = _repository_of(given.resolve().parent if given.is_absolute() else here)
+    if found is None:
+        return words
+    name, top = found
+    if given.is_absolute():
+        target = given
+    else:
+        target = here / given if (here / given).exists() else top / given
+    try:
+        relative = target.resolve().relative_to(top.resolve()).as_posix()
+    except ValueError:
+        return words
+    return words if relative in ("", ".") else f"{name} {relative}"
+
+
+def _file_of(text):
+    """(the repository named or None, the path) when a claim's words name one file: a path, alone or after one word."""
+    parts = str(text).split()
+    if 1 <= len(parts) <= 2 and _path_like(parts[-1]):
+        return (parts[0].casefold() if len(parts) == 2 else None), parts[-1].replace("\\", "/").removeprefix("./").casefold()
+    return None, None
+
+
 @dataclass(frozen=True)
 class _Key:
     words: str
@@ -101,6 +172,8 @@ class _Key:
     products: frozenset
     repositories: frozenset | None
     rows: frozenset
+    file: str | None = None
+    file_repository: str | None = None
 
 
 def _key(what, known):
@@ -131,16 +204,20 @@ def _key(what, known):
                 rows.add(int(one))
             elif int(high) >= int(low) and int(high) - int(low) <= MAX_SPAN:
                 rows.update(range(int(low), int(high) + 1))
-    return _Key(same_thing(text), version, products, repositories or None, frozenset(rows))
+    file_repository, file = _file_of(text)
+    return _Key(same_thing(text), version, products, repositories or None, frozenset(rows), file, file_repository)
 
 
 def clash(a, b, known=None):
-    """Whether two claims' words could mean the same thing: the same words; the same version of a product named either way; or a test
-    row in both, in the same repository or one not named."""
+    """Whether two claims' words could mean the same thing: the same words; the same file, in the same repository or one not named
+    (1.281.0); the same version of a product named either way; or a test row in both, in the same repository or one not named."""
     known = known or Known()
     first, second = _key(a, known), _key(b, known)
     if first.words == second.words:
         return True
+    if first.file and first.file == second.file:
+        return (first.file_repository is None or second.file_repository is None
+                or first.file_repository == second.file_repository)
     if first.version and first.version == second.version and first.products & second.products:
         return True
     if first.rows & second.rows:
@@ -300,7 +377,7 @@ def _age(hours):
     return f"{round(hours * 60)} min" if hours < 1 else f"{hours:g} h"
 
 
-def main(argv=None, out=None, environ=None):
+def main(argv=None, out=None, environ=None, cwd=None):
     out = out or sys.stdout
     try:
         args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
@@ -314,20 +391,28 @@ def main(argv=None, out=None, environ=None):
 
     try:
         if args.report == "take":
-            claim = take(path, args.what, args.by, args.note, force=args.force, known=known_names(environ))
+            claim = take(path, in_repository(args.what, cwd), args.by, args.note, force=args.force, known=known_names(environ))
             answer(Report(f"Claimed: {claim['what']}, by {claim['by']}"), {"ok": True, "claim": claim})
             return EXIT_OK
         if args.report == "release":
             if not args.all and not args.what:
                 raise ClaimError("name the thing to let go, or --all")
-            gone = release(path, args.what, args.by, args.force, args.all)
+            named = in_repository(args.what, cwd) if args.what else args.what
+            try:
+                gone = release(path, named, args.by, args.force, args.all)
+            except ClaimError:
+                # A claim taken before 1.281.0 with a bare path is let go by its own words.
+                if args.all or same_thing(named) == same_thing(args.what) or any(
+                        same_thing(c["what"]) == same_thing(named) for c in read_board(path)):
+                    raise
+                gone = release(path, args.what, args.by, args.force, args.all)
             report = Report(f"Released: {len(gone)}")
             if gone:
                 report.section("Let go", Bullets([c["what"] for c in gone]))
             answer(report, {"ok": True, "released": gone})
             return EXIT_OK
     except ClaimError as refused:
-        answer(Report("Refused"), {"ok": False, "refusal": str(refused)})
+        answer(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED
     found = listed(path)
     report = Report(f"Claims: {len(found)} held" if found else "Claims: nothing held")
