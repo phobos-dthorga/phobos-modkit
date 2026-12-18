@@ -1,3 +1,3 @@
 """Phobos ModKit: out-of-game tools for game modders. Standard library only, Python 3.14 or newer."""
 
-__version__ = "1.283.0"
+__version__ = "1.284.0"

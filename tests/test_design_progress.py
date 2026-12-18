@@ -33,6 +33,47 @@ PROJECT = {
     ]}
 
 
+# ExampleMod's changelog, naming the slices PROJECT marks built (1.284.0): ab-s1 at 1.1.0, ab-s2.1 at 1.2.0, in each version's
+# opening paragraph, as a mod's must.
+CHANGELOG = """# ExampleMod changelog
+
+## [Unreleased]
+
+## [1.2.0] - 2026-12-18 - Draft
+
+The second slice's first piece, slice ab-s2.1 of the made-up
+design.
+
+### Added
+
+- **A thing** for players.
+
+## [1.1.0] - 2026-12-17 - Draft
+
+The first slice (slice ab-s1).
+
+### Added
+
+- **Another thing.**
+
+## [0.9.0] - 2026-12-01 - Draft
+
+Written before the list: slice ab-s9 was a name in passing.
+
+### Added
+
+- **Older.**
+"""
+
+
+def write_product(root, product_id, kind, name, changelog, path="CHANGELOG.md"):
+    (root / "config").mkdir(parents=True, exist_ok=True)
+    (root / "config" / "products.json").write_text(json.dumps({"schemaVersion": 1, "products": [
+        {"id": product_id, "kind": kind, "names": [name], "changelog": path}]}), encoding="utf-8", newline="\n")
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(changelog, encoding="utf-8", newline="\n")
+
+
 def git(root, *args):
     return subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=root, check=True, capture_output=True, text=True)
 
@@ -150,6 +191,7 @@ class CheckTests(Base):
         for key, value in (("core.fsmonitor", "false"), ("user.email", "test@example.com"), ("user.name", "Test"),
                            ("core.autocrlf", "false")):
             git(self.root, "config", key, value)
+        write_product(self.root, "example-mod", "mod", "ExampleMod", CHANGELOG)
 
     def commit(self):
         git(self.root, "add", "-A")

@@ -10,8 +10,12 @@ dp-s1").
 
 - **Only two things are typed by hand**: whether a slice is `firm` or a `sketch`, and where it was built (`built`: a mod and a
   version). Everything else is worked out.
-- **"Answered" and "seen in play" are not worked out yet.** They come from the cards that name a slice and from the owner's
-  test-list verdicts, in later slices (`dp-s2`, `dp-s4`). Until then `list` leaves those columns empty and its JSON gives `null`,
+- **The gate holds the lists to the changelogs** (1.284.0, slice `dp-s2`): name the slice in the changelog of the version that
+  builds it, as `slice wi-s2.3` (or `toward slice wi-s2` for work that leaves it unfinished), **in a mod's version opening
+  paragraph, never in an item**, and mark it built in the same commit. [The gate step](#the-gate-step-held-to-the-changelogs).
+- **"Answered" comes from the cards** (1.284.0): a firm slice is answered once no card in `config/decisions.json` names it or a
+  piece of it in its `slices`. **"Seen in play" is not worked out yet**: it comes from the owner's test-list verdicts, in slice
+  `dp-s4`. Until then `list` leaves that column empty and its JSON gives `null`,
   with the reason under `notYet`. **An empty step is never "untested"** (the shared rule, 7 Dec 2026).
 - **An ID is never reused or removed.** A slice that goes stays in the list as `dropped` (with `why`) or `merged` (with `into`).
   `check` refuses a list that loses an ID the last commit held.
@@ -57,7 +61,7 @@ dp-s1").
 | `id` | Its fixed ID: lower-case letters and digits, with hyphens between (`wi`, `sub`, `sub-yd`). Unique across the repository, and the file's name |
 | `title` | Its name, for people |
 | `records` | The design records it spans, as paths in the repository |
-| `since` | Optional. For each mod, the first version whose changelog the gate will hold to the list (`dp-s2`), so older prose is never read |
+| `since` | Optional. For each mod (any name its product goes by), the first version whose changelog the gate reads for this project, so older prose is never read. A mod it does not name is read in full |
 
 ### A slice
 
@@ -72,7 +76,7 @@ dp-s1").
 | `after` | Slices it comes after: it waits while any is not built. Each must be a slice some list holds |
 | `waits` | Anything else it waits on, in free words ("the hull drawing, card sh-outside-drawing"); shown as written |
 | `rows` | The record rows it builds (`IN10-IN17`), so a page can open the record there |
-| `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`. Only on a slice without pieces |
+| `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). Only on a slice without pieces |
 | `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`), `name`, `rows`, `built`, and a `state` of `firm`, `dropped` or `merged` |
 
 ## The steps, and what a slice waits on
@@ -80,16 +84,55 @@ dp-s1").
 | Step | How it is known now |
 | --- | --- |
 | Designed | The slice is `firm` |
-| Answered | Not worked out yet: from the cards whose `slices` name it (`dp-s2`) |
+| Answered | No card in `config/decisions.json` names the slice or a piece of it in its `slices` (1.284.0). Empty for a sketch, and `null` with a reason when the cards cannot be read |
 | Built | A slice without pieces names its versions; a slice with pieces has every firm piece's versions. Dropped and merged pieces are left out |
 | Seen in play | Not worked out yet: every test row it names has a passed verdict (`dp-s4`, the owner's card `dp-seen`) |
 
 A firm slice not yet built **waits on** "a go" while its `go` is `"waits"`, on each slice in `after` not yet built, and on its
-`waits`. A sketch shows its `waits` only. The steps need not come in order: a slice may be built with a card still open.
+`waits`. A firm slice or a sketch also waits on each card naming it ("card wi-halls", or "card wi-halls (answered, to act on)") and
+each pick naming it ("pick wi-hall-art", or "(picked, to apply)"), built or not. The steps need not come in order: a slice may be
+built with a card still open.
+
+## Cards and picks name their slices
+
+A card in `config/decisions.json` and a pick in `config/picks.json` may carry `"slices": ["wi-s2", "wi-s3.1"]`, the slices or
+pieces it blocks (1.284.0, DP6). `decisions list` and `picks list` carry it through, in their JSON and as `[blocks slice ...]`.
+**Their gate steps refuse a slice ID no list in `config/designs` holds**, a repository with no lists included. A card asked from a
+listed project's record that names no slice is only noted by `design-progress check`: some cards are about the whole project.
+
+## The gate step, held to the changelogs
+
+**A repository with a `config/designs` folder gets a "design progress" step in its gate** (1.284.0, slice `dp-s2`, DP7), added by
+the kit as "decisions file" is, and run again at the commit on what is staged. It runs `check`, which reads the changelogs of the
+repository's products (`config/products.json`) and holds each list to them:
+
+| Refused | Put it right by |
+| --- | --- |
+| A version a list marks built whose changelog does not name the slice or piece | Writing `slice ID` in that version, or correcting the version |
+| A version a list marks built that the changelog does not have | Writing the version, or correcting the list |
+| A slice a changelog names that its list does not show as built at that version | Adding the version to its `built`, or writing `toward slice ID` |
+| A slice ID of a listed project that no list holds | Correcting the ID, or adding the slice |
+| A slice named in a mod's item | Moving it to the version's opening paragraph: a mod's items are players' news |
+| A `mod` in `built` or `since` that no product goes by | Using the product's name or ID |
+
+- **Where a slice is named**: in a mod's changelog (product kind `mod`) only the version's opening paragraph counts, the words
+  before its first section or item. In any other product's changelog the whole version is read, as a tool's changelog has no
+  opening paragraphs.
+- **Naming a slice that has pieces** passes at a version where one of its pieces is marked built.
+- **A slice ID of another repository's project** (one no list here holds by its project's ID) is never read.
+- **`since`** keeps older prose out: a changelog is read for a project from the version its `since` names for that product.
+
+### A slice built in another repository
+
+The owner's card `dp-other-repository` ("Name the repository", 18 Dec 2026): a built entry names it,
+`{"repository": "phobos-modkit", "mod": "Phobos ModKit", "version": "1.284.0"}`, and `since` may name that repository's product
+too. The step finds the repository **as a submodule of this one first**, as it is pinned (`.gitmodules`), **then on the owner's
+games list**, and reads its products and changelog there. **A repository on neither is noted, never refused**, so CI without the
+games list still passes. Its changelog is read only for the projects that name it.
 
 ## What `check` refuses
 
-`check` is the reading the gate will run (the gate step itself comes with `dp-s2`). It reads what is staged when the commit guard
+`check` is the gate's step ([above](#the-gate-step-held-to-the-changelogs) for the changelogs). It reads what is staged when the commit guard
 asks (`PHOBOS_TREE=staged`), the working tree otherwise, and exits 1 with the reason for:
 
 - a list that is not JSON, has another `schemaVersion`, or a field of the wrong kind (a version not `1.2.3`, a date not
@@ -98,7 +141,9 @@ asks (`PHOBOS_TREE=staged`), the working tree otherwise, and exits 1 with the re
 - a slice ID that is not its project's, a piece ID that is not its slice's, or a piece with pieces;
 - a sketch marked built, naming a version or holding a go; a slice with pieces that also names versions of its own;
 - an `after` or `into` naming a slice no list holds, or a slice after or merged into itself;
-- **an ID the last commit's lists held that is gone now**, a deleted list included. With no last commit it says so and reads on.
+- **an ID the last commit's lists held that is gone now**, a deleted list included. With no last commit it says so and reads on;
+- a built entry's `repository` that is not a folder's name;
+- **every disagreement with the changelogs** in the table above, each listed under "Where".
 
 ## Examples
 
@@ -124,7 +169,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `list` | Every project's slices: designed and built, what each waits on, sketches and dropped ones apart. | reads only |
-| `check` | The gate's reading: exit 1, with the reason, for a list that is wrong or lost an ID HEAD had. | reads only |
+| `check` | The gate's step: exit 1, with the reason, for a list that is wrong, lost an ID HEAD had, or disagrees with the changelogs. | reads only |
 | `brief` | A few lines for a session's start: slices with a go still to build, and slices waiting for a go; nothing when none. | reads only |
 
 | Option | Reports | What it does | Default |

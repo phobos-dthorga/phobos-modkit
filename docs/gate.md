@@ -180,6 +180,10 @@ reader refuses (an option id `x1.5`) is refused at the commit, where it would ot
 Decisions page. A step of the same name in `config/gate.json` stands instead of the kit's; `--skip "decisions file"` leaves it out
 of one run.
 
+**A repository with a `config/designs` folder gets a step "design progress"** the same way (1.284.0, phobos-rimworld's slice
+dp-s2): `design-progress check`, which reads the design lists and holds them to the changelogs (`docs/design-progress.md`). Since
+then the card steps also refuse a card's or a pick's `slices` naming a slice no list holds.
+
 ### The build lock
 
 **One build at a time in a repository** (1.103.0; the owner's report of 23 Nov 2026: an install failed with "being used by another

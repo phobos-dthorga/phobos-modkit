@@ -99,4 +99,7 @@ Companion's folder (`companionDecisionsPath`, `PHOBOS_DECISIONS`). The last line
 - `check` exits 1 with the reader's reason when it would refuse the file, and 0 when it reads it or there is none. Every
   repository's gate runs it as its step "decisions file", on what is staged too (1.281.0, `docs/gate.md`); `picks check` is its
   twin for `config/picks.json`.
+- **A card may name the design slices it blocks** (1.284.0): `"slices": ["wi-s2"]`, carried through `list` (JSON, and
+  `[blocks slice ...]` in Markdown). `check` refuses one no list in `config/designs` holds; a slice counts as answered once no card
+  names it (`docs/design-progress.md`). Cards without the field still read.
 - `answer` exits 3 when it is refused, with `data.refusal` saying why.

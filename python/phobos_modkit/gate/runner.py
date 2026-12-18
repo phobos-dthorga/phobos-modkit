@@ -28,6 +28,8 @@ a file the passing run saw or HEAD moved since it ran; one that fails refuses th
 config/decisions.json gets "decisions file", and one with a config/picks.json "picks file", in its first stage. Each runs the kit's
 own reader on the file (`decisions check`, `picks check`) and fails with the reader's reason, and runs again at the commit on what is
 staged, so a card the Companion's pages would refuse never reaches a commit. A step of the same name in the gate's list stands instead.
+A repository with a config/designs folder gets "design progress" too (1.284.0, phobos-rimworld's slice dp-s2): `design-progress
+check`, which holds its design lists to its changelogs.
 
 Placeholders in a step's name, run, cwd and env: {python} (this interpreter), {root}, {cargo_target} (where the kit's
 Rust tools build), {env:NAME}; and for an "each" step {path} (relative, forward slashes), {name}, {stem} and {dir}.
@@ -163,7 +165,9 @@ def load(root, config=CONFIG, environ=None):
 KIT_PYTHON = Path(__file__).resolve().parents[2]      # the folder `python -m phobos_modkit` runs from
 KIT_STAGE = "Kit checks"
 # (step name, the kit command that reads the file, the file): the readers the Companion's pages use (1.281.0).
-KIT_READERS = (("decisions file", "decisions", "config/decisions.json"), ("picks file", "picks", "config/picks.json"))
+KIT_READERS = (("decisions file", "decisions", "config/decisions.json"), ("picks file", "picks", "config/picks.json"),
+               # 1.284.0 (phobos-rimworld's slice dp-s2, DP7): the design lists, held to the changelogs.
+               ("design progress", "design-progress", "config/designs"))
 
 
 def kit_steps(root, taken=()):
@@ -171,7 +175,7 @@ def kit_steps(root, taken=()):
     root = Path(root)
     found = []
     for name, command, file in KIT_READERS:
-        if name in taken or not (root / file).is_file():
+        if name in taken or not (root / file).exists():
             continue
         run = [sys.executable, "-m", "phobos_modkit", command, "check", "--root", str(root)]
         # No inputs: a pin that brings a stricter reader must read an unchanged file again, and a reading takes a moment.

@@ -33,6 +33,10 @@ an answer already given carries over, being kept by id.
 **The gate reads the file as the reader does** (1.281.0; the owner's answer of 18 Dec 2026, card gate-reads-decisions): every
 repository's gate runs `check` on its config/decisions.json, and on what is staged when the commit guard asks, so a card the
 reader would refuse (an option id "x1.5") is refused at the commit, with the reader's reason, never later on the Decisions page.
+
+**A card may name the design slices it blocks** (1.284.0; phobos-rimworld's slice dp-s2, DP6): `"slices": ["wi-s2", "wi-s3.1"]`,
+carried through `list` and its JSON. `check` refuses a slice ID no list in config/designs holds (design_progress.py), and a slice
+counts as answered once no card names it. Cards without the field still read.
 """
 from __future__ import annotations
 
@@ -44,6 +48,7 @@ from pathlib import Path
 import re
 import sys
 
+from . import design_progress
 from .gate import tree
 from .manifest import READS, WRITES
 from .paths import companion_data, resolve
@@ -120,12 +125,15 @@ def parse_config(text, where=CONFIG):
             raise DecisionError(f"{path}: {decision_id}'s lean {lean!r} is not one of its options")
         if not _text(item.get("question")):
             raise DecisionError(f"{path}: {decision_id} has no question")
+        slices = design_progress.parse_slices(item.get("slices"))
+        if slices is None:
+            raise DecisionError(f"{path}: {decision_id}'s slices must be a list of slice IDs, as [\"wi-s2\", \"wi-s3.1\"]")
         seen.add(decision_id)
         found.append({"id": decision_id, "question": _text(item.get("question")), "context": _text(item.get("context")),
                       "options": [{"id": o["id"], "label": _text(o.get("label"), 200) or o["id"],
                                    "detail": _text(o.get("detail"))} for o in options],
                       "lean": lean, "why": _text(item.get("why")), "from": _text(item.get("from"), 400),
-                      "asked": _text(item.get("asked"), 40)})
+                      "asked": _text(item.get("asked"), 40), "slices": slices})
     return found
 
 
@@ -133,7 +141,14 @@ def check(root, environ=None):
     """(the number of decisions, the tree read) of config/decisions.json read as the reader reads it, for the gate (1.281.0): the
     working tree, or what is staged when the commit guard asks; (None, tree) without one. Raises DecisionError with the reason."""
     text, kind = tree.one_text(root, CONFIG.as_posix(), environ)
-    return (None if text is None else len(parse_config(text, CONFIG.as_posix()))), kind
+    if text is None:
+        return None, kind
+    found = parse_config(text, CONFIG.as_posix())
+    # 1.284.0 (DP6): a slice no design list holds is refused, read from the same tree.
+    wrong = design_progress.unknown_slices(root, [(d["id"], s) for d in found for s in d["slices"]], environ)
+    if wrong:
+        raise DecisionError(f"{CONFIG.as_posix()}: {wrong[0]}")
+    return len(found), kind
 
 
 def read_answers(path):
@@ -190,7 +205,7 @@ def _decisions(root, environ=None):
     known = {d["id"] for d in own}
     return own + [{"id": r["id"], "question": r["question"], "context": r["context"],
                    "options": [dict(o) for o in RAISED_OPTIONS], "lean": None, "why": "", "from": r["from"],
-                   "asked": r["time"][:10], RAISED: True} for r in raised.values() if r["id"] not in known]
+                   "asked": r["time"][:10], "slices": [], RAISED: True} for r in raised.values() if r["id"] not in known]
 
 
 def listed(root, environ=None):
@@ -355,6 +370,7 @@ def main(argv=None, out=None, environ=None):
         lines = []
         for d in repository["decisions"]:
             chosen = d["answer"]
+            blocks = f" [blocks slice {', '.join(d['slices'])}]" if d.get("slices") else ""
             if d[RAISED]:
                 lines.append(f"RAISED {d['id']}: {d['question']}" + (f" ({d['context']})" if d["context"] else "")
                              + (f" ANSWERED {chosen['option']}" + (f": {chosen['words']}" if chosen["words"] else "")
@@ -365,6 +381,7 @@ def main(argv=None, out=None, environ=None):
             else:
                 label = next((o["label"] for o in d["options"] if o["id"] == chosen["option"]), chosen["option"])
                 lines.append(f"{d['id']}: {d['question']} ANSWERED {label}" + (f": {chosen['words']}" if chosen["words"] else ""))
+            lines[-1] += blocks
         report.section(repository["repository"], Bullets(lines))
     if any(d[RAISED] for r in repositories for d in r["decisions"]):
         report.section("Raised in the Companion", Bullets([

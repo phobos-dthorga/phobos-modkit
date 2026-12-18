@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.284.0] - 2026-12-18
+
+### Added
+
+- **Every repository with design lists gets a "design progress" step in its gate, holding the lists to the changelogs**
+  (phobos-rimworld's slice dp-s2, the owner's go of 18 Dec 2026: "Go ahead with dp-s2"; DP7). `design-progress check` now refuses
+  a version a list marks built whose changelog does not name the slice ("slice wi-s2.3"), a slice a changelog names that its list
+  does not show as built at that version (unless written "toward slice ID"), a slice ID no list holds, and a slice named in a mod's
+  item rather than its version's opening paragraph; a tool's changelog is read whole. A mod's changelog is read from the project's
+  `since`. **A built entry may name another repository** (the owner's card dp-other-repository, "Name the repository"):
+  `"repository": "phobos-modkit"`, found as a submodule or on the games list, and only noted when it is on neither. The step runs
+  again at the commit on what is staged. design_progress.py (`hold`, `changelog_versions`, `find_repository`), gate/runner.py.
+- **Cards and picks may name the design slices they block** (DP6): an optional `slices` list in `config/decisions.json` and
+  `config/picks.json`, carried through `decisions list` and `picks list`; their gate steps refuse a slice ID no list holds.
+  `design-progress list` now works out **answered** (no card names the slice or a piece of it) and lists the cards and picks a
+  slice waits on; `check` notes cards from a listed record that name no slice. decisions.py, picks.py, docs/design-progress.md,
+  tests/test_design_progress_hold.py.
+
 ## [1.283.0] - 2026-12-18
 
 ### Added

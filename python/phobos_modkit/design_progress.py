@@ -1,20 +1,28 @@
 """design-progress: how far along each design project is, slice by slice, and what each slice waits on (1.283.0).
 
     design-progress list --root REPO [--root REPO ...]   every project's slices: designed, answered, built, seen in play, waits
-    design-progress check --root REPO                    refuses a list the reader would refuse, or one that lost an ID HEAD had
+    design-progress check --root REPO                    the gate's step: refuses a list that is wrong, lost an ID HEAD had, or
+                                                         disagrees with the changelogs (1.284.0)
     design-progress brief --root REPO [--root REPO ...]  a few lines for a session's start: slices with a go to build, and goes asked
 
 A repository lists each design project in its own file, config/designs/<project>.json (the owner's cards dp-where and dp-format,
 18 Dec 2026): the project, then its slices in the order they were planned, each with at most one level of pieces. **Only two things
 are typed by hand**: whether a slice is firm or a sketch, and where it was built (a mod and a version). The rest is worked out:
-"answered" from the cards that name the slice, "seen in play" from the owner's test-list verdicts. Those two are not worked out yet
-(phobos-rimworld's slices dp-s2 and dp-s4); `list` says so on every slice rather than guess. docs/design-progress.md holds the format.
+"answered" from the cards that name the slice (1.284.0), "seen in play" from the owner's test-list verdicts, which is not worked out
+yet (phobos-rimworld's slice dp-s4); `list` says so on every slice rather than guess. docs/design-progress.md holds the format.
 
 **IDs are never reused.** A dropped slice stays, with its reason; a merged one names the slice it went into. `check` refuses a list
 that loses an ID the last commit had, a second slice with an ID already used, two projects with one ID, and a sketch that is marked
 built or names a version. It reads what is staged when the commit guard asks, as the gate's other readers do.
 
-It only reads: the repository's list files, and the last commit's copies of them through git.
+**The gate holds the lists to the changelogs** (1.284.0, phobos-rimworld's slice dp-s2, DP7): every repository with config/designs
+gets a "design progress" step. A version a list marks built must name the slice ("slice wi-s2.3"); a slice a changelog names must be
+marked built at that version, or be written "toward slice wi-s2"; a mod names slices only in a version's opening paragraph. A built
+entry may name another repository (the owner's card dp-other-repository, "Name the repository"): its changelog is read from a
+submodule or the games list, and a repository on neither is noted, never refused.
+
+It only reads: the repository's list files, cards, picks and changelogs, another repository's changelog and products where a list
+names it, and the last commit's copies of the lists through git.
 """
 from __future__ import annotations
 
@@ -26,6 +34,7 @@ import re
 import subprocess
 import sys
 
+from . import games_list
 from .gate import tree
 from .manifest import READS
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -39,9 +48,14 @@ WAITS = "waits"
 PROJECT_ID = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+# A slice named in a changelog (1.284.0): "slice wi-s2.3", or "toward slice wi-s2" for work that leaves it unfinished.
+NAMED = re.compile(r"(?<![\w-])((?i:toward)\s+)?(?i:slice)\s+([a-z][a-z0-9]*(?:-[a-z0-9]+)*?-s[1-9][0-9]*(?:\.[1-9][0-9]*)?)\b")
+SLICE_ID = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-s[1-9][0-9]*(?:\.[1-9][0-9]*)?$")
+HEADING = re.compile(r"^##\s+\[?(\d+\.\d+\.\d+)\]?")
 MAX_TEXT = 2000
 NOT_YET = "not worked out yet"
-ANSWERED_LATER = f"{NOT_YET}: comes from the cards that name the slice (slice dp-s2)"
+ANSWERED_NO_CARDS = f"{NOT_YET}: the repository's cards could not be read"
 SEEN_LATER = f"{NOT_YET}: comes from the owner's test-list verdicts (slice dp-s4)"
 
 
@@ -86,7 +100,14 @@ def _built(item, where):
         version = _words(one, "version", where, limit=40)
         if not VERSION.match(version):
             raise DesignError(f"{where}: {mod}'s version {version!r} must be three numbers, as 1.2.3")
-        found.append({"mod": mod, "version": version})
+        entry = {"mod": mod, "version": version}
+        if "repository" in one:
+            # 1.284.0, the owner's card dp-other-repository: a slice built in another repository names it.
+            repository = _words(one, "repository", where, limit=200)
+            if not REPOSITORY.match(repository):
+                raise DesignError(f"{where}: the repository {repository!r} must be a folder's name, as phobos-modkit")
+            entry["repository"] = repository
+        found.append(entry)
     return found
 
 
@@ -277,9 +298,17 @@ def _loose_ids(blob):
     return found
 
 
+class Unheld(DesignError):
+    """The lists and the changelogs disagree (1.284.0): every problem, each in words."""
+
+    def __init__(self, problems):
+        self.problems = list(problems)
+        super().__init__(f"{len(self.problems)} disagreement(s) between the design lists and the changelogs: {self.problems[0]}")
+
+
 def check(root, environ=None):
-    """The gate's reading: (projects, the tree read, IDs lost since HEAD or None when there is no HEAD). Raises DesignError for a
-    list that is wrong, and for one that lost an ID the last commit held."""
+    """The gate's reading: (projects, the tree read, whether HEAD was compared, what holding them to the changelogs noted). Raises
+    DesignError for a list that is wrong or lost an ID the last commit held, and Unheld when the lists and changelogs disagree."""
     files = tree.at(root, environ)
     projects = read(files)
     before = at_head(root)
@@ -289,7 +318,258 @@ def check(root, environ=None):
         if lost:
             raise DesignError(f"{', '.join(lost)} {'was' if len(lost) == 1 else 'were'} in the last commit's lists and "
                               "are gone; an ID is never removed: mark the slice dropped, with why, or merged, with into")
-    return projects, files.kind, before is not None
+    problems, notes = hold(root, projects, files, environ)
+    if problems:
+        raise Unheld(problems)
+    return projects, files.kind, before is not None, notes + unsliced_cards(root, projects, environ)
+
+
+# ---------------------------------------------------------------- the lists against the changelogs (1.284.0, slice dp-s2)
+
+def _version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def changelog_versions(text):
+    """{version: {"opening": its opening paragraph, "items": each item}} of a changelog's numbered versions, each as one line of
+    words. The opening is everything before the version's first section or item; Unreleased has no version a list could name."""
+    found, state = {}, {"version": None, "opening": [], "items": [], "body": False}
+
+    def finish():
+        if state["version"] is not None and state["version"] not in found:
+            found[state["version"]] = {"opening": " ".join(state["opening"]), "items": [" ".join(i) for i in state["items"]]}
+
+    for line in text.lstrip("\ufeff").splitlines():
+        stripped = line.strip()
+        if line.startswith("## "):
+            finish()
+            match = HEADING.match(stripped)
+            state.update(version=match.group(1) if match else None, opening=[], items=[], body=False)
+        elif line.startswith("### "):
+            state["body"] = True
+        elif line.startswith(("- ", "* ")):
+            state["body"] = True
+            state["items"].append([stripped[2:]])
+        elif not stripped:
+            continue
+        elif not state["body"]:
+            state["opening"].append(stripped)
+        elif state["items"] and line.startswith((" ", "\t")):
+            state["items"][-1].append(stripped)
+        else:
+            state["items"].append([stripped])
+    finish()
+    return found
+
+
+def _submodule_folders(root):
+    try:
+        text = (Path(root) / ".gitmodules").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [Path(root) / m.group(1).strip() for m in re.finditer(r"^\s*path\s*=\s*(.+?)\s*$", text, re.M)]
+
+
+def find_repository(root, name, environ=None):
+    """Where another repository a list names is on this PC (1.284.0, the owner's card dp-other-repository): a submodule of this
+    one first, as it is pinned, then the owner's games list. None when it is in neither."""
+    for folder in _submodule_folders(root):
+        if folder.name == name and folder.is_dir() and any(folder.iterdir()):
+            return folder.resolve()
+    try:
+        listed = games_list.entries(games_list.games_file(environ=environ))
+    except games_list.GamesListError:
+        listed = []
+    for entry in listed:
+        if entry.folder.name == name and entry.folder.is_dir():
+            return entry.folder.resolve()
+    return None
+
+
+def _owner(slice_id, project_ids):
+    """The project a slice ID named in a changelog belongs to, of these; None for another repository's or a word that only looks
+    like one."""
+    base = slice_id.split(".")[0]
+    return next((p for p in project_ids if slice_pattern(p).match(base)), None)
+
+
+def hold(root, projects, files, environ=None):
+    """(problems, notes) of holding a repository's lists to the changelogs (DP7). Each version a list marks built must name the
+    slice or piece; each slice ID a changelog names must be marked built at that version, unless it says "toward slice ID"; and a
+    mod names slices only in a version's opening paragraph, since its items are players' news. A mod's changelog is read from the
+    project's `since` version where it names the mod, in full otherwise. Another repository's is read when a built entry or `since`
+    names it and it is on this PC; when it is not, that is a note, never a problem."""
+    from . import products
+    root = Path(root).resolve()
+    problems, notes = [], []
+    own = products.load_or_none(root)
+    others, texts = {}, {}
+
+    def repository(name):
+        if not name or name == root.name:
+            return root, own
+        if name not in others:
+            folder = find_repository(root, name, environ)
+            others[name] = (folder, products.load_or_none(folder) if folder else [])
+        return others[name]
+
+    def versions_of(folder, product):
+        key = (str(folder), product.changelog)
+        if key not in texts:
+            if folder == root and files.kind == tree.STAGED:
+                text = files.read_text(product.changelog) if files.is_file(product.changelog) else None
+            else:
+                path = Path(folder) / product.changelog
+                text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+            texts[key] = None if text is None else changelog_versions(text)
+        return texts[key]
+
+    def readable(version, product):
+        return version["opening"] if product.kind == "mod" else " ".join([version["opening"], *version["items"]])
+
+    project_ids = sorted((p["id"] for p in projects), key=len, reverse=True)
+    all_ids = ids(projects)
+    since, referenced, built_at = {}, {}, set()
+    for project in projects:
+        pid, file = project["id"], project["file"]
+        entries = [e for s in project["slices"] for e in [s, *s["pieces"]]]
+        named = sorted({b["repository"] for e in entries for b in e["built"] if b.get("repository")} - {root.name})
+        since[pid], referenced[pid] = {}, set()
+        for mod, version in project["since"].items():
+            hit, missing = None, []
+            for name in [None, *named]:
+                folder, known = repository(name)
+                if folder is None:
+                    missing.append(name)
+                    continue
+                found = products.find(known, mod)
+                if len(found) == 1:
+                    hit = (folder, found[0])
+                    break
+            if hit:
+                since[pid][(str(hit[0]), hit[1].id)] = version
+                referenced[pid].add((hit[0], hit[1]))
+            elif missing:
+                notes.append(f"{file}: since names {mod}, perhaps in {', '.join(missing)}, which is not on this PC (a submodule or "
+                             "the games list)")
+            else:
+                problems.append(f"{file}: since names {mod}, which no product here" + (f" or in {', '.join(named)}" if named else "")
+                                + " is known by (config/products.json)")
+        for each in entries:
+            for b in each["built"]:
+                where = f"{file}, {each['id']}"
+                folder, known = repository(b.get("repository"))
+                if folder is None:
+                    notes.append(f"{where}: built in {b['repository']} {b['version']}, which is not on this PC (a submodule or the "
+                                 "games list), so not held to its changelog")
+                    continue
+                found = products.find(known, b["mod"])
+                if len(found) != 1:
+                    problems.append(f"{where}: names {b['mod']}, which {'no product' if not found else 'more than one product'} of "
+                                    f"{folder.name} is known by (config/products.json)")
+                    continue
+                product = found[0]
+                if folder != root:
+                    referenced[pid].add((folder, product))
+                versions = versions_of(folder, product)
+                label = f"{product.name} {b['version']}"
+                if versions is None:
+                    problems.append(f"{where}: {product.name}'s changelog {product.changelog} is not in {folder.name}")
+                    continue
+                if b["version"] not in versions:
+                    problems.append(f"{where}: marked built in {label}, which its changelog has no version for")
+                    continue
+                built_at.add((each["id"], str(folder), product.id, b["version"]))
+                built_at.add((each["id"].split(".")[0], str(folder), product.id, b["version"]))
+                if each["id"] not in {m.group(2) for m in NAMED.finditer(readable(versions[b["version"]], product))}:
+                    place = "opening paragraph" if product.kind == "mod" else "entries"
+                    problems.append(f"{where}: marked built in {label}, whose changelog does not name it: write \"slice {each['id']}\" "
+                                    f"in that version's {place}")
+    sources = [(root, p) for p in own if not p.merged_into]
+    sources += sorted({(f, p) for refs in referenced.values() for f, p in refs if f != root}, key=lambda fp: (str(fp[0]), fp[1].id))
+    for folder, product in sources:
+        versions = versions_of(folder, product) or {}
+        for version, words in versions.items():
+            label = f"{product.name} {version}"
+            for part, text in [("opening", words["opening"]), *(("item", t) for t in words["items"])]:
+                for match in NAMED.finditer(text):
+                    toward, slice_id = bool(match.group(1)), match.group(2)
+                    pid = _owner(slice_id, project_ids)
+                    if pid is None or (folder != root and (folder, product) not in referenced[pid]):
+                        continue
+                    start = since[pid].get((str(folder), product.id))
+                    if start and _version_key(version) < _version_key(start):
+                        continue
+                    if slice_id not in all_ids:
+                        problems.append(f"{label} names slice {slice_id}, which no list holds")
+                    elif part == "item" and product.kind == "mod":
+                        problems.append(f"{label} names slice {slice_id} in an item: a mod's items are players' news, so name it "
+                                        "in the version's opening paragraph")
+                    elif not toward and (slice_id, str(folder), product.id, version) not in built_at:
+                        problems.append(f"{label} names slice {slice_id}, which its list does not show as built there: add "
+                                        f"{{\"mod\": \"{product.name}\", \"version\": \"{version}\"}} to its built, or write "
+                                        f"\"toward slice {slice_id}\"")
+    return list(dict.fromkeys(problems)), list(dict.fromkeys(notes))
+
+
+# ---------------------------------------------------------------- slices on cards and picks (1.284.0, DP6)
+
+def parse_slices(value):
+    """A card's or a pick's `slices`, tidied: [] when it has none, None when it is not a list of slice IDs."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) and SLICE_ID.match(v) for v in value):
+        return None
+    return list(dict.fromkeys(value))
+
+
+def known_ids(root, environ=None):
+    """Every slice and piece ID a repository's lists hold, as the tree a check reads them; None when the lists themselves are
+    refused (their own step says why)."""
+    try:
+        if (environ if environ is not None else os.environ).get(tree.ENV) == tree.STAGED:
+            return set(ids(read(tree.at(root, environ))))
+        return set(ids(load(root, environ)))
+    except (DesignError, tree.TreeError, OSError, UnicodeDecodeError):
+        return None
+
+
+def unknown_slices(root, named, environ=None):
+    """For the decisions and picks checks: a line for each (card, slice ID) whose slice no list of the repository holds."""
+    if not named:
+        return []
+    held = known_ids(root, environ)
+    if held is None:
+        return []
+    return [f"{card}'s slice {slice_id} is in no design list ({FOLDER}): name a slice a list holds, or add the slice first"
+            for card, slice_id in named if slice_id not in held]
+
+
+def unsliced_cards(root, projects, environ=None):
+    """Notes, never refusals (DP6): cards asked from a listed project's record that name no slice."""
+    from . import decisions
+    records = {r for p in projects for r in p["records"]}
+    try:
+        text, _ = tree.one_text(root, decisions.CONFIG.as_posix(), environ)
+        cards = decisions.parse_config(text) if text is not None else []
+    except (decisions.DecisionError, tree.TreeError, OSError, UnicodeDecodeError):
+        return []
+    found = [c["id"] for c in cards if c["from"] in records and not c["slices"]]
+    return [f"cards from a listed project's record that name no slice: {', '.join(found)}"] if found else []
+
+
+def cards_and_picks(root, environ=None):
+    """(the repository's cards with any answer, its picks with any answer), each None when its file is refused."""
+    from . import decisions, picks
+    try:
+        cards = decisions.listed(root, environ)
+    except decisions.DecisionError:
+        cards = None
+    try:
+        found = picks.listed(root, environ)[1]
+    except picks.PickError:
+        found = None
+    return cards, found
 
 
 def built_step(one):
@@ -300,8 +580,16 @@ def built_step(one):
     return all(p["built"] for p in live) if live else bool(one["built"])
 
 
-def progress(projects):
-    """Each project with each slice's four steps and what it waits on, as far as dp-s1 works them out."""
+def _naming(items, one):
+    """The cards or picks whose `slices` name this slice or one of its pieces."""
+    wanted = {one["id"], *(p["id"] for p in one["pieces"])}
+    return [item for item in items or [] if wanted & set(item.get("slices") or [])]
+
+
+def progress(projects, cards=None, picks=None):
+    """Each project with each slice's four steps and what it waits on. "Answered" (1.284.0) is worked out from the cards: no card
+    in the repository's config/decisions.json names the slice or a piece of it. With cards None (not read, or refused) it stays
+    None, with the reason under notYet."""
     built = {s["id"] for p in projects for s in p["slices"] if built_step(s)}
     out = []
     for project in projects:
@@ -312,13 +600,18 @@ def progress(projects):
                 if one["go"] == WAITS:
                     waits.append("a go")
                 waits += [f"slice {a}" for a in one["after"] if a not in built]
+            blocking = _naming(cards, one)
             if one["state"] in (FIRM, SKETCH):
                 waits += one["waits"]
+                waits += [f"card {c['id']}" + (" (answered, to act on)" if c.get("answer") else "") for c in blocking]
+                waits += [f"pick {p['id']}" + (" (picked, to apply)" if p.get("answer") else "") for p in _naming(picks, one)]
             pieces_built = sum(1 for p in one["pieces"] if p["state"] == FIRM and p["built"])
             pieces_live = sum(1 for p in one["pieces"] if p["state"] == FIRM)
-            rows.append({**one, "steps": {"designed": one["state"] == FIRM, "answered": None, "built": built_step(one),
+            answered = None if cards is None or one["state"] != FIRM else not blocking
+            not_yet = {"seenInPlay": SEEN_LATER, **({"answered": ANSWERED_NO_CARDS} if cards is None else {})}
+            rows.append({**one, "steps": {"designed": one["state"] == FIRM, "answered": answered, "built": built_step(one),
                                           "seenInPlay": None},
-                         "notYet": {"answered": ANSWERED_LATER, "seenInPlay": SEEN_LATER},
+                         "notYet": not_yet, "cards": [c["id"] for c in blocking],
                          "piecesBuilt": pieces_built, "piecesLive": pieces_live, "waitsOn": waits})
         out.append({**project, "slices": rows})
     return out
@@ -344,8 +637,8 @@ def _waits(one):
 def list_report(repositories):
     count = sum(len(p["slices"]) for r in repositories for p in r["projects"])
     rep = Report(f"Design progress: {count} slice(s)")
-    rep.lines.append("Designed and built are read from the lists; answered and seen in play are not worked out yet "
-                     "(slices dp-s2 and dp-s4 of the design-progress record), so those columns stay empty rather than guess.")
+    rep.lines.append("Designed and built are read from the lists, answered from the cards that name each slice; seen in play is "
+                     "not worked out yet (slice dp-s4 of the design-progress record), so that column stays empty rather than guess.")
     for repository in repositories:
         if repository.get("refusal"):
             rep.section(f"{repository['repository']}: its design lists are refused", Bullets([
@@ -362,7 +655,7 @@ def list_report(repositories):
                 rep.section(f"{project['id']}: firm slices", Table(
                     ["Slice", "What it builds", "Designed", "Answered", "Built", "Seen in play", "Waits on"],
                     [[s["id"], s["name"] + (f" ({s['piecesBuilt']} of {s['piecesLive']} pieces built)" if s["pieces"] else ""),
-                      _step(True), "", _step(s["steps"]["built"]), "", _waits(s)] for s in firm]))
+                      _step(True), _step(s["steps"]["answered"]), _step(s["steps"]["built"]), "", _waits(s)] for s in firm]))
             if sketches:
                 rep.section(f"{project['id']}: sketches", Bullets([f"{s['id']}: {s['name']}" + (f" (waits on {_waits(s)})"
                                                                                                  if s["waitsOn"] else "")
@@ -395,7 +688,8 @@ def _parser():
     sub = p.add_subparsers(dest="report", required=True)
     s = sub.add_parser("list", help="every project's slices: designed and built, what each waits on, sketches and dropped ones apart")
     s.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: the current folder)")
-    c = sub.add_parser("check", help="the gate's reading: exit 1, with the reason, for a list that is wrong or lost an ID HEAD had")
+    c = sub.add_parser("check", help="the gate's step: exit 1, with the reason, for a list that is wrong, lost an ID HEAD had, or "
+                                     "disagrees with the changelogs")
     c.add_argument("--root", required=True, help="the repository")
     b = sub.add_parser("brief", help="a few lines for a session's start: slices with a go still to build, and slices waiting for a "
                                      "go; nothing when none")
@@ -420,7 +714,14 @@ def main(argv=None, out=None, environ=None):
 
     if args.report == "check":
         try:
-            projects, kind, compared = check(args.root, environ)
+            projects, kind, compared, notes = check(args.root, environ)
+        except Unheld as unheld:
+            rep = Report(f"Refused: the design lists and the changelogs disagree in {len(unheld.problems)} place(s)", [
+                "Each version a list marks built names the slice (\"slice ID\"), and each slice a changelog names is marked built "
+                "there; a mod names slices only in a version's opening paragraph (docs/design-progress.md in phobos-modkit)."])
+            rep.section("Where", Bullets(unheld.problems))
+            write(rep, {"ok": False, "refusal": str(unheld), "problems": unheld.problems})
+            return EXIT_FAILED
         except (DesignError, tree.TreeError, OSError, UnicodeDecodeError) as refused:
             write(Report(f"Refused: {refused}", ["Put the design list right before committing: docs/design-progress.md in "
                                                  "phobos-modkit has the format."]), {"ok": False, "refusal": str(refused)})
@@ -428,10 +729,14 @@ def main(argv=None, out=None, environ=None):
         where = "as staged" if kind == tree.STAGED else "in the working tree"
         count = len(ids(projects))
         lines = [] if compared else ["No last commit to compare with, so lost IDs were not looked for."]
-        write(Report(f"Design lists: {len(projects)} project(s), {count} slice and piece ID(s) read {where}", lines),
-              {"ok": True, "projects": len(projects), "ids": count, "tree": kind, "comparedWithHead": compared})
+        rep = Report(f"Design lists: {len(projects)} project(s), {count} slice and piece ID(s) read {where}, held to the "
+                     "changelogs", lines)
+        if notes:
+            rep.section("Noted, not refused", Bullets(notes))
+        write(rep, {"ok": True, "projects": len(projects), "ids": count, "tree": kind, "comparedWithHead": compared,
+                    "notes": notes})
         return EXIT_OK
-    repositories = [_each(root, lambda r: progress(load(r, environ))) for root in args.root or ["."]]
+    repositories = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ))) for root in args.root or ["."]]
     if args.report == "brief":
         briefs = [{**{k: v for k, v in r.items() if k != "projects"}, **to_brief(r["projects"])} for r in repositories]
         count = sum(len(b["ready"]) + len(b["waitingForGo"]) for b in briefs)
@@ -455,7 +760,8 @@ def main(argv=None, out=None, environ=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "How far along is each design project, slice by slice, and what does each wait on?"},
-                        "check": {"question": "Would the kit read this repository's design lists, and did they lose an ID?"},
+                        "check": {"question": "Would the kit read this repository's design lists, did they lose an ID, and do they "
+                                            "agree with the changelogs?"},
                         "brief": {"question": "Which slices have a go to build, and which wait for one, as a session starts?"}}}
 
 

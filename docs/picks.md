@@ -83,6 +83,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `inUse` | The file it would replace, or null for something new |
 | `also` | Optional, of a try (1.176.0): up to four other files to look at or hear beside it, each a `label` and a `path`. Never shipped: a sound's copy with the high notes moved down, its picture |
 | `slot` | Optional (1.125.0): the file it ships as, relative to the repository; cards with the same slot are one pick |
+| `slices` | Optional (1.284.0): the design slices it blocks, as `["wi-s2"]`; `check` refuses one no list in `config/designs` holds (`docs/design-progress.md`) |
 | `tries` | Up to 40: `id`, `label`, `path`, and a `note` (an edge check's figures, a seed) |
 | `context`, `from`, `asked` | Why it was made, the request it came from, and when it was offered (today when left out) |
 | `offered` | When it was last offered, put in by `picks offer` (1.176.0). An answer older than that was to other tries, and is left out |

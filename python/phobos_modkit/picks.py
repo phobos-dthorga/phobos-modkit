@@ -46,7 +46,7 @@ from pathlib import Path
 import re
 import sys
 
-from . import file_lock, games_list
+from . import design_progress, file_lock, games_list
 from .gate import tree
 from .manifest import READS, WRITES
 from .paths import companion_data, resolve
@@ -132,6 +132,12 @@ def check_pick(item, where="a pick"):
               "from": _text(item.get("from"), 400), "asked": _text(item.get("asked"), 40)}
     if offered := _text(item.get("offered"), 40):
         picked["offered"] = offered
+    slices = design_progress.parse_slices(item.get("slices"))
+    if slices is None:
+        raise PickError(f"{pick_id}: its slices must be a list of slice IDs, as [\"wi-s2\", \"wi-s3.1\"]")
+    if slices:
+        # 1.284.0 (phobos-rimworld's slice dp-s2, DP6): the design slices this pick blocks.
+        picked["slices"] = slices
     if slot is not None:
         picked["slot"] = slot.replace("\\", "/")
     return picked
@@ -173,7 +179,14 @@ def check(root, environ=None):
     """(the number of picks, the tree read) of config/picks.json read as the reader reads it, for the gate (1.281.0): the working
     tree, or what is staged when the commit guard asks; (None, tree) without one. Raises PickError with the reason."""
     text, kind = tree.one_text(root, CONFIG.as_posix(), environ)
-    return (None if text is None else len(parse_file(text, CONFIG.as_posix())[1])), kind
+    if text is None:
+        return None, kind
+    found = parse_file(text, CONFIG.as_posix())[1]
+    # 1.284.0 (DP6): a slice no design list holds is refused, read from the same tree.
+    wrong = design_progress.unknown_slices(root, [(p["id"], s) for p in found for s in p.get("slices", [])], environ)
+    if wrong:
+        raise PickError(f"{CONFIG.as_posix()}: {wrong[0]}")
+    return len(found), kind
 
 
 def file_text(grounds, picks):
@@ -457,6 +470,7 @@ def main(argv=None, out=None, environ=None):
             report.section(repository["repository"], Bullets([
                 f"{p['id']}: {p['title']} ({p['kind']}, {len(p['tries'])} tries)"
                 + (f" [slot {p['slot']}]" if p.get("slot") else "")
+                + (f" [blocks slice {', '.join(p['slices'])}]" if p.get("slices") else "")
                 + (f" PICKED {p['answer']['pick']}" if p["answer"] else " waiting")
                 + (" IN THE GAME" if p.get("inGame") else "")
                 + (f': "{p["answer"]["words"]}"' if p["answer"] and p["answer"].get("words") else "") for p in repository["picks"]]))
