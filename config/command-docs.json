@@ -47,6 +47,7 @@
     "screen-notes": "docs/screen-notes.md",
     "claims": "docs/claims.md",
     "decisions": "docs/decisions.md",
+    "design-progress": "docs/design-progress.md",
     "picks": "docs/picks.md",
     "workshop-cards": "docs/workshop-cards.md",
     "game-runs": "docs/game-runs.md",

@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.283.0] - 2026-12-18
+
+### Added
+
+- **`design-progress list`, `check` and `brief`: how far along each design project is, slice by slice** (phobos-rimworld's slice
+  dp-s1, the owner's go of 18 Dec 2026: "Go ahead with dp-s1"; cards dp-where and dp-format). A repository lists each project in
+  its own `config/designs/<project>.json`: the project (ID, title, records, `since`), then its slices in the order planned, each
+  `firm`, a `sketch`, `dropped` (with `why`) or `merged` (with `into`), with its `go`, `after`, `waits`, `rows`, and `built` (a
+  mod and a version), and at most one level of pieces (`wi-s2.3`). `list` shows each slice's steps and what it waits on, with
+  sketches and dropped ones apart, and keeps a repository whose lists are refused to its own line; `brief` names slices with a go
+  still to build and those waiting only for a go, and prints nothing when none. **`check` refuses** a list that does not read, a
+  file not named after its project, two projects with one ID, an ID used twice, a sketch that is built, names a version or has a
+  go, an `after` or `into` naming no slice, and **an ID the last commit held that is gone**; it reads what is staged when the
+  commit guard asks. "Answered" and "seen in play" are not worked out yet: they stay empty, with the reason in the JSON's
+  `notYet`, until slices dp-s2 (the gate step, `slices` on cards and picks) and dp-s4 (the verdicts). design_progress.py,
+  docs/design-progress.md, tests/test_design_progress.py.
+
 ## [1.282.0] - 2026-12-18
 
 ### Added
