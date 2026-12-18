@@ -93,6 +93,21 @@ A firm slice not yet built **waits on** "a go" while its `go` is `"waits"`, on e
 each pick naming it ("pick wi-hall-art", or "(picked, to apply)"), built or not. The steps need not come in order: a slice may be
 built with a card still open.
 
+**For a page, `list --json` gives each wait as an object too** (1.285.0, phobos-rimworld's slice dp-s3, DP10), in `waitsFor`
+beside the words in `waitsOn`, in the same order:
+
+| Field | What it holds |
+| --- | --- |
+| `kind` | `go`, `slice` (another slice in `after`), `card`, `pick`, or `words` (a list's own `waits` text) |
+| `id` | The slice, card or pick it names; `null` for a go and for words |
+| `done` | `true` for a card already answered or a pick already picked, which waits on a session to act on it |
+| `owner` | `true` when it waits on the owner: a go, a card not answered, a pick not picked |
+| `words` | The same words as in `waitsOn` |
+
+**`needsYou`** is `true` for a firm slice not yet built with at least one wait on the owner: D'thorga Companion's Home gives each a
+"Needs you" row. **`lastChanged`**, on each project, is the date of the last commit that changed its list file (`YYYY-MM-DD`, or
+`null` outside git or before the list is committed), so a page can put the most recently worked on first.
+
 ## Cards and picks name their slices
 
 A card in `config/decisions.json` and a pick in `config/picks.json` may carry `"slices": ["wi-s2", "wi-s3.1"]`, the slices or

@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.285.0] - 2026-12-19
+
+### Added
+
+- **`design-progress list --json` says what kind each wait is, and which slices wait on the owner**, for D'thorga Companion's
+  Designs page and Home (phobos-rimworld's slice dp-s3, the owner's go of 19 Dec 2026: "Go ahead with dp-s3"; DP10). Each slice
+  gains `waitsFor`, one object per wait beside the words in `waitsOn` (its kind: a go, another slice, a card, a pick or the list's
+  own words; the ID it names; whether that card is answered or that pick picked; whether it waits on the owner), and `needsYou`, true
+  for a firm slice not yet built with a wait on the owner. Each project gains `lastChanged`, the date of the last commit to its
+  list file, so a page can show the most recently worked on first. The Markdown report is unchanged. design_progress.py
+  (`_wait`, `last_changed`), docs/design-progress.md, tests/test_design_progress_hold.py.
+
 ## [1.284.0] - 2026-12-18
 
 ### Added

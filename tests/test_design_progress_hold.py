@@ -4,8 +4,10 @@ and "answered" worked out from the cards. Synthetic lists, changelogs and throwa
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -86,6 +88,21 @@ class HoldTests(Repository):
         for key, value in (("core.fsmonitor", "false"), ("user.email", "test@example.com"), ("user.name", "Test"),
                            ("core.autocrlf", "false")):
             git(self.root, "config", key, value)
+
+    def test_list_gives_each_project_the_date_its_list_last_changed(self):
+        """1.285.0 (DP10): the Companion puts the most recently worked on project first."""
+        self.write_list(PROJECT)
+        out = io.StringIO()
+        dp.main(["list", "--root", str(self.root), "--json"], out=out, environ=self.environ)
+        [project] = json.loads(out.getvalue())["data"]["repositories"][0]["projects"]
+        self.assertIsNone(project["lastChanged"], "a list never committed has no date")
+        git(self.root, "add", "-A")
+        subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=", "commit", "-q", "-m", "lists"], cwd=self.root,
+                       check=True, capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": "2026-12-17T10:00:00+11:00"})
+        out = io.StringIO()
+        dp.main(["list", "--root", str(self.root), "--json"], out=out, environ=self.environ)
+        [project] = json.loads(out.getvalue())["data"]["repositories"][0]["projects"]
+        self.assertEqual("2026-12-17", project["lastChanged"])
 
     def test_lists_that_agree_with_the_changelogs_pass(self):
         self.write_list(PROJECT)
@@ -266,6 +283,27 @@ class CardTests(Repository):
         dp.main(["brief", "--root", str(self.root), "--json"], out=out, environ=self.environ)
         [entry] = json.loads(out.getvalue())["data"]["repositories"]
         self.assertEqual(["ab-yd-s1"], [line.split(":")[0] for line in entry["ready"]], "a card or a pick holds ab-s2 back")
+
+    def test_waits_carry_their_kind_and_whether_they_wait_on_the_owner(self):
+        """1.285.0 (phobos-rimworld's slice dp-s3, DP10): waitsFor, for a page to link each wait, and needsYou for Home."""
+        self.write_list(PROJECT)
+        self.write("config/decisions.json", json.dumps({"schemaVersion": 1, "decisions": [
+            card("ab-piece", ["ab-s2.2"]), card("ab-done", ["ab-s3"])]}))
+        self.write("config/picks.json", json.dumps({"schemaVersion": 1, "picks": [{**PICK, "slices": ["ab-s2"]}]}))
+        (self.base / "answers").mkdir()
+        (self.base / "answers" / "repo.jsonl").write_text(json.dumps({"format": 1, "id": "ab-done", "option": "a"}) + "\n",
+                                                           encoding="utf-8")
+        [project] = dp.progress(dp.load(self.root), *dp.cards_and_picks(self.root, self.environ))
+        by = {s["id"]: s for s in project["slices"]}
+        self.assertEqual([("card", "ab-piece", False, True), ("pick", "kettle", False, True)],
+                         [(w["kind"], w["id"], w["done"], w["owner"]) for w in by["ab-s2"]["waitsFor"]])
+        self.assertEqual([("go", None, True), ("card", "ab-done", False)],
+                         [(w["kind"], w["id"], w["owner"]) for w in by["ab-s3"]["waitsFor"]], "an answered card waits on a session")
+        self.assertEqual([w["words"] for w in by["ab-s3"]["waitsFor"]], by["ab-s3"]["waitsOn"], "the words stay as they were")
+        self.assertEqual([("words", "card ab-shape", False)],
+                         [(w["kind"], w["words"], w["owner"]) for w in by["ab-s4"]["waitsFor"]])
+        self.assertEqual({"ab-s2", "ab-s3"}, {s["id"] for s in project["slices"] if s["needsYou"]},
+                         "a built slice, a sketch, a dropped one and one with nothing in its way never need the owner")
 
     def test_a_card_from_a_listed_record_naming_no_slice_is_noted(self):
         self.write_list({**PROJECT, "project": {**PROJECT["project"], "since": {}}, "slices": [

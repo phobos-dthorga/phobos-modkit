@@ -598,13 +598,13 @@ def progress(projects, cards=None, picks=None):
             waits = []
             if one["state"] == FIRM and not built_step(one):
                 if one["go"] == WAITS:
-                    waits.append("a go")
-                waits += [f"slice {a}" for a in one["after"] if a not in built]
+                    waits.append(_wait(GO, owner=True))
+                waits += [_wait(SLICE, a) for a in one["after"] if a not in built]
             blocking = _naming(cards, one)
             if one["state"] in (FIRM, SKETCH):
-                waits += one["waits"]
-                waits += [f"card {c['id']}" + (" (answered, to act on)" if c.get("answer") else "") for c in blocking]
-                waits += [f"pick {p['id']}" + (" (picked, to apply)" if p.get("answer") else "") for p in _naming(picks, one)]
+                waits += [_wait(WORDS, words=w) for w in one["waits"]]
+                waits += [_wait(CARD, c["id"], done=bool(c.get("answer")), owner=not c.get("answer")) for c in blocking]
+                waits += [_wait(PICK, p["id"], done=bool(p.get("answer")), owner=not p.get("answer")) for p in _naming(picks, one)]
             pieces_built = sum(1 for p in one["pieces"] if p["state"] == FIRM and p["built"])
             pieces_live = sum(1 for p in one["pieces"] if p["state"] == FIRM)
             answered = None if cards is None or one["state"] != FIRM else not blocking
@@ -612,8 +612,34 @@ def progress(projects, cards=None, picks=None):
             rows.append({**one, "steps": {"designed": one["state"] == FIRM, "answered": answered, "built": built_step(one),
                                           "seenInPlay": None},
                          "notYet": not_yet, "cards": [c["id"] for c in blocking],
-                         "piecesBuilt": pieces_built, "piecesLive": pieces_live, "waitsOn": waits})
+                         "piecesBuilt": pieces_built, "piecesLive": pieces_live,
+                         "waitsOn": [w["words"] for w in waits], "waitsFor": waits,
+                         "needsYou": one["state"] == FIRM and not built_step(one) and any(w["owner"] for w in waits)})
         out.append({**project, "slices": rows})
+    return out
+
+
+# What a slice waits on, for a page to link (1.285.0, phobos-rimworld's slice dp-s3, DP10): its kind, the ID it names, whether
+# that card is answered or that pick picked, whether it waits on the owner (a go, an unanswered card, an unpicked pick), and the
+# words `waitsOn` has always given. Another slice and a list's own words wait on no one in particular.
+GO, SLICE, CARD, PICK, WORDS = "go", "slice", "card", "pick", "words"
+_DONE_WORDS = {CARD: " (answered, to act on)", PICK: " (picked, to apply)"}
+
+
+def _wait(kind, item_id=None, done=False, owner=False, words=None):
+    if words is None:
+        words = "a go" if kind == GO else f"{kind} {item_id}" + (_DONE_WORDS.get(kind, "") if done else "")
+    return {"kind": kind, "id": item_id, "done": done, "owner": owner, "words": words}
+
+
+def last_changed(root, projects):
+    """Each project with `lastChanged`, the date (YYYY-MM-DD) of the last commit that changed its list file, for a page to put the
+    most recently worked on first (1.285.0, DP10); None outside git, or for a list never committed."""
+    out = []
+    for project in projects:
+        found = _git(root, "log", "-1", "--format=%cs", "--", project["file"]) if project.get("file") else None
+        date = found.decode("utf-8", "replace").strip() if found else ""
+        out.append({**project, "lastChanged": date if DATE.match(date) else None})
     return out
 
 
@@ -737,6 +763,8 @@ def main(argv=None, out=None, environ=None):
                     "notes": notes})
         return EXIT_OK
     repositories = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ))) for root in args.root or ["."]]
+    if args.report == "list":
+        repositories = [{**r, "projects": last_changed(r["root"], r["projects"])} for r in repositories]
     if args.report == "brief":
         briefs = [{**{k: v for k, v in r.items() if k != "projects"}, **to_brief(r["projects"])} for r in repositories]
         count = sum(len(b["ready"]) + len(b["waitingForGo"]) for b in briefs)
