@@ -99,5 +99,7 @@ last line for a pick decides, so a pick can be changed until it is settled.
 Each repository's `grounds` and `picks`, waiting ones first; every path made absolute with `there` (the file is on this PC), those in `also` too,
 and `inUseThere`; `answer` (`pick`, `words`, `time`) or null; and `inGame` (1.125.0: the picked try is the file in use, byte for
 byte). `data.readFrom` says where the repositories came from (`named`, `games list` or `this folder`), and each has `hasFile`.
-`settle` says what it settled and with which answer, and a refusal says why in its title. The Markdown list puts the owner's words after the pick, in
+`settle` says what it settled and with which answer, and a refusal says why in its title. **In `list` a refused
+`config/picks.json` is that repository's alone** (1.282.0, as `decisions list` since 1.281.0): its entry has empty `grounds` and
+`picks` and a `refusal` saying why, the Markdown names it, and every other repository is listed as ever. The Markdown list puts the owner's words after the pick, in
 quotes (1.123.1): a "none" with its reason, or a wish beside a pick, must reach the session applying it.

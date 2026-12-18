@@ -439,11 +439,7 @@ def main(argv=None, out=None, environ=None):
             write(Report(f"Settled {args.id} ({_answer_words(given)})"), {"ok": True, "id": args.id, "answer": given})
             return EXIT_OK
         roots, came_from = roots_to_read(args.root, environ)
-        repositories = []
-        for root in roots:
-            grounds, picks = listed(root, environ)
-            repositories.append({"repository": Path(root).resolve().name, "root": str(Path(root).resolve()), "grounds": grounds,
-                                 "picks": picks, "hasFile": (Path(root) / CONFIG).is_file()})
+        repositories = [_each(root, environ) for root in roots]
     except PickError as refused:
         # 1.125.0: the reason in the title too, so a refused settle never says only "Refused".
         write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
@@ -453,6 +449,9 @@ def main(argv=None, out=None, environ=None):
     report.lines.append(f"Read from {came_from}: " + ", ".join(
         r["repository"] + ("" if r["hasFile"] else " (no config/picks.json)") for r in repositories) + ".")
     for repository in repositories:
+        if repository.get("refusal"):
+            report.section(f"{repository['repository']}: its picks file is refused", Bullets([
+                repository["refusal"], "None of its picks can be shown until the file is put right"]))
         if repository["picks"]:
             # The owner's words with the pick (1.123.1): a "none" with a reason, or a wish beside a pick, was read by nobody.
             report.section(repository["repository"], Bullets([
@@ -463,6 +462,18 @@ def main(argv=None, out=None, environ=None):
                 + (f': "{p["answer"]["words"]}"' if p["answer"] and p["answer"].get("words") else "") for p in repository["picks"]]))
     write(report, {"waiting": waiting, "readFrom": came_from, "repositories": repositories})
     return EXIT_OK
+
+
+def _each(root, environ):
+    """One repository's entry for `list`: its grounds and picks, or, when its file is refused, none and the reason (1.282.0; as
+    decisions' list since 1.281.0: one repository's bad pick emptied the whole Picks page)."""
+    entry = {"repository": Path(root).resolve().name, "root": str(Path(root).resolve())}
+    try:
+        entry["grounds"], entry["picks"] = listed(root, environ)
+    except PickError as refused:
+        entry["grounds"], entry["picks"], entry["refusal"] = [], [], str(refused)
+    entry["hasFile"] = (Path(root) / CONFIG).is_file()
+    return entry
 
 
 def _answer_words(given):

@@ -131,6 +131,25 @@ class PicksTests(unittest.TestCase):
         self.assertEqual(picks.main(["answer", "--root", str(self.root), "--id", "x", "--pick", "3", "--json"], out, self.environ),
                          picks.EXIT_REFUSED)
 
+    def test_one_refused_file_is_its_own_repositorys_and_the_others_are_listed(self):
+        # 1.282.0, as decisions' list in 1.281.0: one bad pick emptied the whole Picks page.
+        picks.offer(self.root, kettle())
+        bad = Path(self.temp.name) / "bad-repo"
+        (bad / "config").mkdir(parents=True)
+        (bad / "config" / "picks.json").write_text(json.dumps({"picks": [{**kettle(), "id": "Bad Id"}]}), encoding="utf-8")
+        out = io.StringIO()
+        code = picks.main(["list", "--root", str(bad), "--root", str(self.root), "--json"], out, self.environ)
+        self.assertEqual(picks.EXIT_OK, code)
+        first, second = json.loads(out.getvalue())["data"]["repositories"]
+        self.assertIn("Bad Id", first["refusal"])
+        self.assertEqual(([], [], True), (first["picks"], first["grounds"], first["hasFile"]))
+        self.assertNotIn("refusal", second)
+        self.assertEqual(["billy-kettle"], [p["id"] for p in second["picks"]])
+        out = io.StringIO()
+        picks.main(["list", "--root", str(bad), "--root", str(self.root)], out, self.environ)
+        self.assertIn("bad-repo: its picks file is refused", out.getvalue())
+        self.assertIn("billy-kettle", out.getvalue())
+
     def test_the_owners_words_are_shown_with_the_pick(self):
         # 1.123.1: the list showed "PICKED none" without the reason the owner gave, so nobody read it.
         picks.offer(self.root, kettle())

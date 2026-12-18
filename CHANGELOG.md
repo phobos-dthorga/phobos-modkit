@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.282.0] - 2026-12-18
+
+### Added
+
+- **`picks list` keeps a refused file to its own repository**, as `decisions list` has since 1.281.0: its entry has no grounds and
+  no picks and a `refusal` with the reader's reason, the Markdown names it, and every other repository is listed as before. A pick
+  the reader refuses (an id such as `Bad Id`) in one repository's uncommitted `config/picks.json` had refused the whole run, so the
+  Companion's Picks page, which reads every repository at once, showed nobody's picks; the gate's "picks file" step stops it only
+  at a commit. picks.py (`_each`), docs/picks.md.
+
 ## [1.281.0] - 2026-12-18
 
 ### Added
