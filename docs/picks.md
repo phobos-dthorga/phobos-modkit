@@ -43,6 +43,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `answer` | Records the owner's pick. Appends the owner's pick to the Companion's picks file. | writes |
 | `offer` | Adds or replaces one waiting pick. Adds a waiting pick to the repository's config/picks.json. | writes |
 | `settle` | Removes a pick once its answer is applied. Removes an applied pick, or with `--applied` every one in the game, from the repository's config/picks.json. | writes |
+| `check` | The gate's step: exit 1, with the reader's reason, when it would refuse config/picks.json. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -51,7 +52,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--id VALUE` | `answer` | the pick. Required. |  |
 | `--pick VALUE` | `answer` | the chosen try's id, or 'none' (say why with `--words`). Required. |  |
 | `--words VALUE` | `answer` | anything the owner added |  |
-| `--root VALUE` | `offer`, `settle` | the repository. Required. |  |
+| `--root VALUE` | all but `list`, `answer` | the repository. Required. |  |
 | `--file VALUE` | `offer` | a JSON file holding one pick, as config/picks.json holds them. Required. |  |
 | `--id VALUE` | `settle` | the pick (or `--applied`) |  |
 | `--applied` | `settle` | every answered pick whose try is in the game, byte for byte |  |

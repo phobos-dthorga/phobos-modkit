@@ -44,6 +44,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `raise` | A question the owner raised in the Companion, kept in its folder. Appends a question the owner raised to the Companion's decisions folder. | writes |
 | `brief` | A few lines for a session's start: answers to act on, by the record that asked; nothing when none. | reads only |
 | `settle` | A raised question is written into the repository's config/decisions.json. Marks a raised question as written into the repository, in the Companion's folder. | writes |
+| `check` | The gate's step: exit 1, with the reader's reason, when it would refuse config/decisions.json. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -58,6 +59,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--context VALUE` | `raise` | what it is about: the finding, where it is |  |
 | `--from VALUE` | `raise` | where it was raised, such as the Companion's Code health page |  |
 | `--id VALUE` | `settle` | the raised question. Required. |  |
+| `--root VALUE` | `check` | the repository. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -93,4 +95,7 @@ Companion's folder (`companionDecisionsPath`, `PHOBOS_DECISIONS`). The last line
 ## Failures and exit codes
 
 - A malformed config is refused with its reason, never half-read.
+- `check` exits 1 with the reader's reason when it would refuse the file, and 0 when it reads it or there is none. Every
+  repository's gate runs it as its step "decisions file", on what is staged too (1.281.0, `docs/gate.md`); `picks check` is its
+  twin for `config/picks.json`.
 - `answer` exits 3 when it is refused, with `data.refusal` saying why.

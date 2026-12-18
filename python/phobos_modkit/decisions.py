@@ -4,6 +4,7 @@
     decisions answer --root REPO --id ID --option OPTION [--words W]   records the owner's answer
     decisions raise --root REPO --id ID --question Q [--context C] [--from F]   a question the owner raised in the Companion (1.199.0)
     decisions settle --root REPO --id ID                            an agent wrote a raised question into the repository (1.199.0)
+    decisions check --root REPO                                     the gate's step: refuses a file the reader would refuse (1.281.0)
 
 A repository lists its open decisions in config/decisions.json; an agent adds one whenever it makes a choice the owner should be
 able to revise, or needs the owner's word to go on. The owner answers on D'thorga Companion's Decisions page (or in conversation,
@@ -28,6 +29,10 @@ finding to raised/<repository>.jsonl in the same folder as the answers, never to
 raised, with two options (put it right, or leave it and say why), and it can be answered like any other. **The next agent session
 writes it into config/decisions.json with the same id**, adding its lean, then runs `settle`, so the Companion stops listing its copy;
 an answer already given carries over, being kept by id.
+
+**The gate reads the file as the reader does** (1.281.0; the owner's answer of 18 Dec 2026, card gate-reads-decisions): every
+repository's gate runs `check` on its config/decisions.json, and on what is staged when the commit guard asks, so a card the
+reader would refuse (an option id "x1.5") is refused at the commit, with the reader's reason, never later on the Decisions page.
 """
 from __future__ import annotations
 
@@ -39,11 +44,12 @@ from pathlib import Path
 import re
 import sys
 
+from .gate import tree
 from .manifest import READS, WRITES
 from .paths import companion_data, resolve
 from .report import Bullets, Report, envelope_text, home_redactor, keep, render_markdown
 
-EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 3
 ANSWERS = ("companionDecisionsPath", "PHOBOS_DECISIONS")
 CONFIG = Path("config") / "decisions.json"
 SCHEMA_VERSION = 1
@@ -84,8 +90,15 @@ def read_config(root):
     path = Path(root) / CONFIG
     if not path.is_file():
         return []
+    return parse_config(path.read_text(encoding="utf-8"), path)
+
+
+def parse_config(text, where=CONFIG):
+    """The decisions in a config/decisions.json's text, checked as read_config checks them; raises DecisionError with the reason
+    (1.281.0: split out so the gate can read what is staged, `check`)."""
+    path = where
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(text)
     except ValueError as error:
         raise DecisionError(f"{path} could not be read: {error}") from None
     found, seen = [], set()
@@ -95,8 +108,12 @@ def read_config(root):
             raise DecisionError(f"{path}: a decision needs a unique id of lower-case letters, digits and hyphens: {item}")
         options = item.get("options") or []
         option_ids = [o.get("id") for o in options if isinstance(o, dict)]
-        if len(option_ids) < 2 or len(set(option_ids)) != len(option_ids) or not all(
-                isinstance(o, str) and ID.match(o) and o != OTHER for o in option_ids):
+        bad = [o for o in option_ids if not (isinstance(o, str) and ID.match(o)) or o == OTHER]
+        if bad:
+            # 1.281.0: the option named, so the reason says which ("x1.5" stalled the Companion's page, 18 Dec 2026).
+            raise DecisionError(f"{path}: {decision_id}'s option id {bad[0]!r} must be lower-case letters, digits and hyphens, "
+                                "and not 'other'")
+        if len(option_ids) < 2 or len(set(option_ids)) != len(option_ids):
             raise DecisionError(f"{path}: {decision_id} needs two or more options with unique ids (not 'other')")
         lean = item.get("lean")
         if lean is not None and lean not in option_ids:
@@ -110,6 +127,13 @@ def read_config(root):
                       "lean": lean, "why": _text(item.get("why")), "from": _text(item.get("from"), 400),
                       "asked": _text(item.get("asked"), 40)})
     return found
+
+
+def check(root, environ=None):
+    """(the number of decisions, the tree read) of config/decisions.json read as the reader reads it, for the gate (1.281.0): the
+    working tree, or what is staged when the commit guard asks; (None, tree) without one. Raises DecisionError with the reason."""
+    text, kind = tree.one_text(root, CONFIG.as_posix(), environ)
+    return (None if text is None else len(parse_config(text, CONFIG.as_posix()))), kind
 
 
 def read_answers(path):
@@ -259,7 +283,9 @@ def _parser():
     t = sub.add_parser("settle", help="a raised question is written into the repository's config/decisions.json")
     t.add_argument("--root", required=True, help="the repository the question is about")
     t.add_argument("--id", required=True, help="the raised question")
-    for parser in (s, a, r, t, b):
+    c = sub.add_parser("check", help="the gate's step: exit 1, with the reader's reason, when it would refuse config/decisions.json")
+    c.add_argument("--root", required=True, help="the repository")
+    for parser in (s, a, r, t, b, c):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -277,6 +303,8 @@ def main(argv=None, out=None, environ=None):
     def write(report, data):
         out.write((envelope_text("decisions", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
 
+    if args.report == "check":
+        return _check_main(args.root, environ, write)
     try:
         if args.report == "answer":
             line = answer(args.root, args.id, args.option, args.words, environ)
@@ -343,8 +371,23 @@ def main(argv=None, out=None, environ=None):
     return EXIT_OK
 
 
+def _check_main(root, environ, write):
+    """The gate's step: exit 0 when the reader reads the file (or there is none), 1 with its reason when it refuses it."""
+    try:
+        count, kind = check(root, environ)
+    except (DecisionError, tree.TreeError, OSError, UnicodeDecodeError) as refused:
+        write(Report(f"Refused: {refused}", ["The kit reads this file for the Decisions page and refuses the whole of it, so put it "
+                                             "right before committing."]), {"ok": False, "refusal": str(refused)})
+        return EXIT_FAILED
+    where = "as staged" if kind == tree.STAGED else "in the working tree"
+    found = f"no {CONFIG.as_posix()}" if count is None else f"{count} decisions read"
+    write(Report(f"Decisions file: {found} {where}"), {"ok": True, "decisions": count, "tree": kind})
+    return EXIT_OK
+
+
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which decisions are waiting for the owner?"},
+                        "check": {"question": "Would the kit read this repository's decisions file, as it is or as staged?"},
                         "brief": {"question": "Which of the owner's answers should a session act on as it starts?"},
                         "answer": {"effect": WRITES, "note": "appends the owner's answer to the Companion's decisions file"},
                         "raise": {"effect": WRITES, "note": "appends a question the owner raised to the Companion's decisions folder"},

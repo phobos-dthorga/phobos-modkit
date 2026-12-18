@@ -24,6 +24,11 @@ A step may be run "atCommit" (1.235.0): true runs its own command again, a list 
 commit guard runs these with PHOBOS_TREE=staged, reading what the commit would hold through tree.py, whenever the commit leaves out
 a file the passing run saw or HEAD moved since it ran; one that fails refuses the commit (cli.py).
 
+**The kit adds its own steps** (1.281.0; the owner's answer of 18 Dec 2026, card gate-reads-decisions): a repository with a
+config/decisions.json gets "decisions file", and one with a config/picks.json "picks file", in its first stage. Each runs the kit's
+own reader on the file (`decisions check`, `picks check`) and fails with the reader's reason, and runs again at the commit on what is
+staged, so a card the Companion's pages would refuse never reaches a commit. A step of the same name in the gate's list stands instead.
+
 Placeholders in a step's name, run, cwd and env: {python} (this interpreter), {root}, {cargo_target} (where the kit's
 Rust tools build), {env:NAME}; and for an "each" step {path} (relative, forward slashes), {name}, {stem} and {dir}.
 A step whose "requires" program is not on the PATH is skipped and says so. A failed stage stops the stages after it,
@@ -32,7 +37,7 @@ unless the caller keeps going.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import fnmatch
 import json
 import os
@@ -152,7 +157,37 @@ def load(root, config=CONFIG, environ=None):
                     inputs=tuple(substitute(p, values, environ) for p in given),
                     at_commit=tuple(substitute(part, values, environ) for part in (at_commit or ()))))
         stages.append((stage_name, steps))
-    return stages
+    return with_kit_steps(root, stages)
+
+
+KIT_PYTHON = Path(__file__).resolve().parents[2]      # the folder `python -m phobos_modkit` runs from
+KIT_STAGE = "Kit checks"
+# (step name, the kit command that reads the file, the file): the readers the Companion's pages use (1.281.0).
+KIT_READERS = (("decisions file", "decisions", "config/decisions.json"), ("picks file", "picks", "config/picks.json"))
+
+
+def kit_steps(root, taken=()):
+    """The kit's own steps for a repository (1.281.0): one for each card file it has, unless a step of that name is taken."""
+    root = Path(root)
+    found = []
+    for name, command, file in KIT_READERS:
+        if name in taken or not (root / file).is_file():
+            continue
+        run = [sys.executable, "-m", "phobos_modkit", command, "check", "--root", str(root)]
+        # No inputs: a pin that brings a stricter reader must read an unchanged file again, and a reading takes a moment.
+        found.append(Step(name=name, run=run, stage=KIT_STAGE, lane=name, cwd=str(KIT_PYTHON), at_commit=tuple(run)))
+    return found
+
+
+def with_kit_steps(root, stages):
+    """The stages with the kit's own steps in the first one (a stage of their own when there is none)."""
+    added = kit_steps(root, {s.name for _, steps in stages for s in steps})
+    if not added:
+        return stages
+    if not stages:
+        return [(KIT_STAGE, added)]
+    (first, steps), rest = stages[0], stages[1:]
+    return [(first, steps + [replace(s, stage=first) for s in added]), *rest]
 
 
 def select(stages, only=(), skip=()):

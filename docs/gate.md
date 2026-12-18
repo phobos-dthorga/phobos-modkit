@@ -168,6 +168,17 @@ A gate that passes is only useful if the commit that follows is the thing it che
 | `read_text(name)`, `read_bytes(name)` | Its content; on the staged tree, `prefetch(names)` first reads many in one git process |
 
 The staged tree holds what git stores, so its line endings are git's (LF where `core.autocrlf` converts them), as CI checks out.
+`tree.one_text(root, name)` reads one file the same way, straight from disk outside the commit guard (1.281.0).
+
+### The kit's own steps: the card files
+
+**A repository with a `config/decisions.json` gets a step "decisions file", and one with a `config/picks.json` a step "picks
+file"**, added to the first stage of its gate without a line in `config/gate.json` (1.281.0; the owner's answer of 18 Dec 2026,
+card `gate-reads-decisions`). Each runs the kit's own reader on the file (`decisions check`, `picks check`), the reader D'thorga
+Companion's pages use, and fails with its reason; it is marked atCommit, so the commit guard reads what is staged too. A card the
+reader refuses (an option id `x1.5`) is refused at the commit, where it would otherwise have emptied the whole repository from the
+Decisions page. A step of the same name in `config/gate.json` stands instead of the kit's; `--skip "decisions file"` leaves it out
+of one run.
 
 ### The build lock
 

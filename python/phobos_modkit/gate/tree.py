@@ -213,3 +213,14 @@ def at(root, environ=None):
     """The tree a check should read: what is staged when the commit guard asks (PHOBOS_TREE=staged), the working tree otherwise."""
     environ = os.environ if environ is None else environ
     return (Staged if environ.get(ENV) == STAGED else Disk)(root, environ)
+
+
+def one_text(root, name, environ=None, encoding="utf-8"):
+    """(one file's text as a check should read it, the tree's kind), or (None, kind) when the tree has no such file (1.281.0). The
+    working tree is read straight from disk, so a check of one file needs no git outside the commit guard."""
+    environ = os.environ if environ is None else environ
+    if environ.get(ENV) == STAGED:
+        staged = Staged(root, environ)
+        return (staged.read_text(name, encoding) if staged.is_file(name) else None), STAGED
+    path = Path(root) / name
+    return (path.read_text(encoding=encoding) if path.is_file() else None), Disk.kind

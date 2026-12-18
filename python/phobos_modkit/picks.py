@@ -5,6 +5,7 @@
     picks offer --root REPO --file PICK.json                          adds or replaces one waiting pick (for a repository's art tools)
     picks settle --root REPO --id ID                                  removes a pick once its answer is applied
     picks settle --root REPO --applied                                removes every answered pick whose try is in the game
+    picks check --root REPO                                           the gate's step: refuses a file the reader would refuse (1.281.0)
 
 Round two (1.125.0; the owner's answers of 23 Nov 2026 on D'thorga Companion's Decisions page): cards that ship as the same file
 carry the same `slot` (that file, relative to the repository) and are **one pick**, so answering one answers them all; a pick
@@ -46,11 +47,12 @@ import re
 import sys
 
 from . import file_lock, games_list
+from .gate import tree
 from .manifest import READS, WRITES
 from .paths import companion_data, resolve
 from .report import Bullets, Report, envelope_text, home_redactor, keep, render_markdown
 
-EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 3
 ANSWERS = ("companionPicksPath", "PHOBOS_PICKS")
 CONFIG = Path("config") / "picks.json"
 SCHEMA_VERSION = 1
@@ -140,8 +142,15 @@ def read_file(root):
     path = Path(root) / CONFIG
     if not path.is_file():
         return [], []
+    return parse_file(path.read_text(encoding="utf-8"), path)
+
+
+def parse_file(text, where=CONFIG):
+    """(grounds, picks) in a config/picks.json's text, checked as read_file checks them; raises PickError with the reason (1.281.0:
+    split out so the gate can read what is staged, `check`)."""
+    path = where
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(text)
     except ValueError as error:
         raise PickError(f"{path} could not be read: {error}") from None
     if not isinstance(data, dict):
@@ -158,6 +167,13 @@ def read_file(root):
         seen.add(pick["id"])
         picks.append(pick)
     return grounds, picks
+
+
+def check(root, environ=None):
+    """(the number of picks, the tree read) of config/picks.json read as the reader reads it, for the gate (1.281.0): the working
+    tree, or what is staged when the commit guard asks; (None, tree) without one. Raises PickError with the reason."""
+    text, kind = tree.one_text(root, CONFIG.as_posix(), environ)
+    return (None if text is None else len(parse_file(text, CONFIG.as_posix())[1])), kind
 
 
 def file_text(grounds, picks):
@@ -362,7 +378,9 @@ def _parser():
     t.add_argument("--root", required=True, help="the repository")
     t.add_argument("--id", help="the pick (or --applied)")
     t.add_argument("--applied", action="store_true", help="every answered pick whose try is in the game, byte for byte")
-    for parser in (s, a, o, t):
+    c = sub.add_parser("check", help="the gate's step: exit 1, with the reader's reason, when it would refuse config/picks.json")
+    c.add_argument("--root", required=True, help="the repository")
+    for parser in (s, a, o, t, c):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -380,6 +398,17 @@ def main(argv=None, out=None, environ=None):
     def write(report, data):
         out.write((envelope_text("picks", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
 
+    if args.report == "check":
+        try:
+            count, kind = check(args.root, environ)
+        except (PickError, tree.TreeError, OSError, UnicodeDecodeError) as refused:
+            write(Report(f"Refused: {refused}", ["The kit reads this file for the Picks page and refuses the whole of it, so put it "
+                                                 "right before committing."]), {"ok": False, "refusal": str(refused)})
+            return EXIT_FAILED
+        where = "as staged" if kind == tree.STAGED else "in the working tree"
+        found = f"no {CONFIG.as_posix()}" if count is None else f"{count} picks read"
+        write(Report(f"Picks file: {found} {where}"), {"ok": True, "picks": count, "tree": kind})
+        return EXIT_OK
     try:
         if args.report == "answer":
             line = answer(args.root, args.id, args.pick, args.words, environ)
@@ -445,6 +474,7 @@ def _answer_words(given):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which pictures and sounds are waiting for the owner to pick one?",
                                  "surface": "picks"},
+                        "check": {"question": "Would the kit read this repository's picks file, as it is or as staged?"},
                         "answer": {"effect": WRITES, "surface": "picks", "note": "appends the owner's pick to the Companion's picks file"},
                         "offer": {"effect": WRITES, "note": "adds a waiting pick to the repository's config/picks.json"},
                         "settle": {"effect": WRITES, "surface": "picks",

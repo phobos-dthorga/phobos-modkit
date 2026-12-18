@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.281.0] - 2026-12-18
+
+### Added
+
+- **Every repository's gate reads its `config/decisions.json` and `config/picks.json` as the kit's readers do, and fails with the
+  reader's reason.** A card with the option id `x1.5` passed phobos-rimworld's gate on 18 Dec 2026, then made `decisions list`
+  refuse the whole file, so all its cards vanished from the Companion's Decisions page. The gate now adds a "decisions file" and a
+  "picks file" step to a repository that has the file, with no line in its `config/gate.json`, running the new `decisions check`
+  and `picks check`; both run again at the commit on what is staged. The owner's answer of 18 Dec 2026, card
+  `gate-reads-decisions`. gate/runner.py (`kit_steps`), decisions.py and picks.py (`parse_config`, `parse_file`, `check`),
+  gate/tree.py (`one_text`), docs/gate.md.
+
 ## [1.280.0] - 2026-12-17
 
 ### Added
