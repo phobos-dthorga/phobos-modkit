@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.291.0] - 2026-12-20
+
+### Added
+
+- **The git cross-check: what each built design slice's commits really changed, against its `touches`** (phobos-rimworld's
+  slice ho-s3, the owner's go of 19 Dec 2026: "Can ho-s3 be run in unison with ho-s5? Propose it as a new session if it can then,
+  please"; HO5). A built slice's commits are the ones that last wrote the changelog lines naming it, a mod's opening paragraph or
+  a tool's entry alike; its files are what those commits changed, less the changelog, its design list, a submodule's pin, and
+  the files a version raise writes where `config/maintained-constants.json` lists them. A file its `touches` missed is reported,
+  never refused; a planned slice is shown what a built one changed that its `touches` overlap; a slice with no `touches` says so,
+  and a planned one is never read as safe. `design-progress plan` gives it after the waves and in their clash column (`--json`:
+  `crossCheck`, and each slice's `builtOverlaps`); `handoff` gives a built slice's missed files, and a planned one's overlaps under
+  "What to read first" (`crossCheck`). Kept in the kit's cache as `changes list` keeps its answers: on phobos-rimworld, 12.7 s
+  with nothing kept and 0.3 s after. design_crosscheck.py, design_plan.py, design_progress.py, tests/test_design_crosscheck.py,
+  [design-progress](docs/design-progress.md#the-git-cross-check).
+- **`changes.line_commits` and `changes.commit_paths`**: every line of a changelog with the commit that last wrote it, headings
+  and opening paragraphs too, which `entry_commits` now reads its entries from; and one commit's subject and the paths it
+  changed, with renames followed. `changes.KeptLines` keeps both in the kit's cache. changes.py, [changes](docs/changes.md).
+
 ## [1.290.0] - 2026-12-19
 
 ### Added

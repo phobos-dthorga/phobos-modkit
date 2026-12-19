@@ -76,6 +76,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
    characters and the bold opening, longest first).
 3. That commit's diff is read (`git show`), or `git diff HEAD` when no commit holds the entry.
 
+**Every line's commit** (1.291.0): the blame pass is `changes.line_commits`, every line of a changelog with the commit that last
+wrote it, headings and opening paragraphs too; the entries above are read from it. design-progress's git cross-check uses it to
+find a design slice's commits from the lines naming it, and `changes.commit_paths` for the files a commit changed
+([design-progress](design-progress.md#the-git-cross-check)).
+
 **Each changelog's answer is remembered** (1.279.0, as `installs status` has since 1.211.0, and in the same store, so either
 spares the other): in the kit's cache (`installs/answers-<repository>-<tag>.sqlite`), with what it depends on, the newest commit
 that touched the changelog and the changelog's size and time on disk. A commit to it, or an edit not committed yet, reads git again

@@ -32,6 +32,10 @@ dp-s1").
 - **`plan` sorts the ready slices into waves that can run side by side**, across every repository on the games list with lists,
   and names each clash: one after the other, the same mod (soft), the same files (hard), held now on the claims board. [The
   plan](#the-plan).
+- **The git cross-check holds `touches` to what git shows** (1.291.0, phobos-rimworld's slice ho-s3): for each built slice, the
+  files the commits that named it changed. A file its `touches` missed is reported, never refused; a planned slice is shown what a
+  built one changed that it overlaps; a slice with no `touches` says so. `plan` and `handoff` carry it. [The git
+  cross-check](#the-git-cross-check).
 - **Game-free**: nothing here names a game. A next game needs only its own list files.
 
 ## The list
@@ -253,6 +257,45 @@ own reading (`claims.meanings`, `claims.file_of`).
   their `clashes`), `clashes`, `heldBack`, `waitingForGo` and `limit`, for D'thorga Companion's Run together view (slice `ho-s4`).
 - Whether two slices' designs agree is not a list's to say: that is Ask a session's (HO6).
 
+## The git cross-check
+
+Added in 1.291.0 (phobos-rimworld's slice `ho-s3`, row HO5 of its `docs/development/design-handoffs.md`; the owner's go of 19 Dec
+2026: "Can ho-s3 be run in unison with ho-s5? Propose it as a new session if it can then, please"). `touches` is a plan written by
+hand (the owner's card `ho-touches`: "Written by hand, checked against git"); this is the check against git. Deterministic, with no
+AI, and it only reads.
+
+**How a built slice's commits are found.** A slice is named in its changelog where it was built (the gate step holds that). For
+each changelog a slice's `built` marks name, its own and its pieces', every line naming the slice or a piece (`slice ab-s1`,
+`slice ab-s1.2`, `toward slice ab-s1`, a name wrapped onto the next line too) gives its commit: the one that last wrote that line,
+as git blame says (`changes.line_commits`, the reading `changes`' own entries come from, so it looks past the commits a
+repository's `.git-blame-ignore-revs` lists). A mod's opening paragraph and a tool's entry are read alike.
+
+**What it changed** is every file those commits changed (`changes.commit_paths`, renames followed), less what any build changes:
+
+| Left out | Why |
+| --- | --- |
+| The changelog itself | Every build writes it |
+| The slice's own design list | The built mark goes there |
+| A submodule's pin | Its own repository's changelog names the work there |
+| `config/maintained-constants.json` and its version targets | A version raise writes them. A repository with no such catalogue has them reported like any other file |
+
+| What it says | When |
+| --- | --- |
+| **Missed** | A built slice changed a file its `touches` neither name nor hold (a path the same as it or a folder over it, or a record that is that file). Reported, never refused: the list was a plan |
+| **Overlaps** | A firm slice not built has `touches` that name or hold a file a built slice changed: shown with the built slice and those files, so the guess can be corrected, or that work read first |
+| **No `touches`** | A built slice with none lists what it changed, with nothing to hold it against; a planned one says that whether it overlaps anything cannot be known, **never read as safe** |
+| **Notes** | A changelog not on this PC; a mod no product is known by; a slice built before its list (its project's `since`), whose changelog does not name it; a naming line not committed yet; a changelog that names it nowhere |
+
+- **`plan`** gives sections for each of these after the waves, a wave's clash column says "Touches what built ab-s1 changed", and
+  `--json` gives `crossCheck` (`built`, `planned`, `limits`) and each slice in a wave its `builtOverlaps`.
+- **`handoff`** gives a built slice's missed files in place of a prompt, and a planned slice's overlaps under part 4, "What to read
+  first"; `--json` gives `crossCheck` (`built`, `planned`, `limits`) for that slice.
+- **Kept in the kit's cache** (`installs/answers-<repository>-<tag>.sqlite`, the store `changes list` keeps its answers in): a
+  changelog's lines by the newest commit that touched it and its size and time on disk, a commit's paths by its hash. On
+  phobos-rimworld (33 slices with built marks, 19 Dec 2026) the cross-check took 12.7 s with nothing kept and 0.3 s after.
+- **Its limits**, which the report states: a commit that only reworded a naming line stands in for the one that wrote it, unless
+  `.git-blame-ignore-revs` lists it; work committed apart from the commit that names the slice is not seen.
+
 ## The handoff
 
 Added in 1.288.0 (phobos-rimworld's slice `ho-s1`, rows HO1 and HO2 of its `docs/development/design-handoffs.md`; the owner's go
@@ -275,7 +318,8 @@ wait the Designs page shows is the wait the prompt shows.
 | 6. What finishing means | Mark it built and name `slice ID` in the version's opening paragraph; the gate (as the root `AGENTS.md` names it: "gate is `...`") chained before the commit; tell the owner of every setting changed; release the claims | The root `AGENTS.md` |
 
 `--json` gives the same parts as fields under `data`: `mode`, `stops`, `slice`, `project`, `standing`, `cards`, `readFirst`,
-`claims` and `finishing`, for D'thorga Companion's Hand off button (slice `ho-s4`).
+`claims` and `finishing`, for D'thorga Companion's Hand off button (slice `ho-s4`), and from 1.291.0 `crossCheck` ([the git
+cross-check](#the-git-cross-check)).
 
 **With `touches`** (1.289.0, slice `ho-s2`): part 1 lists them; part 4 lists only the rules files whose folders they fall in (and
 the one where the record is), a record it touches, and another repository's `AGENTS.md` where it touches that repository; part 5

@@ -16,12 +16,17 @@ that has design lists (the owner's card ho-across-repositories, 19 Dec 2026). De
 
 A slice that names no `touches` clashes with nothing that can be known, and says so: never read as safe (HO5). Everything is read
 through design_progress's reader (`progress`), its `touches`, and the claims module, never a second copy.
+
+**The git cross-check** (1.291.0, phobos-rimworld's slice ho-s3, HO5) is design_crosscheck's: what each built slice's commits
+changed against its `touches`, and which planned slices touch what a built slice changed. The plan carries it as `crossCheck`, each
+slice in a wave its `builtOverlaps`, and the report its sections.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 from . import claims as claims_mod
+from . import design_crosscheck as crosscheck
 from . import design_progress as dp
 from .report import Bullets, Report, Table
 
@@ -175,8 +180,14 @@ def plan(repositories, meanings=(), environ=None):
             clashes = [c for c in clashes if c["slice"] in entries]
             break
 
+    cross = crosscheck.cross_check(repositories, environ)
+
+    def overlaps(entry):
+        found = crosscheck.find(cross, entry["repository"], entry["id"], "planned")
+        return found["overlaps"] if found else []
+
     def public(entry):
-        return {k: v for k, v in entry.items() if k not in ("touchesRaw", "single")} | {
+        return {k: v for k, v in entry.items() if k not in ("touchesRaw", "single")} | {"builtOverlaps": overlaps(entry)} | {
             "after": [a[1] for a in entry["after"]], "wave": placed[(entry["repository"], entry["id"])] + 1,
             "clashes": [_public_clash(c) for c in entry["clashes"]]}
 
@@ -189,6 +200,7 @@ def plan(repositories, meanings=(), environ=None):
         "heldBack": [{k: v for k, v in h.items() if k != "single"} for h in held_back],
         "waitingForGo": [{k: v for k, v in w.items() if k != "single"} for w in waiting],
         "limit": GREEDY,
+        "crossCheck": cross,
     }
 
 
@@ -214,6 +226,7 @@ def _clash_words(entry):
         words.append(UNKNOWN)
     if entry.get("notOnThisPc"):
         words.append(f"Touches {', '.join(entry['notOnThisPc'])}, not on this PC, so not read")
+    words += [f"Touches what built {o['slice']['id']} changed ({len(o['files'])} file(s), below)" for o in entry.get("builtOverlaps", [])]
     return "; ".join(words)
 
 
@@ -247,6 +260,8 @@ def plan_report(data, how=None):
         for w in data["waitingForGo"]:
             by.setdefault(w["repository"], []).append(w["id"])
         rep.section("Waiting for the owner's go", Bullets([f"{r}: {len(ids)}: {', '.join(ids)}" for r, ids in by.items()]))
+    for title, lines in crosscheck.sections(data["crossCheck"], single):
+        rep.section(title, Bullets(lines))
     unknown = sum(1 for wave in waves for e in wave if not e["knowsTouches"])
     rep.section("Limits", Bullets([data["limit"], *([f"{unknown} slice(s) in the waves {NO_TOUCHES}: \"{UNKNOWN}\" says so, "
                                                      "and such a slice is never read as safe"] if unknown else [])]))

@@ -217,24 +217,100 @@ def entry_commits(root, changelog, at=None):
             commit = line[1:].strip()
         elif commit and line.startswith(("+- ", "+* ")):
             found.setdefault(line_key(line[3:]), commit)
-    blame = git(root, "blame", "--line-porcelain", *ignored_revs(root), *upto, "--", changelog, check=False)
-    version, commit, seen_version = None, None, False
+    version, seen_version = None, False
+    for text, commit in line_commits(root, changelog, at):
+        if text.startswith("## "):
+            heading = re.match(r"^## \[([^\]]+)\]", text.strip())
+            if seen_version and not heading and text.strip().endswith("history"):
+                version = None           # a merged mod's old log follows; its lines are not this mod's entries
+                continue
+            version = heading.group(1).strip() if heading else text[3:].strip()
+            version = "Unreleased" if version.lower() == "unreleased" else version
+            seen_version = True
+        elif version and text.startswith(("- ", "* ")):
+            found[(version, line_key(text[2:]))] = commit
+    return found
+
+
+def line_commits(root, changelog, at=None):
+    """Every line of a changelog, in order, with the commit that last wrote it where it stands (git blame, looking past the
+    commits .git-blame-ignore-revs lists): [(text, commit)], commit None for a line no commit holds yet. entry_commits reads its
+    entries from it; design_crosscheck (1.291.0) finds the lines that name a design slice, an opening paragraph's as well as an
+    item's. With at (a commit), the changelog as it stood there."""
+    blame = git(root, "blame", "--line-porcelain", *ignored_revs(root), *([at] if at else []), "--", changelog, check=False)
+    found, commit = [], None
     for line in blame.split("\n"):
         if line.startswith("\t"):
-            text = line[1:]
-            if text.startswith("## "):
-                heading = re.match(r"^## \[([^\]]+)\]", text.strip())
-                if seen_version and not heading and text.strip().endswith("history"):
-                    version = None           # a merged mod's old log follows; its lines are not this mod's entries
-                    continue
-                version = heading.group(1).strip() if heading else text[3:].strip()
-                version = "Unreleased" if version.lower() == "unreleased" else version
-                seen_version = True
-            elif version and text.startswith(("- ", "* ")):
-                found[(version, line_key(text[2:]))] = None if commit == NOT_COMMITTED else commit
+            found.append((line[1:], None if commit == NOT_COMMITTED else commit))
         elif len(line) >= 40 and all(c in "0123456789abcdef" for c in line[:40]) and line[40:41] == " ":
             commit = line[:40]
     return found
+
+
+def commit_paths(root, commit_hash):
+    """One commit's subject and the paths it changed, as git names them with renames found: {"subject", "paths": [{"path",
+    "oldPath", "change"}]}, change one of added, changed, removed, renamed (as entry_code's files say). No paths for a merge commit,
+    whose own changes git does not list this way (1.291.0, for design_crosscheck)."""
+    out = git(root, "show", commit_hash, "--format=%x00%s", "--name-status", "--find-renames", "--no-color", "--no-ext-diff")
+    subject, _, rest = out.lstrip("\n").partition("\n")
+    found = []
+    for line in rest.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2 or not parts[0]:
+            continue
+        status = parts[0][0]
+        change = {"A": "added", "D": "removed", "R": "renamed", "C": "added"}.get(status, "changed")
+        renamed = status in "RC" and len(parts) >= 3
+        found.append({"path": parts[2] if renamed else parts[1], "oldPath": parts[1] if status == "R" and renamed else None,
+                      "change": change})
+    return {"subject": subject.lstrip("\x00").strip(), "paths": found}
+
+
+# How line_commits and commit_paths work their answers out, for KeptLines: raised whenever either does so differently.
+LINE_COMMITS_WAY = 1
+
+
+class KeptLines:
+    """line_commits and commit_paths for one repository, kept in the kit's cache (remembered.Answers, as KeptEntryCommits): a
+    changelog's lines by the newest commit that touched it and its size and time on disk, so a commit or an uncommitted edit to
+    it reads git again; a commit's paths by its hash alone, as a commit never changes (1.291.0, for design_crosscheck). With
+    answers None, git is asked every time."""
+
+    def __init__(self, root, answers=None):
+        self.root, self.answers = root, answers
+
+    def lines(self, changelog):
+        depends = None
+        if self.answers is not None:
+            from .remembered import digest
+            last = last_commits(self.root, [changelog])
+            try:
+                info = (Path(self.root) / changelog).stat()
+                stamp = [info.st_size, info.st_mtime_ns]
+            except OSError:
+                stamp = None
+            if last is not None:
+                depends = digest("line-commits", LINE_COMMITS_WAY, changelog, last.get(changelog), stamp)
+                kept = self.answers.get(f"line-commits {changelog}", depends)
+                if isinstance(kept, list):
+                    return [(text, commit) for text, commit in kept]
+        found = line_commits(self.root, changelog)
+        if depends is not None:
+            self.answers.put(f"line-commits {changelog}", depends, [list(pair) for pair in found])
+        return found
+
+    def paths(self, commit_hash):
+        depends = None
+        if self.answers is not None:
+            from .remembered import digest
+            depends = digest("commit-paths", LINE_COMMITS_WAY, commit_hash)
+            kept = self.answers.get(f"commit-paths {commit_hash}", depends)
+            if isinstance(kept, dict):
+                return kept
+        found = commit_paths(self.root, commit_hash)
+        if depends is not None:
+            self.answers.put(f"commit-paths {commit_hash}", depends, found)
+        return found
 
 
 def last_commits(root, paths):

@@ -30,6 +30,9 @@ build, where it stands, its cards and picks, what to read first, what to claim a
 through the same reader, and the repository's AGENTS.md and shared rules for what to read. With no go it is a planning handoff; a go
 with other waits open hands off with those waits in bold first (the owner's card ho-blocked).
 
+**The git cross-check** (1.291.0, phobos-rimworld's slice ho-s3, HO5) is design_crosscheck's; the handoff carries one slice's
+part of it as `crossCheck`.
+
 **What a slice touches** (1.289.0, phobos-rimworld's slice ho-s2, HO3 and HO4): an optional `touches` on a slice or a piece, its
 paths, "record: PATH" for a shared system, or {"repository": ..., "path": ...}. The mods it raises follow from the products'
 folders. The handoff reads the rules files and claims from it, and `plan` (design_plan.py) the waves and clashes.
@@ -1160,7 +1163,33 @@ def handoff(repositories, wanted, environ=None):
                    "otherFiles": [] if mode == PLAN else other_files,
                    "mods": [] if mode == PLAN else mods, "limit": mods_limit},
         "finishing": _finishing(mode, one["id"], list_file, gate),
+        "crossCheck": _cross_check(repositories, repository["repository"], one["id"], environ),
     }
+
+
+def _cross_check(repositories, home, slice_id, environ=None):
+    """One slice's part of the git cross-check (HO5, design_crosscheck): what it changed and missed once built, the built slices
+    whose files its touches overlap while planned, and the limits."""
+    from . import design_crosscheck as crosscheck
+    data = crosscheck.cross_check(repositories, environ)
+    return {"built": crosscheck.find(data, home, slice_id, "built"), "planned": crosscheck.find(data, home, slice_id, "planned"),
+            "limits": data["limits"]}
+
+
+def _cross_words(cross, single=True):
+    """The handoff's lines for the cross-check: a built slice's missed files and notes; a planned one's overlaps, or that it names
+    no touches."""
+    from . import design_crosscheck as crosscheck
+    lines = []
+    if cross["built"]:
+        lines += [w for w in [crosscheck.missed_words(cross["built"], single)] if w]
+        lines += [f"Cross-check note: {n}" for n in cross["built"]["notes"]]
+    if cross["planned"]:
+        lines += [f"What built {o['slice']['id']} changed that its touches overlap, read first: "
+                  + crosscheck.files_words(o["files"], single) for o in cross["planned"]["overlaps"]]
+        if not cross["planned"]["knowsTouches"]:
+            lines += crosscheck.overlap_words(cross["planned"], single)
+    return lines
 
 
 def _finishing(mode, slice_id, list_file, gate):
@@ -1190,6 +1219,9 @@ def handoff_report(data):
     if data["mode"] == BUILT:
         rep.lines.append(f"{one['id']} is built ({_built_words({**one, 'pieces': []}) or 'by its pieces'}), so there is nothing "
                          "to hand off.")
+        cross = _cross_words(data["crossCheck"])
+        rep.section("What its commits changed, against its touches", Bullets(
+            cross or ["Its touches named every file its commits changed"]))
         return rep
     rep.lines.append(f"A handoff for a session in {data['repository']}, from {project['file']}. Everything below is read from "
                      "the lists, cards, picks and files; nothing here is a judgement.")
@@ -1234,6 +1266,7 @@ def handoff_report(data):
                 if t["record"] and not t.get("repository") and t["path"] not in [r["path"] for r in first["records"]]]
     reading += [f"{t['repository']}'s AGENTS.md, as it touches {t['path']} there" for t in first["touches"] or []
                 if t.get("repository") and t["repository"] != data["repository"]]
+    reading += _cross_words(data["crossCheck"])
     rep.section("4. What to read first", Bullets(list(dict.fromkeys(reading))), *([Bullets([first["limit"]])] if first["limit"]
                                                                                    else []))
     claims = data["claims"]
