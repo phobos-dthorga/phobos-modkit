@@ -65,6 +65,7 @@ PROJECT_ID = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+COMMIT = re.compile(r"^[0-9a-fA-F]{7,40}$")  # a built mark naming a commit (1.292.0)
 # A slice named in a changelog (1.284.0): "slice wi-s2.3", or "toward slice wi-s2" for work that leaves it unfinished.
 NAMED = re.compile(r"(?<![\w-])((?i:toward)\s+)?(?i:slice)\s+([a-z][a-z0-9]*(?:-[a-z0-9]+)*?-s[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*))?)\b")
 SLICE_ID = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-s[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*))?$")
@@ -115,6 +116,22 @@ def _built(item, where):
     for one in value:
         if not isinstance(one, dict):
             raise DesignError(f"{where}: each 'built' entry must name a mod and a version")
+        if "commit" in one:
+            # 1.292.0, the owner's card ho-s5-built-where ("Let a slice be built by its commit"): a slice whose work changed
+            # no product's files (design lists, records) names its commit, with no mod and no version.
+            if set(one) - {"commit", "repository"}:
+                raise DesignError(f"{where}: a 'built' entry naming a commit has only 'commit' and, if need be, 'repository'")
+            commit = _words(one, "commit", where, limit=40)
+            if not COMMIT.match(commit):
+                raise DesignError(f"{where}: the commit {commit!r} must be 7 to 40 hexadecimal digits, as git names it")
+            entry = {"commit": commit.lower()}
+            if "repository" in one:
+                repository = _words(one, "repository", where, limit=200)
+                if not REPOSITORY.match(repository):
+                    raise DesignError(f"{where}: the repository {repository!r} must be a folder's name, as phobos-modkit")
+                entry["repository"] = repository
+            found.append(entry)
+            continue
         mod = _words(one, "mod", where, limit=200)
         version = _words(one, "version", where, limit=40)
         if not VERSION.match(version):
@@ -537,6 +554,26 @@ def _owner(slice_id, project_ids):
     return next((p for p in project_ids if slice_pattern(p).match(base)), None)
 
 
+def _commit_mark_problems(folder, known, commit):
+    """What is wrong with a built mark naming a commit (1.292.0, the owner's card ho-s5-built-where): the commit must be in the
+    repository's history, and must have changed no product's files, since work that did names that product's version instead."""
+    from . import changes
+    from . import products
+    try:
+        changes.git(folder, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}")
+        shown = changes.commit_paths(folder, commit)
+    except changes.ChangesError:
+        return [f"marked built by commit {commit}, which {Path(folder).name}'s git history does not hold"]
+    paths = [c["path"] for c in shown["paths"]] + [c["oldPath"] for c in shown["paths"] if c.get("oldPath")]
+    if not paths:
+        return [f"marked built by commit {commit}, which changed no files (a merge commit is never a slice's build)"]
+    owned = sorted({f"{path} ({p.name})" for path in paths for p in known if products.owns(p, path)})
+    if owned:
+        return [f"marked built by commit {commit}, which changed a product's files: mark it by that product's version, whose "
+                f"changelog names the slice ({', '.join(owned[:4])}{', ...' if len(owned) > 4 else ''})"]
+    return []
+
+
 def hold(root, projects, files, environ=None):
     """(problems, notes) of holding a repository's lists to the changelogs (DP7). Each version a list marks built must name the
     slice or piece; each slice ID a changelog names must be marked built at that version, unless it says "toward slice ID"; and a
@@ -606,6 +643,13 @@ def hold(root, projects, files, environ=None):
             for b in each["built"]:
                 where = f"{file}, {each['id']}"
                 folder, known = repository(b.get("repository"))
+                if "commit" in b:
+                    if folder is None:
+                        notes.append(f"{where}: built in {b['repository']} commit {b['commit']}, which is not on this PC (a "
+                                     "submodule or the games list), so not held to it")
+                    else:
+                        problems.extend(f"{where}: {p}" for p in _commit_mark_problems(folder, known, b["commit"]))
+                    continue
                 if folder is None:
                     notes.append(f"{where}: built in {b['repository']} {b['version']}, which is not on this PC (a submodule or the "
                                  "games list), so not held to its changelog")
@@ -1052,7 +1096,8 @@ def project_mods(root, project, environ=None):
     from . import products
     root = Path(root).resolve()
     wanted = [(None, m) for m in project["since"]]
-    wanted += [(b.get("repository"), b["mod"]) for s in project["slices"] for e in (s, *s["pieces"]) for b in e["built"]]
+    wanted += [(b.get("repository"), b["mod"]) for s in project["slices"] for e in (s, *s["pieces"]) for b in e["built"]
+               if "mod" in b]
     found, seen = [], set()
     for repository, mod in wanted:
         folder = root if not repository or repository == root.name else find_repository(root, repository, environ)
@@ -1075,7 +1120,8 @@ def _answer_words(card):
 
 def _built_words(one):
     versions = [b for e in (one, *one["pieces"]) for b in e["built"]]
-    return ", ".join(f"{b['mod']} {b['version']}" + (f" ({b['repository']})" if b.get("repository") else "") for b in versions)
+    return ", ".join((f"commit {b['commit'][:12]}" if "commit" in b else f"{b['mod']} {b['version']}")
+                     + (f" ({b['repository']})" if b.get("repository") else "") for b in versions)
 
 
 def _find(repositories, wanted):

@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.292.0] - 2026-12-20
+
+### Added
+
+- **A design slice can be built by its commit** (phobos-rimworld's slice ho-s5, the owner's go of 19 Dec 2026: "Go ahead with
+  ho-s5 as a new session", and the owner's card ho-s5-built-where: "Let a slice be built by its commit"). Work that changed no
+  product's files, as writing `touches` on other slices' lists does, names its commit in `built`, `{"commit": "2698a1a8e"}`, with
+  `repository` for another repository's, instead of a version no player would see a change in. `check` refuses a commit the
+  repository's history does not hold, a merge, and one that changed a file a product owns, which names that product's version
+  instead; the slice counts as built; the handoff and plan say "commit 2698a1a8e"; and the git cross-check reads the commit itself
+  for what it changed. `list --json` gives the entry as written, so a reader of `built` must not assume every entry names a mod.
+  design_progress.py, design_crosscheck.py, docs/design-progress.md, tests/test_design_progress_commit.py.
+
+### Changed
+
+- **1.290.0's two entries now name the pieces they built**, fa-s6.1 and fa-s6.2, rather than only their slice, so phobos-rimworld's
+  list can mark each piece built at 1.290.0 (asked by the session building fa-s6). Their openings are unchanged.
+
 ## [1.291.0] - 2026-12-20
 
 ### Added
@@ -27,13 +45,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ### Added
 
-- **`rimworld-save plans`: plans of attack a repository's mods keep, and what each side knows** (phobos-rimworld's slice fa-s6,
+- **`rimworld-save plans`: plans of attack a repository's mods keep, and what each side knows** (phobos-rimworld's slice fa-s6.1,
   FA121, the owner's go of 19 Dec 2026, card fa-later-slices-go: "They have my go"). The plans afoot, those that struck and those
   that came to nothing, each with its stages by day, and every fact by knower, way, date and how sure, with what is worth a look (a
   plan afoot whose sender, town or target is gone; a fact about a plan no longer kept). The core is game-free, `plans.py`, from a
   stated snapshot; RimWorld's adapter reads where plans are saved from a repository's `config/operations.json`. Its manifest surface
   is `plans`, for D'thorga Companion. [plans](docs/plans.md); save_plans.py, save_cli.py, tests/test_plans.py.
-- **Save checks know the world's places and factions** (the same slice, FA122): `worldObjects`, the ids of the world map's objects,
+- **Save checks know the world's places and factions** (slice fa-s6.2, FA122): `worldObjects`, the ids of the world map's objects,
   and `factions`, the factions as a save refers to them, beside 1.272.0's `maps`, so a record naming a town or a faction can be held
   to those there are. checks.py, save_checks.py, docs/checks.md.
 

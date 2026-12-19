@@ -92,7 +92,7 @@ dp-s1").
 | `rows` | The record rows it builds (`IN10-IN17`), so a page can open the record there |
 | `tests` | Optional (1.286.0). The test-list rows that show it working, by their `#` (`"1520"`), for "seen in play" |
 | `touches` | Optional (1.289.0). What it changes: paths in its repository, `"record: PATH"`, or `{"repository": ..., "path": ...}`. [What a slice touches](#what-a-slice-touches) |
-| `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). Only on a slice without pieces |
+| `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). **Work that changed no product's files** (design lists, records) names its commit instead, `{"commit": "2698a1a8e"}` (1.292.0, [built by its commit](#a-slice-built-by-its-commit)). Only on a slice without pieces |
 | `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`; from 0 where a record counts from 0, 1.287.0), `name`, `rows`, `tests`, `touches`, `built`, and a `state` of `firm`, `dropped` or `merged` |
 
 ## The steps, and what a slice waits on
@@ -180,6 +180,26 @@ too. The step finds the repository **as a submodule of this one first**, as it i
 games list**, and reads its products and changelog there. **A repository on neither is noted, never refused**, so CI without the
 games list still passes. Its changelog is read only for the projects that name it.
 
+### A slice built by its commit
+
+Added in 1.292.0 (phobos-rimworld's slice `ho-s5`; the owner's card `ho-s5-built-where`, 20 Dec 2026: "Let a slice be built by its
+commit"). Some slices change only the design lists or records, as writing `touches` on other slices does, and no product owns those
+files: a version raised for them would tell players something changed when nothing did. **Such a slice names its commit**:
+
+```json
+{"id": "ho-s5", "name": "...", "state": "firm", "built": [{"commit": "2698a1a8e"}]}
+```
+
+- **Seven to forty hexadecimal digits**, kept in lower case, with `repository` for a commit of another repository and no other
+  field. A commit cannot name itself, so the mark goes in a commit after it.
+- **`check` holds it to git**: refused when the repository's history does not hold the commit, when it changed no files (a merge),
+  or when it changed a file a product owns (by the products' folders and `paths`, as `touches` are read): that work names that
+  product's version instead. A repository not on this PC is noted, as for a version.
+- **No changelog names it**, so nothing is held to a changelog's words. **The cross-check reads the commit itself** for what it
+  changed, less the slice's own list, a submodule's pin and the version files.
+- `list --json` gives the entry as written (`{"commit": ...}`), beside the `{"mod", "version"}` ones: **a reader of `built` must not
+  assume every entry names a mod**.
+
 ## What `check` refuses
 
 `check` is the gate's step ([above](#the-gate-step-held-to-the-changelogs) for the changelogs). It reads what is staged when the commit guard
@@ -192,7 +212,8 @@ asks (`PHOBOS_TREE=staged`), the working tree otherwise, and exits 1 with the re
 - a sketch marked built, naming a version or holding a go; a slice with pieces that also names versions of its own;
 - an `after` or `into` naming a slice no list holds, or a slice after or merged into itself;
 - **an ID the last commit's lists held that is gone now**, a deleted list included. With no last commit it says so and reads on;
-- a built entry's `repository` that is not a folder's name;
+- a built entry's `repository` that is not a folder's name, or a `commit` that is not seven to forty hexadecimal digits, or a
+  commit entry with a field besides `repository`;
 - **every disagreement with the changelogs** in the table above, each listed under "Where".
 
 ## What a slice touches

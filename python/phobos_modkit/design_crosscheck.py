@@ -143,11 +143,15 @@ def built_changes(repositories, environ=None):
                 touches = dp.slice_touches(one)
                 commits, files, notes = [], [], []
                 groups = {}       # (folder, changelog) -> (repository's name, product, the versions marked there)
+                direct = []       # (folder, repository's name, commit): marks naming their commit (1.292.0)
                 for mark in marks:
                     folder = reader.folder(home, mark.get("repository"))
                     name = mark.get("repository") or home
                     if folder is None:
                         notes.append(f"{name} is not on this PC, so its changelog was not read")
+                        continue
+                    if "commit" in mark:
+                        direct.append((folder, name, mark["commit"]))
                         continue
                     product = reader.product(folder, mark["mod"])
                     if product is None:
@@ -188,6 +192,20 @@ def built_changes(repositories, environ=None):
                             entry = {"repository": name, "path": path}
                             if entry not in files:
                                 files.append(entry)
+                for folder, name, commit in direct:
+                    try:
+                        shown = reader.git(folder).paths(commit)
+                    except changes.ChangesError as refused:
+                        notes.append(f"Commit {commit[:12]} of {name} could not be read: {refused}")
+                        continue
+                    commits.append({"repository": name, "hash": commit, "subject": shown["subject"]})
+                    skip = {*(p.casefold() for p in reader.pins[str(folder)]), *reader.versions[str(folder)]}
+                    if name == home:
+                        skip.add(list_file.casefold())
+                    for change in shown["paths"]:
+                        entry = {"repository": name, "path": change["path"]}
+                        if change["path"].casefold() not in skip and entry not in files:
+                            files.append(entry)
                 missed = [f for f in files if not _covered(touches, home, f["repository"], f["path"])] if touches else []
                 out[(home, one["id"])] = {
                     "repository": home, "project": project["id"], "id": one["id"], "name": one["name"],
