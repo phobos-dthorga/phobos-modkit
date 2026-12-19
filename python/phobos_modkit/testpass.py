@@ -21,6 +21,10 @@ evidence: parts (`{"parts": {name: [...]}}`), a case or a wildcard on the detail
 notes on one thing (`order`), keys shared by rows on purpose (`shared`), keys that need no row (`unrowed`) and how each mod is
 written in the rows (`versionNames`, so a sighting older than its row is known). The owner's decisions on notes no row names come
 from D'thorga Companion (`make-row` or `no-row`, per key). None of it passes a row: it only says a sighting is weaker than it looked.
+
+Since 1.293.0 (phobos-rimworld's card rv-judging-pace, the owner's "Both", 20 Dec 2026) a row seen working is also judged for how
+steadily it was seen: a row whose notes that count reach the map's `seenOften` bar (so many notes, on so many days, in so many saves
+or on so many things) is **seen often**, a step between seen working and a verdict. It still passes nothing.
 """
 from __future__ import annotations
 
@@ -53,6 +57,10 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 _CHECK = re.compile(r"^\s*(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)\s*$")
 _RANGE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*\.\.\s*(-?\d+(?:\.\d+)?)\s*$")
 _ITEM_FIELDS = {"key", "variant", "detail", "expect"}
+# The bar for "seen often" (1.293.0): an agent default, for the owner to revise (card rv-seen-often-bar); a repository's map may set
+# its own under "seenOften". `spread` is the saves the notes came from, or, for notes that name no save, the things they were seen on;
+# it is not asked of a row whose notes name neither.
+SEEN_OFTEN = {"notes": 10, "days": 3, "spread": 2}
 
 
 class TestPassError(Exception):
@@ -111,6 +119,23 @@ class Note:
     values: dict = field(default_factory=dict)
     tick: int = None
     source: str = ""
+    save: str = ""                  # the save a note from a save came from (1.293.0 reads it)
+
+
+@dataclass(frozen=True)
+class Steadiness:
+    """How steadily a row was seen working (1.293.0): its counting notes, the days and saves they came on, the things they were seen
+    on, and whether that reaches the bar for seen often. `short` says what it falls short in, in words."""
+    notes: int
+    days: int
+    saves: int
+    things: int
+    often: bool
+    short: tuple = ()
+
+    @property
+    def spread(self):
+        return max(self.saves, self.things)
 
 
 @dataclass
@@ -257,6 +282,19 @@ class Evidence:
     decisions: dict = field(default_factory=dict)  # key -> Decision
     unrowed: dict = field(default_factory=dict)    # key -> why it needs no row
     versions: dict = field(default_factory=dict)   # a row's line -> {mod: the newest version it names} (every row, 1.177.0)
+    bar: dict = field(default_factory=lambda: dict(SEEN_OFTEN))  # the bar for seen often (1.293.0)
+
+    def steadiness(self, row_id):
+        """How steadily the row was seen working, or None when no note counts for it (1.293.0). A row in parts is seen often only
+        once every part is seen; a note out of the order a rule demands keeps the row from it."""
+        check = self.checks.get(row_id)
+        if check is None or not check.seen_parts:
+            return None
+        return steadiness(check, self.bar, any(o.row == row_id for o in self.order))
+
+    def often(self, row_id):
+        found = self.steadiness(row_id)
+        return bool(found and found.often)
 
     def keys(self, row_id):
         return list(dict.fromkeys(item.key for part in self.mapping.get(row_id, []) for item in part.items))
@@ -459,7 +497,8 @@ def note_from(line):
     tick = line.get("tick")
     return Note(key, time, str(line.get("mod") or ""), str(line.get("version") or ""), str(line.get("detail") or ""),
                 str(line.get("on") or ""), str(line.get("kind") or ""), str(line.get("variant") or ""), _figures(line.get("values")),
-                tick if isinstance(tick, int) and not isinstance(tick, bool) else None, str(line.get("source") or ""))
+                tick if isinstance(tick, int) and not isinstance(tick, bool) else None, str(line.get("source") or ""),
+                str(line.get("save") or ""))
 
 
 def read_notes(paths, extra=()):
@@ -653,6 +692,43 @@ def check_part(part, notes, versions, by_key=None):
     return PartCheck(part.name, state, good, off, stale, expected)
 
 
+def parse_bar(config):
+    """The bar for seen often: the kit's default, with the map's `seenOften` over it (whole numbers of at least 1)."""
+    bar = dict(SEEN_OFTEN)
+    given = config.get("seenOften")
+    if given is None:
+        return bar
+    if not isinstance(given, dict) or set(given) - set(SEEN_OFTEN):
+        raise TestPassError(f"{CONFIG}: \"seenOften\" is an object of " + ", ".join(SEEN_OFTEN) + "; found " + repr(given))
+    for name, value in given.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise TestPassError(f"{CONFIG}: seenOften {name!r} is {value!r}; give a whole number of at least 1")
+        bar[name] = value
+    return bar
+
+
+def steadiness(check, bar, out_of_order=False):
+    """How steadily a row's counting notes show it: how many, on how many days, from how many saves and on how many things."""
+    notes = check.good
+    days = len({n.time[:10] for n in notes})
+    saves = len({n.save for n in notes if n.save})
+    things = len({n.on for n in notes if n.on})
+    short = []
+    if len(notes) < bar["notes"]:
+        short.append(f"{len(notes)} of {bar['notes']} notes")
+    if days < bar["days"]:
+        short.append(f"{days} of {bar['days']} days")
+    # A feature seen on nothing in particular (a log revived) names no thing and no save: its spread cannot be judged, so it is not
+    # asked of it.
+    if (saves or things) and max(saves, things) < bar["spread"]:
+        short.append(f"{max(saves, things)} of {bar['spread']} saves or things")
+    if len(check.seen_parts) < len(check.parts):
+        short.append(f"{len(check.seen_parts)} of {len(check.parts)} parts")
+    if out_of_order:
+        short.append("a note out of order")
+    return Steadiness(len(notes), days, saves, things, not short, tuple(short))
+
+
 def check_order(rules, notes):
     """Every `then` note on a thing with no `first` note on it since its last `then`, and how many notes the rules name could not
     be checked because they say nothing of what they were seen on."""
@@ -716,7 +792,7 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     unmapped = sorted(k for k in seen if k not in mapped and k not in unrowed
                       and not (k in decisions and decisions[k].decision == "no-row"))
     return Evidence(rows, seen, verdicts, mapping, prefixes, bad_seen + bad_verdicts + bad_decisions, unmapped, notes, checks,
-                    order, unchecked, decisions, unrowed, versions_of)
+                    order, unchecked, decisions, unrowed, versions_of, parse_bar(config))
 
 
 # ---- Writing ----

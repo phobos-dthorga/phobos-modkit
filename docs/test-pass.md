@@ -13,6 +13,11 @@ What a repository's in-game test list is waiting for, from the game's seen-in-pl
 - **Since 1.19.0 a sighting can be weaker than it looks, and the report says so**: notes whose figures miss what the row expects,
   notes older than the row, and notes out of the order a rule demands are listed apart and do not mark a row seen.
 
+- **"Seen often" is a step, never a pass** (1.293.0): a row whose notes reach the bar is shown apart from rows seen once, in
+  `report` and its JSON (`steady`). The test list itself is not changed by it, and only the owner's verdict passes a row.
+- **`brief` is for a session's end** (1.293.0): `brief --since REV` lists a few rows the session wrote or changed, for the owner's
+  yes or no in a line. It reads only.
+
 ## Examples
 
 ```text
@@ -20,6 +25,7 @@ python -m phobos_modkit test-pass report --root REPO              rows waiting, 
 python -m phobos_modkit test-pass apply --root REPO               what apply would write (a preview)
 python -m phobos_modkit test-pass apply --root REPO --apply       write it
 python -m phobos_modkit test-pass code --root REPO                where the code notes each row's keys
+python -m phobos_modkit test-pass brief --root REPO --since REV   a short list of this session's rows for the owner
 ```
 
 `--seen PATH` (repeatable) and `--verdicts PATH` name other files; `--all` lists every row.
@@ -31,22 +37,26 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 
 | Report | What it does | Effect |
 | --- | --- | --- |
-| `report` | Rows waiting for the owner, rows seen working, verdicts not yet written. | reads only |
+| `report` | Rows waiting for the owner, rows seen often and seen working, verdicts not yet written. | reads only |
 | `apply` | Write verdicts and seen-working notes into the test list; a preview without `--apply`. | writes, with `--apply` |
+| `brief` | A short list for the owner at a session's end: a few rows of its work, for a yes or no. | reads only |
 | `code` | Where the code notes each row's keys, and in which method, function or type. Where the code notes each row's keys; for a program joining rows to code. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | all | the repository (default: the current folder) |  |
-| `--seen VALUE` | `report`, `apply` | a seen-in-play notes file (repeatable; default: from the config's game) |  |
-| `--verdicts VALUE` | `report`, `apply` | the owner's verdicts file (default: D'thorga Companion's, for this repository) |  |
-| `--decisions VALUE` | `report`, `apply` | the owner's decisions on notes no row names (default: D'thorga Companion's) |  |
-| `--settings VALUE` | `report`, `apply` | a JSON settings file naming paths |  |
-| `--verdict ROW:WORD[:NOTE]` | `report`, `apply` | a verdict the owner gave in conversation (WORD passed, partial or failed; repeatable) |  |
-| `--no-saves` | `report`, `apply` | leave out the saves' histories, when the evidence map names them (1.121.0); faster |  |
+| `--seen VALUE` | `report`, `apply`, `brief` | a seen-in-play notes file (repeatable; default: from the config's game) |  |
+| `--verdicts VALUE` | `report`, `apply`, `brief` | the owner's verdicts file (default: D'thorga Companion's, for this repository) |  |
+| `--decisions VALUE` | `report`, `apply`, `brief` | the owner's decisions on notes no row names (default: D'thorga Companion's) |  |
+| `--settings VALUE` | `report`, `apply`, `brief` | a JSON settings file naming paths |  |
+| `--verdict ROW:WORD[:NOTE]` | `report`, `apply`, `brief` | a verdict the owner gave in conversation (WORD passed, partial or failed; repeatable) |  |
+| `--no-saves` | `report`, `apply`, `brief` | leave out the saves' histories, when the evidence map names them (1.121.0); faster |  |
 | `--all` | `report`, `apply` | list every row, not only those waiting |  |
 | `--top N` | `report`, `apply` | rows per table (default 40) | `40` |
 | `--apply` | `apply` | write the test list; without it, only show what would change |  |
+| `--since REV` | `brief` | the commit the session's work started from: rows the test list gained or changed since |  |
+| `--rows ID[,ID]` | `brief` | rows to list by number (repeatable) |  |
+| `--top N` | `brief` | rows in the list (default 5) | `5` |
 | `--top N` | `code` | places to list (default 40) | `40` |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -67,6 +77,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `shared` | Keys with nothing narrowing them that stand for more than one row on purpose, with why |
 | `unrowed` | Keys that need no row, with why |
 | `versionNames` | Only for a repository with no [products](products.md) yet: how each mod is written in rows (`{"D'thorga Framework": "Framework"}`, or a list). The products' `inRows` gives it otherwise (1.177.0) |
+| `seenOften` | Optional (1.293.0): the bar for [seen often](#seen-often), `{"notes": 10, "days": 3, "spread": 2}`, any of the three, whole numbers of at least 1. The kit's default stands for what is left out |
 | `saved` | Optional (1.121.0): lists a mod keeps in its saves to read as notes too. See [Saved histories](#saved-histories). Live checks' figures (1.134.0) are read too, from the kit's cache (`live-notes/<game>.jsonl`), whenever that file exists |
 
 **A piece of evidence** is a key, or an object narrowing it:
@@ -179,6 +190,40 @@ refused with what to give.
 ## Outputs
 
 `--json` gives every row's cells, sightings, verdict and the sentence apply would add, for a program such as D'thorga Companion.
+
+### Seen often
+
+phobos-rimworld's card rv-judging-pace, the owner's "Both" (20 Dec 2026): building adds rows far faster than anyone judges them, so
+the report says honestly which rows ran many times without a fault and which ran once. **A row is seen often** when the notes that
+count for it (fresh, with the figures it expects) reach the bar:
+
+| Bar | Default (agent default, for the owner to revise) | Counted as |
+| --- | --- | --- |
+| `notes` | 10 | notes that count for the row |
+| `days` | 3 | different days (UTC) among them |
+| `spread` | 2 | the saves they came from (notes read from saves carry their save), or else the different things they were seen on (`on`). Not asked of a row whose notes name neither, such as a log revived |
+
+and besides, **every part of a row in parts is seen**, and **no note on it breaks an order rule**. `report` shows "Seen often,
+awaiting your word" apart from "Seen working, awaiting your word", each with a "How often" column (`14 notes, 5 days, 2 saves`), and
+its JSON gives each row `steady`: `{notes, days, saves, things, often, short}`, where `short` says in words what it falls short in
+(`"4 of 10 notes"`), or null when no note counts. A game's notes are written once a session for each thing and case, so ten notes
+are about ten sessions' sightings. **It never writes the test list**: a row seen often stays "seen working, awaiting the owner's
+word" there.
+
+### The short list for a session's end: `brief`
+
+`brief --since REV` reads the rows the test list gained or changed between REV (the commit the session's work started from) and
+the working tree, through `git diff -U0`; `--rows 12,13` names rows instead or as well. Of those still without the owner's verdict
+it lists at most `--top` (default 5):
+
+1. **Rows the owner's saves have shown**, seen often first, then newest sighting first, each with how it was seen and what passes,
+   for a yes or no.
+2. **Rows no note has shown yet**, newest in the list first, with what to do and what passes, for a look when the owner next plays.
+
+It ends with how to answer, in a line ("2780 yes", "2780 no: what you saw"), which a session writes with `apply --verdict`. A
+session that built something shows it to the owner as its last words; nothing in it is a verdict. `--json` gives `since`, `chosen`
+(the rows it chose from), and `seen` and `unseen`, each row with `id`, `title`, `section`, `todo`, `passes`, `seen_often` and
+`last_seen`.
 
 ### Where the code notes each row: `code`
 

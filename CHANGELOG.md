@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.293.0] - 2026-12-20
+
+### Added
+
+- **"Seen often" is a step of its own in test-pass** (phobos-rimworld's card rv-judging-pace, the owner's "Both", 20 Dec 2026). A
+  row whose counting notes reach a bar, by default 10 notes on 3 days from 2 saves or on 2 things (an agent default, for the
+  owner to revise; a map may set its own under `seenOften`), with every part seen and none out of order, is shown as "Seen often,
+  awaiting your word" apart from rows seen once, with a "How often" column; the report's title counts both, and its JSON gives
+  each row `steady` (notes, days, saves, things, often, and what it falls short in). Notes read from saves now keep their save's
+  name. It never writes the test list, and only the owner's verdict passes a row. testpass.py, testpass_cli.py,
+  docs/test-pass.md, tests/test_testpass_steady.py.
+- **`test-pass brief`, a short list for a session's end** (the same card). `brief --since REV` picks the rows the test list gained
+  or changed since the commit a session's work started from (or `--rows`), still without the owner's verdict, and lists at most
+  five: those the owner's saves have shown first, seen often before seen once, each with what passes, for a yes or no; then those
+  no note has shown yet, with what to do, for a look when the owner next plays. It ends with how to answer in a line. Reads only.
+  testpass_brief.py, testpass_cli.py, docs/test-pass.md, tests/test_testpass_steady.py.
+
 ## [1.292.0] - 2026-12-20
 
 ### Added
