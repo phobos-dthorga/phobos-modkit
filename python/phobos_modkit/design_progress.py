@@ -8,8 +8,9 @@
 A repository lists each design project in its own file, config/designs/<project>.json (the owner's cards dp-where and dp-format,
 18 Dec 2026): the project, then its slices in the order they were planned, each with at most one level of pieces. **Only two things
 are typed by hand**: whether a slice is firm or a sketch, and where it was built (a mod and a version). The rest is worked out:
-"answered" from the cards that name the slice (1.284.0), "seen in play" from the owner's test-list verdicts, which is not worked out
-yet (phobos-rimworld's slice dp-s4); `list` says so on every slice rather than guess. docs/design-progress.md holds the format.
+"answered" from the cards that name the slice (1.284.0), "seen in play" from the owner's test-list verdicts on the rows its `tests`
+name (1.286.0, phobos-rimworld's slice dp-s4, the owner's card dp-seen): every named row passed, with a count until then. The rows
+and verdicts are read by the test-pass code, never a second copy (DP9). docs/design-progress.md holds the format.
 
 **IDs are never reused.** A dropped slice stays, with its reason; a merged one names the slice it went into. `check` refuses a list
 that loses an ID the last commit had, a second slice with an ID already used, two projects with one ID, and a sketch that is marked
@@ -21,7 +22,7 @@ marked built at that version, or be written "toward slice wi-s2"; a mod names sl
 entry may name another repository (the owner's card dp-other-repository, "Name the repository"): its changelog is read from a
 submodule or the games list, and a repository on neither is noted, never refused.
 
-It only reads: the repository's list files, cards, picks and changelogs, another repository's changelog and products where a list
+It only reads: the repository's list files, cards, picks, test list, the owner's test verdicts and changelogs, another repository's changelog and products where a list
 names it, and the last commit's copies of the lists through git.
 """
 from __future__ import annotations
@@ -56,7 +57,10 @@ HEADING = re.compile(r"^##\s+\[?(\d+\.\d+\.\d+)\]?")
 MAX_TEXT = 2000
 NOT_YET = "not worked out yet"
 ANSWERED_NO_CARDS = f"{NOT_YET}: the repository's cards could not be read"
-SEEN_LATER = f"{NOT_YET}: comes from the owner's test-list verdicts (slice dp-s4)"
+# Why a firm slice's "seen in play" is null (1.286.0): it names no test rows, or the test list could not be read.
+SEEN_NO_ROWS = f"{NOT_YET}: the slice names no test rows (its `tests`)"
+SEEN_UNREAD = f"{NOT_YET}: the repository's test list could not be read"
+PASSED = "passed"
 
 
 class DesignError(ValueError):
@@ -145,7 +149,8 @@ def _piece(item, slice_id, number, where):
     if "pieces" in item:
         raise DesignError(f"{where}: a piece never has pieces of its own (one level only)")
     return {"id": piece_id, "name": _words(item, "name", where, limit=300), **_state_fields(item, where, (FIRM, DROPPED, MERGED)),
-            "rows": _list_of_words(item, "rows", where), "built": _built(item, where)}
+            "rows": _list_of_words(item, "rows", where), "tests": _list_of_words(item, "tests", where),
+            "built": _built(item, where)}
 
 
 def _slice(item, project_id, where):
@@ -157,7 +162,8 @@ def _slice(item, project_id, where):
     where = f"{where}, {slice_id}"
     one = {"id": slice_id, "name": _words(item, "name", where, limit=300), **_state_fields(item, where, STATES),
            "go": _go(item, where), "after": _list_of_words(item, "after", where), "waits": _list_of_words(item, "waits", where),
-           "rows": _list_of_words(item, "rows", where), "built": _built(item, where)}
+           "rows": _list_of_words(item, "rows", where), "tests": _list_of_words(item, "tests", where),
+           "built": _built(item, where)}
     pieces = item.get("pieces", [])
     if not isinstance(pieces, list):
         raise DesignError(f"{where}: 'pieces' must be a list")
@@ -321,7 +327,21 @@ def check(root, environ=None):
     problems, notes = hold(root, projects, files, environ)
     if problems:
         raise Unheld(problems)
-    return projects, files.kind, before is not None, notes + unsliced_cards(root, projects, environ)
+    return projects, files.kind, before is not None, notes + unsliced_cards(root, projects, environ) + unknown_tests(root, projects,
+                                                                                                                  environ)
+
+
+def unknown_tests(root, projects, environ=None):
+    """Notes, never refusals (1.286.0): a test row a slice or piece names that the repository's test list does not hold, so it can
+    never pass. Nothing when no slice names a row, or when the test list cannot be read (the list's report says why)."""
+    named = [(o["id"], t) for p in projects for s in p["slices"] for o in (s, *s["pieces"]) for t in o["tests"]]
+    if not named:
+        return []
+    standing, _ = test_rows(root, environ)
+    if standing is None:
+        return []
+    return [f"{who} names test row {row!r}, which the test list does not hold, so it can never be seen in play"
+            for who, row in named if row not in standing]
 
 
 # ---------------------------------------------------------------- the lists against the changelogs (1.284.0, slice dp-s2)
@@ -572,6 +592,49 @@ def cards_and_picks(root, environ=None):
     return cards, found
 
 
+def test_rows(root, environ=None):
+    """(each test-list row's standing by its ID, None) or (None, the reason it could not be read), for "seen in play" (1.286.0,
+    phobos-rimworld's slice dp-s4). Read by the test-pass code, never a second copy (DP9): the list `config/test-evidence.json`
+    names, each row's own last cell (passed, partial, failed, seen or open), and the owner's latest verdict from D'thorga
+    Companion's file for the repository, which stands over the cell, as in test-pass, until `apply` writes it in."""
+    from . import testpass, testpass_cli
+    try:
+        config = testpass.load_config(root)
+        rows = testpass.parse_rows((Path(root) / config["doc"]).read_text(encoding="utf-8"))
+        verdicts, _ = testpass.read_verdicts([testpass_cli.verdicts_path(root, None, environ)])
+    except (testpass.TestPassError, OSError, UnicodeDecodeError) as refused:
+        return None, f"{SEEN_UNREAD}: {refused}"
+    standing = {row.id: row.status for row in rows}
+    standing.update({row: v.verdict for row, v in verdicts.items() if row in standing})
+    return standing, None
+
+
+def named_tests(one):
+    """The test rows a slice names, its own then its firm pieces', each once, in order."""
+    found = list(one["tests"])
+    for piece in one["pieces"]:
+        if piece["state"] == FIRM:
+            found += [t for t in piece["tests"] if t not in found]
+    return list(dict.fromkeys(found))
+
+
+def seen_step(one, standing, unread=None):
+    """(seenInPlay, the count, the reason when null) for a slice (the owner's card dp-seen): true when every test row it names has a
+    passed verdict, false while any has not, null for a slice that is not firm, names no rows, or whose test list was not read. The
+    count gives how many of the named rows passed, partly passed and failed, and which the test list does not hold."""
+    if one["state"] != FIRM:
+        return None, None, None
+    named = named_tests(one)
+    if not named:
+        return None, None, SEEN_NO_ROWS
+    if standing is None:
+        return None, None, unread or SEEN_UNREAD
+    got = [standing.get(t) for t in named]
+    count = {"named": len(named), "passed": got.count(PASSED), "partial": got.count("partial"), "failed": got.count("failed"),
+             "missing": [t for t, g in zip(named, got) if g is None]}
+    return count["passed"] == count["named"], count, None
+
+
 def built_step(one):
     """Whether a slice is built: its own versions named, or, with pieces, every piece not dropped or merged has its versions."""
     if one["state"] != FIRM:
@@ -586,10 +649,11 @@ def _naming(items, one):
     return [item for item in items or [] if wanted & set(item.get("slices") or [])]
 
 
-def progress(projects, cards=None, picks=None):
+def progress(projects, cards=None, picks=None, standing=None, unread=None):
     """Each project with each slice's four steps and what it waits on. "Answered" (1.284.0) is worked out from the cards: no card
     in the repository's config/decisions.json names the slice or a piece of it. With cards None (not read, or refused) it stays
-    None, with the reason under notYet."""
+    None, with the reason under notYet. "Seen in play" (1.286.0) is worked out from <standing>, each test row's standing as
+    test_rows gives it, with the count under `seen`; with standing None it stays None, with <unread> or a reason under notYet."""
     built = {s["id"] for p in projects for s in p["slices"] if built_step(s)}
     out = []
     for project in projects:
@@ -608,10 +672,12 @@ def progress(projects, cards=None, picks=None):
             pieces_built = sum(1 for p in one["pieces"] if p["state"] == FIRM and p["built"])
             pieces_live = sum(1 for p in one["pieces"] if p["state"] == FIRM)
             answered = None if cards is None or one["state"] != FIRM else not blocking
-            not_yet = {"seenInPlay": SEEN_LATER, **({"answered": ANSWERED_NO_CARDS} if cards is None else {})}
+            seen, count, why_not = seen_step(one, standing, unread)
+            not_yet = {**({"seenInPlay": why_not} if why_not else {}),
+                       **({"answered": ANSWERED_NO_CARDS} if cards is None else {})}
             rows.append({**one, "steps": {"designed": one["state"] == FIRM, "answered": answered, "built": built_step(one),
-                                          "seenInPlay": None},
-                         "notYet": not_yet, "cards": [c["id"] for c in blocking],
+                                          "seenInPlay": seen},
+                         "seen": count, "notYet": not_yet, "cards": [c["id"] for c in blocking],
                          "piecesBuilt": pieces_built, "piecesLive": pieces_live,
                          "waitsOn": [w["words"] for w in waits], "waitsFor": waits,
                          "needsYou": one["state"] == FIRM and not built_step(one) and any(w["owner"] for w in waits)})
@@ -656,6 +722,14 @@ def _step(value):
     return "yes" if value else ""
 
 
+def _seen(one):
+    """"yes" when every named row passed, "2 of 3 passed" until then, empty when it is not worked out."""
+    count = one.get("seen")
+    if one["steps"]["seenInPlay"] or not count:
+        return _step(one["steps"]["seenInPlay"])
+    return f"{count['passed']} of {count['named']} passed"
+
+
 def _waits(one):
     return "; ".join(one["waitsOn"])
 
@@ -663,8 +737,9 @@ def _waits(one):
 def list_report(repositories):
     count = sum(len(p["slices"]) for r in repositories for p in r["projects"])
     rep = Report(f"Design progress: {count} slice(s)")
-    rep.lines.append("Designed and built are read from the lists, answered from the cards that name each slice; seen in play is "
-                     "not worked out yet (slice dp-s4 of the design-progress record), so that column stays empty rather than guess.")
+    rep.lines.append("Designed and built are read from the lists, answered from the cards that name each slice, and seen in play "
+                     "from the owner's verdicts on the test rows each slice names: \"yes\" once every one passed, a count until then, "
+                     "empty for a slice that names none.")
     for repository in repositories:
         if repository.get("refusal"):
             rep.section(f"{repository['repository']}: its design lists are refused", Bullets([
@@ -681,7 +756,7 @@ def list_report(repositories):
                 rep.section(f"{project['id']}: firm slices", Table(
                     ["Slice", "What it builds", "Designed", "Answered", "Built", "Seen in play", "Waits on"],
                     [[s["id"], s["name"] + (f" ({s['piecesBuilt']} of {s['piecesLive']} pieces built)" if s["pieces"] else ""),
-                      _step(True), _step(s["steps"]["answered"]), _step(s["steps"]["built"]), "", _waits(s)] for s in firm]))
+                      _step(True), _step(s["steps"]["answered"]), _step(s["steps"]["built"]), _seen(s), _waits(s)] for s in firm]))
             if sketches:
                 rep.section(f"{project['id']}: sketches", Bullets([f"{s['id']}: {s['name']}" + (f" (waits on {_waits(s)})"
                                                                                                  if s["waitsOn"] else "")
@@ -762,7 +837,8 @@ def main(argv=None, out=None, environ=None):
         write(rep, {"ok": True, "projects": len(projects), "ids": count, "tree": kind, "comparedWithHead": compared,
                     "notes": notes})
         return EXIT_OK
-    repositories = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ))) for root in args.root or ["."]]
+    repositories = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ), *test_rows(r, environ)))
+                    for root in args.root or ["."]]
     if args.report == "list":
         repositories = [{**r, "projects": last_changed(r["root"], r["projects"])} for r in repositories]
     if args.report == "brief":

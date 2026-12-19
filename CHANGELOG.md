@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.286.0] - 2026-12-19
+
+### Added
+
+- **`design-progress list` works out "seen in play" from the owner's test-list verdicts** (phobos-rimworld's slice dp-s4, the
+  owner's go of 19 Dec 2026: "Create new sessions for the next lot of work"; the owner's card dp-seen: "When every test row it names
+  has a passed verdict; counts shown otherwise"; DP4). A slice or piece names its test-list rows in a new optional `tests` field;
+  a firm slice is seen in play once every row it and its firm pieces name has a passed verdict, and `false` until then, with the
+  count in `seen` (named, passed, partial, failed, and the rows the test list does not hold). The Markdown column shows "yes" or
+  "2 of 3 passed". A slice naming no rows, or whose test list cannot be read, stays `null` with the reason under `notYet`. **The
+  rows and verdicts are read by the test-pass code**, the test list's own cells with D'thorga Companion's latest verdicts over them,
+  never a second copy (DP9). `check` notes, never refuses, a named row the test list does not hold. design_progress.py
+  (`test_rows`, `seen_step`, `unknown_tests`), docs/design-progress.md, tests/test_design_progress_seen.py.
+
 ## [1.285.0] - 2026-12-19
 
 ### Added

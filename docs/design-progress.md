@@ -14,9 +14,10 @@ dp-s1").
   builds it, as `slice wi-s2.3` (or `toward slice wi-s2` for work that leaves it unfinished), **in a mod's version opening
   paragraph, never in an item**, and mark it built in the same commit. [The gate step](#the-gate-step-held-to-the-changelogs).
 - **"Answered" comes from the cards** (1.284.0): a firm slice is answered once no card in `config/decisions.json` names it or a
-  piece of it in its `slices`. **"Seen in play" is not worked out yet**: it comes from the owner's test-list verdicts, in slice
-  `dp-s4`. Until then `list` leaves that column empty and its JSON gives `null`,
-  with the reason under `notYet`. **An empty step is never "untested"** (the shared rule, 7 Dec 2026).
+  piece of it in its `slices`. **"Seen in play" comes from the owner's test-list verdicts** (1.286.0, slice `dp-s4`, the owner's
+  card `dp-seen`): **name the test rows in the slice's `tests`**, and it is seen in play once every one has a passed verdict, with a
+  count until then. A slice that names no rows stays empty, and its JSON gives `null` with the reason under `notYet`. **An empty
+  step is never "untested"** (the shared rule, 7 Dec 2026). [Seen in play](#seen-in-play).
 - **An ID is never reused or removed.** A slice that goes stays in the list as `dropped` (with `why`) or `merged` (with `into`).
   `check` refuses a list that loses an ID the last commit held.
 - **A sketch can never be marked built, name a version or have a go.** Firm it first, in the commit that plans it.
@@ -46,7 +47,7 @@ dp-s1").
        {"id": "wi-s1.2", "name": "The towns' ledger", "built": [{"mod": "PhobosFramework", "version": "0.762.0"}]}
      ]},
     {"id": "wi-s2", "name": "Halls build", "state": "firm", "go": "waits", "after": ["wi-s1"],
-     "waits": ["the hall pictures, pick wi-halls"], "rows": ["IN10-IN17"]},
+     "waits": ["the hall pictures, pick wi-halls"], "rows": ["IN10-IN17"], "tests": ["1520", "1521"]},
     {"id": "wi-s5", "name": "Trade between halls", "state": "sketch"},
     {"id": "wi-s6", "name": "Rail", "state": "dropped", "why": "the owner chose roads only"},
     {"id": "wi-s7", "name": "Mines", "state": "merged", "into": "wi-s2"}
@@ -76,8 +77,9 @@ dp-s1").
 | `after` | Slices it comes after: it waits while any is not built. Each must be a slice some list holds |
 | `waits` | Anything else it waits on, in free words ("the hull drawing, card sh-outside-drawing"); shown as written |
 | `rows` | The record rows it builds (`IN10-IN17`), so a page can open the record there |
+| `tests` | Optional (1.286.0). The test-list rows that show it working, by their `#` (`"1520"`), for "seen in play" |
 | `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). Only on a slice without pieces |
-| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`), `name`, `rows`, `built`, and a `state` of `firm`, `dropped` or `merged` |
+| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`), `name`, `rows`, `tests`, `built`, and a `state` of `firm`, `dropped` or `merged` |
 
 ## The steps, and what a slice waits on
 
@@ -86,7 +88,7 @@ dp-s1").
 | Designed | The slice is `firm` |
 | Answered | No card in `config/decisions.json` names the slice or a piece of it in its `slices` (1.284.0). Empty for a sketch, and `null` with a reason when the cards cannot be read |
 | Built | A slice without pieces names its versions; a slice with pieces has every firm piece's versions. Dropped and merged pieces are left out |
-| Seen in play | Not worked out yet: every test row it names has a passed verdict (`dp-s4`, the owner's card `dp-seen`) |
+| Seen in play | Every test row in its `tests` and its firm pieces' `tests` has a passed verdict (1.286.0, `dp-s4`, the owner's card `dp-seen`); `false` while any has not; `null` for a slice that is not firm, names no rows, or whose test list cannot be read. [Seen in play](#seen-in-play) |
 
 A firm slice not yet built **waits on** "a go" while its `go` is `"waits"`, on each slice in `after` not yet built, and on its
 `waits`. A firm slice or a sketch also waits on each card naming it ("card wi-halls", or "card wi-halls (answered, to act on)") and
@@ -107,6 +109,24 @@ beside the words in `waitsOn`, in the same order:
 **`needsYou`** is `true` for a firm slice not yet built with at least one wait on the owner: D'thorga Companion's Home gives each a
 "Needs you" row. **`lastChanged`**, on each project, is the date of the last commit that changed its list file (`YYYY-MM-DD`, or
 `null` outside git or before the list is committed), so a page can put the most recently worked on first.
+
+## Seen in play
+
+Added in 1.286.0 (phobos-rimworld's slice `dp-s4`, the owner's card `dp-seen`: "When every test row it names has a passed
+verdict; counts shown otherwise").
+
+- **A slice names its test rows in `tests`**, by the row's `#` in the repository's test list (the one `config/test-evidence.json`
+  names). A piece may name rows too; the slice counts its own and its firm pieces' rows, each once. Dropped and merged pieces are
+  left out. `rows` stays for the record's rows: the two are different lists.
+- **Only a verdict passes a row, never a sighting.** A row's standing is its own last cell in the test list (as `test-pass` reads
+  it), and the owner's latest verdict in D'thorga Companion's file for the repository stands over it until `test-pass apply` writes
+  it in. A row "seen working by the game, awaiting the owner's word" has not passed. **The rows and verdicts are read by the
+  test-pass code** (`testpass.parse_rows`, `testpass.read_verdicts`, `test-pass`'s own verdicts path), never a second copy (DP9).
+- **`list --json` gives the count** in each slice's `seen`: `{"named": 3, "passed": 2, "partial": 1, "failed": 0, "missing": []}`,
+  `missing` being the named rows the test list does not hold; `null` when `seenInPlay` is `null`. The Markdown report shows "yes"
+  once every row passed, and "2 of 3 passed" until then.
+- **`check` notes, never refuses, a named row the test list does not hold**, since it can never pass. A test list that cannot be
+  read is no refusal either: `list` says why under `notYet`.
 
 ## Cards and picks name their slices
 
