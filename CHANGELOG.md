@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.288.1] - 2026-12-19
+
+### Fixed
+
+- **The 1.288.0 entry no longer names a later slice in passing.** It named the slice that will add `touches` as if it were built,
+  and a game repository's design-progress gate reads every "slice ID" in a tool's version as built there, so pinning 1.288.0
+  was refused. The entry now names the record's row instead; nothing else changed. CHANGELOG.md.
+
 ## [1.288.0] - 2026-12-19
 
 ### Added
@@ -17,8 +25,8 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   opening, the gate the AGENTS.md names, settings told to the owner, claims released). **No go makes it a planning handoff**:
   plan and write cards, never build; **a go with other waits open warns and hands off**, those waits in bold first (the owner's
   card ho-blocked). Built slices say so; dropped, merged and unknown ones are refused. Markdown, and `--json` with the parts as
-  fields for D'thorga Companion. It reads through the same reader as `list`, never a second copy, and without `touches` (slice
-  ho-s2) it says that it lists every rules file. design_progress.py (`handoff`, `handoff_report`, `rules_files`, `shared_rules`,
+  fields for D'thorga Companion. It reads through the same reader as `list`, never a second copy, and until a slice can say what it
+  touches (the record's HO3, still to build) it says that it lists every rules file. design_progress.py (`handoff`, `handoff_report`, `rules_files`, `shared_rules`,
   `gate_of`, `project_mods`), docs/design-progress.md, tests/test_design_progress_handoff.py.
 
 ## [1.287.0] - 2026-12-19
