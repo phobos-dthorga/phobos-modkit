@@ -38,6 +38,10 @@ theirs by the agent that moved them, for the owner to revise.
   tested" or "partly tested"** (owner, 7 Dec 2026: "I do test things, I'm just really bad at reporting it"): not in a changelog,
   a Workshop page, a README, an About file, a guide, a record, a reply or a Companion page. The owner plays far more than they
   report; their verdicts live in the test list, and a row with none means no verdict given, never "untested".
+- **A session that wrote or changed rows in a repository's test list ends its last reply with the short list** (owner, 20 Dec
+  2026, card rv-brief-rule: "Make the short list a shared rule for every repository"): `python -m phobos_modkit test-pass brief
+  --root REPO --since REV`, where REV is the commit its work started from, so the owner can give a yes or no in a line. A
+  repository with no test list (`config/test-evidence.json`) skips it.
 - **Never control the owner's mouse or keyboard**; give instructions for interactive steps. **Never edit, replace or delete the
   owner's saves**; read-only copies for diagnosis are fine, and are deleted afterwards.
 - **The owner compiles and installs everything themself, in D'thorga Companion** (owner, 4 Dec 2026: "I actually do all of my

@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.294.0] - 2026-12-20
+
+### Added
+
+- **A shared rule: a session's end gives the owner the short list** (phobos-rimworld's card rv-brief-rule, the owner's "Make the
+  short list a shared rule for every repository", 20 Dec 2026). A session that wrote or changed rows in a repository's test list
+  ends its last reply with `test-pass brief --since REV`, from the commit its work started from; a repository with no test list
+  skips it. rules/every-session.md.
+
 ## [1.293.0] - 2026-12-20
 
 ### Added
