@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.290.0] - 2026-12-19
+
+### Added
+
+- **`rimworld-save plans`: plans of attack a repository's mods keep, and what each side knows** (phobos-rimworld's slice fa-s6,
+  FA121, the owner's go of 19 Dec 2026, card fa-later-slices-go: "They have my go"). The plans afoot, those that struck and those
+  that came to nothing, each with its stages by day, and every fact by knower, way, date and how sure, with what is worth a look (a
+  plan afoot whose sender, town or target is gone; a fact about a plan no longer kept). The core is game-free, `plans.py`, from a
+  stated snapshot; RimWorld's adapter reads where plans are saved from a repository's `config/operations.json`. Its manifest surface
+  is `plans`, for D'thorga Companion. [plans](docs/plans.md); save_plans.py, save_cli.py, tests/test_plans.py.
+- **Save checks know the world's places and factions** (the same slice, FA122): `worldObjects`, the ids of the world map's objects,
+  and `factions`, the factions as a save refers to them, beside 1.272.0's `maps`, so a record naming a town or a faction can be held
+  to those there are. checks.py, save_checks.py, docs/checks.md.
+
 ## [1.289.0] - 2026-12-19
 
 ### Added

@@ -25,6 +25,7 @@
     python -m phobos_modkit rimworld-save mood --pawn Annie           one pawn's remembered events and needs
     python -m phobos_modkit rimworld-save checks --checks config/checks.json   wrong states a repository's rules name
     python -m phobos_modkit rimworld-save places --history "PG*"     closed rooms and resting places followed save by save
+    python -m phobos_modkit rimworld-save plans                      plans of attack afoot, and what each side knows
     python -m phobos_modkit rimworld-save sql "SELECT def, COUNT(*) FROM thing GROUP BY def"
 
 The first question about a save indexes a frozen copy of it (about a second and a half for 300 MB with the
@@ -67,13 +68,14 @@ from . import save_maps
 from . import save_reports as reports
 from . import save_checks
 from . import save_places
+from . import save_plans
 from . import save_thing
 from ... import checks as check_engine
 from ...manifest import READS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "mods", "parts", "world", "components", "grid", "planet", "terrain",
-           "climate", "atlas", "mood", "diff", "checks", "places", "sql")
+           "climate", "atlas", "mood", "diff", "checks", "places", "plans", "sql")
 
 
 def _parser():
@@ -239,6 +241,10 @@ def _parser():
                     help="the places file (default: config/place-trips.json here, else in RimWorld's repositories on the games list)")
     pl.add_argument("--history", metavar="PATTERN", default="*",
                     help="the saves to follow, by name with * and ? (default every save of the chosen save's world)")
+    po = sub.add_parser("plans", parents=[common], help="plans of attack a repository's mods keep, afoot and lately ended, and what "
+                                                         "each side knows: since when, how and how sure")
+    po.add_argument("--operations", dest="operations_file",
+                    help="the operations file (default: config/operations.json here, else in RimWorld's repositories on the games list)")
     q = sub.add_parser("sql", parents=[common], help="any read-only SQL query over the index")
     q.add_argument("query", help="one read-only SQL statement, in quotes")
     return p
@@ -433,6 +439,15 @@ def _places(conn, args, environ=None, settings_file=None):
     return save_places.report(chosen, kinds, cache, args.indexer, environ, row[0] if row else None, args.top)
 
 
+def _plans(conn, args, save, meta, environ=None):
+    """The plans of attack and what each side knows, from this save (1.290.0)."""
+    try:
+        files = save_plans.operations_files(args.operations_file, environ)
+        return save_plans.report(conn, save, meta or {}, save_plans.load_operations(files), args.top)
+    except (save_plans.OperationsError, ValueError) as problem:
+        raise saves.SaveError(str(problem)) from None
+
+
 def _faction_types(args, environ, settings_file):
     """({FactionDef name: (mod name, package ID)} from the installed mods' Defs, or None; notes), for a factions check (1.237.0)."""
     defs, notes = _written_defs(args, environ, settings_file)
@@ -506,6 +521,8 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
         return _checks(conn, args, save, meta, environ, settings_file)
     if args.report == "places":
         return _places(conn, args, environ, settings_file)
+    if args.report == "plans":
+        return _plans(conn, args, save, meta, environ)
     if args.report == "diff":
         other_index, other_name, this_name = other
         return save_diff.diff(conn, Path(other_index).resolve().as_uri() + "?mode=ro", other_name, this_name,
@@ -624,4 +641,5 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
     "mood": {"question": "Where is my colony's mood suffering?"},
     "checks": {"question": "Is anything in my save in a state it should never be?", "waits": "waiting"},
     "places": {"question": "Has any closed room or resting place lost what it held, save by save?", "waits": "waiting"},
+    "plans": {"question": "Which plans of attack are afoot in my save, and what does each side know of the other?", "surface": "plans"},
 }}

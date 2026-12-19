@@ -87,7 +87,7 @@ finding names the object by its summary (RimWorld's: a pawn's name, a Def's defN
 
 | Part | What it is |
 | --- | --- |
-| Names | The values `read` names, plus `id` and `label` (the thing's), and (1.131.0) `now`, the game's tick when the state was read, and `ofPlayer`, whether the thing is the player's, and (1.272.0) `maps`, the unique ids of the maps the save holds, so a record that names a map can be held to the maps there are (`not contains(maps, map)`): None where the adapter cannot tell (RimWorld's save checks give all three; live checks none yet) |
+| Names | The values `read` names, plus `id` and `label` (the thing's), and (1.131.0) `now`, the game's tick when the state was read, and `ofPlayer`, whether the thing is the player's, and (1.272.0) `maps`, the unique ids of the maps the save holds, so a record that names a map can be held to the maps there are (`not contains(maps, map)`), and (1.290.0) `worldObjects`, the ids of the world map's objects (towns, sites, caravans), and `factions`, the factions as a save refers to them (`Faction_` and the load ID), so a record naming a place or a faction can be held to those there are (`not contains(worldObjects, town)`): None where the adapter cannot tell (RimWorld's save checks give them all; live checks none yet) |
 | Constants | Numbers, text in quotes, `True`, `False`, `None`, lists in `[ ]` |
 | Operators | `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, `+`, `-`, `*`, `/`, `%`, `A if test else B` |
 | `sum(x)` | The numbers in a list, added up; text and None are left out |

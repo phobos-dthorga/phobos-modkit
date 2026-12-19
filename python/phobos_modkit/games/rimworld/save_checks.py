@@ -163,6 +163,19 @@ class SaveReader:
             self._maps = [int(r[0]) for r in self.conn.execute("SELECT unique_id FROM map ORDER BY position") if r[0] is not None]
         return self._maps
 
+    def world_object_ids(self):
+        """The ids of the world map's objects the save holds (1.290.0): towns, sites, caravans. A record of ours that names a place by
+        its id can be held to the places there are; a place razed or gone is no longer saved."""
+        if not hasattr(self, "_world_objects"):
+            self._world_objects = [int(r[0]) for r in self.conn.execute("SELECT object_id FROM world_object ORDER BY id") if r[0] is not None]
+        return self._world_objects
+
+    def faction_refs(self):
+        """The save's factions as a thing or a record refers to them, "Faction_" and the load ID (1.290.0), in save order."""
+        if not hasattr(self, "_faction_refs"):
+            self._faction_refs = [f"Faction_{r[0]}" for r in self.conn.execute("SELECT load_id FROM faction ORDER BY id") if r[0] is not None]
+        return self._faction_refs
+
     def player_factions(self):
         """The player's factions as a thing saves them ("Faction_" and the load ID)."""
         if not hasattr(self, "_players"):
@@ -235,6 +248,8 @@ def _rows_for(check, reader):
             values.setdefault("now", reader.now())
             values.setdefault("ofPlayer", of_player)
             values.setdefault("maps", reader.map_ids())
+            values.setdefault("worldObjects", reader.world_object_ids())
+            values.setdefault("factions", reader.faction_refs())
         rows.append(Row(ident, label, values, kind))
     return rows
 
