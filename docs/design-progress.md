@@ -26,6 +26,12 @@ dp-s1").
 - **`handoff ID` gives one slice's prompt for a session** (1.288.0, phobos-rimworld's slice ho-s1): paste it into a session, or let
   D'thorga Companion copy it. **With no go it is a planning handoff**: the session plans and writes cards, never builds. [The
   handoff](#the-handoff).
+- **A slice says what it changes in `touches`** (1.289.0, phobos-rimworld's slice ho-s2): paths, `"record: PATH"` for a shared
+  system, or `{"repository": ..., "path": ...}`, **written by hand when the slice is planned**. The mods it raises follow from the
+  products' folders. [What a slice touches](#what-a-slice-touches).
+- **`plan` sorts the ready slices into waves that can run side by side**, across every repository on the games list with lists,
+  and names each clash: one after the other, the same mod (soft), the same files (hard), held now on the claims board. [The
+  plan](#the-plan).
 - **Game-free**: nothing here names a game. A next game needs only its own list files.
 
 ## The list
@@ -81,8 +87,9 @@ dp-s1").
 | `waits` | Anything else it waits on, in free words ("the hull drawing, card sh-outside-drawing"); shown as written |
 | `rows` | The record rows it builds (`IN10-IN17`), so a page can open the record there |
 | `tests` | Optional (1.286.0). The test-list rows that show it working, by their `#` (`"1520"`), for "seen in play" |
+| `touches` | Optional (1.289.0). What it changes: paths in its repository, `"record: PATH"`, or `{"repository": ..., "path": ...}`. [What a slice touches](#what-a-slice-touches) |
 | `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). Only on a slice without pieces |
-| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`; from 0 where a record counts from 0, 1.287.0), `name`, `rows`, `tests`, `built`, and a `state` of `firm`, `dropped` or `merged` |
+| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`; from 0 where a record counts from 0, 1.287.0), `name`, `rows`, `tests`, `touches`, `built`, and a `state` of `firm`, `dropped` or `merged` |
 
 ## The steps, and what a slice waits on
 
@@ -184,6 +191,68 @@ asks (`PHOBOS_TREE=staged`), the working tree otherwise, and exits 1 with the re
 - a built entry's `repository` that is not a folder's name;
 - **every disagreement with the changelogs** in the table above, each listed under "Where".
 
+## What a slice touches
+
+Added in 1.289.0 (phobos-rimworld's slice `ho-s2`, row HO3 of its `docs/development/design-handoffs.md`; the owner's go of 19 Dec
+2026: "Go ahead with ho-s2 as a new session"). An optional `touches` on a slice or a piece: the folders and files its work changes.
+**It is written by hand when the slice is planned** (the owner's card `ho-touches`: "Written by hand, checked against git"), so it
+is a plan, never a promise.
+
+```json
+{"id": "ll-s2", "name": "The tag trailer", "touches": [
+  "src/PhobosFramework.Vehicles/Hold/",
+  "mods/PhobosVehicles/Defs/",
+  "record: docs/development/machine-systems.md",
+  {"repository": "phobos-companion", "path": "src/lib/designs/"}]}
+```
+
+| Entry | What it means |
+| --- | --- |
+| `"src/Mod/Hold/"` | A folder (or a file) in the list's own repository. A folder ends in `/`; one without still covers what is inside it |
+| `"record: PATH"` | A shared system, named by its record, for work on a model many slices share. Two slices naming the same record clash as files do; a record never clashes with a path |
+| `{"repository": ..., "path": ...}` | A path, or `"record: PATH"`, in another repository, by its folder's name |
+
+- **Read by the list reader, never a second copy**: `list --json` carries each slice's and piece's `touches` as objects
+  (`repository`, `path`, `record`). A slice's touches are its own and its firm pieces', each once.
+- **Refused by `check`**: a path that leaves the repository (`..`, a drive, a leading `/`), a pattern (`*`, `?`, `[`), an empty
+  one, a repository that is not a folder's name, and an object with any field but `repository` and `path`.
+- **The mods it raises follow from its paths**, by the products' folders (`config/products.json`): a product owns a path inside its
+  changelog's folder or matching its `paths` (as `products.owns` reads it), and a folder holding a product's files touches that
+  product too. **A path no product owns, in a repository with one product, is that product's** (a tool's repository is one
+  product); in a repository with several, it raises none.
+- **Two touches overlap** when they are in one repository and one is the other or inside it, case ignored.
+
+## The plan
+
+Added in 1.289.0 (slice `ho-s2`, row HO4). `design-progress plan` reads **every repository on the owner's games list that has
+design lists** (the owner's card `ho-across-repositories`: "every repository on the PC"), or the `--root`s given; with no games
+list it plans the current folder, and says so. Deterministic, with no AI, through the same reader as `list` and the claims board's
+own reading (`claims.meanings`, `claims.file_of`).
+
+| Part | What it is |
+| --- | --- |
+| Ready | Firm slices not built, with a go, every slice in `after` built, and every other wait cleared: as `handoff` reads "build", so a ready slice hands off without a warning. An answered card or a picked pick counts as cleared (to act on first); an open card, an open pick or a list's own `waits` words hold it back |
+| Waves | The ready slices, then those waiting only on slices placed in an earlier wave. A greedy sort in the order the lists plan them: each slice goes in the first wave after the slices it comes after where no slice changes the same files (HO4: the best sort is not needed for a handful) |
+| Held back | Slices with a go and a wait open, with those waits; a slice after one held back waits with it, and slices after one another in a ring are held back, never looped |
+| Waiting for the owner's go | Firm slices with no go, by repository |
+
+**The four clashes**, each shown under the slice it holds back (the later one in the lists' order):
+
+| Clash | Kind | How it is found | Its words |
+| --- | --- | --- | --- |
+| `after` | hard | The slice comes after one not built yet | "Build ll-s1 first" |
+| `files` | hard: a later wave | Their `touches` overlap, or name the same record | "Both change `src/.../Hold/` (with ll-s1)" |
+| `mod` | soft: the same wave | Their paths raise one product | "Both raise D'thorga Vehicles (with ll-s1): one after the other, or one shared version" |
+| `held` | shown only | A claim on the board covers the slice's list file, a path or record it touches, or a mod it raises at a version newer than its changelog's | "Held by Six picks applied, 24 min: ..." |
+
+- **A same-mod clash never splits a wave**: the shared rule lets a batch share a version, so the sessions agree one version. A claim
+  is shown, never moving a slice, since it is let go once committed.
+- **A slice with no `touches` is never read as safe**: its row says "touches not named: file and mod clashes unknown", and the
+  Limits say how many there are.
+- `--json` gives `ready`, `waves` (each a list of slices with `repository`, `project`, `touches`, `raises`, `after`, `wave` and
+  their `clashes`), `clashes`, `heldBack`, `waitingForGo` and `limit`, for D'thorga Companion's Run together view (slice `ho-s4`).
+- Whether two slices' designs agree is not a list's to say: that is Ask a session's (HO6).
+
 ## The handoff
 
 Added in 1.288.0 (phobos-rimworld's slice `ho-s1`, rows HO1 and HO2 of its `docs/development/design-handoffs.md`; the owner's go
@@ -208,9 +277,11 @@ wait the Designs page shows is the wait the prompt shows.
 `--json` gives the same parts as fields under `data`: `mode`, `stops`, `slice`, `project`, `standing`, `cards`, `readFirst`,
 `claims` and `finishing`, for D'thorga Companion's Hand off button (slice `ho-s4`).
 
-**Until `touches` comes** (slice `ho-s2`, HO3), a slice names no files, so part 4 lists every rules file the root `AGENTS.md`
-links, and part 5 the mods the project has raised before. Both say so in the prompt (`readFirst.limit`, `claims.limit`), and
-`readFirst.touches` is `null`.
+**With `touches`** (1.289.0, slice `ho-s2`): part 1 lists them; part 4 lists only the rules files whose folders they fall in (and
+the one where the record is), a record it touches, and another repository's `AGENTS.md` where it touches that repository; part 5
+claims the paths it touches (`claims.files`, and `claims.otherFiles` for another repository's) and the next version of each mod
+they raise. **A slice with no `touches`** still gets every rules file the root `AGENTS.md` links and the mods the project has
+raised before, and the prompt says why (`readFirst.limit`, `claims.limit`); `readFirst.touches` is then `null`.
 
 ### A slice that is not ready (HO2)
 
@@ -230,6 +301,8 @@ A dropped or merged slice, and an ID no list holds, are refused (exit 1, with th
 ```text
 python -m phobos_modkit design-progress handoff ho-s2 --root ../phobos-rimworld
 python -m phobos_modkit design-progress handoff wi-s3 --root ../phobos-rimworld --json
+python -m phobos_modkit design-progress plan
+python -m phobos_modkit design-progress plan --root ../phobos-rimworld --json
 python -m phobos_modkit design-progress list --root ../phobos-rimworld
 python -m phobos_modkit design-progress list --root ../phobos-rimworld --root ../phobos-companion --json
 python -m phobos_modkit design-progress check --root ../phobos-rimworld
@@ -256,6 +329,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `check` | The gate's step: exit 1, with the reason, for a list that is wrong, lost an ID HEAD had, or disagrees with the changelogs. | reads only |
 | `brief` | A few lines for a session's start: slices with a go still to build, and slices waiting for a go; nothing when none. | reads only |
 | `handoff` | One slice's ready prompt for a session: what to build, where it stands, its cards, what to read first, what to claim and what finishing means; a planning handoff with no go. | reads only |
+| `plan` | The slices ready to build, the waves they can be built in side by side, and where two would clash: one after the other, the same mod, the same files, or held now on the claims board. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -263,6 +337,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | `check` | the repository. Required. |  |
 | `ID` | `handoff` | the slice's ID (a piece's ID hands off its slice) |  |
 | `--root VALUE` | `handoff` | a repository to look in (repeatable; default: the current folder) |  |
+| `--root VALUE` | `plan` | a repository (repeatable; default: every repository on the games list that has design lists, else the current folder) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.

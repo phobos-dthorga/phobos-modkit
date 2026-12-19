@@ -5,6 +5,8 @@
                                                          disagrees with the changelogs (1.284.0)
     design-progress brief --root REPO [--root REPO ...]  a few lines for a session's start: slices with a go to build, and goes asked
     design-progress handoff ID [--root REPO ...]         one slice's ready prompt for a session, or a planning one with no go (1.288.0)
+    design-progress plan [--root REPO ...]               ready slices, the waves they can be built in, and their clashes, across
+                                                         every repository on the games list with lists (1.289.0)
 
 A repository lists each design project in its own file, config/designs/<project>.json (the owner's cards dp-where and dp-format,
 18 Dec 2026): the project, then its slices in the order they were planned, each with at most one level of pieces. **Only two things
@@ -27,6 +29,10 @@ submodule or the games list, and a repository on neither is noted, never refused
 build, where it stands, its cards and picks, what to read first, what to claim and what finishing means. It reads what `list` reads,
 through the same reader, and the repository's AGENTS.md and shared rules for what to read. With no go it is a planning handoff; a go
 with other waits open hands off with those waits in bold first (the owner's card ho-blocked).
+
+**What a slice touches** (1.289.0, phobos-rimworld's slice ho-s2, HO3 and HO4): an optional `touches` on a slice or a piece, its
+paths, "record: PATH" for a shared system, or {"repository": ..., "path": ...}. The mods it raises follow from the products'
+folders. The handoff reads the rules files and claims from it, and `plan` (design_plan.py) the waves and clashes.
 
 It only reads: the repository's list files, its AGENTS.md and shared rules, cards, picks, test list, the owner's test verdicts and changelogs, another repository's changelog and products where a list
 names it, and the last commit's copies of the lists through git.
@@ -121,6 +127,115 @@ def _built(item, where):
     return found
 
 
+# ---------------------------------------------------------------- what a slice touches (1.289.0, phobos-rimworld's slice ho-s2, HO3)
+
+RECORD = "record:"
+MAX_PATH = 300
+_DRIVE = re.compile(r"^[A-Za-z]:")
+
+
+def _touch_path(value, where):
+    """A path a slice touches, tidied: forward slashes, no "./" in front; refused when it leaves its repository or is a pattern."""
+    path = value.strip().replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    parts = path.rstrip("/").split("/")
+    if (not path or len(path) > MAX_PATH or path.startswith("/") or _DRIVE.match(path) or any(p in ("", ".", "..") for p in parts)
+            or any(c in path for c in "*?[")):
+        raise DesignError(f"{where}: touches {value!r} must be a file or folder in its repository, as src/Mod/Hold/ (no pattern, "
+                          "no .., never a path outside it)")
+    return path
+
+
+def _touch(value, where):
+    """One entry of `touches` (HO3): a path in the list's repository; "record: PATH", a shared system named by its record; or
+    {"repository": ..., "path": ...} for another repository, whose path may be a record too."""
+    repository = None
+    if isinstance(value, dict):
+        repository = _words(value, "repository", where, limit=200)
+        if not REPOSITORY.match(repository):
+            raise DesignError(f"{where}: the repository {repository!r} must be a folder's name, as phobos-companion")
+        unknown = set(value) - {"repository", "path"}
+        if unknown:
+            raise DesignError(f"{where}: a touches entry has only repository and path, not {', '.join(sorted(unknown))}")
+        value = _words(value, "path", where, limit=MAX_PATH + len(RECORD) + 2)
+    if not isinstance(value, str) or not value.strip():
+        raise DesignError(f"{where}: each touches entry must be a path, \"record: PATH\", or {{\"repository\": ..., \"path\": ...}}")
+    text = value.strip()
+    record = text.casefold().startswith(RECORD)
+    path = _touch_path(text[len(RECORD):] if record else text, where)
+    return {"repository": repository, "path": path, "record": record}
+
+
+def _touches(item, where):
+    value = item.get("touches", [])
+    if not isinstance(value, list):
+        raise DesignError(f"{where}: 'touches' must be a list of paths")
+    found = []
+    for one in value:
+        touch = _touch(one, where)
+        if touch not in found:
+            found.append(touch)
+    return found
+
+
+def slice_touches(one):
+    """What a slice touches: its own `touches` and its firm pieces', each once, in order. [] when none names any."""
+    found = list(one.get("touches") or [])
+    for piece in one.get("pieces", []):
+        if piece["state"] == FIRM:
+            found += [t for t in piece.get("touches") or [] if t not in found]
+    return found
+
+
+def touch_words(touch, home=None):
+    """A touch as a list writes it: the path, "record: PATH", and its repository first when it is not <home>."""
+    words = f"{RECORD} {touch['path']}" if touch["record"] else touch["path"]
+    return f"{touch['repository']} {words}" if touch.get("repository") and touch["repository"] != home else words
+
+
+def _inside(part, whole):
+    """Whether path <whole> is <part> or inside it, case ignored (Windows, where the owner works, ignores it too)."""
+    a, b = part.casefold().rstrip("/"), whole.casefold().rstrip("/")
+    return a == b or b.startswith(a + "/")
+
+
+def paths_overlap(a, b):
+    """Whether two repository paths overlap: the same, or one inside the other (HO3)."""
+    return _inside(a, b) or _inside(b, a)
+
+
+def touches_overlap(a, b, home_a=None, home_b=None):
+    """Whether two touches clash as files do (HO4): in one repository (None meaning their list's, <home_a> and <home_b>), both
+    records or both paths, and the same or one inside the other. A record names a shared system, so only the same record clashes
+    with it."""
+    if (a.get("repository") or home_a) != (b.get("repository") or home_b) or a["record"] != b["record"]:
+        return False
+    return a["path"].casefold() == b["path"].casefold() if a["record"] else paths_overlap(a["path"], b["path"])
+
+
+def _areas(product):
+    """Where a product's files are, as folder prefixes: its changelog's folder, for one with a folder of its own, and each of its
+    `paths` up to its first wildcard."""
+    found = []
+    if product.folder and "/" in product.changelog:
+        found.append(product.changelog.rsplit("/", 1)[0] + "/")
+    found += [re.split(r"[*?\[]", pattern, maxsplit=1)[0] for pattern in product.paths]
+    return found
+
+
+def touched_products(products_found, path):
+    """The products a path touches (HO3): those that own it (products.owns: their folder or `paths`), and those whose files lie
+    inside it when it is a folder. A path no product owns, in a repository with one live product, is that product's: a tool's
+    repository is one product. Ended products are left out."""
+    from . import products as products_mod
+    live = [p for p in products_found if not p.merged_into]
+    plain = path.rstrip("/")
+    hit = [p for p in live if products_mod.owns(p, plain) or products_mod.owns(p, plain + "/")
+           or any(area.casefold().startswith(plain.casefold() + "/") for area in _areas(p))]
+    return hit or (live if len(live) == 1 else [])
+
+
 def _go(item, where):
     value = item.get("go", WAITS)
     if value == WAITS:
@@ -156,7 +271,7 @@ def _piece(item, slice_id, number, where):
         raise DesignError(f"{where}: a piece never has pieces of its own (one level only)")
     return {"id": piece_id, "name": _words(item, "name", where, limit=300), **_state_fields(item, where, (FIRM, DROPPED, MERGED)),
             "rows": _list_of_words(item, "rows", where), "tests": _list_of_words(item, "tests", where),
-            "built": _built(item, where)}
+            "built": _built(item, where), "touches": _touches(item, where)}
 
 
 def _slice(item, project_id, where):
@@ -169,7 +284,7 @@ def _slice(item, project_id, where):
     one = {"id": slice_id, "name": _words(item, "name", where, limit=300), **_state_fields(item, where, STATES),
            "go": _go(item, where), "after": _list_of_words(item, "after", where), "waits": _list_of_words(item, "waits", where),
            "rows": _list_of_words(item, "rows", where), "tests": _list_of_words(item, "tests", where),
-           "built": _built(item, where)}
+           "built": _built(item, where), "touches": _touches(item, where)}
     pieces = item.get("pieces", [])
     if not isinstance(pieces, list):
         raise DesignError(f"{where}: 'pieces' must be a list")
@@ -813,8 +928,11 @@ _RULES_LINK = re.compile(r"\[`?([^\]`]*AGENTS\.md)`?\]\(([^)\s]*AGENTS\.md)\)")
 _LABEL = re.compile(r"^\*\*(.+?)\*\*")
 _TABLE_ROW = re.compile(r"^\|\s*(.+?)\s*\|\s*\[[^\]]*\]\(([^)\s]+\.md)\)\s*\|\s*$")
 _GATE = re.compile(r"gate is `([^`]+)`")
-NO_TOUCHES = ("The slice's `touches` (what it changes) comes in slice ho-s2, so these are every rules file the root AGENTS.md "
-              "names; read the one for each folder the work goes into")
+NO_TOUCHES = ("The slice names no `touches` (what it changes), so these are every rules file the root AGENTS.md names; read the "
+              "one for each folder the work goes into")
+NO_TOUCHES_MODS = ("The slice names no `touches`, so which mods it raises is not known: these are the mods the project has raised "
+                   "before or reads in `since`, each with its newest changelog version")
+TOUCHES_MODS = "The mods its `touches` fall in, each with its newest changelog version"
 
 
 def _bullets(text):
@@ -833,7 +951,8 @@ def _bullets(text):
 
 def rules_files(root, records=()):
     """The rules kept beside their work, from the root AGENTS.md's bullets that link a folder's AGENTS.md (HO1, part 4): each with
-    its path, its label, what the bullet says, and whether a record is in its folder. [] without a root AGENTS.md."""
+    its path, its label, what the bullet says, and whether a record is in its folder. [] without a root AGENTS.md. A slice's
+    `touches` pick out the ones it needs (rules_for)."""
     try:
         text = (Path(root) / "AGENTS.md").read_text(encoding="utf-8")
     except OSError:
@@ -851,6 +970,40 @@ def rules_files(root, records=()):
                       "covers": _text(item[link.end():].lstrip(". "), 400),
                       "holdsRecord": any(r.replace("\\", "/").startswith(folder) for r in records)})
     return found
+
+
+def rules_for(found, touches):
+    """The rules files of <found> (rules_files) that a slice's own-repository path touches fall in, or that hold its record (HO1,
+    part 4, with HO3): a rules file covers its folder, so a touch inside it, or a folder holding it, needs it."""
+    paths = [t["path"] for t in touches if not t["record"] and not t.get("repository")]
+    return [r for r in found if r["holdsRecord"] or any(paths_overlap(r["path"].rsplit("/", 1)[0] + "/", p) for p in paths)]
+
+
+def touched_mods(root, touches, environ=None, folders=None):
+    """(the mods a slice's path touches fall in, each once with its newest changelog version; the repositories named that are not
+    on this PC) (HO3). Another repository is found in <folders> ({name: folder}) first, then as find_repository finds it."""
+    from . import products
+    root = Path(root).resolve()
+    found, seen, cache, missing = [], set(), {}, []
+    for touch in touches:
+        if touch["record"]:
+            continue
+        name = touch.get("repository")
+        folder = root if not name or name == root.name else (folders or {}).get(name) or find_repository(root, name, environ)
+        if folder is None:
+            if name not in missing:
+                missing.append(name)
+            continue
+        folder = Path(folder).resolve()
+        if str(folder) not in cache:
+            cache[str(folder)] = products.load_or_none(folder) or []
+        for product in touched_products(cache[str(folder)], touch["path"]):
+            if (str(folder), product.id) in seen:
+                continue
+            seen.add((str(folder), product.id))
+            found.append({"id": product.id, "mod": product.name, "repository": folder.name if folder != root else None,
+                          "latest": _latest(folder, product)})
+    return found, missing
 
 
 def shared_rules(root):
@@ -966,7 +1119,20 @@ def handoff(repositories, wanted, environ=None):
     rules_file, shared = shared_rules(root)
     gate = gate_of(root)
     list_file = project["file"].replace("\\", "/")
-    mods = project_mods(root, project, environ)
+    touches = slice_touches(one)
+    home = repository["repository"]
+    every_rule = rules_files(root, records)
+    if touches:
+        mods, missing = touched_mods(root, touches, environ)
+        rules = rules_for(every_rule, touches)
+        touch_files = list(dict.fromkeys(t["path"] for t in touches if (t.get("repository") or home) == home))
+        other_files = list(dict.fromkeys(f"{t['repository']} {t['path']}" for t in touches
+                                         if (t.get("repository") or home) != home))
+        read_limit = None
+        mods_limit = TOUCHES_MODS + (f"; not on this PC, so not read: {', '.join(missing)}" if missing else "")
+    else:
+        mods, rules, touch_files, other_files = project_mods(root, project, environ), every_rule, [], []
+        read_limit, mods_limit = NO_TOUCHES, NO_TOUCHES_MODS
     return {
         "mode": mode, "stops": stops, "repository": repository["repository"],
         "slice": {"id": one["id"], "name": one["name"], "state": one["state"], "rows": one["rows"], "tests": one["tests"],
@@ -986,11 +1152,13 @@ def handoff(repositories, wanted, environ=None):
                   "picksToApply": [{"id": p["id"], "title": p["title"], "picked": (p.get("answer") or {}).get("pick")}
                                    for p in named_picks if p.get("answer")],
                   "unread": cards is None},
-        "readFirst": {"records": [{"path": r, "rows": one["rows"]} for r in records], "rulesFiles": rules_files(root, records),
-                      "sharedRules": shared, "sharedRulesFile": rules_file, "touches": None, "limit": NO_TOUCHES},
-        "claims": {"files": [list_file] + (records if mode == PLAN else []), "mods": [] if mode == PLAN else mods,
-                   "limit": "Which mods the slice raises comes with `touches` (slice ho-s2): these are the mods the project has "
-                            "raised before or reads in `since`, each with its newest changelog version"},
+        "readFirst": {"records": [{"path": r, "rows": one["rows"]} for r in records], "rulesFiles": rules,
+                      "sharedRules": shared, "sharedRulesFile": rules_file,
+                      "touches": [{**t, "words": touch_words(t, home)} for t in touches] if touches else None,
+                      "limit": read_limit},
+        "claims": {"files": [list_file] + (records if mode == PLAN else [f for f in touch_files if f not in records + [list_file]]),
+                   "otherFiles": [] if mode == PLAN else other_files,
+                   "mods": [] if mode == PLAN else mods, "limit": mods_limit},
         "finishing": _finishing(mode, one["id"], list_file, gate),
     }
 
@@ -1037,6 +1205,8 @@ def handoff_report(data):
     build += [f"Piece {p['id']}: {p['name']}" + (f" (built: {_built_words({'built': p['built'], 'pieces': []})})"
                                                   if p["built"] else "" if p["state"] == FIRM else f" ({p['state']})")
               for p in one["pieces"]]
+    if data["readFirst"]["touches"]:
+        build.append("Touches: " + ", ".join(f"`{t['words']}`" for t in data["readFirst"]["touches"]))
     rep.section("1. What to build", Bullets(build))
     standing = data["standing"]
     stands = [f"Go: {standing['go']['date']}, \"{standing['go']['words']}\"" if standing["go"] else "Go: not given"]
@@ -1060,9 +1230,15 @@ def handoff_report(data):
     reading += [f"{r['path']}: before {r['before'][0].lower() + r['before'][1:]}" for r in first["sharedRules"]]
     reading += [f"{r['path']} ({r['label']})" + (", where its record is" if r["holdsRecord"] else "")
                 for r in first["rulesFiles"]]
-    rep.section("4. What to read first", Bullets(reading), Bullets([first["limit"]]))
+    reading += [f"{t['path']}, the record of a shared system it touches" for t in first["touches"] or []
+                if t["record"] and not t.get("repository") and t["path"] not in [r["path"] for r in first["records"]]]
+    reading += [f"{t['repository']}'s AGENTS.md, as it touches {t['path']} there" for t in first["touches"] or []
+                if t.get("repository") and t["repository"] != data["repository"]]
+    rep.section("4. What to read first", Bullets(list(dict.fromkeys(reading))), *([Bullets([first["limit"]])] if first["limit"]
+                                                                                   else []))
     claims = data["claims"]
     claiming = [f"`claims take \"{data['repository']} {f}\" --by SESSION`" for f in claims["files"]]
+    claiming += [f"`claims take \"{f}\" --by SESSION`" for f in claims.get("otherFiles", [])]
     claiming += [f"The next version of {m['mod']}" + (f" in {m['repository']}" if m["repository"] else "")
                  + (f", after {m['latest']}" if m["latest"] else "") + ", if the slice raises it" for m in claims["mods"]]
     rep.section("5. What to claim", Bullets(claiming), *([Bullets([claims["limit"]])] if claims["mods"] else []))
@@ -1086,10 +1262,27 @@ def _parser():
                                        "read first, what to claim and what finishing means; a planning handoff with no go")
     h.add_argument("id", help="the slice's ID (a piece's ID hands off its slice)")
     h.add_argument("--root", action="append", default=[], help="a repository to look in (repeatable; default: the current folder)")
-    for parser in (s, c, b, h):
+    pl = sub.add_parser("plan", help="the slices ready to build, the waves they can be built in side by side, and where two would "
+                                     "clash: one after the other, the same mod, the same files, or held now on the claims board")
+    pl.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: every repository on the games "
+                                                                "list that has design lists, else the current folder)")
+    for parser in (s, c, b, h, pl):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
+
+
+def plan_roots(environ=None):
+    """(every repository on the games list that has design lists, words saying so) for `plan` (the owner's card
+    ho-across-repositories: every repository on the PC); ([], words) when the list cannot be read or none has lists."""
+    try:
+        listed = games_list.repositories(games_list.games_file(environ=environ))
+    except (games_list.GamesListError, OSError, ValueError) as refused:
+        return [], f"The games list could not be read ({refused}), so only the current folder is planned."
+    found = [str(f) for f in listed if (Path(f) / FOLDER).is_dir()]
+    if not found:
+        return [], "No repository on the games list has design lists, so only the current folder is planned."
+    return found, f"Planned across {len(found)} repositor{'y' if len(found) == 1 else 'ies'} on the games list with design lists."
 
 
 def main(argv=None, out=None, environ=None):
@@ -1128,8 +1321,17 @@ def main(argv=None, out=None, environ=None):
         write(rep, {"ok": True, "projects": len(projects), "ids": count, "tree": kind, "comparedWithHead": compared,
                     "notes": notes})
         return EXIT_OK
+    roots, how = args.root, None
+    if args.report == "plan" and not roots:
+        roots, how = plan_roots(environ)
     repositories = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ), *test_rows(r, environ)))
-                    for root in args.root or ["."]]
+                    for root in roots or ["."]]
+    if args.report == "plan":
+        from . import claims, design_plan
+        meanings = claims.meanings(claims.board_file(environ), claims.known_names(environ))
+        data = design_plan.plan(repositories, meanings, environ)
+        write(design_plan.plan_report(data, how), data)
+        return EXIT_OK
     if args.report == "handoff":
         try:
             data = handoff(repositories, args.id, environ)
@@ -1166,7 +1368,8 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "check": {"question": "Would the kit read this repository's design lists, did they lose an ID, and do they "
                                             "agree with the changelogs?"},
                         "brief": {"question": "Which slices have a go to build, and which wait for one, as a session starts?"},
-                        "handoff": {"question": "What should a session be told to build, plan, read, claim and finish for one slice?"}}}
+                        "handoff": {"question": "What should a session be told to build, plan, read, claim and finish for one slice?"},
+                        "plan": {"question": "Which slices can be built now, which can run side by side, and where would two clash?"}}}
 
 
 if __name__ == "__main__":

@@ -165,6 +165,17 @@ def _file_of(text):
     return None, None
 
 
+def file_of(what):
+    """(the repository named, case folded, or None; the path, case folded) when a claim's words name one file, else (None, None)
+    (1.289.0, for design-progress plan's held-now clash): the same reading `clash` uses."""
+    return _file_of(what)
+
+
+def age_words(hours):
+    """A claim's age as the board shows it: "24 min", "3.5 h", "?" when its time cannot be read."""
+    return _age(hours)
+
+
 @dataclass(frozen=True)
 class _Key:
     words: str

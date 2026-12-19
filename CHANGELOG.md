@@ -4,6 +4,34 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.289.0] - 2026-12-19
+
+### Added
+
+- **A design slice can say what it changes, in `touches`** (phobos-rimworld's slice ho-s2, the owner's go of 19 Dec 2026: "Go
+  ahead with ho-s2 as a new session"; HO3). An optional list on a slice or a piece: paths in its repository, `"record: PATH"` for
+  a shared system named by its record, or `{"repository": ..., "path": ...}` for another repository. It is written by hand when
+  the slice is planned (the owner's card ho-touches). The list reader reads and checks it, never a second copy: `check` refuses a
+  path outside the repository, a pattern, or a field it does not know. The mods a slice raises follow from its paths, by the
+  products' folders (`products.owns`); in a repository with one product, every path is that product's.
+- **`design-progress plan`: the slices ready to build, the waves they can run in side by side, and their clashes** (the same
+  slice, HO4). It plans every repository on the owner's games list that has design lists (the owner's card
+  ho-across-repositories), or the `--root`s given. **Ready** means a go and every wait cleared, as the handoff reads it. **Waves**
+  are a greedy sort in the lists' order. **Four clashes**, each with its reason: one comes after the other, and the same files
+  (overlapping `touches`, or the same record), both hard, so the later slice goes to a later wave; the same mod, soft, so they stay
+  in one wave and share a version; and held now, a claim on the board covering the slice's list file, a path it touches or its
+  mod's next version, which is shown but never moves a slice. A slice with no `touches` is never read as safe: its row says its
+  clashes are unknown. Slices held back by waits, and those waiting for a go, are listed. Markdown, and `--json` for D'thorga
+  Companion's Run together view. design_plan.py, design_progress.py (`plan`, `plan_roots`).
+
+### Changed
+
+- **The handoff uses `touches`** (HO1's parts 4 and 5). It lists the touches in part 1. Part 4 lists only the rules files whose
+  folders they fall in, plus a record it touches and another repository's AGENTS.md where it touches that repository. Part 5
+  claims the paths it touches and the next version of each mod they raise. A slice with no `touches` reads as before, and says why.
+  `claims.file_of` and `claims.age_words` are public now, so the plan reads claims as the board does.
+  design_progress.py, claims.py, docs/design-progress.md, tests/test_design_plan.py.
+
 ## [1.288.1] - 2026-12-19
 
 ### Fixed
