@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.287.0] - 2026-12-19
+
+### Changed
+
+- **A version a design list marks built that is older than its project's `since` is taken on the list's word** (phobos-rimworld's
+  slice dp-s5, the owner's go of 19 Dec 2026: "Create new sessions for the next lot of work", and their card dp-convert: the three
+  active records first; DP11). `since` kept older changelog prose from being read, but every built mark was still held to its
+  version's opening, so a record converted after its builds could not mark them without rewording old entries. Such a mark must still
+  name a version the changelog has, and `check` notes how many each list holds. A mark at or after `since` is held as before.
+  **A piece may be numbered 0** (`wi-s3.0`), for a record that counts its pieces from 0, in lists, on cards and picks, and in
+  changelogs. design_progress.py, docs/design-progress.md, tests/test_design_progress_hold.py.
+
 ## [1.286.0] - 2026-12-19
 
 ### Added

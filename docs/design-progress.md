@@ -62,7 +62,7 @@ dp-s1").
 | `id` | Its fixed ID: lower-case letters and digits, with hyphens between (`wi`, `sub`, `sub-yd`). Unique across the repository, and the file's name |
 | `title` | Its name, for people |
 | `records` | The design records it spans, as paths in the repository |
-| `since` | Optional. For each mod (any name its product goes by), the first version whose changelog the gate reads for this project, so older prose is never read. A mod it does not name is read in full |
+| `since` | Optional. For each mod (any name its product goes by), the first version whose changelog the gate reads for this project, so older prose is never read. A mod it does not name is read in full. **A version a list marks built that is older than its `since` is taken on the list's word** (1.287.0): it must still be in the changelog, and `check` notes how many such marks each list has. This is how a record written before its list is converted (DP11): set `since` to the next version not yet written, and mark the old builds from what their changelogs say |
 
 ### A slice
 
@@ -79,7 +79,7 @@ dp-s1").
 | `rows` | The record rows it builds (`IN10-IN17`), so a page can open the record there |
 | `tests` | Optional (1.286.0). The test-list rows that show it working, by their `#` (`"1520"`), for "seen in play" |
 | `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). Only on a slice without pieces |
-| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`), `name`, `rows`, `tests`, `built`, and a `state` of `firm`, `dropped` or `merged` |
+| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`; from 0 where a record counts from 0, 1.287.0), `name`, `rows`, `tests`, `built`, and a `state` of `firm`, `dropped` or `merged` |
 
 ## The steps, and what a slice waits on
 
@@ -155,7 +155,8 @@ repository's products (`config/products.json`) and holds each list to them:
   opening paragraphs.
 - **Naming a slice that has pieces** passes at a version where one of its pieces is marked built.
 - **A slice ID of another repository's project** (one no list here holds by its project's ID) is never read.
-- **`since`** keeps older prose out: a changelog is read for a project from the version its `since` names for that product.
+- **`since`** keeps older prose out: a changelog is read for a project from the version its `since` names for that product, and a
+  built mark older than it is not held to its changelog's words (1.287.0), only to the version being there.
 
 ### A slice built in another repository
 

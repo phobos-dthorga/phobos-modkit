@@ -51,8 +51,8 @@ VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
 # A slice named in a changelog (1.284.0): "slice wi-s2.3", or "toward slice wi-s2" for work that leaves it unfinished.
-NAMED = re.compile(r"(?<![\w-])((?i:toward)\s+)?(?i:slice)\s+([a-z][a-z0-9]*(?:-[a-z0-9]+)*?-s[1-9][0-9]*(?:\.[1-9][0-9]*)?)\b")
-SLICE_ID = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-s[1-9][0-9]*(?:\.[1-9][0-9]*)?$")
+NAMED = re.compile(r"(?<![\w-])((?i:toward)\s+)?(?i:slice)\s+([a-z][a-z0-9]*(?:-[a-z0-9]+)*?-s[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*))?)\b")
+SLICE_ID = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-s[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*))?$")
 HEADING = re.compile(r"^##\s+\[?(\d+\.\d+\.\d+)\]?")
 MAX_TEXT = 2000
 NOT_YET = "not worked out yet"
@@ -143,7 +143,7 @@ def _piece(item, slice_id, number, where):
     if not isinstance(item, dict):
         raise DesignError(f"{where}: each piece must be an object")
     piece_id = item.get("id")
-    if not isinstance(piece_id, str) or not re.match(rf"^{re.escape(slice_id)}\.[1-9][0-9]*$", piece_id):
+    if not isinstance(piece_id, str) or not re.match(rf"^{re.escape(slice_id)}\.(?:0|[1-9][0-9]*)$", piece_id):
         raise DesignError(f"{where}: piece {number}'s id {piece_id!r} must be the slice's id, a dot and a number ({slice_id}.1)")
     where = f"{where}, {piece_id}"
     if "pieces" in item:
@@ -417,7 +417,9 @@ def hold(root, projects, files, environ=None):
     """(problems, notes) of holding a repository's lists to the changelogs (DP7). Each version a list marks built must name the
     slice or piece; each slice ID a changelog names must be marked built at that version, unless it says "toward slice ID"; and a
     mod names slices only in a version's opening paragraph, since its items are players' news. A mod's changelog is read from the
-    project's `since` version where it names the mod, in full otherwise. Another repository's is read when a built entry or `since`
+    project's `since` version where it names the mod, in full otherwise, and a version a list marks built that is older than
+    that `since` is taken on the list's word, with a note (1.287.0, phobos-rimworld's slice dp-s5: a converted record's builds came
+    before the list). Another repository's is read when a built entry or `since`
     names it and it is on this PC; when it is not, that is a note, never a problem."""
     from . import products
     root = Path(root).resolve()
@@ -450,6 +452,7 @@ def hold(root, projects, files, environ=None):
     project_ids = sorted((p["id"] for p in projects), key=len, reverse=True)
     all_ids = ids(projects)
     since, referenced, built_at = {}, {}, set()
+    trusted = {}  # (1.287.0) per project file: how many built marks are older than its since, so taken on the list's word
     for project in projects:
         pid, file = project["id"], project["file"]
         entries = [e for s in project["slices"] for e in [s, *s["pieces"]]]
@@ -501,6 +504,11 @@ def hold(root, projects, files, environ=None):
                     continue
                 built_at.add((each["id"], str(folder), product.id, b["version"]))
                 built_at.add((each["id"].split(".")[0], str(folder), product.id, b["version"]))
+                start = since[pid].get((str(folder), product.id))
+                if start and _version_key(b["version"]) < _version_key(start):
+                    # Written before the list was: its prose is not read (DP11), so the mark is the list's word.
+                    trusted[file] = trusted.get(file, 0) + 1
+                    continue
                 if each["id"] not in {m.group(2) for m in NAMED.finditer(readable(versions[b["version"]], product))}:
                     place = "opening paragraph" if product.kind == "mod" else "entries"
                     problems.append(f"{where}: marked built in {label}, whose changelog does not name it: write \"slice {each['id']}\" "
@@ -529,6 +537,9 @@ def hold(root, projects, files, environ=None):
                         problems.append(f"{label} names slice {slice_id}, which its list does not show as built there: add "
                                         f"{{\"mod\": \"{product.name}\", \"version\": \"{version}\"}} to its built, or write "
                                         f"\"toward slice {slice_id}\"")
+    for file, count in sorted(trusted.items()):
+        notes.append(f"{file}: {count} built mark{'s' if count != 1 else ''} older than its since, taken on the list's word "
+                     "(those changelogs were written before the list)")
     return list(dict.fromkeys(problems)), list(dict.fromkeys(notes))
 
 

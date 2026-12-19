@@ -155,6 +155,31 @@ class HoldTests(Repository):
         self.write_list({**PROJECT, "project": {**PROJECT["project"], "since": {}}})
         self.assertIn("ExampleMod 0.9.0 names slice ab-s9, which no list holds", self.problems())
 
+    def test_a_built_version_before_since_is_taken_on_the_lists_word(self):
+        """1.287.0 (slice dp-s5, DP11): a converted record's builds came before its list, so their openings never name a slice."""
+        old = {**PROJECT["slices"][0], "built": [*PROJECT["slices"][0]["built"], {"mod": "ExampleMod", "version": "0.9.0"}]}
+        self.write("CHANGELOG.md", CHANGELOG.replace("slice ab-s9", "the old work"))
+        self.write_list(self.changed(**{"ab-s1": old}))
+        code, data = self.run_check()
+        self.assertEqual(0, code, data)
+        self.assertTrue(any("1 built mark older than its since, taken on the list's word" in n for n in data["notes"]), data["notes"])
+        missing = {**old, "built": [*PROJECT["slices"][0]["built"], {"mod": "ExampleMod", "version": "0.8.0"}]}
+        self.write_list(self.changed(**{"ab-s1": missing}))
+        self.assertTrue(any("which its changelog has no version for" in p for p in self.problems()),
+                        "the version must still be in the changelog")
+        self.write_list({**self.changed(**{"ab-s1": old}), "project": {**PROJECT["project"], "since": {}}})
+        self.assertTrue(any("ab-s1: marked built in ExampleMod 0.9.0, whose changelog does not name it" in p for p in self.problems()),
+                        "with no since it is held as before")
+
+    def test_a_piece_may_be_numbered_0(self):
+        """1.287.0 (slice dp-s5): a record that counts its pieces from 0 keeps its numbers."""
+        data = copy.deepcopy(PROJECT)
+        data["slices"][1]["pieces"].insert(0, {"id": "ab-s2.0", "name": "The frame first"})
+        self.write_list(data)
+        self.assertEqual(0, self.run_check()[0])
+        self.assertEqual(["ab-s2.0"], dp.parse_slices(["ab-s2.0"]))
+        self.assertEqual("ab-s2.0", dp.NAMED.search("work toward slice ab-s2.0 here").group(2))
+
     def test_a_since_naming_no_product_is_refused(self):
         self.write_list({**PROJECT, "project": {**PROJECT["project"], "since": {"NoSuchMod": "1.0.0"}}})
         self.assertTrue(any("since names NoSuchMod, which no product here" in p for p in self.problems()))
