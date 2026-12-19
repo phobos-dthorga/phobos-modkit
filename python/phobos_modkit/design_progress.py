@@ -4,6 +4,7 @@
     design-progress check --root REPO                    the gate's step: refuses a list that is wrong, lost an ID HEAD had, or
                                                          disagrees with the changelogs (1.284.0)
     design-progress brief --root REPO [--root REPO ...]  a few lines for a session's start: slices with a go to build, and goes asked
+    design-progress handoff ID [--root REPO ...]         one slice's ready prompt for a session, or a planning one with no go (1.288.0)
 
 A repository lists each design project in its own file, config/designs/<project>.json (the owner's cards dp-where and dp-format,
 18 Dec 2026): the project, then its slices in the order they were planned, each with at most one level of pieces. **Only two things
@@ -22,7 +23,12 @@ marked built at that version, or be written "toward slice wi-s2"; a mod names sl
 entry may name another repository (the owner's card dp-other-repository, "Name the repository"): its changelog is read from a
 submodule or the games list, and a repository on neither is noted, never refused.
 
-It only reads: the repository's list files, cards, picks, test list, the owner's test verdicts and changelogs, another repository's changelog and products where a list
+**A handoff** (1.288.0, phobos-rimworld's slice ho-s1, HO1 and HO2) is one slice's prompt for a session, in six parts: what to
+build, where it stands, its cards and picks, what to read first, what to claim and what finishing means. It reads what `list` reads,
+through the same reader, and the repository's AGENTS.md and shared rules for what to read. With no go it is a planning handoff; a go
+with other waits open hands off with those waits in bold first (the owner's card ho-blocked).
+
+It only reads: the repository's list files, its AGENTS.md and shared rules, cards, picks, test list, the owner's test verdicts and changelogs, another repository's changelog and products where a list
 names it, and the last commit's copies of the lists through git.
 """
 from __future__ import annotations
@@ -794,6 +800,276 @@ def to_brief(projects):
     return {"ready": ready, "waitingForGo": asked}
 
 
+# ---------------------------------------------------------------- the handoff (1.288.0, phobos-rimworld's slice ho-s1, HO1 and HO2)
+
+# What a handoff does for a slice (HO2, the owner's card ho-blocked): build it; warn and hand off, a go given but other waits open;
+# plan it, with no go (a sketch has none); or nothing, as it is built.
+BUILD, WARN, PLAN, BUILT = "build", "warn", "plan", "built"
+# The rows of the shared rules' "Before some kinds of work" table every slice's work needs: it is a behaviour, it gets a changelog
+# entry, and players read about it (HO1, part 4). By file, so a reworded row is still found.
+SHARED_NEEDED = ("designs.md", "changelogs.md", "words.md")
+SHARED_RULES = "rules/every-session.md"
+_RULES_LINK = re.compile(r"\[`?([^\]`]*AGENTS\.md)`?\]\(([^)\s]*AGENTS\.md)\)")
+_LABEL = re.compile(r"^\*\*(.+?)\*\*")
+_TABLE_ROW = re.compile(r"^\|\s*(.+?)\s*\|\s*\[[^\]]*\]\(([^)\s]+\.md)\)\s*\|\s*$")
+_GATE = re.compile(r"gate is `([^`]+)`")
+NO_TOUCHES = ("The slice's `touches` (what it changes) comes in slice ho-s2, so these are every rules file the root AGENTS.md "
+              "names; read the one for each folder the work goes into")
+
+
+def _bullets(text):
+    """A Markdown file's bullet items, each joined into one line, with what follows each on indented lines."""
+    found, open_ = [], False
+    for line in text.splitlines():
+        if line.startswith("- "):
+            found.append(line[2:].strip())
+            open_ = True
+        elif open_ and line.startswith("  ") and line.strip():
+            found[-1] += " " + line.strip()
+        else:
+            open_ = False
+    return found
+
+
+def rules_files(root, records=()):
+    """The rules kept beside their work, from the root AGENTS.md's bullets that link a folder's AGENTS.md (HO1, part 4): each with
+    its path, its label, what the bullet says, and whether a record is in its folder. [] without a root AGENTS.md."""
+    try:
+        text = (Path(root) / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    found, seen = [], set()
+    for item in _bullets(text):
+        link = _RULES_LINK.search(item)
+        if not link or link.group(2) in seen or "/" not in link.group(2).strip("./"):
+            continue
+        path = link.group(2).lstrip("./")
+        seen.add(link.group(2))
+        label = _LABEL.match(item)
+        folder = path.rsplit("/", 1)[0] + "/"
+        found.append({"path": path, "label": label.group(1).rstrip(":") if label else path,
+                      "covers": _text(item[link.end():].lstrip(". "), 400),
+                      "holdsRecord": any(r.replace("\\", "/").startswith(folder) for r in records)})
+    return found
+
+
+def shared_rules(root):
+    """(the shared rules file's path in the repository, the rows of its "Before" table a slice's work needs): the repository's own
+    rules/ (the kit), else a submodule's (a pinned kit). (None, []) when neither holds it."""
+    for folder in [Path(root), *_submodule_folders(root)]:
+        path = folder / SHARED_RULES
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        base = path.parent.relative_to(Path(root)).as_posix()
+        rows = []
+        for line in text.splitlines():
+            row = _TABLE_ROW.match(line.strip())
+            if row and row.group(2) in SHARED_NEEDED:
+                rows.append({"path": f"{base}/{row.group(2)}".lstrip("./"), "before": _text(row.group(1), 400)})
+        return path.relative_to(Path(root)).as_posix(), rows
+    return None, []
+
+
+def gate_of(root):
+    """The repository's gate as its AGENTS.md names it ("gate is `...`"), or None."""
+    try:
+        found = _GATE.search((Path(root) / "AGENTS.md").read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    return found.group(1) if found else None
+
+
+def _latest(folder, product):
+    try:
+        text = (Path(folder) / product.changelog).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    versions = list(changelog_versions(text))
+    return max(versions, key=_version_key) if versions else None
+
+
+def project_mods(root, project, environ=None):
+    """The mods a project has raised before, or reads from in `since`, each with its newest changelog version (HO1, part 5): until
+    `touches` (ho-s2) says what a slice raises, the best guide to which versions a session may need to claim."""
+    from . import products
+    root = Path(root).resolve()
+    wanted = [(None, m) for m in project["since"]]
+    wanted += [(b.get("repository"), b["mod"]) for s in project["slices"] for e in (s, *s["pieces"]) for b in e["built"]]
+    found, seen = [], set()
+    for repository, mod in wanted:
+        folder = root if not repository or repository == root.name else find_repository(root, repository, environ)
+        hit = products.find(products.load_or_none(folder), mod) if folder else []
+        key = (str(folder), hit[0].id if len(hit) == 1 else mod)
+        if key in seen:
+            continue
+        seen.add(key)
+        name = hit[0].name if len(hit) == 1 else mod
+        found.append({"mod": name, "repository": (folder.name if folder else repository) if folder != root else None,
+                      "latest": _latest(folder, hit[0]) if len(hit) == 1 else None})
+    return found
+
+
+def _answer_words(card):
+    answer = card.get("answer") or {}
+    label = next((o["label"] for o in card.get("options", []) if o["id"] == answer.get("option")), answer.get("option"))
+    return f"{label}" + (f": \"{answer['words']}\"" if answer.get("words") else "")
+
+
+def _built_words(one):
+    versions = [b for e in (one, *one["pieces"]) for b in e["built"]]
+    return ", ".join(f"{b['mod']} {b['version']}" + (f" ({b['repository']})" if b.get("repository") else "") for b in versions)
+
+
+def _find(repositories, wanted):
+    """(the repository, its project, the slice, the piece asked for or None) holding a slice or piece ID; None when none does."""
+    for repository in repositories:
+        for project in repository["projects"]:
+            for one in project["slices"]:
+                if one["id"] == wanted:
+                    return repository, project, one, None
+                piece = next((p for p in one["pieces"] if p["id"] == wanted), None)
+                if piece:
+                    return repository, project, one, piece
+    return None
+
+
+def handoff(repositories, wanted, environ=None):
+    """One slice's handoff (HO1) as data: what to build, where it stands, its cards and picks, what to read first, what to claim and
+    what finishing means, from <repositories> as `progress` gives them (the same reader `list` uses, never a second copy). Its mode
+    follows the owner's card ho-blocked (HO2): no go is a planning handoff; a go with other waits open hands off with a warning, the
+    waits not cleared under `stops`. Raises DesignError for an ID no list holds, and a dropped or merged slice."""
+    found = _find(repositories, wanted)
+    if found is None:
+        refused = [f"{r['repository']}: {r['refusal']}" for r in repositories if r.get("refusal")]
+        raise DesignError(f"no design list holds {wanted}" + (f" (refused: {'; '.join(refused)})" if refused else ""))
+    repository, project, one, piece = found
+    root = repository["root"]
+    if one["state"] in (DROPPED, MERGED):
+        raise DesignError(f"{one['id']} is {one['state']}" + (f": {one['why']}" if one.get("why") else f" into {one.get('into')}")
+                          + ", so there is nothing to hand off")
+    every = {s["id"]: s for p in repository["projects"] for s in p["slices"]}
+    waits = one["waitsFor"]
+    if one["steps"]["built"]:
+        mode = BUILT
+    elif one["state"] == SKETCH or one["go"] == WAITS:
+        mode = PLAN
+    elif any(not w["done"] for w in waits):
+        mode = WARN
+    else:
+        mode = BUILD
+    stops = [w["words"] for w in waits if not w["done"]] if mode == WARN else []
+    cards, picks_ = cards_and_picks(root, environ)
+    named_cards, named_picks = _naming(cards, one), _naming(picks_, one)
+    records = project["records"]
+    rules_file, shared = shared_rules(root)
+    gate = gate_of(root)
+    list_file = project["file"].replace("\\", "/")
+    mods = project_mods(root, project, environ)
+    return {
+        "mode": mode, "stops": stops, "repository": repository["repository"],
+        "slice": {"id": one["id"], "name": one["name"], "state": one["state"], "rows": one["rows"], "tests": one["tests"],
+                  "piece": {"id": piece["id"], "name": piece["name"], "rows": piece["rows"]} if piece else None,
+                  "pieces": [{"id": p["id"], "name": p["name"], "state": p["state"], "built": p["built"], "rows": p["rows"]}
+                             for p in one["pieces"]],
+                  "built": [b for e in (one, *one["pieces"]) for b in e["built"]]},
+        "project": {"id": project["id"], "title": project["title"], "file": list_file, "records": records},
+        "standing": {"go": one["go"] if one["go"] != WAITS else None, "waitsFor": waits,
+                     "after": [{"id": a, "built": bool(every.get(a) and every[a]["steps"]["built"]),
+                                "versions": [b for e in (every[a], *every[a]["pieces"]) for b in e["built"]] if a in every else []}
+                               for a in one["after"]]},
+        "cards": {"open": [{"id": c["id"], "question": c["question"]} for c in named_cards if not c.get("answer")],
+                  "toActOn": [{"id": c["id"], "question": c["question"], "answer": _answer_words(c)}
+                              for c in named_cards if c.get("answer")],
+                  "picksOpen": [{"id": p["id"], "title": p["title"]} for p in named_picks if not p.get("answer")],
+                  "picksToApply": [{"id": p["id"], "title": p["title"], "picked": (p.get("answer") or {}).get("pick")}
+                                   for p in named_picks if p.get("answer")],
+                  "unread": cards is None},
+        "readFirst": {"records": [{"path": r, "rows": one["rows"]} for r in records], "rulesFiles": rules_files(root, records),
+                      "sharedRules": shared, "sharedRulesFile": rules_file, "touches": None, "limit": NO_TOUCHES},
+        "claims": {"files": [list_file] + (records if mode == PLAN else []), "mods": [] if mode == PLAN else mods,
+                   "limit": "Which mods the slice raises comes with `touches` (slice ho-s2): these are the mods the project has "
+                            "raised before or reads in `since`, each with its newest changelog version"},
+        "finishing": _finishing(mode, one["id"], list_file, gate),
+    }
+
+
+def _finishing(mode, slice_id, list_file, gate):
+    gate_words = f"`{gate} && git commit ...`" if gate else "the gate the repository's AGENTS.md names, with the commit chained on it"
+    if mode == PLAN:
+        return [f"Plan {slice_id}, never build it: the owner has not given its go",
+                "Write what it builds into its record's rows, and each question still open as a card in config/decisions.json, "
+                f"naming {slice_id} in its `slices`, with your lean and why",
+                f"Firm it in {list_file} if it is a sketch, and give it its `rows`, `after` and `waits`; mark nothing built",
+                f"Run {gate_words}, then push, and ask the owner for the go",
+                "Release every claim once committed"]
+    return [f"Mark {slice_id} built in {list_file} (`built`: the mod and its version) in the commit that builds it",
+            f"Name it as `slice {slice_id}` in that version's changelog, in a mod's opening paragraph, never an item",
+            f"Run {gate_words}, then push",
+            "Tell the owner of every setting added, removed or given a new default: the mod, its label, what it does, its default "
+            "and where to find it",
+            "Release every claim once committed"]
+
+
+_MODE_WORDS = {BUILD: "Hand off", WARN: "Hand off, with waits not cleared", PLAN: "Hand off to plan", BUILT: "Already built"}
+
+
+def handoff_report(data):
+    """The handoff as a prompt to paste into a session: its six parts in HO1's order, through the kit's report."""
+    one, project = data["slice"], data["project"]
+    rep = Report(f"{_MODE_WORDS[data['mode']]}: {one['id']}, {one['name']}")
+    if data["mode"] == BUILT:
+        rep.lines.append(f"{one['id']} is built ({_built_words({**one, 'pieces': []}) or 'by its pieces'}), so there is nothing "
+                         "to hand off.")
+        return rep
+    rep.lines.append(f"A handoff for a session in {data['repository']}, from {project['file']}. Everything below is read from "
+                     "the lists, cards, picks and files; nothing here is a judgement.")
+    if data["mode"] == PLAN:
+        rep.lines.append(f"**{one['id']} has no go from the owner. Plan it and write its cards; never build it.**")
+    elif data["mode"] == WARN:
+        rep.lines.append(f"**Not cleared: {'; '.join(data['stops'])}. Begin the work, and stop at the point that needs it.**")
+    rows = ", ".join(one["rows"]) or "none named"
+    build = [f"{one['id']}: {one['name']}", f"Project {project['id']}: {project['title']}"]
+    build += [f"Record {r['path']}, rows {rows}" for r in data["readFirst"]["records"]]
+    if one["piece"]:
+        build.append(f"Asked for its piece {one['piece']['id']}, {one['piece']['name']}: the handoff is for the whole slice")
+    build += [f"Piece {p['id']}: {p['name']}" + (f" (built: {_built_words({'built': p['built'], 'pieces': []})})"
+                                                  if p["built"] else "" if p["state"] == FIRM else f" ({p['state']})")
+              for p in one["pieces"]]
+    rep.section("1. What to build", Bullets(build))
+    standing = data["standing"]
+    stands = [f"Go: {standing['go']['date']}, \"{standing['go']['words']}\"" if standing["go"] else "Go: not given"]
+    stands += [f"After {a['id']}: " + ("built, " + _built_words({"built": a["versions"], "pieces": []}) if a["built"]
+                                        else "not built") for a in standing["after"]]
+    stands += [f"Waits on {w['words']}: " + ("cleared by the owner, for a session to act on" if w["done"] else "not cleared")
+               for w in standing["waitsFor"] if w["kind"] not in (GO, SLICE)]
+    rep.section("2. Where it stands", Bullets(stands))
+    cards = data["cards"]
+    told = [f"Act on first: card {c['id']}, \"{c['question']}\"; the owner's answer: {c['answer']}" for c in cards["toActOn"]]
+    told += [f"Open: card {c['id']}, \"{c['question']}\"" for c in cards["open"]]
+    told += [f"Apply first: pick {p['id']}, {p['title']}, picked {p['picked']}" for p in cards["picksToApply"]]
+    told += [f"Open: pick {p['id']}, {p['title']}" for p in cards["picksOpen"]]
+    if cards["unread"]:
+        told.append("The repository's cards could not be read, so none are shown")
+    rep.section("3. The cards for it", Bullets(told or ["No card or pick names it"]))
+    first = data["readFirst"]
+    reading = [f"{r['path']}, rows {rows}" for r in first["records"]]
+    if first["sharedRulesFile"]:
+        reading.append(f"{first['sharedRulesFile']}, as every session does")
+    reading += [f"{r['path']}: before {r['before'][0].lower() + r['before'][1:]}" for r in first["sharedRules"]]
+    reading += [f"{r['path']} ({r['label']})" + (", where its record is" if r["holdsRecord"] else "")
+                for r in first["rulesFiles"]]
+    rep.section("4. What to read first", Bullets(reading), Bullets([first["limit"]]))
+    claims = data["claims"]
+    claiming = [f"`claims take \"{data['repository']} {f}\" --by SESSION`" for f in claims["files"]]
+    claiming += [f"The next version of {m['mod']}" + (f" in {m['repository']}" if m["repository"] else "")
+                 + (f", after {m['latest']}" if m["latest"] else "") + ", if the slice raises it" for m in claims["mods"]]
+    rep.section("5. What to claim", Bullets(claiming), *([Bullets([claims["limit"]])] if claims["mods"] else []))
+    rep.section("6. What finishing means", Bullets(data["finishing"]))
+    return rep
+
+
 def _parser():
     p = argparse.ArgumentParser(prog="design-progress", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -806,7 +1082,11 @@ def _parser():
     b = sub.add_parser("brief", help="a few lines for a session's start: slices with a go still to build, and slices waiting for a "
                                      "go; nothing when none")
     b.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: the current folder)")
-    for parser in (s, c, b):
+    h = sub.add_parser("handoff", help="one slice's ready prompt for a session: what to build, where it stands, its cards, what to "
+                                       "read first, what to claim and what finishing means; a planning handoff with no go")
+    h.add_argument("id", help="the slice's ID (a piece's ID hands off its slice)")
+    h.add_argument("--root", action="append", default=[], help="a repository to look in (repeatable; default: the current folder)")
+    for parser in (s, c, b, h):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -850,6 +1130,14 @@ def main(argv=None, out=None, environ=None):
         return EXIT_OK
     repositories = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ), *test_rows(r, environ)))
                     for root in args.root or ["."]]
+    if args.report == "handoff":
+        try:
+            data = handoff(repositories, args.id, environ)
+        except DesignError as refused:
+            write(Report(f"No handoff: {refused}"), {"ok": False, "refusal": str(refused)})
+            return EXIT_FAILED
+        write(handoff_report(data), {"ok": True, **data})
+        return EXIT_OK
     if args.report == "list":
         repositories = [{**r, "projects": last_changed(r["root"], r["projects"])} for r in repositories]
     if args.report == "brief":
@@ -877,7 +1165,8 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "How far along is each design project, slice by slice, and what does each wait on?"},
                         "check": {"question": "Would the kit read this repository's design lists, did they lose an ID, and do they "
                                             "agree with the changelogs?"},
-                        "brief": {"question": "Which slices have a go to build, and which wait for one, as a session starts?"}}}
+                        "brief": {"question": "Which slices have a go to build, and which wait for one, as a session starts?"},
+                        "handoff": {"question": "What should a session be told to build, plan, read, claim and finish for one slice?"}}}
 
 
 if __name__ == "__main__":

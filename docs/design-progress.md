@@ -23,6 +23,9 @@ dp-s1").
 - **A sketch can never be marked built, name a version or have a go.** Firm it first, in the commit that plans it.
 - **Change the list in the same commit as the work**, and take a claim on its file first (`claims take
   "config/designs/wi.json" --by SESSION`). One file per project keeps sessions apart.
+- **`handoff ID` gives one slice's prompt for a session** (1.288.0, phobos-rimworld's slice ho-s1): paste it into a session, or let
+  D'thorga Companion copy it. **With no go it is a planning handoff**: the session plans and writes cards, never builds. [The
+  handoff](#the-handoff).
 - **Game-free**: nothing here names a game. A next game needs only its own list files.
 
 ## The list
@@ -181,9 +184,52 @@ asks (`PHOBOS_TREE=staged`), the working tree otherwise, and exits 1 with the re
 - a built entry's `repository` that is not a folder's name;
 - **every disagreement with the changelogs** in the table above, each listed under "Where".
 
+## The handoff
+
+Added in 1.288.0 (phobos-rimworld's slice `ho-s1`, rows HO1 and HO2 of its `docs/development/design-handoffs.md`; the owner's go
+of 19 Dec 2026: "Go ahead with ho-s1 as a new session"). `design-progress handoff ID` writes one slice's prompt, **deterministic and
+with no AI**: everything in it is read from the lists, the cards and picks, and the repository's own files. A piece's ID hands off
+its slice. `--root` may be given more than once; the first repository whose lists hold the ID is used.
+
+**It reads through the same reader as `list`** (`progress`, with the same cards, picks and test rows), never a second copy, so a
+wait the Designs page shows is the wait the prompt shows.
+
+### Its six parts, in order (HO1)
+
+| Part | What it holds | Read from |
+| --- | --- | --- |
+| 1. What to build | The slice's ID and name, its project, its records with the slice's rows, its pieces and which are built | The list |
+| 2. Where it stands | The go (date and words, or "not given"); each slice in `after`, built with its versions or not built; every other wait, cleared or not | `waitsFor` |
+| 3. The cards for it | Answered cards to act on first, with the owner's answer; open cards by id and question; picks picked and open | `config/decisions.json`, `config/picks.json` and their answers |
+| 4. What to read first | The records at their rows; the shared rules' `every-session.md`, and its "Before" rows for `designs.md`, `changelogs.md` and `words.md`; every rules file the root `AGENTS.md` links, marked where a record is in its folder | The root `AGENTS.md`; `rules/every-session.md` in the repository or a submodule |
+| 5. What to claim | The list file (and the records, for a plan); the next version of each mod the project has raised before or names in `since`, after its newest changelog version | The list, `config/products.json`, the changelogs |
+| 6. What finishing means | Mark it built and name `slice ID` in the version's opening paragraph; the gate (as the root `AGENTS.md` names it: "gate is `...`") chained before the commit; tell the owner of every setting changed; release the claims | The root `AGENTS.md` |
+
+`--json` gives the same parts as fields under `data`: `mode`, `stops`, `slice`, `project`, `standing`, `cards`, `readFirst`,
+`claims` and `finishing`, for D'thorga Companion's Hand off button (slice `ho-s4`).
+
+**Until `touches` comes** (slice `ho-s2`, HO3), a slice names no files, so part 4 lists every rules file the root `AGENTS.md`
+links, and part 5 the mods the project has raised before. Both say so in the prompt (`readFirst.limit`, `claims.limit`), and
+`readFirst.touches` is `null`.
+
+### A slice that is not ready (HO2)
+
+The owner's answer to card `ho-blocked` (19 Dec 2026, as the agent leaned): never refused outright.
+
+| `mode` | When | The prompt |
+| --- | --- | --- |
+| `build` | A go, and every wait cleared (answered cards and picked picks count as cleared, to act on first) | "Hand off" |
+| `warn` | A go, and some wait open: a slice in `after` not built, a card not answered, a pick not picked, a list's own `waits` | "Hand off, with waits not cleared", opening with them in bold (`stops`) and telling the session to stop at that point |
+| `plan` | No go, or a sketch | "Hand off to plan": plan and write cards, never build; claim the list and the records, no versions |
+| `built` | Already built | Says so; nothing to hand off |
+
+A dropped or merged slice, and an ID no list holds, are refused (exit 1, with the reason under `refusal`).
+
 ## Examples
 
 ```text
+python -m phobos_modkit design-progress handoff ho-s2 --root ../phobos-rimworld
+python -m phobos_modkit design-progress handoff wi-s3 --root ../phobos-rimworld --json
 python -m phobos_modkit design-progress list --root ../phobos-rimworld
 python -m phobos_modkit design-progress list --root ../phobos-rimworld --root ../phobos-companion --json
 python -m phobos_modkit design-progress check --root ../phobos-rimworld
@@ -195,7 +241,9 @@ python -m phobos_modkit design-progress brief --root ../phobos-rimworld
 
 ## A next game
 
-Nothing to add here: its repository writes its own `config/designs/` files.
+Its repository writes its own `config/designs/` files. **For a full handoff it also needs** (1.288.0): a root `AGENTS.md` whose
+bullets link each folder's rules file (`[`src/AGENTS.md`](src/AGENTS.md)`) and which names its gate as "gate is `...`", and the kit
+pinned as a submodule so `rules/every-session.md` is found. Without them the handoff still works, and says it found none.
 
 ## Reports and options
 
@@ -207,12 +255,16 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `list` | Every project's slices: designed and built, what each waits on, sketches and dropped ones apart. | reads only |
 | `check` | The gate's step: exit 1, with the reason, for a list that is wrong, lost an ID HEAD had, or disagrees with the changelogs. | reads only |
 | `brief` | A few lines for a session's start: slices with a go still to build, and slices waiting for a go; nothing when none. | reads only |
+| `handoff` | One slice's ready prompt for a session: what to build, where it stands, its cards, what to read first, what to claim and what finishing means; a planning handoff with no go. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | `list`, `brief` | a repository (repeatable; default: the current folder) |  |
 | `--root VALUE` | `check` | the repository. Required. |  |
+| `ID` | `handoff` | the slice's ID (a piece's ID hands off its slice) |  |
+| `--root VALUE` | `handoff` | a repository to look in (repeatable; default: the current folder) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
+- Names in capitals are given bare, without a flag, in the order shown.
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
