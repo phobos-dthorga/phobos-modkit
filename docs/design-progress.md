@@ -36,6 +36,9 @@ dp-s1").
   files the commits that named it changed. A file its `touches` missed is reported, never refused; a planned slice is shown what a
   built one changed that it overlaps; a slice with no `touches` says so. `plan` and `handoff` carry it. [The git
   cross-check](#the-git-cross-check).
+- **A handoff can be queued for a session to take** (1.295.0, phobos-rimworld's piece ho-s4.1): `queue-add ID` saves it in D'thorga
+  Companion's `handoffs` folder, `queue-brief --session-start` lists those not taken as a session starts, and `queue-take ID --by
+  NAME` marks one taken. **Take one only when the owner says so.** [The handoff queue](#the-handoff-queue).
 - **Game-free**: nothing here names a game. A next game needs only its own list files.
 
 ## The list
@@ -470,14 +473,27 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `brief` | A few lines for a session's start: slices with a go still to build, and slices waiting for a go; nothing when none. | reads only |
 | `handoff` | One slice's ready prompt for a session: what to build, where it stands, its cards, what to read first, what to claim and what finishing means; a planning handoff with no go. | reads only |
 | `plan` | The slices ready to build, the waves they can be built in side by side, and where two would clash: one after the other, the same mod, the same files, or held now on the claims board. | reads only |
+| `queue-add` | Saves one slice's handoff in the queue in D'thorga Companion's folder, for a session to take; refused for a built slice, or one queued already and not taken. Writes one handoff's file in D'thorga Companion's handoffs folder. | writes |
+| `queue-list` | The queued handoffs not taken yet, newest first. | reads only |
+| `queue-take` | Marks a queued handoff taken, saying by whom, and prints its prompt. Rewrites one handoff's file, saying who took it and when; nothing is deleted. | writes |
+| `queue-brief` | The queued handoffs not taken yet, for a session's start; nothing when none. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | `list`, `brief` | a repository (repeatable; default: the current folder) |  |
 | `--root VALUE` | `check` | the repository. Required. |  |
 | `ID` | `handoff` | the slice's ID (a piece's ID hands off its slice) |  |
-| `--root VALUE` | `handoff` | a repository to look in (repeatable; default: the current folder) |  |
+| `--root VALUE` | `handoff`, `queue-add` | a repository to look in (repeatable; default: the current folder) |  |
 | `--root VALUE` | `plan` | a repository (repeatable; default: every repository on the games list that has design lists, else the current folder) |  |
+| `ID` | `queue-add` | the slice's ID (a piece's ID queues its slice) |  |
+| `--by VALUE` | `queue-add` | who queued it (default: D'thorga Companion) |  |
+| `--all` | `queue-list` | the taken ones too |  |
+| `--root VALUE` | `queue-list` | only this repository's handoffs (repeatable; default: every one) |  |
+| `ID` | `queue-take` | the handoff's id, or a slice's ID for its newest handoff not taken |  |
+| `--by VALUE` | `queue-take` | the session taking it, by its name. Required. |  |
+| `--force` | `queue-take` | take it even when another has it already |  |
+| `--root VALUE` | `queue-brief` | the repository (default: the current folder) | `.` |
+| `--session-start` | `queue-brief` | for the start-up hook in the owner's own settings: `--root` is wherever the session opened, read by the games list as screen-notes brief reads it |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.

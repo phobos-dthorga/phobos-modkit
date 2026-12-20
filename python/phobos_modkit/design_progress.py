@@ -7,6 +7,10 @@
     design-progress handoff ID [--root REPO ...]         one slice's ready prompt for a session, or a planning one with no go (1.288.0)
     design-progress plan [--root REPO ...]               ready slices, the waves they can be built in, and their clashes, across
                                                          every repository on the games list with lists (1.289.0)
+    design-progress queue-add ID --root REPO [--by NAME] saves a slice's handoff in the queue (1.295.0, design_queue.py)
+    design-progress queue-list [--all] [--root REPO ...] the queued handoffs not taken yet (--all: taken ones too)
+    design-progress queue-take ID --by NAME [--force]    marks a queued handoff taken, by its id or its slice's ID
+    design-progress queue-brief --root DIR [--session-start]  the untaken handoffs, for a session's start; nothing when none
 
 A repository lists each design project in its own file, config/designs/<project>.json (the owner's cards dp-where and dp-format,
 18 Dec 2026): the project, then its slices in the order they were planned, each with at most one level of pieces. **Only two things
@@ -52,7 +56,7 @@ import sys
 
 from . import games_list
 from .gate import tree
-from .manifest import READS
+from .manifest import READS, WRITES
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
@@ -1345,7 +1349,24 @@ def _parser():
                                      "clash: one after the other, the same mod, the same files, or held now on the claims board")
     pl.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: every repository on the games "
                                                                 "list that has design lists, else the current folder)")
-    for parser in (s, c, b, h, pl):
+    qa = sub.add_parser("queue-add", help="saves one slice's handoff in the queue in D'thorga Companion's folder, for a session to "
+                                          "take; refused for a built slice, or one queued already and not taken")
+    qa.add_argument("id", help="the slice's ID (a piece's ID queues its slice)")
+    qa.add_argument("--root", action="append", default=[], help="a repository to look in (repeatable; default: the current folder)")
+    qa.add_argument("--by", help="who queued it (default: D'thorga Companion)")
+    ql = sub.add_parser("queue-list", help="the queued handoffs not taken yet, newest first")
+    ql.add_argument("--all", action="store_true", help="the taken ones too")
+    ql.add_argument("--root", action="append", default=[], help="only this repository's handoffs (repeatable; default: every one)")
+    qt = sub.add_parser("queue-take", help="marks a queued handoff taken, saying by whom, and prints its prompt")
+    qt.add_argument("id", help="the handoff's id, or a slice's ID for its newest handoff not taken")
+    qt.add_argument("--by", required=True, help="the session taking it, by its name")
+    qt.add_argument("--force", action="store_true", help="take it even when another has it already")
+    qb = sub.add_parser("queue-brief", help="the queued handoffs not taken yet, for a session's start; nothing when none")
+    qb.add_argument("--root", default=".", help="the repository (default: the current folder)")
+    qb.add_argument("--session-start", action="store_true",
+                    help="for the start-up hook in the owner's own settings: --root is wherever the session opened, read by the "
+                         "games list as screen-notes brief reads it")
+    for parser in (s, c, b, h, pl, qa, ql, qt, qb):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -1373,8 +1394,10 @@ def main(argv=None, out=None, environ=None):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact else home_redactor()
 
-    def write(report, data):
+    def write(report, data, after=None):
         out.write((envelope_text("design-progress", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
+        if after:
+            out.write("\n" + after.rstrip("\n") + "\n")
 
     if args.report == "check":
         try:
@@ -1400,6 +1423,16 @@ def main(argv=None, out=None, environ=None):
         write(rep, {"ok": True, "projects": len(projects), "ids": count, "tree": kind, "comparedWithHead": compared,
                     "notes": notes})
         return EXIT_OK
+    if args.report.startswith("queue-"):
+        from . import design_queue
+
+        def prompt_of(roots, wanted):
+            found = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ), *test_rows(r, environ)))
+                     for root in roots or ["."]]
+            data = handoff(found, wanted, environ)
+            return data, render_markdown(handoff_report(data), home_redactor())
+
+        return design_queue.run(args, write, environ, prompt_of)
     roots, how = args.root, None
     if args.report == "plan" and not roots:
         roots, how = plan_roots(environ)
@@ -1448,7 +1481,12 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                                             "agree with the changelogs?"},
                         "brief": {"question": "Which slices have a go to build, and which wait for one, as a session starts?"},
                         "handoff": {"question": "What should a session be told to build, plan, read, claim and finish for one slice?"},
-                        "plan": {"question": "Which slices can be built now, which can run side by side, and where would two clash?"}}}
+                        "plan": {"question": "Which slices can be built now, which can run side by side, and where would two clash?"},
+                        "queue-add": {"effect": WRITES, "note": "writes one handoff's file in D'thorga Companion's handoffs folder"},
+                        "queue-list": {"question": "Which handoffs wait in the queue for a session to take?"},
+                        "queue-take": {"effect": WRITES, "note": "rewrites one handoff's file, saying who took it and when; nothing "
+                                                                  "is deleted"},
+                        "queue-brief": {"question": "Which queued handoffs has no session taken yet, as a session starts?"}}}
 
 
 if __name__ == "__main__":
