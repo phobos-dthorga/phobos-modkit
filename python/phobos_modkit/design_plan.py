@@ -11,7 +11,8 @@ that has design lists (the owner's card ho-across-repositories, 19 Dec 2026). De
   for a handful of slices (HO4).
 - **Clashes**, each with its reason: one comes after the other (hard), the same files (hard: `touches` that overlap, one path
   inside the other, or the same record), the same mod (soft: both raise one product, so one after the other or one shared version;
-  it never splits a wave, as a batch may share a version), and held now (a claim on the board covering the slice's list file, a path
+  it never splits a wave, as a batch may share a version; said once per mod, in `sameMod`, never on every slice's row, since
+  most slices raise a game's framework (1.295.0)), and held now (a claim on the board covering the slice's list file, a path
   it touches, or its mod's next version; shown, never moving a slice, as a claim is let go once committed).
 
 A slice that names no `touches` clashes with nothing that can be known, and says so: never read as safe (HO5). Everything is read
@@ -189,7 +190,7 @@ def plan(repositories, meanings=(), environ=None):
     def public(entry):
         return {k: v for k, v in entry.items() if k not in ("touchesRaw", "single")} | {"builtOverlaps": overlaps(entry)} | {
             "after": [a[1] for a in entry["after"]], "wave": placed[(entry["repository"], entry["id"])] + 1,
-            "clashes": [_public_clash(c) for c in entry["clashes"]]}
+            "clashes": [_public_clash(c) for c in entry["clashes"] if c["kind"] != MOD]}
 
     return {
         "single": single,
@@ -197,11 +198,26 @@ def plan(repositories, meanings=(), environ=None):
         "ready": [public(entries[k]) for k in order if k in entries and entries[k]["ready"]],
         "waves": [[public(entries[k]) for k in wave] for wave in waves],
         "clashes": [_public_clash(c) for c in clashes],
+        "sameMod": same_mod([entries[k] for wave in waves for k in wave], placed),
         "heldBack": [{k: v for k, v in h.items() if k != "single"} for h in held_back],
         "waitingForGo": [{k: v for k, v in w.items() if k != "single"} for w in waiting],
         "limit": GREEDY,
         "crossCheck": cross,
     }
+
+
+def same_mod(placed_entries, placed):
+    """Each mod two or more slices in the waves raise, once (1.295.0): the mod, its repository when it is another's, and its
+    slices in wave order. A same-mod clash is soft (one after the other, or one shared version), and nearly every slice of a game
+    raises its framework, so it is said once per mod rather than on every slice's row, where it buried the hard clashes."""
+    found = {}
+    for entry in placed_entries:
+        for mod in entry["raises"]:
+            key = (mod["repository"] or entry["repository"], mod["id"])
+            group = found.setdefault(key, {"mod": mod["mod"], "repository": mod["repository"], "slices": []})
+            group["slices"].append({"repository": entry["repository"], "id": entry["id"],
+                                    "wave": placed[(entry["repository"], entry["id"])] + 1})
+    return [g for g in found.values() if len(g["slices"]) > 1]
 
 
 def _public_clash(clash):
@@ -221,7 +237,7 @@ def _raises(entry):
 
 
 def _clash_words(entry):
-    words = [("" if c["hard"] or c["kind"] == HELD else "Soft: ") + c["words"] for c in entry["clashes"]]
+    words = [c["words"] for c in entry["clashes"] if c["kind"] != MOD]
     if not entry["knowsTouches"]:
         words.append(UNKNOWN)
     if entry.get("notOnThisPc"):
@@ -252,6 +268,18 @@ def plan_report(data, how=None):
                                                                      "before, are built"
         rep.section(f"Wave {number}: {intro}", Table(["Slice", "Project", "Raises", "Clashes"], [
             [_name(e, single), e["projectTitle"], _raises(e), _clash_words(e)] for e in wave]))
+    if data["sameMod"]:
+        lines = []
+        for group in data["sameMod"]:
+            by_wave = {}
+            for one in group["slices"]:
+                by_wave.setdefault(one["wave"], []).append(_name(one, single))
+            lines.append(f"{group['mod']}" + (f" ({group['repository']})" if group["repository"] else "") +
+                         f", raised by {len(group['slices'])} slices: " +
+                         "; ".join(f"wave {w}: {', '.join(names)}" for w, names in sorted(by_wave.items())))
+        rep.section("Soft: slices that raise the same mod, said once per mod", Bullets(
+            lines + ["Slices in one wave that raise one mod build one after the other, or agree one shared version (a batch may "
+                     "share one); it never splits a wave. The hard clashes, the order and the claims stay on each slice's row"]))
     if data["heldBack"]:
         rep.section("A go given, held back by waits", Bullets([
             f"{_name(h, single)}: {h['name']}; waits on {'; '.join(h['waitsOn'])}" for h in data["heldBack"]]))

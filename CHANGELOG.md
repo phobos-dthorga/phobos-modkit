@@ -22,6 +22,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   own `handoffs` folder (slice, mode, prompt, when queued, who took it and when), and the four reports that will read and write it.
   docs/design-progress.md, "The handoff queue".
 
+### Changed
+
+- **`design-progress plan` says the same-mod clash once per mod** (asked for with phobos-rimworld's slice ho-s4, 20 Dec 2026). The
+  soft clash of two slices raising one mod was written on nearly every row (19 slices raise D'thorga Framework on phobos-rimworld),
+  burying the hard ones; a section after the waves now names each mod two or more slices raise, with those slices by wave, and
+  each row keeps only its order, same-files and held-now clashes. `--json` gives the groups as `sameMod`, and each wave slice's
+  `clashes` leaves out `mod`; the top-level `clashes` still lists every kind. design_plan.py, docs/design-progress.md,
+  tests/test_design_plan.py.
+
 ## [1.294.0] - 2026-12-20
 
 ### Added

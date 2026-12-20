@@ -212,7 +212,14 @@ class Plan(Base):
         _, text = self.plan(repo, as_json=False)
         self.assertIn("## Wave 1: can be built side by side now", text)
         self.assertIn("Both change `src/Alpha/Hold/Bay.cs` (with ab-s1)", text)
-        self.assertIn("Soft: Both raise Alpha Mod (with ab-s1): one after the other, or one shared version", text)
+        # 1.295.0: the soft same-mod clash is said once per mod, never on each slice's row, where it buried the hard ones.
+        self.assertNotIn("Both raise", text)
+        self.assertIn("## Soft: slices that raise the same mod, said once per mod", text)
+        self.assertIn("- Alpha Mod, raised by 3 slices: wave 1: ab-s1, ab-s3; wave 2: ab-s2", text)
+        self.assertEqual([{"mod": "Alpha Mod", "repository": None, "slices": [
+            {"repository": "repo", "id": "ab-s1", "wave": 1}, {"repository": "repo", "id": "ab-s3", "wave": 1},
+            {"repository": "repo", "id": "ab-s2", "wave": 2}]}], [g for g in data["sameMod"] if g["mod"] == "Alpha Mod"])
+        self.assertFalse(any(c["kind"] == "mod" for w in data["waves"] for e in w for c in e["clashes"]))
         self.assertIn("Build ab-s1 first", text)
         self.assertIn("touches not named: file and mod clashes unknown", text)
         self.assertIn("Held by a third", text)

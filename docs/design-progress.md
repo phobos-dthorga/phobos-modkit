@@ -270,15 +270,21 @@ own reading (`claims.meanings`, `claims.file_of`).
 | --- | --- | --- | --- |
 | `after` | hard | The slice comes after one not built yet | "Build ll-s1 first" |
 | `files` | hard: a later wave | Their `touches` overlap, or name the same record | "Both change `src/.../Hold/` (with ll-s1)" |
-| `mod` | soft: the same wave | Their paths raise one product | "Both raise D'thorga Vehicles (with ll-s1): one after the other, or one shared version" |
+| `mod` | soft: the same wave | Their paths raise one product | Said once per mod, not on each row (1.295.0): "D'thorga Vehicles, raised by 3 slices: wave 1: ll-s1, ll-s2; wave 2: ll-s3" |
 | `held` | shown only | A claim on the board covers the slice's list file, a path or record it touches, or a mod it raises at a version newer than its changelog's | "Held by Six picks applied, 24 min: ..." |
 
 - **A same-mod clash never splits a wave**: the shared rule lets a batch share a version, so the sessions agree one version. A claim
   is shown, never moving a slice, since it is let go once committed.
+- **The same-mod clash is said once per mod** (1.295.0): nearly every slice of a game raises its framework (on phobos-rimworld, 20
+  Dec 2026, 19 slices raised D'thorga Framework), so on every row it buried the hard clashes. A section after the waves names each
+  mod two or more slices raise, with those slices by wave; **each slice's row keeps its `after`, `files` and `held` clashes**.
 - **A slice with no `touches` is never read as safe**: its row says "touches not named: file and mod clashes unknown", and the
   Limits say how many there are.
 - `--json` gives `ready`, `waves` (each a list of slices with `repository`, `project`, `touches`, `raises`, `after`, `wave` and
-  their `clashes`), `clashes`, `heldBack`, `waitingForGo` and `limit`, for D'thorga Companion's Run together view (slice `ho-s4`).
+  their `clashes`, which leave out `mod` from 1.295.0), `clashes` (every kind, `mod` included), `sameMod` (1.295.0: each mod two
+  or more slices in the waves raise, once, as `mod`, `repository` when it is another repository's, and `slices`, each with
+  `repository`, `id` and `wave`), `heldBack`, `waitingForGo` and `limit`, for D'thorga Companion's Run together view (slice
+  `ho-s4`).
 - Whether two slices' designs agree is not a list's to say: that is Ask a session's (HO6).
 
 ## The git cross-check
