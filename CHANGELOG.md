@@ -4,20 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.295.1] - 2026-12-20
+
+### Fixed
+
+- **1.295.0's entries name their piece with the word "slice"**, as phobos-rimworld's design-progress gate reads it, where they had
+  said "piece ho-s4.1", so its list can mark the piece built at 1.295.0. Only the changelog's words changed.
+
 ## [1.295.0] - 2026-12-20
 
 ### Added
 
-- **The handoff queue: `design-progress queue-add`, `queue-list`, `queue-take` and `queue-brief`** (phobos-rimworld's slice ho-s4,
-  piece ho-s4.1, row HO7; the owner's card ho-delivery, "Copy and a queue", and their go of 20 Dec 2026). `queue-add ID` runs the
-  slice's handoff through the same reader and saves its prompt, mode (build or plan, with a warning's waits under `stops`) and
+- **The handoff queue: `design-progress queue-add`, `queue-list`, `queue-take` and `queue-brief`** (phobos-rimworld's slice
+  ho-s4.1, row HO7; the owner's card ho-delivery, "Copy and a queue", and their go of 20 Dec 2026). `queue-add ID` runs the slice's
+  handoff through the same reader and saves its prompt, mode (build or plan, with a warning's waits under `stops`) and
   when, one file per handoff in D'thorga Companion's own `handoffs` folder, so a handoff waits for a session even while none is
   open; it refuses a built slice, and a slice already queued and not taken. `queue-take ID --by NAME` marks one taken, by its id
   or its slice's ID, saying who and when, and prints its prompt; a second taker is refused unless `--force`. `queue-list` gives
   the untaken ones newest first (`--all`: the taken too), and `queue-brief --root DIR --session-start` lists them for a session's
   start, reading the folder as `screen-notes brief --session-start` does, and says nothing when none waits. Nothing is ever
   deleted. design_queue.py, design_progress.py, docs/design-progress.md, tests/test_design_queue.py.
-- **The handoff queue's file format, written down first** (phobos-rimworld's slice ho-s4, piece ho-s4.1, row HO7; the owner's go of
+- **The handoff queue's file format, written down first** (phobos-rimworld's slice ho-s4.1, row HO7; the owner's go of
   20 Dec 2026), so D'thorga Companion's half (piece ho-s4.2) can be built beside it: one file per saved handoff in the Companion's
   own `handoffs` folder (slice, mode, prompt, when queued, who took it and when), and the four reports that will read and write it.
   docs/design-progress.md, "The handoff queue".
