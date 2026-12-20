@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.298.0] - 2026-12-20
+
+### Added
+
+- **Claude hooks: the owner's guards for agent sessions, kept here** (owner, 20 Dec 2026: "Put the hooks folder in a git
+  repository"). Three Claude Code hooks, moved from the owner's own settings folder, that refuse a command before it runs: Python
+  with a lone dash as its script (since 4 Dec 2026); a git commit, push or tag chained after a pipe that hides a command doing real
+  work, such as `gate | tail && git commit`; and `git checkout` or `git restore` of files in a shared checkout, which throws away
+  other sessions' changes (K: and worktrees let through). The last two were narrowed by running them over the owner's 53,548 past
+  commands, until every refusal was a real case. One helper, `lib/bare.js`, sets aside quoted text, commit messages and heredocs
+  for all three, and a fault in any guard lets the command run. The owner's settings run them from this checkout.
+  `tests/test_claude_hooks.py` runs their case list and each guard as a session runs it. The traps list names the three.
+  claude-hooks/, tests/test_claude_hooks.py, rules/traps.md, README.md.
+
 ## [1.297.0] - 2026-12-20
 
 ### Added

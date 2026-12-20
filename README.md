@@ -8,6 +8,8 @@ D'thorga Companion.
 - **How the kit is built**: layers, modules, the command model, native parts and tests: [architecture](docs/architecture.md).
 - **What another repository may import**, and which names are a promise: [library API](docs/library-api.md).
 - **The rules every Phobos and D'thorga repository shares** live here too: [rules](rules/README.md).
+- **The owner's guards for agent sessions**, Claude Code hooks that refuse a repeated costly mistake before it runs:
+  [claude-hooks](claude-hooks/README.md).
 - **Writing a tool's page**: [one template](docs/writing-a-tool-page.md); the options many commands share are on
   [common options](docs/common-options.md).
 

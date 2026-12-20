@@ -9,6 +9,8 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   before (or would cost real work if it did again), add one line here in the same session: the mistake, the way round, and a
   count or date. Keep each line to the way round, not the story; the story goes in the changelog. A trap that a guard now refuses
   outright still stays listed, so sessions stop hitting the guard.
+- **Three traps are refused outright** by the owner's guards in `claude-hooks/` (20 Dec 2026): Python with a lone dash, a commit
+  chained on a pipe, and checking out or restoring a shared file. A refusal from "the owner's guard" names its way round; take it.
 
 ## Shell commands
 

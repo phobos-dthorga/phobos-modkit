@@ -1,0 +1,18 @@
+// Claude Code hook (PreToolUse, Bash and PowerShell): refuses a command that runs Python with a lone dash as its script.
+// With nothing piped to it, such a Python waits for ever or is fed something never meant as a program; one such mistake filled
+// C: with an 89 GB log, and another left 165 MB. Asked for by the owner, 4 Dec 2026.
+// Text that only mentions it (inside quotes, a heredoc or a here-string) is let through. Any fault in here lets the command run.
+
+const { bare, guard } = require('./lib/bare.js');
+
+const reason =
+  'Blocked by the owner\'s guard: Python with a lone dash as its script reads its program from standard input, and has filled the disk twice. ' +
+  'Write the script to a file with the Write tool, then run: python path/to/script.py </dev/null';
+
+function isLoneDash(command) {
+  // Python, then any options that take no value, then a dash by itself.
+  return /(?:^|[\s;&|(`\\/])(?:python[\d.]*|py)(?:\.exe)?(?:[ \t]+-(?![cm])[A-Za-z0-9.]+)*[ \t]+-(?=$|[\s<>|;&)`])/im.test(bare(command));
+}
+
+if (require.main === module) guard(command => (isLoneDash(command) ? reason : null));
+module.exports = { isLoneDash };
