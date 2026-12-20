@@ -1,0 +1,58 @@
+# Traps: mistakes sessions keep repeating, and the way round each
+
+**Every session reads this as it starts, in every repository** (owner, 20 Dec 2026: "write down all of these issues somewhere to
+prevent repeats of them all of the time ... so that it persists throughout all sessions, new and previous"). A start-up hook in
+the owner's own Claude settings prints this file from the kit's own checkout, so a trap added here reaches every session at its
+next start or resume, with no pin to move. The counts are from the owner's 1,794 past transcripts, read on 20 Dec 2026.
+
+- **Keeping this list.** When a guard, a tool or a check refuses you for a mistake this list does not name, and it has happened
+  before (or would cost real work if it did again), add one line here in the same session: the mistake, the way round, and a
+  count or date. Keep each line to the way round, not the story; the story goes in the changelog. A trap that a guard now refuses
+  outright still stays listed, so sessions stop hitting the guard.
+
+## Shell commands
+
+- **Never run Python with a lone dash as its script** (`python -`, `python - <<EOF`, `cat x | python -`): the owner's guard
+  refuses it (440 refusals), because it once filled C: with an 89 GB log. Write the script to a file in the scratchpad with the
+  Write tool, then `python path/to/script.py </dev/null`.
+- **Never chain a commit on a pipe** (`gate | tail && git commit`): `&&` sees `tail`'s exit code, and a failed gate's commit has
+  gone through. Write the output to a file and chain on the gate itself: `gate > out.txt 2>&1 && git commit ...; tail out.txt`.
+  The same holds for `claims take`: run it alone and act on its exit code.
+- **The shell's folder resets after every call**: give scripts and commands absolute paths into the tree you mean. A relative path
+  in a scratch script has edited the owner's checkout instead of a worktree.
+- **Paths with spaces, as the owner's GitHub folder has**: quote them whole (`"D:/SynologyDrive/.../Google Drive/..."`). Never pass a
+  shell-escaped path (`Google\ Drive`) to Read, Grep, Glob or Edit, which take the path as it is; and copy the path, never retype it
+  (`Google Guide` has been typed). About 350 reads failed on a wrong folder or a mangled path.
+- **Never `git checkout -- FILE`, `git restore` or `git checkout REV -- FILE` on a file another session may be editing**: it wipes
+  their uncommitted work too. Reverse only your own lines, and read `git diff` first.
+- **Never stop a running gate**: a killed gate leaves its build lock, and every later gate, yours and others', waits 15 minutes and
+  fails. Start it chained to the commit the first time. After a power cut or a crash, look for a lock whose pid is gone.
+- **Windows Python prints in the console's old code page**: a script printing arrows or other non-Latin text fails with
+  `UnicodeEncodeError` at its first such line. Start it with `sys.stdout.reconfigure(encoding="utf-8")`.
+
+## Files and edits
+
+- **Read a file before you Write or Edit it**, even one you made earlier with a shell command, and Read again after anything else
+  may have changed it (385 refusals, plus 22 "modified since read"). A failed Write leaves the old file of that name in place, and
+  the next command runs it.
+- **An Edit's old text must be copied exactly and occur once** (about 70 refusals): copy it from a fresh Read, without the line
+  number prefix, and add surrounding lines until it is unique.
+- **A large file is read in parts** (about 360 refusals): for logs, generated JSON, saves and long records, Grep for the place first,
+  or Read with `offset` and `limit`.
+- **Edits in a sibling repository land before its gate**: send the edits, see each succeed, and only then start the gate and commit
+  in a later step. A gate started beside a refused edit has committed the wrong thing.
+
+## Tool calls
+
+- **Calls sent together fail together** (571 cancelled): when one call in a batch errors, the others are cancelled. Batch only
+  calls that are sure to work (reads of paths you have seen); send a guess, a first command in a new folder or anything that may
+  fail on its own.
+- **A suggested session's prompt is at most 1,500 characters** (109 refusals): count before sending; point at a record or a file
+  instead of copying it in.
+- **Deferred tools need their schema first**: load them with one ToolSearch `select:` call for all you expect to need.
+
+## Data the tools read
+
+- **Decision card and option ids are lower case letters, digits and dashes only** (`^[a-z0-9][a-z0-9-]{0,79}$`, no dots): one
+  bad id makes `decisions list` refuse the whole file and stalls the owner's Decisions page. Run `decisions list` after adding
+  cards, before committing.

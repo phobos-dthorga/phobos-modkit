@@ -9,6 +9,10 @@ mistake to report, not a choice to follow. How this folder works, how a rule is 
 **Keep this file short.** It is read every session, in every repository. A rule that matters only before one kind of work (art, a
 release, a game's own systems) goes in a file of its own, listed in the README and read before that work.
 
+**Mistakes sessions keep repeating are listed in [traps.md](traps.md)** (owner, 20 Dec 2026), with the way round each. On the
+owner's PC a start-up hook prints it into every session; anywhere else, read it before the first command. When a guard or tool
+refuses you for a repeat it does not name, add the line there.
+
 ## Before some kinds of work
 
 Read the file named before doing the work, even when no file of that kind is open yet.

@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.296.0] - 2026-12-20
+
+### Added
+
+- **Traps: one list of the mistakes sessions keep repeating, with the way round each** (owner, 20 Dec 2026: "write down all of
+  these issues somewhere to prevent repeats of them all of the time"). Gathered from the owner's 1,794 past transcripts (440
+  refusals of Python with a lone dash, 385 writes before a read, 571 batches cancelled by one failed call, about 350 reads of a
+  wrong or mangled path, about 360 files too large to read whole, 109 suggested sessions over 1,500 characters) and from lessons
+  one repository's memory held alone (a commit chained on a pipe, a checked-out shared file, a stopped gate's lock, decision ids
+  with dots). A start-up hook in the owner's own settings prints it into every session from the kit's checkout, so a new line
+  reaches every repository at its next start or resume with no pin to move; `every-session.md` points at it for anywhere else,
+  and says to add a line when a repeat is refused. rules/traps.md, rules/README.md, rules/every-session.md.
+
 ## [1.295.1] - 2026-12-20
 
 ### Fixed
