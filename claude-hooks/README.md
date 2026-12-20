@@ -1,40 +1,56 @@
 # Claude hooks: the owner's guards for agent sessions
 
-Small Claude Code hooks that refuse a command before it runs when it repeats a mistake that has cost real work, and say the way
+Small Claude Code hooks that stop a tool call before it runs when it repeats a mistake that has cost real work, and say the way
 round. They are the hard edge of the traps list, [rules/traps.md](../rules/traps.md), which every session reads as it starts.
 
 ## Read this first (gotchas)
 
-- **The owner's own Claude settings run these from this checkout** (`~/.claude/settings.json`, PreToolUse on Bash and
-  PowerShell), so a change here is live in every session on the owner's PC as soon as it is saved, before any commit. **Run
-  `node claude-hooks/test-guards.js` before saving a change**, and keep each guard able to load at every moment.
-- **A fault in a guard lets the command run**: bad input, an exception or a missing file never blocks a session.
+- **The owner's own Claude settings run these from this checkout** (`~/.claude/settings.json`), so a change here is live in every
+  session on the owner's PC as soon as it is saved, before any commit. **Run `node claude-hooks/test-guards.js` before saving a
+  change**, and keep each guard able to load at every moment.
+- **A fault in a guard lets the tool run**: bad input, an exception or a missing file never blocks a session. In
+  `shell-guards.js` a faulting guard is passed over and the others still judge.
 - **Text that only mentions a trap is let through**: quoted arguments, commit messages, heredoc bodies and PowerShell here-strings
-  (`lib/bare.js`, shared by every guard).
+  (`lib/guard.js`, shared by every guard).
+- **A tree of a session's own is let through** by the shared-checkout guard: a path under a `worktrees` folder, anything on K:
+  (agents' own clones, caches and staging, by the owner's rule of 19 Nov 2026) and temporary folders.
+- **The shell guards run in one process**, `shell-guards.js`: one start of Node.js per command, about 100 ms, rather than one per
+  guard. Each guard file still runs alone, for its tests.
 - Needs Node.js on the PATH. `tests/test_claude_hooks.py` runs the case list and each guard as a session runs it, in the gate and
   on GitHub.
 
 ## The guards
 
-| Guard | Refuses | Lets through | Since |
-| --- | --- | --- | --- |
-| `no-python-dash.js` | Python with a lone dash as its script (`python -`, `python - <<EOF`), which reads its program from standard input and twice filled the disk | `python file.py </dev/null` | Owner, 4 Dec 2026 |
-| `no-commit-on-pipe.js` | A `git commit`, `push` or `tag` chained after a pipe that hides a command doing real work (`gate \| tail && git commit`): `&&` sees only the pipe's last command | Pipes that only show something (`git status \| head`, `grep`, `awk`); `pipefail`; output written to a file | Owner, 20 Dec 2026 |
-| `no-shared-checkout.js` | `git checkout -- FILE`, `git checkout REV -- FILE`, `git checkout .`, `git checkout -f`, `git restore FILE`, which throw away every session's uncommitted changes to the file | Switching or making a branch; `git restore --staged`; anything on K: or under a `worktrees` folder | Owner, 20 Dec 2026 |
+| Guard | Runs | Stops | Lets through | Since |
+| --- | --- | --- | --- | --- |
+| `no-python-dash.js` | Before a shell command | Python with a lone dash as its script (`python -`, `python - <<EOF`), which reads its program from standard input and twice filled the disk | `python file.py </dev/null` | Owner, 4 Dec 2026 |
+| `no-commit-on-pipe.js` | Before a shell command | A `git commit`, `push` or `tag` chained after a pipe that hides a command doing real work (`gate \| tail && git commit`): `&&` sees only the pipe's last command | Pipes that only show something (`git status \| head`, `grep`, `awk`); `pipefail`; output written to a file | Owner, 20 Dec 2026 |
+| `no-shared-checkout.js` | Before a shell command | In a shared checkout: `git checkout -- FILE`, `checkout .`, `checkout -f`, `git restore FILE` (throw changes away); `git stash` (hides everyone's changes); `reset --hard`, `clean -f` (throw everything away); `git add -A`, `.`, `-u`, `commit -a` (sweep others' work into a commit) | Switching or making a branch; `restore --staged`; `stash list`, `pop`, `apply`; named paths; a tree of a session's own | Owner, 20 Dec 2026 |
+| `no-history-rewrite.js` | Before a shell command | A force-push (`-f`, `--force`, `--force-with-lease`, `+ref`); moving or deleting a pushed tag (`tag -f`, `push --delete`, `push :ref`, `tag -d` then push, `gh release delete --cleanup-tag`); `--no-verify` | Ordinary pushes and new tags; deleting a tag that was never pushed | Owner, 20 Dec 2026 |
+| `ask-before-stopping-a-gate.js` | Before TaskStop or KillShell | **Asks the owner** before a background task that is a gate is stopped: a stopped gate leaves its build lock, and every session's next gate waits 15 minutes and fails | Every other task; it asks rather than refuses, as a gate can truly hang | Owner, 20 Dec 2026 |
+| `paths-as-written.js` | Before Read, Edit, Write, NotebookEdit, Grep or Glob | A shell-escaped path (`Google\ Drive`), and a near-miss folder name (`Google Guide` beside `Google Drive`: 6 letters or more, at most 3 off), naming the right path | Paths that exist; a new file; a new folder Write makes for its file; short names such as sibling worktrees | Owner, 20 Dec 2026 |
+| `check-decisions-file.js` | After Edit or Write | Tells the session at once when the kit's own decisions reader would refuse the `config/decisions.json` it just changed (a dotted or capital id stalls the owner's Decisions page) | Every other file | Owner, 20 Dec 2026 |
 
-Before each guard was switched on, it was run over the owner's 53,548 past commands (20 Dec 2026) and narrowed until every
-command it would have refused was a real case of its trap.
+`shell-guards.js` runs the first four. Before each guard was switched on, it was run over the owner's past tool calls (53,548
+commands and 52,981 file paths, 20 Dec 2026) and narrowed until what it stopped was a real case of its trap.
 
 ## Setting them up
 
-In `~/.claude/settings.json`, one entry per guard under `hooks.PreToolUse`, with the path to this checkout:
+In `~/.claude/settings.json`, with the path to this checkout as `<kit>`:
 
 ```json
-{"matcher": "Bash|PowerShell", "hooks": [
-  {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/no-python-dash.js"], "timeout": 10},
-  {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/no-commit-on-pipe.js"], "timeout": 10},
-  {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/no-shared-checkout.js"], "timeout": 10}
-]}
+"PreToolUse": [
+  {"matcher": "Bash|PowerShell", "hooks": [
+    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/shell-guards.js"], "timeout": 10}]},
+  {"matcher": "TaskStop|KillShell", "hooks": [
+    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/ask-before-stopping-a-gate.js"], "timeout": 10}]},
+  {"matcher": "Read|Edit|Write|NotebookEdit|Grep|Glob", "hooks": [
+    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/paths-as-written.js"], "timeout": 10}]}
+],
+"PostToolUse": [
+  {"matcher": "Edit|Write", "hooks": [
+    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/check-decisions-file.js"], "timeout": 30}]}
+]
 ```
 
 The traps list is printed by a SessionStart hook in the same file: `cat "<kit>/rules/traps.md" 2>/dev/null || true`.
@@ -42,5 +58,6 @@ The traps list is printed by a SessionStart hook in the same file: `cat "<kit>/r
 ## Adding a guard
 
 A guard is for a trap that costs real work when it happens and keeps happening although `rules/traps.md` names it. Write it as
-`no-<trap>.js` with `guard(judge)` from `lib/bare.js`, export its judge, add cases to `test-guards.js` (refused and let through),
-replay it over past commands before switching it on, add a row above, and add its entry to the settings.
+`no-<trap>.js`. A shell guard exports `judge(command, input)` (a reason, or null) and is listed in `shell-guards.js`; any other
+uses `toolGuard` or `afterGuard` from `lib/guard.js`. Add cases to `test-guards.js` (stopped and let through), replay it over
+past tool calls before switching it on, add a row above, and add it to the settings.

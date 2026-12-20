@@ -4,7 +4,7 @@
 // Text that only mentions it (inside quotes, a heredoc or a here-string) is let through, as is a command that sets pipefail.
 // Any fault in here lets the command run.
 
-const { bare, guard } = require('./lib/bare.js');
+const { bare, guard } = require('./lib/guard.js');
 
 const reason =
   'Blocked by the owner\'s guard: a git commit, push or tag is chained after a pipe, and && sees only the pipe\'s last command ' +
@@ -49,5 +49,8 @@ function pipedIntoGit(command) {
   return false;
 }
 
-if (require.main === module) guard(command => (pipedIntoGit(command) ? reason : null));
-module.exports = { pipedIntoGit, showsOnly };
+/** This guard's verdict on a shell command: its reason to refuse, or null (shell-guards.js runs it with the others). */
+const judge = command => (pipedIntoGit(command) ? reason : null);
+
+if (require.main === module) guard(judge);
+module.exports = { judge, pipedIntoGit, showsOnly };

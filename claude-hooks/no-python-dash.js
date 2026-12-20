@@ -3,7 +3,7 @@
 // C: with an 89 GB log, and another left 165 MB. Asked for by the owner, 4 Dec 2026.
 // Text that only mentions it (inside quotes, a heredoc or a here-string) is let through. Any fault in here lets the command run.
 
-const { bare, guard } = require('./lib/bare.js');
+const { bare, guard } = require('./lib/guard.js');
 
 const reason =
   'Blocked by the owner\'s guard: Python with a lone dash as its script reads its program from standard input, and has filled the disk twice. ' +
@@ -14,5 +14,8 @@ function isLoneDash(command) {
   return /(?:^|[\s;&|(`\\/])(?:python[\d.]*|py)(?:\.exe)?(?:[ \t]+-(?![cm])[A-Za-z0-9.]+)*[ \t]+-(?=$|[\s<>|;&)`])/im.test(bare(command));
 }
 
-if (require.main === module) guard(command => (isLoneDash(command) ? reason : null));
-module.exports = { isLoneDash };
+/** This guard's verdict on a shell command: its reason to refuse, or null (shell-guards.js runs it with the others). */
+const judge = command => (isLoneDash(command) ? reason : null);
+
+if (require.main === module) guard(judge);
+module.exports = { judge, isLoneDash };

@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.299.0] - 2026-12-20
+
+### Added
+
+- **Five more guards for agent sessions, for the other traps that repeat** (owner, 20 Dec 2026: "Add guards for the other
+  repeated traps too"), each chosen and narrowed by replaying the owner's past tool calls (53,548 commands, 52,981 file paths).
+  The shared-checkout guard now also refuses `git stash` (18 past cases), `reset --hard`, `clean -f`, and `git add -A`, `.`, `-u`
+  or `commit -a` (95), each with its own way round; temporary folders count as a session's own tree, beside K: and worktrees. A
+  history guard refuses a force-push, moving or deleting a pushed tag (16 past cases) and `--no-verify`. Stopping a background
+  task that is a gate now asks the owner first (13 past cases left a stale build lock), reading the session's transcript for the
+  task's command. A path guard refuses shell-escaped spaces (64) and near-miss folder names (79 "Google Guide") in the file tools
+  and names the right path; short names, such as sibling worktrees, are left alone. And after a session saves a
+  `config/decisions.json`, the kit's own decisions reader checks it and the session hears at once if the file would be refused.
+  claude-hooks/, tests/test_claude_hooks.py, rules/traps.md.
+
+### Changed
+
+- **The shell guards run in one process**, `claude-hooks/shell-guards.js`, so a command waits for one start of Node.js (about
+  100 ms) rather than one per guard; each guard file still runs alone for its tests. The shared helper is now
+  `claude-hooks/lib/guard.js`, as it holds the guards' plumbing as well as setting aside quoted text.
+
 ## [1.298.0] - 2026-12-20
 
 ### Added

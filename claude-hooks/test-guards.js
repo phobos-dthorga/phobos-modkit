@@ -1,7 +1,11 @@
 // Tests for the owner's command guards: node test-guards.js prints each case that went wrong and exits 1 if any did.
 const { isLoneDash } = require('./no-python-dash.js');
 const { pipedIntoGit } = require('./no-commit-on-pipe.js');
-const { discardsFiles, inOwnWorktree } = require('./no-shared-checkout.js');
+const { trapOf, discardsFiles, inOwnWorktree } = require('./no-shared-checkout.js');
+const { ruleBroken } = require('./no-history-rewrite.js');
+const { commandOfTask, verdict } = require('./ask-before-stopping-a-gate.js');
+const { problemOf: pathProblem, distance } = require('./paths-as-written.js');
+const { problemOf: decisionsProblem } = require('./check-decisions-file.js');
 
 let failed = 0;
 function expect(name, got, want, command) {
@@ -65,6 +69,109 @@ expect('own worktree', inOwnWorktree('cd K:/phobos-companion-199 && git checkout
 expect('own worktree', inOwnWorktree('cd /k/scratch && git checkout -- a', {}), true, 'K clone, bash path');
 expect('own worktree', inOwnWorktree('git checkout -- a', { cwd: 'K:\\phobos-rimworld\\x' }), true, 'K cwd');
 expect('own worktree', inOwnWorktree('cd "d:/Kits/repo" && git checkout -- a', {}), false, 'D path with a K folder');
+
+for (const [c, want] of [
+  ['git stash', 'stash'],
+  ['git stash -u -q && git checkout -q --detach origin/main', 'stash'],
+  ['git stash push -m x -- a.txt', 'stash'],
+  ['git stash list', null],
+  ['git stash pop', null],
+  ['git reset --hard origin/main', 'wipe'],
+  ['git reset -q --mixed abc123', null],
+  ['git clean -fdq -e .local', 'wipe'],
+  ['git clean -n', null],
+  ['git add -A', 'sweep'],
+  ['git add . && git commit -m x', 'sweep'],
+  ['git add -u', 'sweep'],
+  ['git add -- src/a.cs docs/b.md', null],
+  ['git add -A src tests', 'sweep'],
+  ['git commit -am "x"', 'sweep'],
+  ['git commit -a -m x', 'sweep'],
+  ['git commit -q -F msg.txt -- a b', null],
+  ['git commit --amend --no-edit', null],
+  ['git checkout -- a', 'discard'],
+  ['git commit -m "git add -A then git stash"', null],
+]) expect('shared checkout trap', trapOf(c), want, c);
+expect('own tree', inOwnWorktree('cd /c/Users/phobo/AppData/Local/Temp/x.wiki && git add -A', {}), true, 'temp clone');
+expect('own tree', inOwnWorktree('cd "$USERPROFILE/AppData/Local/Temp/w" && git add -A', {}), true, 'temp clone by variable');
+
+for (const [c, want] of [
+  ['git push --force origin main', 'force'],
+  ['git push -f', 'force'],
+  ['git push --force-with-lease', 'force'],
+  ['git push origin +main', 'force'],
+  ['git push -q origin main', null],
+  ['git push origin HEAD:main', null],
+  ['git push origin v1.2.0', null],
+  ['git push origin :refs/tags/v1.0.0', 'tag'],
+  ['git push --delete origin v1.0.0', 'tag'],
+  ['git tag -f v1.0.0', 'tag'],
+  ['git tag -d v1.10.0 && git tag v1.10.0 && git push origin v1.10.0', 'tag'],
+  ['git tag -d v9.9.9-mistake', null],
+  ['gh release delete v1.9.0 --yes --cleanup-tag', 'tag'],
+  ['git commit --no-verify -m x', 'noVerify'],
+  ['git commit -n -m x', 'noVerify'],
+  ['git push --no-verify', 'noVerify'],
+  ['git commit -m "never --no-verify"', null],
+  ['git tag v1.0.0 && git push origin v1.0.0', null],
+]) expect('history', ruleBroken(c), want, c);
+
+const transcript = [
+  { message: { content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'python scripts/check-all.py > g.txt 2>&1 && git commit -m x' } }] } },
+  { message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Command running in background with ID: bgate1. Output is being written to: x' }] } },
+  { message: { content: [{ type: 'tool_use', id: 'u2', name: 'Bash', input: { command: 'npm run dev' } }] } },
+  { message: { content: [{ type: 'tool_result', tool_use_id: 'u2', content: [{ type: 'text', text: 'Command was moved to the background (ID: bdev2) so that' }] }] } },
+].map(r => JSON.stringify(r)).join('\n');
+expect('task command', commandOfTask(transcript, 'bgate1'), 'python scripts/check-all.py > g.txt 2>&1 && git commit -m x', 'gate');
+expect('task command', commandOfTask(transcript, 'bdev2'), 'npm run dev', 'dev server');
+expect('task command', commandOfTask(transcript, 'nosuch'), null, 'unknown');
+const read = () => transcript;
+expect('stop a gate', typeof verdict({ transcript_path: 't', tool_input: { task_id: 'bgate1' } }, read)?.ask, 'string', 'gate asks');
+expect('stop a gate', verdict({ transcript_path: 't', tool_input: { task_id: 'bdev2' } }, read), null, 'dev server stops');
+expect('stop a gate', verdict({ transcript_path: 't', tool_input: { shell_id: 'bgate1' } }, read) !== null, true, 'KillShell asks');
+
+// A stand-in tree: D:/Sync/CloudStation Drive/Google Drive/GitHub/repo/a.txt
+const dirs = new Set(['D:/', 'D:/Sync', 'D:/Sync/CloudStation Drive', 'D:/Sync/CloudStation Drive/Google Drive',
+  'D:/Sync/CloudStation Drive/Google Drive/GitHub', 'D:/Sync/CloudStation Drive/Google Drive/GitHub/repo']);
+const files = new Set(['D:/Sync/CloudStation Drive/Google Drive/GitHub/repo/a.txt']);
+const fsx = {
+  existsSync: p => dirs.has(p.replace(/\\/g, '/')) || files.has(p.replace(/\\/g, '/')),
+  readdirSync: p => [...dirs].filter(d => d !== p && d.startsWith(p.endsWith('/') ? p : p + '/') &&
+    !d.slice((p.endsWith('/') ? p : p + '/').length).includes('/')).map(d => ({ name: d.split('/').pop(), isDirectory: () => true })),
+};
+const base = 'D:/Sync/CloudStation Drive';
+for (const [tool, p, want] of [
+  ['Read', `${base}/Google Drive/GitHub/repo/a.txt`, null],
+  ['Read', `/d/Sync/CloudStation Drive/Google Drive/GitHub/repo/a.txt`, null],
+  ['Read', `${base}/Google Guide/GitHub/repo/a.txt`, `${base}/Google Drive/GitHub/repo/a.txt`],
+  ['Grep', `${base}/Google Guide/GitHub/repo`, `${base}/Google Drive/GitHub/repo`],
+  ['Read', `D:\\Sync\\CloudStation Drive\\Google Guide\\GitHub\\repo\\a.txt`, `D:\\Sync\\CloudStation Drive\\Google Drive\\GitHub\\repo\\a.txt`],
+  ['Write', `${base}/Google Guide/GitHub/repo/new.txt`, `${base}/Google Drive/GitHub/repo/new.txt`],
+  ['Read', `${base}/Google Drive/GitHub/repo/missing.txt`, null],
+  ['Write', `${base}/Google Drive/GitHub/repo/new-folder/new.txt`, null],
+  ['Write', `${base}/Google Drive/GitHub/rep/new.txt`, null],
+  ['Read', `${base}/Elsewhere/x/a.txt`, null],
+  ['Read', 'relative/a.txt', null],
+]) {
+  const said = pathProblem(tool, p, fsx);
+  const got = said === null ? null : (said.match(/Did you mean: (.*)$/) || [, said])[1];
+  expect(`path ${tool}`, got, want, p);
+}
+const escaped = pathProblem('Read', '/d/Sync/CloudStation\\ Drive/Google\\ Drive/x', fsx);
+expect('path escaped', escaped?.endsWith('/d/Sync/CloudStation Drive/Google Drive/x'), true, 'escaped spaces');
+expect('distance', distance('Google Guide', 'Google Drive'), 3, 'Guide/Drive');
+const parens = pathProblem('Grep', '/c/Program\\ Files\\ \\(x86\\)/Steam', fsx);
+expect('path escaped', parens?.endsWith('/c/Program Files (x86)/Steam'), true, 'escaped brackets');
+const worktrees = new Set(['K:/', 'K:/wt', 'K:/wt/fa-s4']);
+const wtfs = { existsSync: p => worktrees.has(p), readdirSync: () => [{ name: 'fa-s4', isDirectory: () => true }] };
+expect('path short name', pathProblem('Read', 'K:/wt/fa-s5/src/a.cs', wtfs), null, 'sibling worktree left alone');
+
+const ran = [];
+const fake = status => (cmd, args, opts) => { ran.push(args.join(' ')); return { status, stdout: 'Refused: id "x1.5"', stderr: '' }; };
+expect('decisions', decisionsProblem('D:/r/config/decisions.json', fake(1))?.includes('x1.5'), true, 'refused file');
+expect('decisions', decisionsProblem('D:/r/config/decisions.json', fake(0)), null, 'good file');
+expect('decisions', decisionsProblem('D:/r/config/other.json', fake(1)), null, 'other file');
+expect('decisions', ran[0]?.endsWith('--root ' + require('path').resolve('D:/r')), true, 'root is the repository');
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);
