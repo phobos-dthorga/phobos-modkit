@@ -361,6 +361,81 @@ The owner's answer to card `ho-blocked` (19 Dec 2026, as the agent leaned): neve
 
 A dropped or merged slice, and an ID no list holds, are refused (exit 1, with the reason under `refusal`).
 
+## The handoff queue
+
+Added in 1.295.0 (phobos-rimworld's slice `ho-s4`, piece `ho-s4.1`, row HO7 of its `docs/development/design-handoffs.md`; the
+owner's answer to card `ho-delivery`, 19 Dec 2026, "Copy and a queue", and their go of 20 Dec 2026). A handoff can be **saved** as
+well as copied, so it waits for a session even while no session or editor is open. D'thorga Companion's Hand off button saves one
+(piece `ho-s4.2`); the session-start hook lists those not taken yet; a session that takes one marks it taken, so the page shows who
+has it. Deterministic, with no AI.
+
+- **The prompt is the handoff's**: `queue-add` runs `handoff ID` through the same reader and saves its Markdown, so a queued prompt
+  is the prompt `handoff` prints. **The Companion calls `queue-add` rather than writing a file itself.**
+- **Nothing is ever deleted.** Taking rewrites the file with who took it and when; the owner can look back at every handoff.
+- **One untaken handoff per slice**: adding a slice already queued and not taken is refused, naming the one queued. A handoff
+  that is already built is refused too; a dropped or merged slice and an ID no list holds, as for `handoff`.
+- **Modes**: `build` (the handoff's "build", and its "warn", whose waits not cleared are kept under `stops`) or `plan`.
+
+### The folder and a handoff's file
+
+`handoffs/` in D'thorga Companion's own folder (`%LOCALAPPDATA%\<the Companion's id>\handoffs` on Windows, as `screen-notes`
+is); `PHOBOS_HANDOFFS` names another folder, for tests only. It is not a setting: the Companion and the kit must agree on it.
+**One file per handoff**, `<id>.json`, the id being the local time it was queued and the slice: `20261220-101500-ho-s4`, with
+`-2` and so on after the time when two land in one second (`20261220-101500-2-ho-s4`).
+
+```json
+{
+  "format": 1,
+  "id": "20261220-101500-ho-s4",
+  "repository": "phobos-rimworld",
+  "project": "ho",
+  "slice": "ho-s4",
+  "name": "Companion: Hand off, Run together and Ask a session about these on the Designs page",
+  "mode": "build",
+  "stops": [],
+  "prompt": "# Hand off: ho-s4 ...the Markdown prompt...",
+  "queued": "2026-12-19T23:15:00+00:00",
+  "queuedBy": "D'thorga Companion",
+  "taken": null
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `format` | `1`. A reader refuses another |
+| `id` | The file's name without `.json`: `YYYYMMDD-HHMMSS`, an optional `-N`, then the slice's ID |
+| `repository` | The repository's folder name, as the games list and claims board name it |
+| `project`, `slice`, `name` | The project's ID, the slice's ID (a piece's ID queues its slice, as `handoff` does) and its name |
+| `mode` | `build` or `plan` |
+| `stops` | The waits not cleared, for a build handed off with a warning; empty otherwise |
+| `prompt` | The handoff as Markdown, home folder shown as `~`, as `handoff ID` prints it |
+| `queued` | When it was queued, UTC, ISO 8601 to the second |
+| `queuedBy` | Who queued it: `--by`, else `D'thorga Companion` |
+| `taken` | `null` until taken; then `{"by": "the session's name", "time": "UTC ISO 8601"}` |
+
+A file is written whole to `<id>.json.partial` and then moved over, so a reader never sees half of one. A file that is not JSON,
+has another `format` or lacks a field is skipped by `queue-list` and named under `unread`.
+
+### The four reports
+
+| Report | What it does | `--json` gives, under `data` |
+| --- | --- | --- |
+| `queue-add ID --root REPO [--by NAME]` | Runs the handoff for ID and saves it. Exit 1, with `refusal`, when refused; an untaken one already queued is named in `existing` | `handoff`: the record as saved |
+| `queue-list [--all] [--root REPO ...]` | The handoffs not taken yet, newest first (`--all`: taken ones too); with `--root`, only those repositories' | `handoffs`, `open` (how many are not taken), `folder`, `unread` |
+| `queue-take ID --by NAME [--force]` | Marks one taken. ID is a handoff's id, or a slice's ID for its newest untaken handoff. Exit 1 when already taken, unless `--force` | `handoff`: the record as it now reads |
+| `queue-brief --root DIR [--session-start]` | The handoffs not taken for a session's start; nothing when none. `--session-start` reads the folder as `screen-notes brief --session-start` does: inside a repository on the games list, that repository's; in the games list's root, every one; anywhere else, none | `repository`, `open`, `handoffs` |
+
+**Taking one** is how a session says it has it: the owner says "take handoff ho-s4", and the session runs
+`design-progress queue-take ho-s4 --by "<its own name>"`, prints the prompt with `queue-list --json` or the file, and follows it,
+claims included. Taking claims nothing by itself: part 5 of the prompt says what to claim.
+
+The start-up hook, beside the screen notes' one in the owner's own `~/.claude/settings.json`, run from the kit's own checkout
+(`KIT` is its folder):
+
+```json
+{"type": "command", "command": "cd \"KIT/python\" && python -m phobos_modkit design-progress queue-brief --root \"$CLAUDE_PROJECT_DIR\" --session-start 2>/dev/null || true"}
+```
+
 ## Examples
 
 ```text

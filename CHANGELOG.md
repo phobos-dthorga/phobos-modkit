@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+### Added
+
+- **The handoff queue's file format, written down first** (phobos-rimworld's slice ho-s4, piece ho-s4.1, row HO7; the owner's go of
+  20 Dec 2026), so D'thorga Companion's half (piece ho-s4.2) can be built beside it: one file per saved handoff in the Companion's
+  own `handoffs` folder (slice, mode, prompt, when queued, who took it and when), and the four reports that will read and write it.
+  docs/design-progress.md, "The handoff queue".
+
 ## [1.294.0] - 2026-12-20
 
 ### Added
