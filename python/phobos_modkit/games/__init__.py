@@ -56,6 +56,26 @@ def search_adapter(game):
     return None
 
 
+# The games whose own log a tool can find by itself (1.297.0, `timing read --game-log`): (id, module with log_file(environ=)). A next
+# game adds a row.
+LOG_GAMES = (
+    ("rimworld", ".rimworld.paths"),
+)
+
+
+def log_file(game, environ=None):
+    """The game's own log on this computer (it may not exist), or None when the kit does not know where the game keeps it, or the
+    game's own tools are not in this kit."""
+    from importlib import import_module
+    for row in LOG_GAMES:
+        if game and _plain(game) == _plain(row[0]):
+            try:
+                return import_module(row[1], __name__).log_file(environ=environ)
+            except ImportError:
+                return None
+    return None
+
+
 # The games whose own .NET assemblies a code tool may read for the method bodies a reference package leaves empty (1.116.0,
 # `connections calls`' rings through the game's code): (id, module with real_assemblies(environ)). A next game adds a row.
 REAL_ASSEMBLY_GAMES = (

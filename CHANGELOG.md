@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.297.0] - 2026-12-20
+
+### Added
+
+- **timing: a cost line for each section a game's own dev-mode timing measured.** `timing read --log PATH` (or `--game-log
+  rimworld`, for Player.log) reads the newest timing block a mod wrote to its log, and shows each section's ms a tick, µs a call
+  and, where the block counts them, the cost of one thing; `--budget` marks what is over a limit, `--all` shows every block. For
+  phobos-rimworld's slice ms-s6 (a cost line for each kind of machine). It reads only; nothing attaches to the game. A next game adds
+  a row to `games.LOG_GAMES`. docs/timing.md.
+
 ## [1.296.0] - 2026-12-20
 
 ### Added

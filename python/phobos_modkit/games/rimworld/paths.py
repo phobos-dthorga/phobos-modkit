@@ -62,6 +62,11 @@ def logs_path(explicit=None, environ=None, settings_file=None):
     return resolve(*LOGS, default_logs(), explicit, environ, settings_file)
 
 
+def log_file(explicit=None, environ=None, settings_file=None):
+    """The game's own log, Player.log in the logs folder (1.297.0, for `timing read --game rimworld`)."""
+    return logs_path(explicit, environ, settings_file) / LOG_NAME
+
+
 def saves_path(explicit=None, environ=None, settings_file=None):
     return resolve(*SAVES, default_user_data() / "Saves", explicit, environ, settings_file)
 
