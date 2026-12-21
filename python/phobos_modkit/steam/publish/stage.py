@@ -109,7 +109,8 @@ def plan(project, mod):
                 "blockers": blockers, "requiredItems": required_ids, "requiredItemDetails": required,
                 "footer": adapter.footer(folder_of_mod, item, mod) if hasattr(adapter, "footer") else [],
                 "uploadedVersion": uploaded, "changeNoteVersions": covered, "changeNoteOmitted": omitted,
-                "imageTag": image_tag, "welcomeFiles": sorted(welcome),
+                "imageTag": image_tag, "imageCommit": image_tags.image_commit(project, image_tag),
+                "welcomeFiles": sorted(welcome),
                 "sizes": {"titleBytes": len(info.title.encode("utf-8")), "descriptionBytes": len(page_text.encode("utf-8")),
                           "changeNoteBytes": len(note)},
                 "files": {p: sha256(data) for p, data in sorted(payload.items())}}

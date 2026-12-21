@@ -16,6 +16,11 @@ page names is not committed as it is on disk, or when the tag already marks anot
 branch addresses, so an editor's preview still shows pictures not yet pushed. Uploading creates the tag at the commit the candidate
 was prepared from, if it is not there yet, and pushes it before anything reaches Steam; a tag is never moved. imageRemote names the
 remote (default origin).
+
+A tag already made for this version, at an earlier commit, is kept and used when every picture the page names is the same there as
+now (1.303.0): the tag then shows exactly what the page shows. An upload that Steam refused after its tag was pushed (phobos-rimworld's
+Farming 0.22.0, 20 Dec 2026, Steam's result 2) could otherwise never be sent again at that version, though nothing in it had changed.
+A picture changed since the tag still needs a new version. The candidate's manifest names the tag's commit as "imageCommit".
 """
 from __future__ import annotations
 
@@ -56,14 +61,16 @@ def local_commit(project, tag):
 
 def pinned_page(project, mod, version, text):
     """(the page as a candidate sends it, the tag or None). Refuses a picture not committed as it is on disk, and a tag that
-    already marks another commit than the one being prepared from."""
+    already marks another commit than the one being prepared from where a picture the page names differs (1.303.0)."""
     if not enabled(project):
         return text, None
     tag = tag_name(project, mod, version)
+    paths = []
     for picture in notes.page_pictures(project, text):
         path = picture["path"]
         if path is None:
             continue
+        paths.append(path)
         if _git(project, "ls-files", "--error-unmatch", "--", path, check=False).returncode:
             raise PublishError(f"{mod}: the picture {path} is not committed, so the tag {tag} would not hold it. Commit it first.")
         if _git(project, "diff", "--quiet", "HEAD", "--", path, check=False).returncode:
@@ -72,8 +79,28 @@ def pinned_page(project, mod, version, text):
     head = _git(project, "rev-parse", "HEAD").stdout.strip()
     marked = local_commit(project, tag)
     if marked and marked != head:
-        raise PublishError(f"{mod}: the tag {tag} already marks commit {marked[:12]}, and a tag is never moved. Raise the version.")
+        changed = changed_pictures(project, marked, head, paths)
+        if changed:
+            raise PublishError(f"{mod}: the tag {tag} already marks commit {marked[:12]}, where {changed[0]} differs from now, and "
+                               "a tag is never moved. Raise the version.")
     return notes.sent_text(project, mod, version, text)[0], tag
+
+
+def changed_pictures(project, earlier, later, paths):
+    """The pictures among paths that differ between two commits, or are missing at either (1.303.0)."""
+    if not paths:
+        return []
+    done = _git(project, "diff", "--name-only", "--no-renames", earlier, later, "--", *paths, check=False)
+    if done.returncode:
+        return list(paths)
+    changed = [p for p in done.stdout.splitlines() if p.strip()]
+    missing = [p for p in paths if _git(project, "cat-file", "-e", f"{earlier}:{p}", check=False).returncode]
+    return sorted(set(changed) | set(missing))
+
+
+def image_commit(project, tag):
+    """The commit a candidate's tag stands at: the tag's own when it is already made, else HEAD's (1.303.0)."""
+    return local_commit(project, tag) if tag else None
 
 
 def remote_commit(project, tag, remote):
@@ -89,7 +116,8 @@ def remote_commit(project, tag, remote):
 def ensure(project, manifest, say=print):
     """Before an upload sends anything: the candidate's tag, at the commit it was prepared from, on the remote. Creates and pushes
     it when it is missing, says so when it is there already, and refuses when either copy marks another commit."""
-    tag, commit = manifest.get("imageTag"), manifest["sourceCommit"]
+    tag = manifest.get("imageTag")
+    commit = manifest.get("imageCommit") or manifest["sourceCommit"]   # 1.303.0: a tag kept from an earlier commit
     if not tag:
         return None
     remote = project.layout.get("imageRemote") or "origin"

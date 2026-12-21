@@ -477,9 +477,13 @@ version it shows is uploaded. With `imageBaseAt` and `imageTag` in the layout:
 
 1. **Preparing** writes the candidate's page with each `imageBase` address moved to `imageBaseAt` at the tag (`PhobosWeather-v0.3.0`),
    and records the tag in the manifest's `imageTag`. It refuses a picture the page names that is not committed, or differs from the
-   committed one, and a tag that already marks another commit in this clone. The repository's own page keeps `imageBase`.
+   committed one, and a tag that already marks another commit in this clone **where a picture the page names differs from now**.
+   A tag already made for this version at an earlier commit, with every picture the same, is kept, and the manifest's
+   `imageCommit` names its commit (1.303.0): an upload Steam refused after its tag was pushed can then be sent again at the same
+   version. phobos-rimworld's Farming 0.22.0 had been refused this way at every try since Steam's result 2 on 20 Dec 2026. The
+   repository's own page keeps `imageBase`.
 2. **Uploading** says which tag, then, after every other check and before the receipt, makes the tag at the candidate's
-   `sourceCommit` if this clone lacks it (an annotated tag, "Workshop page pictures for MOD VERSION"), and pushes it to
+   `imageCommit`, else its `sourceCommit`, if this clone lacks it (an annotated tag, "Workshop page pictures for MOD VERSION"), and pushes it to
    `imageRemote`. A tag already on the remote at the same commit is kept, so a private upload and then a public one of the same
    candidate share it. **Either copy at another commit stops the upload with nothing sent**: a tag is never moved, so raise the
    version and prepare again. A push that fails stops it the same way. A what-if run makes and pushes nothing.

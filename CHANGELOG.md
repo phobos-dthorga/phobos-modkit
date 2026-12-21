@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.303.0] - 2026-12-22
+
+### Fixed
+
+- **A version whose upload Steam refused can be sent again** (the owner's request, 22 Dec 2026). phobos-rimworld's Farming 0.22.0
+  failed at every batch since 20 Dec: Steam answered the first upload with result 2, after its pictures' tag was already pushed.
+  Each later try was then refused because "the tag already marks commit 1b4a49c75c86, and a tag is never moved", though nothing
+  in Farming had changed since. A tag already made for the version is now kept when every picture the page names is the same at
+  its commit as now. The tag still never moves, and a changed picture still needs a new version, the refusal naming the picture.
+  The manifest's new `imageCommit` says which commit the tag stands at. `steam/publish/image_tags.py`;
+  docs/workshop-publishing.md.
+
 ## [1.302.0] - 2026-12-22
 
 ### Added

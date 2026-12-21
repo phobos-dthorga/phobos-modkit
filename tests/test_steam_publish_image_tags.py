@@ -182,11 +182,36 @@ class ImageTagTests(unittest.TestCase):
         self.assertEqual(steam.calls, [])
         self.assertFalse((self.root / ".local/workshop-receipts").exists())
 
-    def test_a_local_tag_at_another_commit_is_refused_when_preparing(self):
+    def test_a_local_tag_at_another_commit_is_refused_when_a_picture_changed(self):
         git(self.root, "tag", "Base-v0.3.0")
+        self.write("workshop/Base/images/grid.png", "redrawn and committed")
         self.commit()
-        with self.assertRaisesRegex(PublishError, "already marks commit"):
+        with self.assertRaisesRegex(PublishError, "already marks commit .*workshop/Base/images/grid.png differs"):
             stage.prepare(self.project, "Base")
+
+    def test_a_tag_at_an_earlier_commit_with_the_same_pictures_is_kept(self):
+        # Farming 0.22.0, 20 Dec 2026: Steam refused the upload after its tag was pushed, and other work was committed since;
+        # every later try was refused over the tag, though nothing the page shows had changed (1.303.0).
+        git(self.root, "tag", "-a", "Base-v0.3.0", "-m", "pictures")
+        tagged = image_tags.local_commit(self.project, "Base-v0.3.0")
+        git(self.root, "push", "-q", "origin", "refs/tags/Base-v0.3.0")
+        self.write("notes/elsewhere.md", "another mod's work\n")
+        self.commit()
+        folder, manifest = stage.prepare(self.project, "Base")
+        self.assertEqual(manifest["imageCommit"], tagged)
+        self.assertNotEqual(manifest["sourceCommit"], tagged)
+        receipt, steam = self.upload()
+        self.assertEqual(len(steam.calls), 1)
+        self.assertIn("Pictures: frozen at the tag Base-v0.3.0, already on origin.", self.lines)
+        self.assertEqual(image_tags.remote_commit(self.project, "Base-v0.3.0", "origin"), tagged)    # never moved
+
+    def test_a_kept_tag_moved_on_the_remote_still_stops_the_upload(self):
+        git(self.root, "tag", "-a", "Base-v0.3.0", "-m", "pictures")
+        self.commit()
+        folder, manifest = stage.prepare(self.project, "Base")
+        manifest["imageCommit"] = manifest["sourceCommit"]      # a candidate that does not match the tag it names
+        with self.assertRaisesRegex(PublishError, "never moved"):
+            image_tags.ensure(self.project, manifest, self.lines.append)
 
     def test_a_tag_name_git_refuses_is_refused(self):
         self.layout(imageBase=BASE, imageBaseAt=AT, imageTag="{mod} v{version}")
