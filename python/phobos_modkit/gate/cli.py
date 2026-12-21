@@ -160,6 +160,24 @@ def _holds(root, git, environ):
     return game_runs.commit_holds(root, paths, read, environ)
 
 
+def upload_records(root, git=subprocess.run):
+    """The upload records a commit holds when its one staged file is the Workshop catalogue and they are all it changes there
+    (steam/publish/record_shape.py), else None (1.301.0). An upload writes its record after the gate last ran, so without this
+    the guard refused every one (phobos-rimworld, 15-22 Dec 2026)."""
+    from ..steam.publish import record_shape
+    try:
+        staged = stamp.staged_state(root, git)
+    except stamp.StampError:
+        return None
+    blob = staged.get(record_shape.CATALOGUE)
+    if list(staged) != [record_shape.CATALOGUE] or blob == stamp.DELETED or blob.startswith("commit:"):
+        return None
+    old, new = stamp.text_at(root, f"HEAD:{record_shape.CATALOGUE}", git), stamp.text_at(root, blob, git)
+    if old is None or new is None:
+        return None
+    return record_shape.records_only(old, new) or None
+
+
 def verify_report(root, git, config=CONFIG, environ=None, runner=subprocess.run, which=None):
     """(report, exit code) for --verify-staged."""
     environ = os.environ if environ is None else environ
@@ -168,6 +186,12 @@ def verify_report(root, git, config=CONFIG, environ=None, runner=subprocess.run,
         lines, failed = at_commit(root, config, environ, git, runner, which) if covered and when else ([], [])
     except stamp.StampError as error:
         return Report("Gate: cannot check the commit", [str(error)]), EXIT_FAILED
+    records = None if covered else upload_records(root, git)
+    if records:
+        from ..steam.publish.record_shape import words
+        return Report("Gate: commit covered", [
+            f"**Upload records only** ({words(records)}): the commit's one file is the Workshop catalogue, changed only as an "
+            "upload records it, so it needs no full run (1.301.0; the owner's choice of 22 Dec 2026)."]), EXIT_OK
     holds = _holds(root, git, environ) if covered else []
     if covered and holds:
         report = Report("Gate: commit refused", ["**Commit refused: a night game run found a problem in a mod this commit changes**, "

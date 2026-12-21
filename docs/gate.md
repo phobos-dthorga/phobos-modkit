@@ -143,6 +143,12 @@ A gate that passes is only useful if the commit that follows is the thing it che
   checked the whole file as it stood. When another session has uncommitted changes in a file you need, wait for its
   commit, or agree to commit the file together.
 - The guard is no stronger than the gate's list: it proves the files were checked, not that the checks are enough.
+- **One commit passes with no run: Workshop upload records** (1.301.0, the owner's choice of 22 Dec 2026). When the only staged
+  file is `config/workshop-publishing.json` and its change from HEAD is upload records and nothing else (a version sent, its date
+  and visibility, a new item's number, in a catalogue whose layout sets `commitRecords`), the guard says "Upload records only" and
+  lets it through. An upload writes its record after any gate run, so without this the guard refused every upload's own commit
+  (phobos-rimworld, 15-22 Dec 2026). What counts is narrow, and anything else is refused as before:
+  [workshop-publishing.md](workshop-publishing.md#records-committed-by-the-upload).
 - **A commit that is not the tree the run checked** (it leaves out a file the run saw, such as a picture nobody staged or another
   session's work, or HEAD moved since the run) runs the steps marked `atCommit` again, on what is staged. One that fails refuses the
   commit, naming the files left out; stage what it needs, or leave out what needs it. When the commit is the tree the run saw, nothing

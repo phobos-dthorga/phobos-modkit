@@ -497,11 +497,27 @@ the owner's disk, while their tags were already pushed. With `"commitRecords": t
    `releases`). Only a path the run changed goes in, so another session's work in a shared tree is never carried. The message is
    "Record the Workshop uploads of DATE: MOD VERSION (VISIBILITY), ...". A batch or an update run makes one commit for all its mods,
    including after a failure part-way.
-3. **The repository's commit guard judges it**, as any commit; it is never bypassed.
+3. **The repository's commit guard judges it**, as any commit; it is never bypassed. **A commit of the catalogue alone whose change
+   is upload records and nothing else passes the guard without a full gate run** (1.301.0, the owner's choice of 22 Dec 2026), as
+   [the gate](gate.md#the-commit-guard) says; a commit with other files still needs one, so when the guard refuses the whole set,
+   the catalogue is committed alone and the other files are named.
 
-**Nothing is committed when the catalogue already had uncommitted changes before the run**, because the commit would carry
-someone else's edit; nor when the repository is not on a branch. A refused commit puts the files back as changed and unstaged, and a
-refused push keeps the commit for the next push. Neither undoes the upload, which Steam already has: each says what is left to do.
+**Before 1.301.0 this never worked in phobos-rimworld.** Every upload from 15 to 22 Dec 2026 left its record uncommitted, as the
+batch logs show: the guard refused each one ("Staged files no passing run saw like this"), because an upload writes its record
+after the gate last ran, and each later run then found that refused record still there and committed nothing. Sessions committed
+the records by hand.
+
+**An earlier upload's record still uncommitted goes in with the next**, and the message names it ("and earlier uploads left
+uncommitted: ..."). **Nothing is committed when the catalogue had other uncommitted changes before the run**, because the commit
+would carry someone else's edit; nor when the repository is not on a branch. A refused commit puts the files back as changed and
+unstaged, and a refused push keeps the commit for the next push. Neither undoes the upload, which Steam already has: each says
+what is left to do, on a line starting "Warning:", which D'thorga Companion marks as a warning in the run's lines.
+
+**What counts as upload records** (`steam/publish/record_shape.py`): the committed catalogue's layout sets `commitRecords` and the
+layout is unchanged; the text is exactly as the uploader writes it (two-space JSON, a newline at the end), so nothing hides in a
+duplicate key; no mod is added or removed; in each mod only `itemId` (from none to a number no other mod has), `uploadedVersion`,
+`uploadedVisibility` and `uploads` change, with the old history kept as it was and new entries (a version, a date, a visibility)
+only added at its end, the last of them the version now recorded. Anything else is not a record.
 
 ### Uploading (owner only)
 

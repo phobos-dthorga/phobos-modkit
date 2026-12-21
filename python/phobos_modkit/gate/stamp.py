@@ -53,6 +53,14 @@ def is_top(root, run=subprocess.run):
     return bool(top) and os.path.normcase(os.path.realpath(top)) == os.path.normcase(os.path.realpath(str(root)))
 
 
+def text_at(root, spec, run=subprocess.run):
+    """A file's text as git stores it: "HEAD:path", or a blob ID (1.301.0). None when git has no such object."""
+    try:
+        return _git(root, ["cat-file", "blob", spec], run).decode("utf-8")
+    except (StampError, UnicodeDecodeError):
+        return None
+
+
 def git_dir(root, run=subprocess.run):
     return Path(_git(root, ["rev-parse", "--absolute-git-dir"], run).decode("utf-8").strip())
 

@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.301.0] - 2026-12-22
+
+### Fixed
+
+- **An upload's own record now gets past the commit guard** (the owner's request and choice, 22 Dec 2026). `commitRecords` (1.257.0)
+  had never once worked in phobos-rimworld. The batch logs of 15 to 22 Dec 2026 show the guard refused every record ("Staged files
+  no passing run saw like this"), because an upload writes its record after the gate last ran. Each later run then found that
+  refused record still uncommitted and committed nothing, so sessions committed them all by hand. The guard now lets a commit
+  through when its one file is the Workshop catalogue and the change is upload records and nothing else: a version sent, its
+  date and visibility, a new item's number, history only added to, and the text exactly as the uploader writes it. Any other
+  change still needs a full gate run. `steam/publish/record_shape.py`, `gate.cli.upload_records`; docs/gate.md,
+  docs/workshop-publishing.md.
+- **An earlier record left uncommitted goes in with the next upload's**, its message naming it, where it had stopped every later
+  commit. When the guard refuses the catalogue together with other files (a new item's files, release notes), the catalogue is
+  committed alone and the rest are named.
+- **Every line saying a record was not committed or pushed starts "Warning:"**, so D'thorga Companion marks it among a run's lines.
+  Before, it sat unmarked inside the folded lines, which is how eight refusals went unseen.
+
 ## [1.300.0] - 2026-12-22
 
 ### Changed

@@ -4,6 +4,7 @@ Nothing reaches Steam or GitHub: SteamCMD is a stand-in, and the remote is a bar
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -100,7 +101,7 @@ class RecordCommitTests(unittest.TestCase):
         head = git(self.root, "rev-parse", "HEAD").stdout
         self.upload()
         self.assertEqual(git(self.root, "rev-parse", "HEAD").stdout, head)
-        self.assertTrue(any(line.startswith(f"Not committed: {CATALOGUE} already had uncommitted changes") for line in self.lines),
+        self.assertTrue(any(line.startswith(f"Warning: not committed: {CATALOGUE} already had uncommitted changes") for line in self.lines),
                         self.lines)
 
     def test_without_the_layout_key_nothing_is_committed(self):
@@ -123,7 +124,7 @@ class RecordCommitTests(unittest.TestCase):
         self.assertEqual(git(self.root, "rev-parse", "HEAD").stdout, head)
         self.assertIn(f" M {CATALOGUE}", self.status())
         self.assertEqual(git(self.root, "diff", "--cached", "--name-only").stdout, "")
-        self.assertTrue(any("Not committed: the commit was refused (the gate failed)" in line for line in self.lines),
+        self.assertTrue(any("Warning: not committed: the commit was refused (the gate failed)" in line for line in self.lines),
                         self.lines)
 
     def test_a_refused_push_keeps_the_commit(self):
@@ -135,7 +136,7 @@ class RecordCommitTests(unittest.TestCase):
         stage.record_uploaded_version(project, "Base", "0.3.0", "private")
         head = upload.commit_records(project, before, [("Base", "0.3.0", "private", [])], Clock(), self.lines.append)
         self.assertEqual(git(self.root, "rev-parse", "HEAD").stdout.strip(), head)
-        self.assertTrue(any(line.startswith("Not pushed: git push to origin was refused") for line in self.lines), self.lines)
+        self.assertTrue(any(line.startswith("Warning: not pushed: git push to origin was refused") for line in self.lines), self.lines)
 
     def test_records_gathered_by_a_caller_are_one_commit(self):
         project = self.load()
@@ -148,6 +149,54 @@ class RecordCommitTests(unittest.TestCase):
         upload.commit_records(project, before, records, Clock(), self.lines.append)
         self.assertEqual(git(self.root, "rev-list", "--count", f"{head.strip()}..HEAD").stdout.strip(), "1")
         self.assertEqual(self.remote_log(), "Record the Workshop uploads of 14 Dec 2026: Base 0.3.0 (private)")
+
+    def guard(self):
+        """The repository's commit guard as phobos-rimworld's .githooks/pre-commit runs it, with no gate run ever passed."""
+        (self.root / "config" / "gate.json").write_text(json.dumps({"schemaVersion": 1, "stages": []}), encoding="utf-8")
+        self.commit_all()
+        git(self.root, "push", "-q", "origin", "main")
+        python = Path(sys.executable).as_posix()
+        package = (Path(support.ROOT) / "python").as_posix()
+        hooks = self.root / ".git" / "hooks"
+        hooks.mkdir(exist_ok=True)
+        (hooks / "pre-commit").write_text(
+            f"#!/bin/sh\nexec \"{python}\" -c \"import sys; sys.path.insert(0, '{package}'); from phobos_modkit.gate import cli; "
+            "sys.exit(cli.main(['--verify-staged', '--root', '.']))\"\n", encoding="utf-8", newline="\n")
+        (hooks / "pre-commit").chmod(0o755)
+
+    def test_the_real_guard_lets_the_record_through(self):
+        # 15-22 Dec 2026: every record was refused, since no gate run had seen it (1.301.0).
+        self.guard()
+        self.upload()
+        self.assertEqual(self.remote_log(), "Record the Workshop uploads of 14 Dec 2026: Base 0.3.0 (private)")
+        self.assertNotIn(CATALOGUE, self.status())
+
+    def test_the_real_guard_still_refuses_anything_else(self):
+        self.guard()
+        project = self.load()
+        before = record_commits.snapshot(project, self.lines.append)
+        stage.record_item_id(project, "Base", "3900000001")
+        stage.record_uploaded_version(project, "Base", "0.3.0", "private")
+        project.config["layout"]["pageMaxBytes"] = 7400        # not a record: the guard wants a gate run for it
+        project.save()
+        head = git(self.root, "rev-parse", "HEAD").stdout
+        self.assertIsNone(upload.commit_records(project, before, [("Base", "0.3.0", "private", [])], Clock(), self.lines.append))
+        self.assertEqual(git(self.root, "rev-parse", "HEAD").stdout, head)
+        self.assertTrue(any(line.startswith("Warning: not committed: the commit was refused") for line in self.lines), self.lines)
+
+    def test_an_earlier_record_left_behind_goes_in_with_the_next(self):
+        # 16-22 Dec 2026: the first refused record stayed on disk, and each later upload then refused to commit at all.
+        self.guard()
+        project = self.load()
+        stage.record_item_id(project, "Base", "3900000001")
+        stage.record_uploaded_version(project, "Base", "0.2.0", "private")     # an earlier upload, never committed
+        before = record_commits.snapshot(project, self.lines.append)
+        self.assertIn(CATALOGUE, before)
+        stage.record_uploaded_version(project, "Base", "0.3.0", "private")
+        upload.commit_records(project, before, [("Base", "0.3.0", "private", [])], Clock(), self.lines.append)
+        self.assertEqual(self.remote_log(), "Record the Workshop uploads of 14 Dec 2026: Base 0.3.0 (private); and earlier "
+                                            "uploads left uncommitted: Base 0.2.0 (private)")
+        self.assertNotIn(CATALOGUE, self.status())
 
     def test_renamed_and_untracked_paths_are_read_from_git_status(self):
         git(self.root, "mv", "notes/elsewhere.md", "notes/moved.md")
