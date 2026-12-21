@@ -234,3 +234,58 @@ class RoundTwoTests(unittest.TestCase):
         out = io.StringIO()
         picks.main(["list"], out=out, environ=self.environ)
         self.assertIn("no-picks-repo (no config/picks.json)", out.getvalue())
+
+
+class RankedTests(unittest.TestCase):
+    """Several tries picked, ranked, and what they mean (1.302.0; the owner, 22 Dec 2026)."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / "sample-repo"
+        (self.root / "tries").mkdir(parents=True)
+        (self.root / "mods" / "Thing").mkdir(parents=True)
+        for one in ("3", "4", "5"):
+            (self.root / "tries" / f"kettle-{one}.png").write_bytes(one.encode())
+        self.environ = {"PHOBOS_PICKS": str(Path(self.temp.name) / "answers")}
+        picks.offer(self.root, kettle(tries=("3", "4", "5")))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def answered(self):
+        return picks.listed(self.root, self.environ)[1][0]["answer"]
+
+    def test_several_tries_keep_their_order_and_the_top_one_is_the_pick(self):
+        picks.answer(self.root, "billy-kettle", ["5", "3"], environ=self.environ)
+        given = self.answered()
+        self.assertEqual((given["pick"], given["ranked"], given["use"]), ("5", ["5", "3"], "top"))
+        picks.answer(self.root, "billy-kettle", ["4", "5", "3"], environ=self.environ, use="all")
+        given = self.answered()
+        self.assertEqual((given["pick"], given["ranked"], given["use"]), ("4", ["4", "5", "3"], "all"))
+
+    def test_an_answer_of_one_reads_as_ever(self):
+        picks.answer(self.root, "billy-kettle", "3", environ=self.environ)
+        self.assertEqual((self.answered()["ranked"], self.answered()["use"]), (["3"], "top"))
+        picks.answer(self.root, "billy-kettle", "none", "too shiny", environ=self.environ)
+        self.assertEqual(self.answered()["ranked"], [])
+
+    def test_none_stands_alone_and_a_try_is_ranked_once(self):
+        for bad, use in ((["3", "none"], "top"), (["3", "3"], "top"), (["3", "9"], "top"), ([], "top"), (["3", "4"], "some")):
+            with self.subTest(bad=bad, use=use), self.assertRaises(picks.PickError):
+                picks.answer(self.root, "billy-kettle", bad, environ=self.environ, use=use)
+
+    def test_only_the_top_one_ships_alone_so_only_it_settles_by_itself(self):
+        (self.root / "mods" / "Thing" / "Kettle.png").write_bytes(b"4")
+        picks.answer(self.root, "billy-kettle", ["4", "5"], environ=self.environ)
+        self.assertTrue(picks.listed(self.root, self.environ)[1][0]["inGame"])
+        picks.answer(self.root, "billy-kettle", ["4", "5"], environ=self.environ, use="all")
+        self.assertFalse(picks.listed(self.root, self.environ)[1][0]["inGame"], "the variants ship too: the session settles it")
+
+    def test_the_command_takes_several_and_says_what_they_mean(self):
+        out = io.StringIO()
+        self.assertEqual(picks.main(["answer", "--root", str(self.root), "--id", "billy-kettle", "--pick", "5", "--pick", "3",
+                                     "--use", "all"], out, self.environ), 0)
+        self.assertIn("5, then 3 (every one ships, in this order)", out.getvalue())
+        out = io.StringIO()
+        picks.main(["list", "--root", str(self.root)], out, self.environ)
+        self.assertIn("PICKED 5, then 3 (every one ships, in this order)", out.getvalue())

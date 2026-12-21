@@ -2,6 +2,7 @@
 
     picks list --root REPO [--root REPO ...]                          every pick, waiting ones first, with any answer
     picks answer --root REPO --id ID --pick TRY [--words W]           records the owner's pick (TRY is a try's id, or "none")
+    picks answer --root REPO --id ID --pick A --pick B [--use all]    several tries, ranked in the order given (1.302.0)
     picks offer --root REPO --file PICK.json                          adds or replaces one waiting pick (for a repository's art tools)
     picks settle --root REPO --id ID                                  removes a pick once its answer is applied
     picks settle --root REPO --applied                                removes every answered pick whose try is in the game
@@ -32,6 +33,12 @@ config/picks.json:
 A try may have up to four other files to look at or hear beside it (1.176.0), never shipped: `"also": [{"label": "Highs moved down",
 "path": ...}]`, such as a sound's copy for an ear that loses the high notes, or its picture.
 
+Several tries may be picked, ranked (1.302.0; the owner, 22 Dec 2026: "the ability to choose multiple things", "the ability to
+rank those multiple choices, too", and of what they mean, "the ability to choose from any of those"): an answer keeps its top
+try as `pick`, so a tool that reads one pick reads it as ever, the whole order as `ranked`, and as `use` what the owner meant:
+`top`, the first ships and the rest are runners-up that steer the next tries, or `all`, every one ships, as variants, in that
+order.
+
 A path is the repository's own (relative) or anywhere on this PC (absolute); the list says whether each file is there. `kind` is
 "picture" or "sound". Grounds are colours a game's pictures are seen on, offered beside the Companion's own. No game in it.
 """
@@ -58,6 +65,8 @@ CONFIG = Path("config") / "picks.json"
 SCHEMA_VERSION = 1
 ANSWER_FORMAT = 1
 NONE = "none"
+TOP, ALL = "top", "all"
+USES = (TOP, ALL)
 KINDS = ("picture", "sound")
 ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 COLOUR = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -217,9 +226,33 @@ def read_answers(path):
         except ValueError:
             continue
         if isinstance(answer, dict) and isinstance(answer.get("id"), str) and isinstance(answer.get("pick"), str):
-            found[answer["id"]] = {"pick": answer["pick"], "words": _text(answer.get("words"), MAX_WORDS),
-                                   "time": _text(answer.get("time"), 40)}
+            found[answer["id"]] = {"pick": answer["pick"], "ranked": _ranked_read(answer), "use": _use_read(answer),
+                                   "words": _text(answer.get("words"), MAX_WORDS), "time": _text(answer.get("time"), 40)}
     return found
+
+
+def _ranked_read(answer):
+    """The tries an answer picked, best first (1.302.0); an answer of one pick, as every answer before, is that one alone."""
+    ranked = answer.get("ranked")
+    if isinstance(ranked, list) and ranked and all(isinstance(one, str) for one in ranked) and ranked[0] == answer["pick"]:
+        return ranked[:MAX_TRIES]
+    return [] if answer["pick"] == NONE else [answer["pick"]]
+
+
+def _use_read(answer):
+    return answer.get("use") if answer.get("use") in USES else TOP
+
+
+def ranked_of(pick):
+    """A pick's tries in the owner's order, checked: a try's id, or a list of them best first; "none" stands alone. Raises."""
+    ranked = [pick] if isinstance(pick, str) else list(pick or [])
+    if not ranked or not all(isinstance(one, str) and one for one in ranked):
+        raise PickError("name at least one try, or 'none'")
+    if NONE in ranked and len(ranked) > 1:
+        raise PickError("'none' is an answer alone, never ranked beside a try")
+    if len(set(ranked)) != len(ranked):
+        raise PickError(f"a try is ranked once: {', '.join(ranked)}")
+    return ranked
 
 
 def _when(text):
@@ -255,6 +288,9 @@ def in_game(root, pick, answer):
     """Whether a pick's answer is applied: its picked try's file is the file in use, byte for byte (1.125.0)."""
     if not answer or answer.get("pick") in (None, NONE):
         return False
+    if answer.get("use") == ALL and len(answer.get("ranked") or []) > 1:
+        # 1.302.0: several files ship, as variants; the session that ships them settles the pick.
+        return False
     in_use = _path(root, pick.get("inUse"))
     chosen = next((t for t in pick["tries"] if t["id"] == answer["pick"]), None)
     tried = _path(root, chosen["path"]) if chosen else None
@@ -289,15 +325,24 @@ def listed(root, environ=None):
     return grounds, sorted(found, key=lambda p: p["answer"] is not None)
 
 
-def answer(root, pick_id, pick, words=None, environ=None, now=None):
-    """Appends the owner's pick; refuses an unknown pick or try. Returns the answer."""
+def answer(root, pick_id, pick, words=None, environ=None, now=None, use=TOP):
+    """Appends the owner's pick: a try's id, "none", or several tries best first (1.302.0), with `use` saying whether the top one
+    ships ("top") or every one, as variants ("all"); refuses an unknown pick or try. Returns the answer."""
     found = next((p for p in read_file(root)[1] if p["id"] == pick_id), None)
     if found is None:
         raise PickError(f"{Path(root).resolve().name} has no waiting pick {pick_id!r}")
-    if pick != NONE and pick not in [t["id"] for t in found["tries"]]:
-        raise PickError(f"{pick!r} is not one of {pick_id}'s tries")
+    ranked = ranked_of(pick)
+    if use not in USES:
+        raise PickError(f"use is 'top' (the first ships) or 'all' (every one ships), not {use!r}")
+    tries = [t["id"] for t in found["tries"]]
+    for one in ranked:
+        if one != NONE and one not in tries:
+            raise PickError(f"{one!r} is not one of {pick_id}'s tries")
+    pick = ranked[0]
     time = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
     line = {"format": ANSWER_FORMAT, "id": pick_id, "pick": pick, "words": _text(words, MAX_WORDS), "time": time}
+    if len(ranked) > 1:
+        line["ranked"], line["use"] = ranked, use
     lines = [line]
     # One pick per file (1.125.0): the other cards of the same slot are answered with it, as not the one shipped.
     if found.get("slot"):
@@ -382,7 +427,10 @@ def _parser():
     a = sub.add_parser("answer", help="records the owner's pick")
     a.add_argument("--root", required=True, help="the repository the pick belongs to")
     a.add_argument("--id", required=True, help="the pick")
-    a.add_argument("--pick", required=True, help="the chosen try's id, or 'none' (say why with --words)")
+    a.add_argument("--pick", required=True, action="append",
+                   help="the chosen try's id, or 'none' (say why with --words); repeat it for several, best first")
+    a.add_argument("--use", choices=USES, default=TOP,
+                   help="with several: 'top', the first ships and the rest steer the next tries, or 'all', every one ships, as variants")
     a.add_argument("--words", help="anything the owner added")
     o = sub.add_parser("offer", help="adds or replaces one waiting pick")
     o.add_argument("--root", required=True, help="the repository")
@@ -424,8 +472,8 @@ def main(argv=None, out=None, environ=None):
         return EXIT_OK
     try:
         if args.report == "answer":
-            line = answer(args.root, args.id, args.pick, args.words, environ)
-            report = Report(f"Picked: {args.id}, {line['pick']}")
+            line = answer(args.root, args.id, args.pick, args.words, environ, use=args.use)
+            report = Report(f"Picked: {args.id}, {_ranked_words(line)}")
             if line["alsoAnswered"]:
                 report.lines.append(f"The same file's other cards are answered with it: {', '.join(line['alsoAnswered'])}.")
             write(report, {"ok": True, "answer": line})
@@ -471,7 +519,7 @@ def main(argv=None, out=None, environ=None):
                 f"{p['id']}: {p['title']} ({p['kind']}, {len(p['tries'])} tries)"
                 + (f" [slot {p['slot']}]" if p.get("slot") else "")
                 + (f" [blocks slice {', '.join(p['slices'])}]" if p.get("slices") else "")
-                + (f" PICKED {p['answer']['pick']}" if p["answer"] else " waiting")
+                + (f" PICKED {_ranked_words(p['answer'])}" if p["answer"] else " waiting")
                 + (" IN THE GAME" if p.get("inGame") else "")
                 + (f': "{p["answer"]["words"]}"' if p["answer"] and p["answer"].get("words") else "") for p in repository["picks"]]))
     write(report, {"waiting": waiting, "readFrom": came_from, "repositories": repositories})
@@ -490,10 +538,19 @@ def _each(root, environ):
     return entry
 
 
+def _ranked_words(given):
+    """An answer's tries in words: one alone, or the order and what it means (1.302.0)."""
+    ranked = given.get("ranked") or [given["pick"]]
+    if len(ranked) < 2:
+        return given["pick"]
+    meant = "every one ships, in this order" if given.get("use") == ALL else "the first ships, the rest are runners-up"
+    return f"{', then '.join(ranked)} ({meant})"
+
+
 def _answer_words(given):
     if not given:
         return "no answer was recorded"
-    return "none of the tries" if given["pick"] == NONE else f"picked {given['pick']}"
+    return "none of the tries" if given["pick"] == NONE else f"picked {_ranked_words(given)}"
 
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,

@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.302.0] - 2026-12-22
+
+### Added
+
+- **A pick may choose several tries, ranked** (the owner, 22 Dec 2026, of D'thorga Companion's Picks page: "I am sometimes left
+  desiring the ability to choose multiple things", then "Maybe give the ability to rank those multiple choices, too?"). `picks
+  answer` takes `--pick` more than once, best first, and `--use`, which records what the owner meant, their choice each time:
+  `top`, the first ships and the rest are runners-up that steer the next tries, or `all`, every one ships, as variants, in that
+  order. The answer keeps the top try as `pick`, so a tool that reads one pick reads the right one, and adds `ranked` and `use`;
+  `list` gives every answer both, an answer of one as `[pick]`. "none" is never ranked beside a try, and a try is ranked once. A
+  pick whose variants all ship is never settled by itself, since more than the file in use ships. docs/picks.md.
+
 ## [1.301.0] - 2026-12-22
 
 ### Fixed

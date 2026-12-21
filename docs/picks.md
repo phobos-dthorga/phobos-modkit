@@ -12,6 +12,12 @@ them.
 - **Apply a pick, then settle it in the same commit**: export the chosen try and record it as the repository records its art, then
   `picks settle` removes the pick ([owner queues](owner-queues.md)).
 - **"none" is an answer too**, usually with words: what to try next.
+- **An answer may pick several tries, ranked** (1.302.0; the owner, 22 Dec 2026: "the ability to choose multiple things" and "the
+  ability to rank those multiple choices, too"), and says what the owner meant by them, their choice each time: **`use: "top"`**,
+  the first ships and the rest are runners-up, liked in that order, to steer the next tries; **`use: "all"`**, every one ships, as
+  variants (a sound's several takes, a picture that varies at random), in that order. `pick` is always the top one, so a tool
+  that reads one pick still reads the right one; **a tool that applies picks reads `ranked` and `use` too**, and one that cannot
+  ship variants yet says so and ships the top one. "none" is never ranked beside a try.
 - **Cards that ship as the same file are one pick** (1.125.0; the owner's choice "One pick per file"): give each the same `slot`,
   the file it ships as. Answering one answers the others of its slot with "none", saying which was picked.
 - **A pick already in the game settles by itself** (1.125.0; "Settle it by itself"): `picks settle --applied` removes every
@@ -28,6 +34,7 @@ them.
 python -m phobos_modkit picks list --root ../phobos-rimworld
 python -m phobos_modkit picks answer --root ../phobos-rimworld --id billy-kettle --pick 3
 python -m phobos_modkit picks answer --root ../phobos-rimworld --id billy-kettle --pick none --words "the spout is still hidden"
+python -m phobos_modkit picks answer --root ../phobos-rimworld --id billy-kettle --pick 5 --pick 3 --use all
 python -m phobos_modkit picks offer --root ../phobos-rimworld --file pick.json
 python -m phobos_modkit picks settle --root ../phobos-rimworld --id billy-kettle
 ```
@@ -50,7 +57,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | `list` | a repository (repeatable; default: every repository on the games list, else the current folder) |  |
 | `--root VALUE` | `answer` | the repository the pick belongs to. Required. |  |
 | `--id VALUE` | `answer` | the pick. Required. |  |
-| `--pick VALUE` | `answer` | the chosen try's id, or 'none' (say why with `--words`). Required. |  |
+| `--pick VALUE` | `answer` | the chosen try's id, or 'none' (say why with `--words`); repeat it for several, best first. Required. |  |
+| `--use VALUE` | `answer` | with several: 'top', the first ships and the rest steer the next tries, or 'all', every one ships, as variants | `top` |
 | `--words VALUE` | `answer` | anything the owner added |  |
 | `--root VALUE` | all but `list`, `answer` | the repository. Required. |  |
 | `--file VALUE` | `offer` | a JSON file holding one pick, as config/picks.json holds them. Required. |  |
@@ -91,15 +99,17 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 ### The answers
 
 One JSON line each, appended to `picks/<repository>.jsonl` in the Companion's folder (`companionPicksPath`, `PHOBOS_PICKS`). The
-last line for a pick decides, so a pick can be changed until it is settled.
+last line for a pick decides, so a pick can be changed until it is settled. A line picking several tries (1.302.0) adds `ranked`,
+the tries best first (its first is `pick`), and `use`, `top` or `all`; a line without them picked one.
 
 ## Outputs
 
 ### What `list` answers with
 
 Each repository's `grounds` and `picks`, waiting ones first; every path made absolute with `there` (the file is on this PC), those in `also` too,
-and `inUseThere`; `answer` (`pick`, `words`, `time`) or null; and `inGame` (1.125.0: the picked try is the file in use, byte for
-byte). `data.readFrom` says where the repositories came from (`named`, `games list` or `this folder`), and each has `hasFile`.
+and `inUseThere`; `answer` (`pick`, `ranked`, `use`, `words`, `time`) or null, where `ranked` is `[pick]` for an answer of one and `[]` for
+"none" (1.302.0); and `inGame` (1.125.0: the picked try is the file in use, byte for
+byte; never for `use: "all"` with several, since the variants ship too). `data.readFrom` says where the repositories came from (`named`, `games list` or `this folder`), and each has `hasFile`.
 `settle` says what it settled and with which answer, and a refusal says why in its title. **In `list` a refused
 `config/picks.json` is that repository's alone** (1.282.0, as `decisions list` since 1.281.0): its entry has empty `grounds` and
 `picks` and a `refusal` saying why, the Markdown names it, and every other repository is listed as ever. The Markdown list puts the owner's words after the pick, in
