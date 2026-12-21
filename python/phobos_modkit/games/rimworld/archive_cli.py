@@ -36,6 +36,7 @@ EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 GAME_OWNER = "ludeon.rimworld"
 DEFAULT_GAME_FILES = ("Assembly-CSharp.dll",)
 REPORTS = ("snapshot", "list", "compare", "get")
+STAMP = "%Y-%m-%d %H:%M UTC"      # when a build was kept, as the archive records it
 
 
 def _parser():
@@ -139,6 +140,18 @@ def tied_active(root, game, workshop, mods_config, extra_mods=()):
     return tied, watched, active, version
 
 
+def keep_builds(archive, root, game, workshop, config, now, extra_mods=(), game_files=()):
+    """Keep every watched file that changed since the last snapshot: (the files watched, the package IDs tied into, what became
+    of each file). `config` is the folder holding ModsConfig.xml. The snapshot report and rimworld-update-check share it."""
+    if not (Path(game) / "Assembly-CSharp.dll").is_file() and not any(Path(game).glob("*_Data/Managed/Assembly-CSharp.dll")):
+        raise ArchiveError(f"No Assembly-CSharp.dll in {game}. Name the folder with --game.")
+    mods_config = Path(config) / "ModsConfig.xml"
+    if not mods_config.is_file():
+        raise ArchiveError(f"No ModsConfig.xml at {mods_config}. Name the folder with --config.")
+    found, watched = sources(root, game, workshop, mods_config, extra_mods, game_files)
+    return found, watched, archive.add(found, now)
+
+
 # ---- Reports ----
 
 def _size(n):
@@ -212,18 +225,16 @@ def main(argv=None, settings_file=None, environ=None, out=None, now=None):
     try:
         if args.report == "snapshot":
             game = paths.game_path(args.game, environ, settings_file)
-            if not (Path(game) / "Assembly-CSharp.dll").is_file() and not any(Path(game).glob("*_Data/Managed/Assembly-CSharp.dll")):
-                if args.if_installed:
-                    print("rimworld-archive: skipped, no RimWorld install on this machine.", file=out)
-                    return EXIT_OK
-                raise ArchiveError(f"No Assembly-CSharp.dll in {game}. Name the folder with --game.")
+            if args.if_installed and not (Path(game) / "Assembly-CSharp.dll").is_file() \
+                    and not any(Path(game).glob("*_Data/Managed/Assembly-CSharp.dll")):
+                print("rimworld-archive: skipped, no RimWorld install on this machine.", file=out)
+                return EXIT_OK
             workshop = paths.workshop_path(game, args.workshop, environ, settings_file)
-            mods_config = Path(paths.config_path(args.config, environ, settings_file)) / "ModsConfig.xml"
-            if not mods_config.is_file():
-                raise ArchiveError(f"No ModsConfig.xml at {mods_config}. Name the folder with --config.")
-            found, watched = sources(args.root, game, workshop, mods_config, args.mod, args.game_file)
-            stamp = now or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-            report = snapshot_report(archive, found, watched, archive.add(found, stamp), args.top)
+            stamp = now or datetime.now(timezone.utc).strftime(STAMP)
+            found, watched, results = keep_builds(archive, args.root, game, workshop,
+                                                  paths.config_path(args.config, environ, settings_file), stamp, args.mod,
+                                                  args.game_file)
+            report = snapshot_report(archive, found, watched, results, args.top)
         elif args.report in ("compare", "get"):
             chain = history(archive.versions(), args.file, args.owner)
             older = archive.extract(pick(chain, args.back))

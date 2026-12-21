@@ -16,11 +16,15 @@ Five answers from one run, for an agent session and for D'thorga Companion's "Si
   steam      whether the game's Steam library still has what uploading through the Steam client needs, read from its file
              (steam/library_check.py, 1.275.0): heard of here, after the game updates, rather than on Publish's press
 
+Before temporary and updates compare anything, the archive keeps every build Steam brought since its last snapshot (1.300.0), so
+an update nobody had kept yet is still seen; --no-keep leaves the archive as it is. That is all this writes besides the cache.
+
 The repository says what is ours in config/update-check.json: {"ourPackageIds": ["Author.*"], "targets": {"sources": [...],
 "assemblies": [...], "typeLookups": [...]}, "temporaryPatches": "config/temporary-patches.json"}. The temporary patches file
 lists {"row", "patch", "mod", "file", "members": ["Type.Member"]} under "patches". Once an update to a row's members has been
 read, the row may add "reviewed": {"build": "<the start of the newest build's SHA-256, as a row's build shows it>", "on":
-"YYYY-MM-DD", "note": "what was found"}: while that build is the newest, the row is reviewed instead of changed. Reads only.
+"YYYY-MM-DD", "note": "what was found"}: while that build is the newest, the row is reviewed instead of changed. Never writes to the game,
+the Workshop folder or the repository.
 """
 from __future__ import annotations
 
@@ -33,6 +37,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 import xml.etree.ElementTree as ET
 
@@ -44,7 +49,7 @@ from ...manifest import RUNS
 from ...progress import Progress
 from ...report import Report, Table, envelope_text, home_redactor, keep, render_markdown
 from ...steam import client as steam_client, library_check
-from . import defs, patched_defs, paths
+from . import archive_cli, defs, patched_defs, paths
 from .patches import PatchesError
 from .targets_cli import check as check_targets
 
@@ -127,6 +132,18 @@ def chains(archive):
     return found
 
 
+def _day(version):
+    """When a build was kept, without the archive's own "UTC"."""
+    return (version.seen_at or "").removesuffix(" UTC")
+
+
+def baseline(chain, since):
+    """The build to compare the newest against: the last one kept before the window, so two updates inside it both count; the
+    oldest kept when every build is inside it."""
+    before = [v for v in chain[:-1] if (v.seen_at or "") < since]
+    return before[-1] if before else chain[0]
+
+
 def _when(version):
     return version.version or version.seen_at
 
@@ -154,13 +171,18 @@ def temporary_rows(entries, versions_by_file, since, compare, marks=None):
         if len(chain) < 2:
             rows.append({**row, "status": "one-build", "detail": "only one build kept, so nothing to compare yet"})
             continue
-        older, newer = chain[-2], chain[-1]
+        newer = chain[-1]
         if (newer.seen_at or "") < since:
-            rows.append({**row, "status": "no-update", "detail": f"no update in the window; last kept {newer.seen_at} UTC"})
+            rows.append({**row, "status": "no-update", "detail": f"no update in the window; last kept {_day(newer)} UTC"})
             continue
+        own, marked = entry.get("reviewed"), (marks or {}).get(str(entry.get("row")))
+        # From the last build before the window, or from a later one someone has read already.
+        older = baseline(chain, since)
+        for read in chain[chain.index(older):-1]:
+            if _reviewed_for(own, read) or _reviewed_for(marked, read):
+                older = read
         when = f"{_when(older)} to {_when(newer)}"
         row["build"] = (newer.sha256 or "")[:BUILD_PREFIX]
-        own, marked = entry.get("reviewed"), (marks or {}).get(str(entry.get("row")))
         seen = own if _reviewed_for(own, newer) else marked if _reviewed_for(marked, newer) else None
         if seen:
             rows.append({**row, "status": "reviewed", "reviewedBy": "repository" if seen is own else "owner",
@@ -195,7 +217,7 @@ def update_rows(versions_by_file, since, compare_all, shown=NEW_TYPES_SHOWN):
     for (owner, file), chain in sorted(versions_by_file.items()):
         if len(chain) < 2 or (chain[-1].seen_at or "") < since:
             continue
-        older, newer = chain[-2], chain[-1]
+        older, newer = baseline(chain, since), chain[-1]
         changes, removed, added = compare_all(older, newer)
         types = [i for i in code_compare._not_inside(added) if i.kind in code_compare.CONTAINER_KINDS]
         rows.append({"mod": newer.owner_name or owner, "file": file, "versions": f"{_when(older)} to {_when(newer)}",
@@ -223,6 +245,18 @@ def _archive_comparer(decompiled, code_cache, find_tool):
         return code_compare.compare(side(archive, older), side(archive, newer), patterns)
 
     return compare
+
+
+def keep_new_builds(archive, root, game, workshop, config, now):
+    """Keep what changed since the last snapshot, before anything is compared (1.300.0): {watched, kept: [{mod, file, first}]}, or
+    {error} when it could not, so the check still answers from what was kept and says what it may miss."""
+    try:
+        found, _, results = archive_cli.keep_builds(archive, root, game, workshop, config,
+                                                    now.astimezone(timezone.utc).strftime(archive_cli.STAMP))
+    except (ArchiveError, derived.CacheError, PatchesError, OSError, sqlite3.Error, ET.ParseError) as error:
+        return {"error": str(error)}
+    return {"watched": len(found), "kept": [{"mod": source.owner_name, "file": Path(source.path).name, "first": status == "first"}
+                                            for source, status in results if status != "same"]}
 
 
 # ---- our XML patches against the Defs as written ----
@@ -497,6 +531,7 @@ def _parser():
     p.add_argument("--workshop", help="the Workshop content folder (else RIMWORLD_WORKSHOP_PATH, settings, beside the game)")
     p.add_argument("--config", help="the folder holding ModsConfig.xml (else RIMWORLD_CONFIG_PATH, settings, default)")
     p.add_argument("--archive", help="the assembly archive (else PHOBOS_ASSEMBLY_ARCHIVE, the settings file, the default)")
+    p.add_argument("--no-keep", action="store_true", help="compare only what the archive already holds, without keeping new builds first")
     p.add_argument("--decompiler", help="ilspycmd (else PHOBOS_MODKIT_ILSPYCMD, ilspycmdPath in the settings file, the PATH)")
     p.add_argument("--cache", help="the kit's cache folder")
     p.add_argument("--settings", help="a JSON settings file")
@@ -551,11 +586,24 @@ def temporary_section(report, data, rows, top):
                                                      for r in rows][:top], len(rows)))
 
 
+def kept_line(report, data, result):
+    """What the archive kept before the comparing, or why it could not."""
+    data["archive"] = result
+    if result.get("error"):
+        report.lines.append(f"**The newest builds could not be kept first, so an update since the last snapshot may be missing "
+                            f"below**: {result['error']}")
+        return
+    kept = result["kept"]
+    changed = sum(1 for k in kept if not k["first"])
+    report.lines.append(f"Kept in the archive before comparing: {changed} changed and {len(kept) - changed} new to it, of "
+                        f"{result['watched']} files watched." if kept else
+                        f"The archive already held the newest build of all {result['watched']} files watched.")
+
+
 def updates_section(report, data, rows, top):
     data["updates"] = rows
     if not rows:
-        report.section("Updates kept in the window", "None: the archive kept no update in the window "
-                       "(rimworld-archive snapshot keeps them).")
+        report.section("Updates kept in the window", "None: the archive kept no update in the window.")
         return
     report.section("Updates kept in the window", "Largest first. A mod we tie into that gains a feature may now do something "
                    "ours does too: read its new types before relying on our own.",
@@ -622,7 +670,7 @@ def build_report(args, parts, config, environ, settings_file, now, progress, run
     report, data = Report("rimworld-update-check"), {"since": None, "parts": list(parts)}
     since = window_start(args.since, args.days, now)
     data["since"] = since
-    report.lines.append(f"Updates counted from {since} UTC. Reads only: assemblies as metadata or decompiled, never run.")
+    report.lines.append(f"Updates counted from {since} UTC. Assemblies are read as metadata or decompiled, never run.")
     # 1.137.0: D'thorga Companion ran the check with its own, older kit, so a fix the repository had already pinned was missing.
     pinned = pins.repository_kit(args.root)
     runs, pins_version = version_tuple(__version__), version_tuple(pinned)
@@ -648,6 +696,10 @@ def build_report(args, parts, config, environ, settings_file, now, progress, run
         code_cache = derived.folder(code_index.CACHE_FOLDER, args.cache, environ, settings_file)
         comparer = _archive_comparer(decompiled, code_cache,
                                      lambda: code_compare._find_decompiler(args.decompiler, environ, settings_file))
+        # 1.300.0: on 22 Dec 2026 this said every patch stays while nine tied mods' new builds had not been kept, so none was compared.
+        if not args.no_keep:
+            progress("Keeping the newest builds", step, total)
+            kept_line(report, data, keep_new_builds(archive, args.root, game, workshop, mods_config, now))
         versions = chains(archive)
         if "temporary" in parts:
             step += 1
@@ -734,4 +786,5 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=None, now=No
 # It runs ilspycmd on archived builds it has not decompiled yet, so a program runs it on a person's press, as the archive's
 # compare; it needs a repository (--root), so it has no question of its own for a page of reports to offer.
 MANIFEST = {"game": "rimworld", "parser": _parser, "effect": RUNS, "surface": "update-check",
-            "note": "Runs ilspycmd on archived assemblies and the kit's assembly reader, reading them, never loading them."}
+            "note": "Runs ilspycmd on archived assemblies and the kit's assembly reader, reading them, never loading them. Keeps new "
+                    "builds in the assembly archive first, never writing to the game or Workshop."}

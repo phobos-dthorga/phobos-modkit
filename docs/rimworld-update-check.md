@@ -5,8 +5,12 @@ where an agent had answered them by hand with five tools.
 
 ## Read this first
 
-- **Keep the new builds first** (`rimworld-archive snapshot`; phobos-rimworld's `refresh-mod-list.py` does it): the `temporary` and
-  `updates` parts compare what the archive kept, so an update it has not kept is not seen. A full run took 1 min 46 s on the
+- **It keeps the new builds itself** (1.300.0): before `temporary` or `updates` compare anything, the archive keeps each watched
+  file that changed since the last snapshot, as `rimworld-archive snapshot` does, and the report says how many. When it can't (a
+  mod still downloading, say), the report says in bold that an update may be missing. `--no-keep` leaves the archive as it is.
+- **An update counts from when it was kept, not when Steam brought it**: a first check in weeks dates everything to that moment.
+- **Two updates in one window are both counted** (1.300.0): the newest build is compared with the last one kept before the window.
+  A full run took 1 min 46 s on the
   owner's game (366 mods), most of it decompiling new builds once; later runs reuse the decompiles.
 
 ## Examples
@@ -22,7 +26,7 @@ python -m phobos_modkit rimworld-update-check --root REPO --only names,xml    so
 <!-- generated: options rimworld-update-check -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: runs other programs. Runs ilspycmd on archived assemblies and the kit's assembly reader, reading them, never loading them.
+Effect: runs other programs. Runs ilspycmd on archived assemblies and the kit's assembly reader, reading them, never loading them. Keeps new builds in the assembly archive first, never writing to the game or Workshop.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -34,6 +38,7 @@ Effect: runs other programs. Runs ilspycmd on archived assemblies and the kit's 
 | `--workshop VALUE` | the Workshop content folder (else RIMWORLD_WORKSHOP_PATH, settings, beside the game) |  |
 | `--config VALUE` | the folder holding ModsConfig.xml (else RIMWORLD_CONFIG_PATH, settings, default) |  |
 | `--archive VALUE` | the assembly archive (else PHOBOS_ASSEMBLY_ARCHIVE, the settings file, the default) |  |
+| `--no-keep` | compare only what the archive already holds, without keeping new builds first |  |
 | `--decompiler VALUE` | ilspycmd (else PHOBOS_MODKIT_ILSPYCMD, ilspycmdPath in the settings file, the PATH) |  |
 | `--cache VALUE` | the kit's cache folder |  |
 | `--settings VALUE` | a JSON settings file |  |
@@ -73,7 +78,7 @@ change (a fix can be a new constructor).
 | Part | The question | How | What it cannot say |
 | --- | --- | --- | --- |
 | `names` | Does every member our C# names by string still exist? | [rimworld-targets](rimworld-targets.md)' check, with the repository's own sources, fresh build and type lookups | Whether the code still behaves |
-| `temporary` | Did an update touch the method a temporary patch's fault lives in? | The archive's newest two builds of the file, compared for the members listed | Whether the fault is fixed: a change is a reason to read it |
+| `temporary` | Did an update touch the method a temporary patch's fault lives in? | The archive's newest build of the file against the last kept before the window (or a later one already read), for the members listed | Whether the fault is fixed: a change is a reason to read it |
 | `updates` | How big was each update, and what new types did it bring? | Every file the archive kept a new build of in the window, compared whole | What the new types do |
 | `xml` | Do our XML patches still find their Defs, and the node inside? | The [Def index](rimworld-defs.md), then the patched-Defs file for what an earlier patch adds | An xpath past the simple form, or a Def selected other than by defName |
 | `steam` | Does the game's Steam library still have what uploading through the Steam client needs? | Its file's name table, never loaded: each accessor version it offers against the newest an upload has gone through with (`client.READ_WITH`), and every function the uploader binds, learned from the uploader itself ([steam/library_check.py](../python/phobos_modkit/steam/library_check.py), 1.275.0) | Whether an upload through a newer version works: the first upload confirms it |
@@ -108,14 +113,16 @@ change (a fix can be a new constructor).
 
 ### JSON
 
-`--json` prints the kit's envelope; `data` holds `since`, `parts`, `kit` {runs, repositoryPins, older}, and per part: `names`
+`--json` prints the kit's envelope; `data` holds `since`, `parts`, `kit` {runs, repositoryPins, older}, `archive` {watched, kept
+[{mod, file, first}]} or {error} when new builds were to be kept first, and per part: `names`
 {found, failing, notChecked, atRunTime, assemblies}, `temporary` [rows with status, detail, build and, when reviewed,
 reviewedBy], `updates` [rows with added, removed, signatures, bodies, newTypes, newTypeCount, keptAt], `xml` {checked, skipped,
 rows, patchedDefs, patchedDefsStale, patchedDefsHow}.
 
 ## Effects
 
-It reads only: assemblies are read as metadata or decompiled, never loaded or run.
+It writes to the assembly archive (new builds, unless `--no-keep`) and the kit's cache, never to the game, the Workshop folder or
+the repository. Assemblies are read as metadata or decompiled, never loaded or run.
 
 ## Failures and exit codes
 

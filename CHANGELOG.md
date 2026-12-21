@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.300.0] - 2026-12-22
+
+### Changed
+
+- **rimworld-update-check keeps the newest builds before it compares them** (owner, 22 Dec 2026). That day it said every temporary
+  patch stays while nine tied mods had new builds the archive had not kept, so none of them had been compared. It now takes the
+  archive's snapshot first and says how many files it kept; when it can't, it says in bold that an update may be missing.
+  `--no-keep` leaves the archive as it is. The report and `rimworld-archive snapshot` share one function, `keep_builds`.
+  docs/rimworld-update-check.md.
+
+### Fixed
+
+- **Two updates inside one window are both counted**: the newest build is compared with the last one kept before the window (or,
+  for a temporary patch, a later build already read), where only the last two builds were compared and an earlier update's change
+  could go unseen. "Last kept" no longer says UTC twice.
+
 ## [1.299.0] - 2026-12-20
 
 ### Added

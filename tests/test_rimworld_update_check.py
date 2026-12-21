@@ -11,7 +11,7 @@ import unittest
 from xml.etree import ElementTree as ET
 
 import support  # noqa: F401  (the package on the import path)
-from phobos_modkit.assembly_archive import Version
+from phobos_modkit.assembly_archive import Archive, Version
 from phobos_modkit.code import compare as code_compare
 from phobos_modkit.games.rimworld import defs, patched_defs
 from phobos_modkit.games.rimworld import update_check_cli as uc
@@ -110,6 +110,21 @@ class TemporaryTests(unittest.TestCase):
         entry = {**self.entry(), "reviewed": {"build": f"{1:064x}", "on": "2026-11-10"}}
         rows = uc.temporary_rows([entry], self.versions, SINCE, self.compare(([], [item("Vehicles.VehiclePawn.DeSpawn")], [])))
         self.assertEqual("removed", rows[0]["status"])
+
+    def test_two_updates_in_the_window_are_both_compared(self):
+        chain = self.versions[("vf", "Vehicles.dll")] + [version(9, "Vehicles.dll", "2026-11-20 09:00 UTC")]
+        pairs = []
+
+        def run(older, newer, patterns):
+            pairs.append((older.id, newer.id))
+            return [], [], []
+        versions = {("vf", "Vehicles.dll"): chain}
+        uc.temporary_rows([self.entry()], versions, SINCE, run)
+        read = {**self.entry(), "reviewed": {"build": f"{2:064x}", "on": "2026-11-19"}}
+        uc.temporary_rows([read], versions, SINCE, run)          # the first of the two was read: only what came after it
+        uc.update_rows(versions, SINCE, lambda older, newer: run(older, newer, ()))
+        self.assertEqual([(1, 9), (2, 9), (1, 9)], pairs)
+        self.assertEqual(1, uc.baseline(chain, "2026-01-01 00:00").id)    # every build inside the window: from the oldest
 
     def test_a_named_mod_must_match_the_archive(self):
         rows = uc.temporary_rows([self.entry(mod="Someone Else")], self.versions, SINCE, self.compare(([], [], [])))
@@ -357,6 +372,51 @@ class XmlSectionTests(unittest.TestCase):
         fresh = self.lead(patchedDefs="2026-11-27 08:00", patchedDefsStale=False, patchedDefsHow=how)
         self.assertNotIn("To write it again", fresh)
         self.assertIn("To write it again", self.lead(patchedDefsHow=how))     # none at all
+
+
+class KeepingTests(unittest.TestCase):
+    """The newest builds are kept before anything is compared (1.300.0)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.game, self.workshop, self.config = (self.root / name for name in ("game", "workshop", "config"))
+        for path, text in ((self.game / "Assembly-CSharp.dll", "game one"),
+                           (self.workshop / "1" / "About" / "About.xml", "<ModMetaData><name>Harrier</name><packageId>a.harrier"
+                                                                         "</packageId></ModMetaData>"),
+                           (self.workshop / "1" / "Assemblies" / "Harrier.dll", "harrier one"),
+                           (self.config / "ModsConfig.xml", "<ModsConfigData><version>1.7.5041 rev1</version><activeMods>"
+                                                            "<li>a.harrier</li></activeMods></ModsConfigData>"),
+                           (self.root / "repo" / "mods" / "Ours" / "About" / "About.xml",
+                            "<ModMetaData><packageId>me.ours</packageId><loadAfter><li>a.harrier</li></loadAfter></ModMetaData>")):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+    def check(self, day, *extra):
+        out = io.StringIO()
+        code = uc.main(["--root", str(self.root / "repo"), "--only", "temporary", "--game", str(self.game), "--workshop",
+                        str(self.workshop), "--config", str(self.config), "--archive", str(self.root / "archive"), "--cache",
+                        str(self.root / "cache"), "--json", *extra], environ={}, out=out,
+                       now=datetime(2026, 12, day, 9, 0, tzinfo=timezone.utc))
+        self.assertEqual(uc.EXIT_OK, code, out.getvalue())
+        return json.loads(out.getvalue())["data"]
+
+    def held(self):
+        return [(v.file, v.seen_at) for v in Archive(self.root / "archive").versions()]
+
+    def test_an_update_nobody_kept_is_kept_first(self):
+        self.assertEqual({"Assembly-CSharp.dll", "Harrier.dll"}, {k["file"] for k in self.check(1)["archive"]["kept"]})
+        (self.workshop / "1" / "Assemblies" / "Harrier.dll").write_text("harrier two", encoding="utf-8")
+        self.assertNotIn("archive", self.check(20, "--no-keep"))
+        self.assertEqual(2, len(self.held()))
+        self.assertEqual([{"mod": "Harrier", "file": "Harrier.dll", "first": False}], self.check(20)["archive"]["kept"])
+        self.assertIn(("Harrier.dll", "2026-12-20 09:00 UTC"), self.held())
+        self.assertEqual([], self.check(21)["archive"]["kept"])
+
+    def test_a_check_that_cannot_keep_still_answers_and_says_so(self):
+        (self.config / "ModsConfig.xml").unlink()
+        self.assertIn("No ModsConfig.xml", self.check(1)["archive"]["error"])
 
 
 class CommandTests(unittest.TestCase):
