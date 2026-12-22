@@ -1,0 +1,14 @@
+=== Waylith log ===
+Started: 2026-01-02 10:00:00
+Version: 1.7.9999.1
+
+2026-01-02 10:00:01.000  WARN [Verse] Reached max messages limit. Stopping logging to avoid spam.
+    at Verse.Log.Warning(String text) [0x19]
+2026-01-02 10:00:01.010  WARN [NativeAllocationRuntime] TempJob allocation 0x1A2B (196608 bytes) has not been disposed after 4 frames.
+2026-01-02 10:00:01.018  INFO [Verse] Message logging is now once again on.
+    at Verse.Log.ResetMessageCount() [0x10]
+2026-01-02 10:00:01.019  WARN [Example Keeper] The log was turned back on.
+2026-01-02 10:00:02.000 ERROR [Verse] Example storm in region 12
+2026-01-02 10:00:03.000 ERROR [Verse] Example storm in region 13
+2026-01-02 10:30:00.000  WARN [Verse] Reached max messages limit. Stopping logging to avoid spam.
+2026-01-02 10:30:00.001  WARN [NativeAllocationRuntime] Persistent allocation 0x1EBE3D037D8 (16384 bytes, align 8) was not freed before shutdown.

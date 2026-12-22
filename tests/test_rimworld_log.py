@@ -3,6 +3,7 @@ import unittest
 
 from support import fixture_text
 from phobos_modkit.games.rimworld import log as rimworld_log
+from phobos_modkit.games.rimworld.perf_watch import log_events
 from phobos_modkit.logs.model import Entry, LogFile, Notice
 
 
@@ -121,6 +122,44 @@ class Layout17(unittest.TestCase):
         self.assertEqual(notices["engine-allocations-held"].data["count"], 2)
         self.assertEqual(notices["engine-allocations-at-shutdown"].data["count"], 1)
         self.assertEqual(notices["finalizers"].data["harmonyIds"], ["example.rescue"])
+
+
+class MessageLimit(unittest.TestCase):
+    """The game's message limit: messages are claimed missing only where its log was not turned back on (1.312.1)."""
+
+    def notices(self, text):
+        return {n.kind: n for n in rimworld_log.parse(text).notices}
+
+    def test_a_log_turned_back_on_misses_only_the_gap(self):
+        whole = fixture_text("rimworld/player-1.7-resumed.log")
+        found = self.notices(whole[:whole.index("2026-01-02 10:30:00.000")])
+        self.assertNotIn("logging-stopped", found)
+        self.assertEqual(found["logging-resumed"].text,
+                         "The game reached its message limit at 2026-01-02 10:00:01.000 (line 5), and its log was turned back on "
+                         "at 2026-01-02 10:00:01.018 (line 8), 18 ms later. Only what the game reported in that gap is missing.")
+
+    def test_a_log_never_turned_back_on_misses_the_rest(self):
+        found = {n.kind: n for n in parse_fixture("player-1.7.log").notices}
+        self.assertNotIn("logging-resumed", found)
+        self.assertIn("was not turned back on. Anything the game reported after that is missing", found["logging-stopped"].text)
+
+    def test_a_later_stop_is_told_apart_from_one_turned_back_on(self):
+        found = {n.kind: n for n in parse_fixture("player-1.7-resumed.log").notices}
+        self.assertEqual([(s["line"], s["resumedLine"]) for s in found["logging-resumed"].data["stops"]], [(5, 8)])
+        self.assertEqual(found["logging-stopped"].data, {"line": 13, "time": "2026-01-02 10:30:00.000",
+                                                         "after": {"NativeAllocationRuntime": 1}})
+
+    def test_several_stops_turned_back_on_are_counted(self):
+        whole = fixture_text("rimworld/player-1.7-resumed.log")
+        text = self.notices(whole + "2026-01-02 10:30:05.000  INFO [Verse] Message logging is now once again on.\n")
+        self.assertNotIn("logging-stopped", text)
+        self.assertIn("limit 2 times, the first at 2026-01-02 10:00:01.000", text["logging-resumed"].text)
+        self.assertIn("in those gaps is missing", text["logging-resumed"].text)
+
+    def test_a_watch_marks_each_stop_as_what_it_was(self):
+        events = log_events(fixture_text("rimworld/player-1.7-resumed.log"), 0, float("inf"))
+        self.assertEqual([text for _, kind, text in events if kind == "logging-stopped"],
+                         ["the game reached its message limit, and its log was turned back on", "the game stopped writing its messages"])
 
 
 class RepeatedLoads(unittest.TestCase):

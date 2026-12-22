@@ -13,6 +13,7 @@ the Companion's own reader are both held to it, so a rule of the format is chang
 | File | Layout | How faithful |
 | --- | --- | --- |
 | `rimworld/player-1.7.log` | 1.7 | Line shapes follow logs written by RimWorld 1.7.5000 (November 2026): the header, timestamps and padded levels, the two kinds of stack line, Harmony patch lines, XML Extensions' bracketed header and the save-loaded mod list. The "TempJob allocation" wording is taken from a note made in October 2026, not from a log at hand. |
+| `rimworld/player-1.7-resumed.log` | 1.7 | The game's message limit reached twice: turned back on 18 ms after the first, and not after the second, while the game closes. The game's two lines follow RimWorld 1.7.5000 (December 2026); the rest is made up. |
 | `rimworld/player-prev-1.7.log` | 1.7 | A shorter previous run, for comparisons. |
 | `rimworld/player-1.6.log` | 1.6 | Unity's usual player-log layout as we understand it. **Not checked against a real 1.6 log.** |
 

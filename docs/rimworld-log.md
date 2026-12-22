@@ -11,8 +11,10 @@ message points at. A 2 MB log becomes a summary of about 8 KB. It works while th
   that differ only by a pawn's or a thing's name.
 - **"Compared with" counts depend on what you did in each run.** When only one run loaded a save, the summary says
   so, because everything from play then shows as new or gone.
-- **When the game hits its message limit it stops logging its own messages.** The summary warns you; anything
-  after that point is missing, so restart the game and reproduce the fault early in a session.
+- **When the game hits its message limit it stops logging its own messages.** The summary says whether its log was turned back
+  on (a save finishing its load, the log window's Clear, or a mod such as D'thorga Framework does that). If it was, only the
+  gap is missing. If it was not, anything after that point is missing, so restart the game and reproduce the fault early in a
+  session.
 - **The home folder is shown as `~`**, so the output can go into a bug report. Use `--no-redact` to see it.
 
 ## Examples
@@ -68,7 +70,7 @@ which D'thorga Companion's Logs page reads.
 ### What the summary holds
 
 1. **Notices:** the save that was loaded and the mods the game marked (for example "incompatible version"),
-   where the game stopped logging, engine memory warnings, and Harmony finalizers on failing stacks.
+   where the game stopped logging and whether it was turned back on, engine memory warnings, and Harmony finalizers on failing stacks.
 2. **Counts** by level.
 3. **Signatures:** messages that differ only in numbers, IDs and codes, most severe and most frequent first,
    each with a short ID for `--show`.

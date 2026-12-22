@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.312.1] - 2026-12-23
+
+**RimWorld log triage says when the game's log was turned back on after its message limit**, instead of calling everything after
+the limit missing.
+
+### Fixed
+
+- **`rimworld-log` claims missing messages only where the log stayed off.** Where the game says its logging is on again, a new
+  notice, `logging-resumed`, gives the gap (18 ms in the log that showed the fault) and says only that is missing. A later stop with no
+  such line is still reported as before ([docs/rimworld-log.md](docs/rimworld-log.md)).
+- **`rimworld-perf watch` marks such a stop as turned back on**, not as the game going silent.
+
 ## [1.312.0] - 2026-12-22
 
 **A slice built wholly in another repository is handed to a session there** (phobos-rimworld's slice ho-s7, row HO10 of its

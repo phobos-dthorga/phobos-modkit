@@ -11,7 +11,8 @@ The 1.7 layout (observed in RimWorld 1.7.5000 logs, November 2026):
     printed inside the message text;
   - "    - PREFIX some.harmony.id: Target <- Patch": a Harmony patch on the frame above it.
 - Verse stops writing its own messages after a fixed number ("Reached max messages limit"); engine categories
-  such as [NativeAllocationRuntime] carry on.
+  such as [NativeAllocationRuntime] carry on. When its count is reset (a save finishing its load, the log window's
+  Clear, or a mod such as D'thorga Framework) it says "Message logging is now once again on." and writes again.
 
 The 1.6 layout is Unity's standard player log: no times or levels, and "(Filename: ... Line: N)" after each
 message. It is read in a basic way and has not been checked against a real 1.6 log.
@@ -19,6 +20,7 @@ message. It is read in a basic way and has not been checked against a real 1.6 l
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from ...logs.model import Entry, Evidence, LogFile, Notice
 
@@ -26,6 +28,7 @@ LAYOUT_17 = "rimworld-1.7"
 LAYOUT_16 = "rimworld-1.6"
 
 TIMESTAMP = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) +([A-Z]+) (?:\[([^\]]*)\] ?)?(.*)$")
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 HEADER_START = "=== Waylith log ==="
 HEADER_LINE = re.compile(r"^([A-Za-z][A-Za-z ]*):\s+(.*)$")
 HEADER_KEPT = {"Started": "started", "Version": "version", "Runtime": "runtime"}  # never paths or the command line
@@ -48,6 +51,7 @@ LOADING_GAME = re.compile(r"^Loading game from file (.+?) with mods:\s*$")
 LOADED_MOD = re.compile(r"^  - (\S+)(?: \((.+)\))?\s*$")
 NOTED_SHOWN = 8  # mods listed by name per note in the save-loaded notice
 MAX_MESSAGES = "Reached max messages limit"
+LOGGING_ON_AGAIN = "Message logging is now once again on"
 ENGINE_LEAK_CATEGORY = "NativeAllocationRuntime"
 # Held during play (seen 26 Oct 2026): "TempJob allocation ... has not been disposed after 4 frames".
 TEMPJOB_HELD = re.compile(r"TempJob allocation .* has not been disposed")
@@ -295,6 +299,56 @@ def loaded_versions(entries):
     return dict(sorted(found.items()))
 
 
+def _gap(start, end):
+    """", 18 ms later" between two timestamps, or "" when either cannot be read."""
+    try:
+        seconds = (datetime.strptime(end, TIME_FORMAT) - datetime.strptime(start, TIME_FORMAT)).total_seconds()
+    except (TypeError, ValueError):
+        return ""
+    if seconds < 0:
+        return ""
+    return f", {seconds * 1000:,.0f} ms later" if seconds < 1 else f", {seconds:,.0f} s later"
+
+
+def _place(entry):
+    return f"{entry.time} (line {entry.line:,})" if entry.time else f"line {entry.line:,}"
+
+
+def _limit_notices(entries):
+    """What the game's message limit cost this log: the stops it was turned back on after, and one it was not."""
+    resumed, stop = [], None
+    for entry in entries:
+        if entry.category not in ("Verse", ""):
+            continue
+        if entry.headline.startswith(MAX_MESSAGES):
+            stop = stop or entry
+        elif stop is not None and entry.headline.startswith(LOGGING_ON_AGAIN):
+            resumed.append((stop, entry))
+            stop = None
+    notices = []
+    if resumed:
+        first, back = resumed[0]
+        times = "" if len(resumed) == 1 else f" {len(resumed):,} times, the first"
+        gaps = "that gap" if len(resumed) == 1 else "those gaps"
+        text = (f"The game reached its message limit{times} at {_place(first)}, and its log was turned back on at "
+                f"{_place(back)}{_gap(first.time, back.time)}{'' if len(resumed) == 1 else ', as it was each time'}. "
+                f"Only what the game reported in {gaps} is missing.")
+        notices.append(Notice("logging-resumed", text, {"line": first.line, "time": first.time, "stops": [
+            {"line": s.line, "time": s.time, "resumedLine": r.line, "resumedTime": r.time} for s, r in resumed]}))
+    if stop is not None:
+        by_category = {}
+        for e in entries:
+            if e.line > stop.line:
+                by_category[e.category or "(none)"] = by_category.get(e.category or "(none)", 0) + 1
+        listed = ", ".join(f"{n:,} [{c}]" for c, n in sorted(by_category.items(), key=lambda kv: -kv[1]))
+        text = (f"The game stopped writing its own messages at {_place(stop)}: \"{MAX_MESSAGES}\", and was not turned "
+                f"back on. Anything the game reported after that is missing from this log.")
+        if listed:
+            text += f" Engine messages carried on: {listed}."
+        notices.append(Notice("logging-stopped", text, {"line": stop.line, "time": stop.time, "after": by_category}))
+    return notices
+
+
 def _notices(entries):
     notices = []
     previous_load = None
@@ -313,19 +367,7 @@ def _notices(entries):
         previous_load = (mods, noted)
         notices.append(Notice("save-loaded", text, {"save": save, "line": entry.line, "time": entry.time,
                                                     "mods": len(mods), "noted": [list(n) for n in noted]}))
-    stop = next((e for e in entries if e.category in ("Verse", "") and e.headline.startswith(MAX_MESSAGES)), None)
-    if stop is not None:
-        after = [e for e in entries if e.line > stop.line]
-        by_category = {}
-        for e in after:
-            by_category[e.category or "(none)"] = by_category.get(e.category or "(none)", 0) + 1
-        listed = ", ".join(f"{n:,} [{c}]" for c, n in sorted(by_category.items(), key=lambda kv: -kv[1]))
-        text = (f"The game stopped writing its own messages at {stop.time} (line {stop.line:,}): \"{MAX_MESSAGES}\". "
-                f"Anything the game reported after that is missing from this log.")
-        if listed:
-            text += f" Engine messages carried on: {listed}."
-        notices.append(Notice("logging-stopped", text, {"line": stop.line, "time": stop.time,
-                                                        "after": by_category}))
+    notices += _limit_notices(entries)
     engine = [e for e in entries if e.category == ENGINE_LEAK_CATEGORY]
     in_play = [e for e in engine if TEMPJOB_HELD.search(e.headline)]
     at_shutdown = [e for e in engine if SHUTDOWN_HELD.search(e.headline)]

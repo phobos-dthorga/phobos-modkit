@@ -240,6 +240,10 @@ def log_events(text, start, end):
         if t is not None and start <= t <= end:
             text = f'save "{notice.data.get("save")}" loaded' if notice.kind == "save-loaded" else "the game stopped writing its messages"
             found.append((t, notice.kind, text))
+        for stop in notice.data["stops"] if notice.kind == "logging-resumed" else ():
+            t = when(stop["time"])
+            if t is not None and start <= t <= end:
+                found.append((t, "logging-stopped", "the game reached its message limit, and its log was turned back on"))
     for entry in log.entries:
         t = when(entry.time)
         if t is None or not start <= t <= end:
