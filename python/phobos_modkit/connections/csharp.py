@@ -201,9 +201,14 @@ def read_built(graph, call_records, patch_records, places):
 
 def _link_override(graph, bases, declared, method, caller, ours, member_node):
     """A virtual method overrides its base type's method of the same name: exact within the repository, by name outside it.
-    `bases` maps each of our types to its base; `declared` holds every (type, method) our code declares."""
+    `bases` maps each of our types to its base; `declared` holds every (type, method) our code declares.
+
+    A type is known here by its name without its type parameters, so `Net<T> : Net` reads as a type that is its own base: each name is
+    looked at once (1.308.1; the walk never ended, and held the lock every other reading waited for)."""
     base = bases.get(method["type"])
-    while base and base not in SKIPPED_BASES:
+    seen = {method["type"]}
+    while base and base not in SKIPPED_BASES and base not in seen:
+        seen.add(base)
         if base in ours:
             if (base, method["name"]) in declared:
                 graph.link(caller.id, member_node(base, method["name"]).id, "overrides")

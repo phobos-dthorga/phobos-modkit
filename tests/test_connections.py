@@ -8,11 +8,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 
 import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import connections, connections_cli, native
+from phobos_modkit.connections import csharp
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "dotnet" / "ConnectionsFixture"
 HAVE_DOTNET = shutil.which("dotnet") is not None
@@ -238,6 +240,24 @@ class ByNameTests(unittest.TestCase):
             self.assertEqual(code, 1)
             code, found = run(["changed", "--root", str(root), "--commit", "HEAD~1"], tmp)
             self.assertEqual(code, 1)
+
+
+class SameNameBaseTests(unittest.TestCase):
+    def test_a_generic_type_built_on_its_plain_namesake_is_read_to_the_end(self):
+        """`Net<T> : Net` and `Works : Net<Span>`: both Nets have one name here, so walking up the bases came back to Net for ever."""
+        def method(owner, name):
+            return {"type": owner, "name": name, "virtual": True, "calls": [], "fields": []}
+        types = [{"name": name, "base": base, "interfaces": [], "kind": "class"}
+                 for name, base in (("Lines.Net", "System.Object"), ("Lines.Net", "Lines.Net"), ("Lines.Works", "Lines.Net"))]
+        records = [{"assembly": "Lines", "types": types,
+                    "methods": [method("Lines.Net", "Tick"), method("Lines.Works", "Tick"), method("Lines.Works", "Named")]}]
+        graph = connections.Graph()
+        walk = threading.Thread(target=csharp.read_built, args=(graph, records, [], {}), daemon=True)
+        walk.start()
+        walk.join(30)
+        self.assertFalse(walk.is_alive(), "the walk up the base types never ended")
+        overrides = [(link.source, link.target) for link in graph.edges if link.kind == "overrides"]
+        self.assertEqual(overrides, [("cs:Lines.Works.Tick", "cs:Lines.Net.Tick")])
 
 
 @unittest.skipUnless(HAVE_DOTNET or REQUIRE, "the .NET SDK is not installed")

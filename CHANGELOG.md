@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.308.1] - 2026-12-22
+
+### Fixed
+
+- **Reading a repository's connections no longer goes on for ever when a generic class is built on a plain one of the same name**
+  (`Net<T> : Net`; the owner's screen notes 20261222-142949 and 20261222-144759, D'thorga Companion's Make-up and Mods pages
+  stalled). The reader knows a type by its name without its type parameters, so such a class looked like its own base, and the walk
+  up the bases never ended. It held the lock on the shared file meanwhile, so every reading that needed it waited too.
+
 ## [1.308.0] - 2026-12-22
 
 ### Added
