@@ -93,7 +93,7 @@ dp-s1").
 | `after` | Slices it comes after: it waits while any is not built. Each must be a slice some list holds |
 | `waits` | Anything else it waits on, in free words ("the hull drawing, card sh-outside-drawing"); shown as written |
 | `rows` | The record rows it builds (`IN10-IN17`), so a page can open the record there |
-| `tests` | Optional (1.286.0). The test-list rows that show it working, by their `#` (`"1520"`), for "seen in play" |
+| `tests` | Optional (1.286.0). The test-list rows that show it working, by their `#` (`"1520"`), for "seen in play". A row in another repository's test list is `{"repository": "phobos-companion", "row": "12"}` (1.310.0). [Seen in play](#seen-in-play) |
 | `touches` | Optional (1.289.0). What it changes: paths in its repository, `"record: PATH"`, or `{"repository": ..., "path": ...}`. [What a slice touches](#what-a-slice-touches) |
 | `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). **Work that changed no product's files** (design lists, records) names its commit instead, `{"commit": "2698a1a8e"}` (1.292.0, [built by its commit](#a-slice-built-by-its-commit)). Only on a slice without pieces |
 | `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`; from 0 where a record counts from 0, 1.287.0), `name`, `rows`, `tests`, `touches`, `built`, and a `state` of `firm`, `dropped` or `merged` |
@@ -105,7 +105,7 @@ dp-s1").
 | Designed | The slice is `firm` |
 | Answered | No card in `config/decisions.json` names the slice or a piece of it in its `slices` (1.284.0). Empty for a sketch, and `null` with a reason when the cards cannot be read |
 | Built | A slice without pieces names its versions; a slice with pieces has every firm piece's versions. Dropped and merged pieces are left out |
-| Seen in play | Every test row in its `tests` and its firm pieces' `tests` has a passed verdict (1.286.0, `dp-s4`, the owner's card `dp-seen`); `false` while any has not; `null` for a slice that is not firm, names no rows, or whose test list cannot be read. [Seen in play](#seen-in-play) |
+| Seen in play | Every test row in its `tests` and its firm pieces' `tests` has a passed verdict (1.286.0, `dp-s4`, the owner's card `dp-seen`); `false` while any has not; `null` for a slice that is not firm, names no rows, or none of whose rows' test lists can be read. [Seen in play](#seen-in-play) |
 
 A firm slice not yet built **waits on** "a go" while its `go` is `"waits"`, on each slice in `after` not yet built, and on its
 `waits`. A firm slice or a sketch also waits on each card naming it ("card wi-halls", or "card wi-halls (answered, to act on)") and
@@ -139,11 +139,17 @@ verdict; counts shown otherwise").
   it), and the owner's latest verdict in D'thorga Companion's file for the repository stands over it until `test-pass apply` writes
   it in. A row "seen working by the game, awaiting the owner's word" has not passed. **The rows and verdicts are read by the
   test-pass code** (`testpass.parse_rows`, `testpass.read_verdicts`, `test-pass`'s own verdicts path), never a second copy (DP9).
-- **`list --json` gives the count** in each slice's `seen`: `{"named": 3, "passed": 2, "partial": 1, "failed": 0, "missing": []}`,
-  `missing` being the named rows the test list does not hold; `null` when `seenInPlay` is `null`. The Markdown report shows "yes"
+- **`list --json` gives the count** in each slice's `seen`: `{"named": 3, "passed": 2, "partial": 1, "failed": 0, "missing": [], "unread": []}`,
+  `missing` being the named rows their test list does not hold and `unread` those that could not be looked up (1.310.0); `null` when `seenInPlay` is `null`. The Markdown report shows "yes"
   once every row passed, and "2 of 3 passed" until then.
 - **`check` notes, never refuses, a named row the test list does not hold**, since it can never pass. A test list that cannot be
   read is no refusal either: `list` says why under `notYet`.
+- **A row may be in another repository's test list** (1.310.0, phobos-rimworld's slice `dp-s6`, the owner's card
+  `sp-seen-on-screen`), for a slice built elsewhere: `{"repository": "phobos-companion", "row": "12"}`. The repository is found as a
+  built entry's is (a submodule, then the games list), and its rows and verdicts are read as its own Tests page keeps them: the
+  Companion's file named after it, never a verdicts path set for this one. Row 12 there and row 12 here are two rows. **A
+  repository not on this PC, or with no test list, is noted by `check`, never refused**: its rows are `unread`, the slice shows its
+  count until they can be looked up, and where none of a slice's rows can be, `seenInPlay` is `null` with the reason.
 
 ## Cards and picks name their slices
 

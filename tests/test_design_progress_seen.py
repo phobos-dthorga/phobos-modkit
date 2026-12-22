@@ -8,7 +8,8 @@ import tempfile
 import unittest
 
 import support  # noqa: F401  (the package on the import path)
-from phobos_modkit import design_progress as dp
+from phobos_modkit import design_progress as dp, testpass_cli
+from test_design_progress import HAVE_GIT, git
 
 TEST_LIST = """# Test list
 
@@ -33,7 +34,9 @@ LIST = {"schemaVersion": 1, "project": {"id": "ab", "title": "A made-up design"}
 ]}
 
 
-class SeenInPlayTests(unittest.TestCase):
+class SeenRepository(unittest.TestCase):
+    """A made-up repository with a design list, and a verdicts file of the test's own."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -59,12 +62,14 @@ class SeenInPlayTests(unittest.TestCase):
         [project] = dp.progress(dp.load(self.root), None, None, *dp.test_rows(self.root, self.environ))
         return {s["id"]: s for s in project["slices"]}
 
+
+class SeenInPlayTests(SeenRepository):
     def test_every_named_row_passed_is_seen_in_play(self):
         self.write_test_list()
         self.give(("2", "passed"))
         by = self.slices()
         self.assertTrue(by["ab-s1"]["steps"]["seenInPlay"], "row 1 passed in its cell, row 2 by the Companion's verdict")
-        self.assertEqual({"named": 2, "passed": 2, "partial": 0, "failed": 0, "missing": []}, by["ab-s1"]["seen"])
+        self.assertEqual({"named": 2, "passed": 2, "partial": 0, "failed": 0, "missing": [], "unread": []}, by["ab-s1"]["seen"])
         self.assertNotIn("seenInPlay", by["ab-s1"]["notYet"])
 
     def test_a_count_until_then_and_pieces_rows_counted_once(self):
@@ -72,7 +77,7 @@ class SeenInPlayTests(unittest.TestCase):
         self.give(("3", "partial"))
         by = self.slices()
         self.assertFalse(by["ab-s2"]["steps"]["seenInPlay"])
-        self.assertEqual({"named": 2, "passed": 1, "partial": 1, "failed": 0, "missing": []}, by["ab-s2"]["seen"],
+        self.assertEqual({"named": 2, "passed": 1, "partial": 1, "failed": 0, "missing": [], "unread": []}, by["ab-s2"]["seen"],
                          "rows 1 and 3, row 1 once, and the dropped piece's row 4 left out")
 
     def test_seen_working_is_not_passed_and_an_unknown_row_is_missing(self):
@@ -125,7 +130,84 @@ class SeenInPlayTests(unittest.TestCase):
         (self.root / "config" / "designs" / "ab.json").write_text(json.dumps(bad), encoding="utf-8")
         with self.assertRaises(dp.DesignError) as caught:
             dp.load(self.root)
-        self.assertIn("'tests' must be a list of words", str(caught.exception))
+        self.assertIn("each 'tests' entry must be a row's number in words", str(caught.exception))
+
+
+class OtherRepositoryRowsTests(SeenRepository):
+    """Rows in another repository's test list (1.310.0, slice dp-s6, the owner's card sp-seen-on-screen)."""
+
+    LISTS = {"schemaVersion": 1, "project": {"id": "ab", "title": "A made-up design"}, "slices": [
+        {"id": "ab-s1", "name": "Shown by the tool", "tests": [{"repository": "a-tool", "row": "1"}, {"repository": "a-tool", "row": "2"}]},
+        {"id": "ab-s2", "name": "Shown by both", "tests": ["1", {"repository": "a-tool", "row": "1"}], "pieces": [
+            {"id": "ab-s2.1", "name": "One", "tests": [{"repository": "a-tool", "row": "1"}, {"repository": "a-tool", "row": "9"}]}]},
+    ]}
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "config" / "designs" / "ab.json").write_text(json.dumps(self.LISTS), encoding="utf-8")
+        # The Companion's own folder, on Windows and elsewhere: another repository's verdicts are always the file named after it.
+        data = self.base / "data"
+        self.environ.update({"LOCALAPPDATA": str(data), "XDG_DATA_HOME": str(data)})
+        self.tool_verdicts = testpass_cli.companion_verdicts("a-tool", self.environ)
+
+    def write_tool(self, test_list=True):
+        tool = self.base / "a-tool"
+        (tool / "config").mkdir(parents=True)
+        if test_list:
+            (tool / "tests.md").write_text("| # | What | Passes when |\n| --- | --- | --- |\n| 1 | A | **Passed: the owner.** |\n"
+                                           "| 2 | B | It opens. |\n", encoding="utf-8")
+            (tool / "config" / "test-evidence.json").write_text(json.dumps({"doc": "tests.md", "rows": {}}), encoding="utf-8")
+        (self.base / "no-games.json").write_text(json.dumps(
+            {"root": str(self.base), "games": [{"id": "t", "name": "T", "repositories": ["a-tool"]}]}), encoding="utf-8")
+
+    def slices(self):
+        return {s["id"]: s for s in dp.read_progress(self.root, self.environ)[0]["slices"]}
+
+    def test_rows_elsewhere_count_with_that_repositorys_own_verdicts(self):
+        self.write_tool()
+        self.assertEqual({"named": 2, "passed": 1, "partial": 0, "failed": 0, "missing": [], "unread": []}, self.slices()["ab-s1"]["seen"])
+        self.give(("2", "failed"))  # the path set for this repository's verdicts says nothing of the tool's row 2
+        self.assertEqual(0, self.slices()["ab-s1"]["seen"]["failed"])
+        self.tool_verdicts.parent.mkdir(parents=True, exist_ok=True)
+        self.tool_verdicts.write_text('{"row": "2", "verdict": "passed", "time": "2026-12-22T01:00:00Z"}\n', encoding="utf-8")
+        self.assertTrue(self.slices()["ab-s1"]["steps"]["seenInPlay"], "though this repository keeps no test list")
+
+    def test_the_same_number_in_two_lists_is_two_rows(self):
+        self.write_tool()
+        self.write_test_list()
+        self.assertEqual({"named": 3, "passed": 2, "partial": 0, "failed": 0, "missing": ["a-tool 9"], "unread": []},
+                         self.slices()["ab-s2"]["seen"])
+        self.assertEqual(["ab-s2.1 names test row '9', which a-tool's test list does not hold, so it can never be seen in play"],
+                         dp.unknown_tests(self.root, dp.load(self.root), self.environ))
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_a_repository_not_on_this_pc_is_noted_never_refused(self):
+        self.write_test_list()
+        by = self.slices()
+        self.assertIsNone(by["ab-s1"]["steps"]["seenInPlay"])
+        self.assertIn("a-tool is not on this PC", by["ab-s1"]["notYet"]["seenInPlay"])
+        self.assertFalse(by["ab-s2"]["steps"]["seenInPlay"], "its own row passed, but not every row could be looked up")
+        self.assertEqual(["a-tool 1", "a-tool 9"], by["ab-s2"]["seen"]["unread"])
+        [note] = [n for n in dp.unknown_tests(self.root, dp.load(self.root), self.environ)]
+        self.assertTrue(note.startswith("ab-s1, ab-s2, ab-s2.1: test rows in a-tool, not counted:"), note)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "core.fsmonitor", "false")
+        out = io.StringIO()
+        self.assertEqual(0, dp.main(["check", "--root", str(self.root)], out=out, environ=self.environ), out.getvalue())
+        out = io.StringIO()
+        dp.main(["list", "--root", str(self.root)], out=out, environ=self.environ)
+        self.assertIn("1 of 3 passed (2 not looked up)", out.getvalue())
+
+    def test_a_repository_with_no_test_list_is_noted_too(self):
+        self.write_tool(test_list=False)
+        self.assertIn("test-evidence.json", self.slices()["ab-s1"]["notYet"]["seenInPlay"])
+
+    def test_an_entry_is_a_repository_and_a_row(self):
+        for bad in ({"repository": "a-tool"}, {"repository": "../a-tool", "row": "1"}, {"repository": "a-tool", "row": 1},
+                    {"repository": "a-tool", "row": "1", "more": "x"}):
+            listed = {**self.LISTS, "slices": [{"id": "ab-s1", "name": "Bad", "tests": [bad]}]}
+            with self.subTest(bad=bad), self.assertRaises(dp.DesignError):
+                dp.parse(json.dumps(listed), "ab.json")
 
 
 if __name__ == "__main__":

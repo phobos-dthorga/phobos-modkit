@@ -16,8 +16,9 @@ A repository lists each design project in its own file, config/designs/<project>
 18 Dec 2026): the project, then its slices in the order they were planned, each with at most one level of pieces. **Only two things
 are typed by hand**: whether a slice is firm or a sketch, and where it was built (a mod and a version). The rest is worked out:
 "answered" from the cards that name the slice (1.284.0), "seen in play" from the owner's test-list verdicts on the rows its `tests`
-name (1.286.0, phobos-rimworld's slice dp-s4, the owner's card dp-seen): every named row passed, with a count until then. The rows
-and verdicts are read by the test-pass code, never a second copy (DP9). docs/design-progress.md holds the format.
+name (1.286.0, phobos-rimworld's slice dp-s4, the owner's card dp-seen): every named row passed, with a count until then. A row may
+be in another repository's test list (1.310.0, slice dp-s6). The rows and verdicts are read by the test-pass code, never a second
+copy (DP9). docs/design-progress.md holds the format.
 
 **IDs are never reused.** A dropped slice stays, with its reason; a merged one names the slice it went into. `check` refuses a list
 that loses an ID the last commit had, a second slice with an ID already used, two projects with one ID, and a sketch that is marked
@@ -41,8 +42,9 @@ part of it as `crossCheck`.
 paths, "record: PATH" for a shared system, or {"repository": ..., "path": ...}. The mods it raises follow from the products'
 folders. The handoff reads the rules files and claims from it, and `plan` (design_plan.py) the waves and clashes.
 
-It only reads: the repository's list files, its AGENTS.md and shared rules, cards, picks, test list, the owner's test verdicts and changelogs, another repository's changelog and products where a list
-names it, and the last commit's copies of the lists through git.
+It only reads: the repository's list files, its AGENTS.md and shared rules, cards, picks, test list, the owner's test verdicts and
+changelogs, another repository's changelog, products and test list where a list names it, and the last
+commit's copies of the lists through git.
 """
 from __future__ import annotations
 
@@ -105,6 +107,38 @@ def _list_of_words(item, key, where):
     if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
         raise DesignError(f"{where}: {key!r} must be a list of words")
     return [v.strip() for v in value]
+
+
+def _tests(item, where):
+    """The test rows a slice or piece names: "12" in this repository's test list, kept as written, or {"repository": ..., "row":
+    "12"} in another's (1.310.0, phobos-rimworld's slice dp-s6, the owner's card sp-seen-on-screen)."""
+    value = item.get("tests", [])
+    if not isinstance(value, list):
+        raise DesignError(f"{where}: 'tests' must be a list of test rows")
+    found = []
+    for one in value:
+        if isinstance(one, str) and one.strip():
+            found.append(one.strip())
+            continue
+        if not isinstance(one, dict) or set(one) != {"repository", "row"}:
+            raise DesignError(f"{where}: each 'tests' entry must be a row's number in words, as \"12\", or "
+                              "{\"repository\": ..., \"row\": \"12\"} for a row in another repository's test list")
+        repository = _words(one, "repository", where, limit=200)
+        if not REPOSITORY.match(repository):
+            raise DesignError(f"{where}: the repository {repository!r} must be a folder's name, as phobos-companion")
+        found.append({"repository": repository, "row": _words(one, "row", where, limit=80)})
+    return found
+
+
+def _in_repository(test):
+    """(the other repository a named test row is in, or None for the list's own, the row's number)."""
+    return (test["repository"], test["row"]) if isinstance(test, dict) else (None, test)
+
+
+def test_words(test):
+    """A named test row in words: its number, with its repository first when it is in another's list."""
+    repository, row = _in_repository(test)
+    return f"{repository} {row}" if repository else row
 
 
 def slice_pattern(project_id):
@@ -294,7 +328,7 @@ def _piece(item, slice_id, number, where):
     if "pieces" in item:
         raise DesignError(f"{where}: a piece never has pieces of its own (one level only)")
     return {"id": piece_id, "name": _words(item, "name", where, limit=300), **_state_fields(item, where, (FIRM, DROPPED, MERGED)),
-            "rows": _list_of_words(item, "rows", where), "tests": _list_of_words(item, "tests", where),
+            "rows": _list_of_words(item, "rows", where), "tests": _tests(item, where),
             "built": _built(item, where), "touches": _touches(item, where)}
 
 
@@ -307,7 +341,7 @@ def _slice(item, project_id, where):
     where = f"{where}, {slice_id}"
     one = {"id": slice_id, "name": _words(item, "name", where, limit=300), **_state_fields(item, where, STATES),
            "go": _go(item, where), "after": _list_of_words(item, "after", where), "waits": _list_of_words(item, "waits", where),
-           "rows": _list_of_words(item, "rows", where), "tests": _list_of_words(item, "tests", where),
+           "rows": _list_of_words(item, "rows", where), "tests": _tests(item, where),
            "built": _built(item, where), "touches": _touches(item, where)}
     pieces = item.get("pieces", [])
     if not isinstance(pieces, list):
@@ -477,16 +511,22 @@ def check(root, environ=None):
 
 
 def unknown_tests(root, projects, environ=None):
-    """Notes, never refusals (1.286.0): a test row a slice or piece names that the repository's test list does not hold, so it can
-    never pass. Nothing when no slice names a row, or when the test list cannot be read (the list's report says why)."""
-    named = [(o["id"], t) for p in projects for s in p["slices"] for o in (s, *s["pieces"]) for t in o["tests"]]
+    """Notes, never refusals (1.286.0): a test row a slice or piece names that its test list does not hold, so it can never pass;
+    and, since 1.310.0, another repository's list that could not be read. Nothing when no slice names a row, or when the
+    repository's own test list cannot be read (the list's report says why)."""
+    named = [(o["id"], *_in_repository(t)) for p in projects for s in p["slices"] for o in (s, *s["pieces"]) for t in o["tests"]]
     if not named:
         return []
-    standing, _ = test_rows(root, environ)
-    if standing is None:
-        return []
-    return [f"{who} names test row {row!r}, which the test list does not hold, so it can never be seen in play"
-            for who, row in named if row not in standing]
+    others = other_test_rows(root, projects, environ)
+    lists = {None: test_rows(root, environ), **others}
+    notes = [f"{who} names test row {row!r}, which {repository + chr(39) + 's' if repository else 'the'} test list does not hold, so "
+             "it can never be seen in play"
+             for who, repository, row in named if lists[repository][0] is not None and row not in lists[repository][0]]
+    for repository in sorted(others):
+        if others[repository][0] is None:
+            slices = ", ".join(dict.fromkeys(who for who, where, _ in named if where == repository))
+            notes.append(f"{slices}: test rows in {repository}, not counted: {others[repository][1]}")
+    return notes
 
 
 # ---------------------------------------------------------------- the lists against the changelogs (1.284.0, slice dp-s2)
@@ -775,21 +815,47 @@ def cards_and_picks(root, environ=None):
     return cards, found
 
 
-def test_rows(root, environ=None):
+def test_rows(root, environ=None, verdicts_file=None):
     """(each test-list row's standing by its ID, None) or (None, the reason it could not be read), for "seen in play" (1.286.0,
     phobos-rimworld's slice dp-s4). Read by the test-pass code, never a second copy (DP9): the list `config/test-evidence.json`
     names, each row's own last cell (passed, partial, failed, seen or open), and the owner's latest verdict from D'thorga
-    Companion's file for the repository, which stands over the cell, as in test-pass, until `apply` writes it in."""
+    Companion's file for the repository, which stands over the cell, as in test-pass, until `apply` writes it in. <verdicts_file>
+    names that file, for another repository's rows."""
     from . import testpass, testpass_cli
     try:
         config = testpass.load_config(root)
         rows = testpass.parse_rows((Path(root) / config["doc"]).read_text(encoding="utf-8"))
-        verdicts, _ = testpass.read_verdicts([testpass_cli.verdicts_path(root, None, environ)])
+        verdicts, _ = testpass.read_verdicts([verdicts_file or testpass_cli.verdicts_path(root, None, environ)])
     except (testpass.TestPassError, OSError, UnicodeDecodeError) as refused:
         return None, f"{SEEN_UNREAD}: {refused}"
     standing = {row.id: row.status for row in rows}
     standing.update({row: v.verdict for row, v in verdicts.items() if row in standing})
     return standing, None
+
+
+def other_test_rows(root, projects, environ=None):
+    """{repository: (standing, reason)} as test_rows gives it, for each other repository whose test rows the lists name (1.310.0,
+    phobos-rimworld's slice dp-s6). It is found as a built entry's repository is (find_repository); one not on this PC has no
+    standing, and says so. Its verdicts are always the file named after it: a path the person set for the verdicts names one
+    repository's file, whose row numbers mean nothing in another's list."""
+    from . import testpass_cli
+    names = {_in_repository(t)[0] for p in projects for s in p["slices"] for o in (s, *s["pieces"]) for t in o["tests"]}
+    found = {}
+    for name in sorted(names - {None}):
+        if name == Path(root).resolve().name:
+            found[name] = test_rows(root, environ)
+            continue
+        folder = find_repository(root, name, environ)
+        found[name] = ((None, f"{NOT_YET}: {name} is not on this PC (a submodule or the games list)") if folder is None
+                       else test_rows(folder, environ, testpass_cli.companion_verdicts(name, environ)))
+    return found
+
+
+def read_progress(root, environ=None):
+    """A repository's projects as `progress` gives them, with everything it reads: its lists, cards, picks and test rows, and the
+    other test lists its slices name (1.310.0). Every report reads through this."""
+    projects = load(root, environ)
+    return progress(projects, *cards_and_picks(root, environ), *test_rows(root, environ), other_test_rows(root, projects, environ))
 
 
 def named_tests(one):
@@ -798,23 +864,36 @@ def named_tests(one):
     for piece in one["pieces"]:
         if piece["state"] == FIRM:
             found += [t for t in piece["tests"] if t not in found]
-    return list(dict.fromkeys(found))
+    return [t for n, t in enumerate(found) if t not in found[:n]]
 
 
-def seen_step(one, standing, unread=None):
+def seen_step(one, standing, unread=None, others=None):
     """(seenInPlay, the count, the reason when null) for a slice (the owner's card dp-seen): true when every test row it names has a
-    passed verdict, false while any has not, null for a slice that is not firm, names no rows, or whose test list was not read. The
-    count gives how many of the named rows passed, partly passed and failed, and which the test list does not hold."""
+    passed verdict, false while any has not, null for a slice that is not firm, names no rows, or none of whose rows' test lists
+    was read. The count gives how many of the named rows passed, partly passed and failed, which their test list does not hold
+    (`missing`), and which could not be looked up (`unread`, 1.310.0: another repository's, not on this PC). <others> is
+    other_test_rows' answer."""
     if one["state"] != FIRM:
         return None, None, None
     named = named_tests(one)
     if not named:
         return None, None, SEEN_NO_ROWS
-    if standing is None:
-        return None, None, unread or SEEN_UNREAD
-    got = [standing.get(t) for t in named]
+    lists = {None: (standing, unread or SEEN_UNREAD), **(others or {})}
+    got, missing, unlooked, reasons = [], [], [], []
+    for test in named:
+        repository, row = _in_repository(test)
+        rows, why = lists.get(repository, (None, f"{NOT_YET}: {repository}'s test list was not read"))
+        if rows is None:
+            unlooked.append(test_words(test))
+            reasons.append(why)
+        elif row in rows:
+            got.append(rows[row])
+        else:
+            missing.append(test_words(test))
+    if len(unlooked) == len(named):
+        return None, None, "; ".join(dict.fromkeys(reasons))
     count = {"named": len(named), "passed": got.count(PASSED), "partial": got.count("partial"), "failed": got.count("failed"),
-             "missing": [t for t, g in zip(named, got) if g is None]}
+             "missing": missing, "unread": unlooked}
     return count["passed"] == count["named"], count, None
 
 
@@ -832,11 +911,12 @@ def _naming(items, one):
     return [item for item in items or [] if wanted & set(item.get("slices") or [])]
 
 
-def progress(projects, cards=None, picks=None, standing=None, unread=None):
+def progress(projects, cards=None, picks=None, standing=None, unread=None, others=None):
     """Each project with each slice's four steps and what it waits on. "Answered" (1.284.0) is worked out from the cards: no card
     in the repository's config/decisions.json names the slice or a piece of it. With cards None (not read, or refused) it stays
     None, with the reason under notYet. "Seen in play" (1.286.0) is worked out from <standing>, each test row's standing as
-    test_rows gives it, with the count under `seen`; with standing None it stays None, with <unread> or a reason under notYet."""
+    test_rows gives it, with the count under `seen`; with standing None it stays None, with <unread> or a reason under notYet.
+    <others> holds the same for each other repository whose rows a slice names (1.310.0, other_test_rows)."""
     built = {s["id"] for p in projects for s in p["slices"] if built_step(s)}
     out = []
     for project in projects:
@@ -855,7 +935,7 @@ def progress(projects, cards=None, picks=None, standing=None, unread=None):
             pieces_built = sum(1 for p in one["pieces"] if p["state"] == FIRM and p["built"])
             pieces_live = sum(1 for p in one["pieces"] if p["state"] == FIRM)
             answered = None if cards is None or one["state"] != FIRM else not blocking
-            seen, count, why_not = seen_step(one, standing, unread)
+            seen, count, why_not = seen_step(one, standing, unread, others)
             not_yet = {**({"seenInPlay": why_not} if why_not else {}),
                        **({"answered": ANSWERED_NO_CARDS} if cards is None else {})}
             rows.append({**one, "steps": {"designed": one["state"] == FIRM, "answered": answered, "built": built_step(one),
@@ -910,7 +990,7 @@ def _seen(one):
     count = one.get("seen")
     if one["steps"]["seenInPlay"] or not count:
         return _step(one["steps"]["seenInPlay"])
-    return f"{count['passed']} of {count['named']} passed"
+    return f"{count['passed']} of {count['named']} passed" + (f" ({len(count['unread'])} not looked up)" if count["unread"] else "")
 
 
 def _waits(one):
@@ -1427,8 +1507,7 @@ def main(argv=None, out=None, environ=None):
         from . import design_queue
 
         def prompt_of(roots, wanted):
-            found = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ), *test_rows(r, environ)))
-                     for root in roots or ["."]]
+            found = [_each(root, lambda r: read_progress(r, environ)) for root in roots or ["."]]
             data = handoff(found, wanted, environ)
             return data, render_markdown(handoff_report(data), home_redactor())
 
@@ -1436,8 +1515,7 @@ def main(argv=None, out=None, environ=None):
     roots, how = args.root, None
     if args.report == "plan" and not roots:
         roots, how = plan_roots(environ)
-    repositories = [_each(root, lambda r: progress(load(r, environ), *cards_and_picks(r, environ), *test_rows(r, environ)))
-                    for root in roots or ["."]]
+    repositories = [_each(root, lambda r: read_progress(r, environ)) for root in roots or ["."]]
     if args.report == "plan":
         from . import claims, design_plan
         meanings = claims.meanings(claims.board_file(environ), claims.known_names(environ))

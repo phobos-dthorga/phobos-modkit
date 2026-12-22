@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.310.0] - 2026-12-22
+
+**A slice can be seen in play by another repository's test rows** (phobos-rimworld's slice dp-s6, the kit's part; the owner's card
+sp-seen-on-screen, 22 Dec 2026: "Companion gets its own test list").
+
+### Added
+
+- **`tests` in a design list takes `{"repository": ..., "row": ...}`**, a row in another repository's test list, beside a row's
+  number in its own. The repository is found as a built entry's is, and its verdicts are the Companion's file named after it. One
+  not on this PC, or with no test list, is noted by `design-progress check`, never refused; `list` gives those rows under
+  `seen.unread` ([docs/design-progress.md](docs/design-progress.md#seen-in-play)).
+
 ## [1.309.0] - 2026-12-22
 
 **One stuck reading must never freeze every page: the tool kit's part** (the owner, 22 Dec 2026: "Can we defend against this sort of

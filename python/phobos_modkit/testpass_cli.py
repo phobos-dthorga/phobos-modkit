@@ -38,9 +38,14 @@ _DECIDED = {"make-row": "make a row", "no-row": "no row needed"}
 
 
 
+def companion_verdicts(repository, environ=None):
+    """D'thorga Companion's verdicts file for a repository, by its folder's name, whatever path a setting names for another."""
+    return companion_data(environ) / "test-verdicts" / f"{repository}.jsonl"
+
+
 def verdicts_path(root, explicit=None, environ=None, settings=None):
     """The owner's verdicts for this repository: one JSON-lines file per repository, named after its folder."""
-    default = companion_data(environ) / "test-verdicts" / f"{Path(root).resolve().name}.jsonl"
+    default = companion_verdicts(Path(root).resolve().name, environ)
     return resolve(*VERDICTS, default, explicit, environ, settings)
 
 
