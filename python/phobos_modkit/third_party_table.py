@@ -5,12 +5,15 @@ Game-free. What ties into what comes from the game's `mod_requirements` adapter;
 source register (config/source-repos.json, which RimWorld's `rimworld-sources` writes). A next game needs those two: an adapter
 function, and a register of the same shape, written by a tool or by hand.
 
-A row's "notes" are the writer's own: `source` (a link to source found by hand), `guide`, `report` and `note`.
+A row's "notes" are the writer's own: `source` (a link to source found by hand), `licence`, `guide`, `report` and `note`. The Licence
+column is licence_words.shown: GitHub's name for it, else what the author's own words say and where (1.308.0).
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
+
+from . import licence_words
 
 REGISTER = "config/source-repos.json"
 WORKSHOP = "https://steamcommunity.com/sharedfiles/filedetails/?id="
@@ -74,12 +77,6 @@ def state_of(row):
     return "none", "none found"
 
 
-def licence_of(row, state):
-    if state != "public" or not row.get("confirmed"):
-        return "not known"
-    return {"": "none stated", "NOASSERTION": "its own: read it"}.get(row.get("licence") or "", row.get("licence"))
-
-
 def report_place(row):
     """Where to report a fault: by hand, else the confirmed repository's issues when it takes them, else the Workshop page."""
     notes = row.get("notes") or {}
@@ -110,7 +107,7 @@ def rows_of(found, mods, names=None):
         notes = row.get("notes") or {}
         shown = _link(name, WORKSHOP + row["workshop_id"]) if row.get("workshop_id") else name
         extra = "; ".join(filter(None, [_link("guide", notes["guide"]) if notes.get("guide") else "", notes.get("note") or ""]))
-        rows.append([shown, len(ours), ", ".join(ours), source, licence_of(row, state), row.get("updated") or "not known",
+        rows.append([shown, len(ours), ", ".join(ours), source, licence_words.shown(row), row.get("updated") or "not known",
                      report_place(row), extra or "-"])
         data.append({"packageId": key, "name": name, "ours": ours, "state": state})
     return rows, data, unrecorded

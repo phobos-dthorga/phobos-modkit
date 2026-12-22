@@ -15,8 +15,12 @@ Last, for a mod still without one, the other repositories of the authors already
 name is like the mod's (1.305.0): an author with one public repository often has more.
 
 With --installed, every tied mod is looked up, switched on or not, and one not installed here is recorded as that. Mods never
-looked up go first. A row's "notes" (guide, report, source, note) are written by hand, and --write keeps them; doc-tables'
+looked up go first. A row's "notes" (guide, licence, report, source, note) are written by hand, and --write keeps them; doc-tables'
 third-party-sources table shows them beside what was found (1.305.0).
+
+Where GitHub names no licence, the author's own words are read (1.308.0): a licence file, the README, the mod's own folder, then its
+Workshop page. The row's "licence_read" keeps what was found, where, and the words. Nothing is guessed: "none" is said only when
+every place was read. A licence found by hand goes in the row's notes, as "licence".
 
 Keyless and slow on purpose: GitHub allows 60 API calls an hour and 10 searches a minute without logging in, so calls
 are paced and cached for a week, and a run that meets the limit says so and keeps what it found. Writes nothing
@@ -40,7 +44,7 @@ from ...github import Client, GitHubError, RateLimited, http_get, links
 from ...github import CACHE_FOLDER as GITHUB_CACHE
 from ...manifest import ONLINE
 from ...report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
-from ... import source_clones
+from ... import licence_words, source_clones
 from ...steam import workshop
 from . import loading, paths
 from .archive_cli import tied_active, tied_mods
@@ -50,6 +54,8 @@ EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 REGISTER = Path("config") / "source-repos.json"
 REGISTER_FORMAT = 1
 TREE_ABOUT_LIMIT = 6
+WORKSHOP_PLACE = "Workshop page"
+LICENCE_FILES_READ = 6   # licence files read in one repository or folder: the work's own first, then those lying deeper
 OWNERS_PLACE = "the author's other repositories"
 OWNER_TRIES, OWNER_MATCH = 3, 0.6   # how many of a known author's repositories to check, and how alike the names must be
 SMALL_WORDS = {"the", "a", "an", "of", "and", "for", "continued", "mod", "rimworld", "chapter", "1"}
@@ -185,7 +191,7 @@ def look_up(client, mod, description, search=True):
     """A finding for one mod: its candidates in order, stopping at the first confirmed."""
     about = _about_root(mod.folder)
     about_text = ET.tostring(about, encoding="unicode") if about is not None else ""
-    places = [("About.xml", links(about_text)), ("Workshop page", links(description))]
+    places = [("About.xml", links(about_text)), (WORKSHOP_PLACE, links(description))]
     finding = {"name": mod.name, "package_id": loading.bare_id(mod.package_id), "workshop_id": mod.workshop_id,
                "repository": "", "found": "", "confirmed": "", "pushed": "", "licence": "", "archived": False,
                "issues": False, "shipped": shipped_source(mod.folder), "updated": "", "candidates": []}
@@ -212,6 +218,115 @@ def look_up(client, mod, description, search=True):
     return finding
 
 
+# ---- Its licence, in the author's own words (licence_words) ----
+
+def _depth_first(paths):
+    return sorted(paths, key=lambda p: (p.count("/"), p.lower()))
+
+
+def word_files(paths, homes):
+    """(licence files, READMEs) among a tree's paths, each [(path, whether it speaks for the whole mod)]. A file speaks for the mod
+    when it lies in one of `homes`, the folders the mod or its repository starts in ("" for the top); a licence file deeper down
+    speaks for what is beside it, and a README deeper down is not read."""
+    licences, readmes = [], []
+    for path in _depth_first(paths):
+        folder, _, name = path.rpartition("/")
+        dot = name.rfind(".")
+        if (name[dot:].lower() if dot > 0 else "") not in licence_words.TEXT_ENDINGS \
+                and not licence_words.LICENCE_FILE.fullmatch(name.split(".")[0]):
+            continue
+        home = folder.lower() in homes
+        if licence_words.LICENCE_FILE.match(name) and not name.lower().endswith((".cs", ".xml", ".dll", ".png", ".meta")):
+            licences.append((path, home))
+        elif home and licence_words.README_FILE.match(name):
+            readmes.append((path, True))
+    return sorted(licences, key=lambda f: not f[1])[:LICENCE_FILES_READ], readmes
+
+
+def linked_repositories(row):
+    """The repositories the author links that may be the mod's but were not confirmed: a guide's, or source with no About.xml."""
+    return [] if row.get("confirmed") else [c["repository"] for c in row.get("candidates") or []
+                                            if c.get("found") in ("About.xml", WORKSHOP_PLACE)
+                                            and (c.get("note") or "").startswith((DOCUMENTS_NOTE, "no About.xml"))]
+
+
+def repository_words(client, row):
+    """(readings, places not read) of a confirmed repository's licence files and READMEs."""
+    name = row["repository"].removeprefix("https://github.com/")
+    paths_in, complete = client.listing(name, "HEAD")
+    own = row["confirmed"].lower().removesuffix("about/about.xml").rstrip("/")
+    licences, readmes = word_files(paths_in, {"", ".github", "docs", own})
+    readings, unread = [], [] if complete else ["the repository's list of files"]
+    for read, files in ((lambda t, p, w: licence_words.read_file(t, p, w), licences),
+                        (lambda t, p, w: licence_words.read_prose(t, p), readmes)):
+        for path, whole in files:
+            text = client.raw(name, "HEAD", path)
+            if text is None:
+                unread.append(path)
+            else:
+                readings.append(read(text, path, whole))
+    # GitHub knows a licence file here but not its text, so the text is not a known licence's unchanged.
+    if row.get("licence") == "NOASSERTION":
+        for reading in readings:
+            if reading.state == licence_words.NAMED:
+                reading.state = licence_words.TERMS
+    return readings, unread
+
+
+def folder_words(folder):
+    """(readings, places not read) of the mod's own folder: its licence files, READMEs and About.xml's description."""
+    folder = Path(folder)
+    found = [p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()]
+    licences, readmes = word_files(found, {"", "about"})
+    readings, unread = [], []
+    for files, prose in ((licences, False), (readmes, True)):
+        for path, whole in files:
+            place = f"the mod's folder: {path}"
+            try:
+                text = (folder / path).read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                unread.append(place)
+                continue
+            readings.append(licence_words.read_prose(text, place) if prose else licence_words.read_file(text, place, whole))
+    about = _about_root(folder)
+    if about is None:
+        unread.append("the mod's folder: About/About.xml")
+    else:
+        readings.append(licence_words.read_prose(_text(about, "description"), "the mod's folder: About/About.xml"))
+    return readings, unread
+
+
+def read_licence(client, row, folder, workshop_id, description):
+    """The row's "licence_read": what the author's own words say, from every place there is. `description` is None when the
+    Workshop page could not be read. Raises when GitHub refuses, so the row is left for the next run."""
+    readings, unread = repository_words(client, row) if row.get("confirmed") else ([], [])
+    for name in linked_repositories(row):
+        said, missed = repository_words(client, {"repository": name, "confirmed": "", "licence": ""})
+        for reading in said:       # not known to be the mod's own, so what it says may not cover the mod
+            if reading.state in (licence_words.NAMED, licence_words.TERMS):
+                reading.state = licence_words.PART
+            reading.place = f"{name}: {reading.place}"
+        readings, unread = readings + said, unread + missed
+    here, missed = folder_words(folder)
+    readings, unread = readings + here, unread + missed
+    if workshop_id and description is None:
+        unread.append(WORKSHOP_PLACE)
+    elif workshop_id:
+        readings.append(licence_words.read_prose(description, WORKSHOP_PLACE))
+    answer = licence_words.settle(readings, unread)
+    return {k: v for k, v in (("state", answer.state), ("licence", answer.licence), ("place", answer.place),
+                              ("words", answer.words)) if v}
+
+
+def wants_licence(row, again, updated=""):
+    """Whether the author's words are to be read: GitHub names no licence, and they were not read, not all read, or the mod was
+    updated since."""
+    if (row.get("licence") or "") not in ("", "NOASSERTION"):
+        return False
+    read = row.get("licence_read") or {}
+    return again or not read or read.get("state") == licence_words.UNREAD or (updated or "") >= (read.get("checked") or "")
+
+
 # ---- The register ----
 
 def not_looked_up(package_id, name="", workshop_id="", why="not looked up yet"):
@@ -222,8 +337,9 @@ def not_looked_up(package_id, name="", workshop_id="", why="not looked up yet"):
 
 
 def merged_row(old, new):
-    """The new row with the old one's hand-written notes."""
-    return dict(new, notes=old["notes"]) if old and old.get("notes") else dict(new)
+    """The new row with the old one's hand-written notes, and its licence reading when this run could not make one."""
+    kept = {key: old[key] for key in ("notes", "licence_read") if old and old.get(key) and not new.get(key)}
+    return {**new, **kept}
 
 
 def read_register(path):
@@ -237,8 +353,8 @@ def write_register(path, mods, now):
     data = {"format": REGISTER_FORMAT,
             "description": "Where the public source of each mod this project ties into lives, from phobos-modkit's "
                            "rimworld-sources. A repository counts as confirmed only when an About.xml in it names the mod's "
-                           "package ID. Read a mod's source here before decompiling it (AGENTS.md). A row's \"notes\" (guide, report, "
-                           "source, note) are written by hand and kept; everything else is the tool's.",
+                           "package ID. Read a mod's source here before decompiling it (AGENTS.md). A row's \"notes\" (guide, licence, "
+                           "report, source, note) are written by hand and kept; everything else is the tool's.",
             "updated": now, "mods": dict(sorted(mods.items()))}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
@@ -263,7 +379,7 @@ def build_report(findings, kept, client, problems, top, written):
     if problems:
         report.blocks.append(Bullets(problems))
     if confirmed:
-        rows = [[f["name"], f["repository"], f["found"], f["pushed"] or "-", f["licence"] or "-",
+        rows = [[f["name"], f["repository"], f["found"], f["pushed"] or "-", licence_words.shown(f),
                  "archived" if f["archived"] else ""] for f in confirmed]
         report.section("Confirmed: read these before decompiling",
                        Table(["Mod", "Repository", "Found in", "Last push", "Licence", ""], rows[:top], total=len(rows)))
@@ -381,11 +497,31 @@ def main(argv=None, settings_file=None, environ=None, out=None, get=None, post=N
                     kept[key] = register[loading.bare_id(key)] = dict(row, issues=bool(facts.get("has_issues")))
         except GitHubError as error:
             problems.append(f"The authors' other repositories were not all checked: {error}")
+        stamp = (clock() if clock else None)
+        now = (datetime.fromtimestamp(stamp, timezone.utc) if stamp else datetime.now(timezone.utc)).strftime("%Y-%m-%d")
+        # The author's own words where GitHub names no licence. Rows already confirmed are read too when the register is written.
+        folders, unfinished = {m.package_id: m for m in mods}, 0
+        for key, row in list(findings.items()) + (list(kept.items()) if args.write else []):
+            if not wants_licence(row, args.recheck or key in findings, updated.get(row.get("workshop_id"))):
+                continue
+            mod = folders[key]
+            try:
+                read = read_licence(client, row, mod.folder, mod.workshop_id, descriptions.get(mod.workshop_id))
+            except GitHubError as error:
+                if not unfinished:
+                    problems.append(f"Not every licence was read: {error}")
+                unfinished += 1
+                continue
+            row = dict(row, licence_read=dict(read, checked=now))
+            if key in findings:
+                findings[key] = row
+            else:
+                kept[key] = register[loading.bare_id(key)] = row
+        if unfinished:
+            problems.append(f"Licences still to read: {unfinished} mods. Run again later.")
         written = None
         if args.write:
             merged = dict(register)
-            stamp = (clock() if clock else None)
-            now = (datetime.fromtimestamp(stamp, timezone.utc) if stamp else datetime.now(timezone.utc)).strftime("%Y-%m-%d")
             for finding in findings.values():
                 key = finding["package_id"]
                 merged[key] = merged_row(register.get(key), dict(finding, checked=now))

@@ -218,8 +218,13 @@ class Client:
 
     def tree(self, name, branch):
         """Every path in the repository at branch; [] when it cannot be listed."""
+        return self.listing(name, branch)[0]
+
+    def listing(self, name, branch):
+        """(every path in the repository at branch, whether that is all of them): GitHub cuts a very long list short (1.308.0)."""
         data = self._json(f"{API}/repos/{name}/git/trees/{urllib.parse.quote(branch)}?recursive=1", "api")
-        return [entry["path"] for entry in (data or {}).get("tree", []) if entry.get("type") == "blob"]
+        paths = [entry["path"] for entry in (data or {}).get("tree", []) if entry.get("type") == "blob"]
+        return paths, data is not None and not data.get("truncated")
 
     def raw(self, name, ref, path):
         """A file's text at ref, or None when there is no such file."""

@@ -242,6 +242,68 @@ class CommandTests(unittest.TestCase):
         self.run_main(["--write", "--recheck"])
         self.assertEqual(self.register()["closed.mod"]["notes"], {"note": "ask on Discord"})
 
+    def unnamed(self, name, tree, truncated=False):
+        """A repository GitHub names no licence for, holding these files."""
+        self.fake.repo(name, root_about=self.fake.pages[f"{RAW}/{name}/HEAD/About/About.xml"], licence="")
+        self.fake.pages[f"{API}/repos/{name}/git/trees/HEAD?recursive=1"] = json.dumps(
+            {"tree": [{"path": p, "type": "blob"} for p in tree], "truncated": truncated})
+        for path, text in tree.items():
+            self.fake.pages[f"{RAW}/{name}/HEAD/{path}"] = text
+
+    def licence(self, package_id, *extra):
+        code, text = self.run_main(["--write", *extra])
+        self.assertEqual(code, EXIT_OK, text)
+        return self.register()[package_id]["licence_read"]
+
+    def test_a_licence_github_does_not_name_is_read_from_the_readme(self):
+        self.unnamed("me/Linked", {"README.md": "### License\nThis mod is used under [CC](https://creativecommons.org/licenses/by-nc-sa/4.0/)."})
+        read = self.licence("linked.mod")
+        self.assertEqual((read["state"], read["licence"], read["place"]), ("named", "CC-BY-NC-SA-4.0", "README.md"))
+        self.assertIn("used under", read["words"])
+        self.assertNotIn("licence_read", self.register()["workshop.mod"])   # GitHub names that one's
+
+    def test_then_from_the_mods_folder_and_the_workshop_page(self):
+        self.unnamed("me/Linked", {"README.md": "# Linked"})
+        self.post = steam({"1": "[url=https://creativecommons.org/licenses/by-nc-nd/4.0/](CC BY-NC-ND 4.0)[/url]"})
+        self.assertEqual(self.licence("linked.mod")["place"], "Workshop page")
+        shop = self.project.parent / "steamapps" / "workshop" / "content" / "294100"
+        write(shop / "5" / "Sounds" / "LICENSE.txt", "Creative Commons Attribution 4.0 International")
+        read = self.licence("closed.mod", "--recheck")
+        self.assertEqual((read["state"], read["place"]), ("part", "the mod's folder: Sounds/LICENSE.txt"))
+
+    def test_none_is_said_only_when_every_place_was_read(self):
+        self.unnamed("me/Linked", {"README.md": "# Linked"})
+        self.assertEqual(self.licence("linked.mod")["state"], "none")
+        self.unnamed("me/Linked", {"README.md": "# Linked"}, truncated=True)
+        read = self.licence("linked.mod", "--recheck", "--refresh")
+        self.assertEqual((read["state"], read["place"]), ("unread", "the repository's list of files"))
+
+    def test_a_licence_file_github_does_not_recognise_has_terms_to_read(self):
+        self.unnamed("me/Linked", {"LICENSE": "Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International\n\nOne more term."})
+        page = json.loads(self.fake.pages[f"{API}/repos/me/Linked"])
+        self.fake.pages[f"{API}/repos/me/Linked"] = json.dumps({**page, "license": {"spdx_id": "NOASSERTION"}})
+        read = self.licence("linked.mod")
+        self.assertEqual((read["state"], read["licence"]), ("terms", "CC-BY-NC-ND-4.0"))
+
+    def test_an_older_row_is_read_once_and_a_failed_read_keeps_the_last(self):
+        self.unnamed("me/Linked", {"README.md": "This mod is licensed under CC BY 4.0."})
+        first = self.licence("linked.mod")
+        limited = FakeGitHub(self.fake.pages, limit_after=0)
+        self.run_main(["--write"], fake=limited)
+        self.assertFalse(limited.calls and [u for u in limited.calls if "me/Linked" in u])
+        self.run_main(["--write", "--recheck", "--refresh"], fake=limited)
+        self.assertEqual(self.register()["linked.mod"]["licence_read"], first)
+
+    def test_a_linked_repository_not_confirmed_never_names_the_mods_licence(self):
+        self.fake.repo("dev/Papers", tree={"README.md": "This work is licensed under CC BY 4.0"})
+        self.fake.pages[f"{API}/repos/dev/Papers/git/trees/HEAD?recursive=1"] = json.dumps(
+            {"tree": [{"path": "README.md", "type": "blob"}]})
+        self.fake.pages[f"{RAW}/dev/Papers/HEAD/README.md"] = "This work is licensed under CC BY 4.0"
+        shop = self.project.parent / "steamapps" / "workshop" / "content" / "294100"
+        write(shop / "5" / "About" / "About.xml", about("closed.mod", "<url>https://github.com/dev/Papers</url>"))
+        read = self.licence("closed.mod")
+        self.assertEqual((read["state"], read["place"]), ("part", "dev/Papers: README.md"))
+
     def test_a_limited_run_records_every_mod_and_looks_at_the_rest_first_next_time(self):
         self.run_main(["--write"], fake=FakeGitHub(self.fake.pages, limit_after=3))
         rows = self.register()

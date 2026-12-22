@@ -72,7 +72,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `report.py` | The report model (`Report`, `Section`, `Fact`, `Table`, `Bullets`, `Code`, `Chart`, `Globe`), redaction, `render_markdown`, `render_json`, `envelope_text` |
 | `markdown.py`, `query.py` | Safe table cells; user wildcards and capped SQL for reports over SQLite indexes |
 | `progress.py` | Progress lines on standard error, only when `PHOBOS_MODKIT_PROGRESS=1`; `run_streaming` passes a child's lines on |
-| `command_docs.py`, `doc_tables.py`, `fact_cells.py`, `third_party_table.py`, `generated_blocks.py` | Generated blocks in docs: each command's reports and options, the README's index, and tables of a repository's projects, patches, mods and settings; `fact_cells.py`, the chosen columns of a hand-written table, filled from a game's data files through its adapter (`games/<game>/def_facts.py`) or from settings (1.183.0) |
+| `command_docs.py`, `doc_tables.py`, `fact_cells.py`, `third_party_table.py`, `licence_words.py`, `generated_blocks.py` | Generated blocks in docs: each command's reports and options, the README's index, and tables of a repository's projects, patches, mods and settings; `fact_cells.py`, the chosen columns of a hand-written table, filled from a game's data files through its adapter (`games/<game>/def_facts.py`) or from settings (1.183.0); `licence_words.py`, what licence an author's own words name, and when they must be read (1.308.0) |
 
 ### Shared services
 
@@ -216,7 +216,7 @@ Every machine path comes from `paths.resolve(key, env_var, default, explicit, en
 
 ## Tests and the gate
 
-- **`tests/`** (89 test files), `unittest`, standard library only. `tests/support.py` puts `python/` on the path and points the
+- **`tests/`** (175 test files), `unittest`, standard library only. `tests/support.py` puts `python/` on the path and points the
   history log and the central settings file at a folder of the run's own (`isolated_environ` adds the Companion's folder and the
   cache), so no test touches the owner's files.
 - **Fixtures are hand-written** from format knowledge (`fixtures/`, described in `fixtures/README.md`). Network, clock and

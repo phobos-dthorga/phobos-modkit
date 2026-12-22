@@ -86,6 +86,32 @@ Each candidate is checked by fetching its top-level `About/About.xml` (from raw.
 count). If that names another mod, the repository is that mod's and is passed over. If there is none, the repository's file list is
 read and up to six About.xml files in it are checked, for repositories that hold several mods.
 
+### The licence, where GitHub names none
+
+GitHub names a licence only from a file it recognises, so an author who states one anywhere else seemed to state none (Combat
+Extended's is in its README). Since 1.308.0, where GitHub names none, the author's own words are read, in this order:
+
+1. **The repository's licence files, then its READMEs**, from its list of files. A licence file deeper down speaks only for what lies
+   beside it, as a sound's own does. A repository the author links that was not confirmed is read too, but never names the mod's licence.
+2. **The mod's own folder**: the same files, and About.xml's description.
+3. **Its Workshop page's description.**
+
+All are read, and `licence_read` in the row keeps the `state`, `licence`, `place`, the author's `words` and the day `checked`:
+
+| State | Means | The table shows |
+| --- | --- | --- |
+| `named` | One known licence, said of the whole mod | `CC-BY-NC-SA-4.0 (README.md)` |
+| `terms` | One known licence, with terms added beside it, or a licence file whose full text the tool cannot vouch for | `..., read its terms (...)` |
+| `part` | A licence for the art or the sounds alone, or not said of what | `read it: ..., perhaps for a part (...)` |
+| `unclear` | Words about a licence that name none the tool knows, or places that name different ones | `read it (...)` |
+| `none` | Every place was read, and none says anything | `none found` |
+| `unread` | A place could not be read | `not all read yet (...)` |
+
+**Nothing is guessed, and this is not legal advice**: read the words before relying on a licence. A licence without its version is
+"read it". What a person found goes in the row's `notes` as `licence`, and wins. A row is read again when the mod was updated since,
+with `--recheck`, or when a place could not be read. The reading rules are game-free (`licence_words.py`); a next game's tool gives
+them its own places. The list of files is one API call a repository; the files themselves are outside GitHub's hourly count.
+
 ## Outputs
 
 ### The register
@@ -95,7 +121,7 @@ which About.xml confirmed it, its last push, licence and whether it is archived,
 checked; and, since 1.305.0, whether the repository takes issues, how many C# files the mod ships in its own folder, and the day
 its Workshop page was last updated. Mods never looked up go first, so a run GitHub's hourly limit ends has done the most useful
 part; a tied mod with no answer yet gets a row whose `missing` says why. A row's `notes` are written by hand and kept: `source`
-(a link found by hand), `guide`, `report` and `note`. doc-tables' `third-party-sources` table makes a page of it
+(a link found by hand), `licence`, `guide`, `report` and `note`. doc-tables' `third-party-sources` table makes a page of it
 ([doc-tables](doc-tables.md)). Later runs take confirmed mods from the register without asking GitHub again, unless `--recheck`.
 
 ## Effects

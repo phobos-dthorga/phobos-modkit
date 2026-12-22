@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.308.0] - 2026-12-22
+
+### Added
+
+- **The licence an author states outside GitHub's own label** (the owner's task, 22 Dec 2026: phobos-rimworld's page said "none stated"
+  for Combat Extended, whose README names CC BY-NC-SA 4.0). Where GitHub names none, `rimworld-sources` now reads the repository's
+  licence files and READMEs, the mod's own folder and its Workshop page, and keeps what was found, where, and the author's words in the
+  row's `licence_read`. A licence is named only when the words say it of the whole mod; anything else is marked to be read, and "none
+  found" is said only when every place was read. [docs/rimworld-sources.md](docs/rimworld-sources.md#the-licence-where-github-names-none).
+- **A hand-written `licence` in a register row's `notes`**, which wins over what the tool found.
+
+### Changed
+
+- **doc-tables' `third-party-sources` table shows the licence and where it was found**, for mods with no public source too. "None
+  stated" and "its own: read it" are gone.
+
 ## [1.307.0] - 2026-12-22
 
 The handoff queue in Visual Studio (phobos-rimworld's slice ho-s6.2, which finishes ho-s6).

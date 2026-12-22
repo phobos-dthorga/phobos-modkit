@@ -412,7 +412,8 @@ class Command(unittest.TestCase):
     def test_third_party_sources_name_each_state_and_where_to_report(self):
         code, data, rows = self.sources({
             "some.author.thing": {"name": "Some Thing", "workshop_id": "7", "repository": "https://github.com/me/Thing",
-                                  "confirmed": "About/About.xml", "licence": "", "issues": True, "updated": "2026-12-01"},
+                                  "confirmed": "About/About.xml", "licence": "", "issues": True, "updated": "2026-12-01",
+                                  "licence_read": {"state": "named", "licence": "CC-BY-NC-SA-4.0", "place": "README.md"}},
             "a.one": {"name": "One", "workshop_id": "8", "candidates": [
                 {"repository": "me/Papers", "found": "Workshop page", "note": "documents only: no source code in it"}],
                 "notes": {"note": "ask on Discord"}},
@@ -422,7 +423,7 @@ class Command(unittest.TestCase):
         by_name = {r[0].split("]")[0].strip("["): r for r in rows}
         self.assertIn("needs it", by_name["Harmony"][2])
         self.assertEqual(by_name["Harmony"][3], "in the mod's own folder")
-        self.assertEqual(by_name["Some Thing"][3:7], ["[me/Thing](https://github.com/me/Thing)", "none stated", "2026-12-01",
+        self.assertEqual(by_name["Some Thing"][3:7], ["[me/Thing](https://github.com/me/Thing)", "CC-BY-NC-SA-4.0 (README.md)", "2026-12-01",
                                                       "[GitHub issues](https://github.com/me/Thing/issues)"])
         self.assertTrue(by_name["One"][3].startswith("documents only: [me/Papers]"))
         self.assertEqual(by_name["One"][7], "ask on Discord")
