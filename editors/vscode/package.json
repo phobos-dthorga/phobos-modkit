@@ -2,7 +2,7 @@
   "name": "dthorga-editor-link",
   "displayName": "D'thorga Editor Link",
   "description": "D'thorga (dthorga) tool kit knowledge in the editor: game data and code linked both ways, history above each method, the kit's findings as you write, and D'thorga Companion following along. Every action has a button, and the keys come in a usual and an easier set.",
-  "version": "1.305.0",
+  "version": "1.306.0",
   "publisher": "phobosdthorga",
   "author": "Phobos A. D'thorga",
   "license": "MIT",
@@ -105,6 +105,48 @@
         "command": "dthorgaEditorLink.restart",
         "title": "Start the Editor Link again",
         "category": "D'thorga"
+      },
+      {
+        "command": "dthorgaEditorLink.handoffsPick",
+        "title": "Handoffs waiting for a session",
+        "category": "D'thorga",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "dthorgaEditorLink.handoffsRefresh",
+        "title": "Look for handoffs again",
+        "category": "D'thorga",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dthorgaEditorLink.handoffRead",
+        "title": "Read a handoff's prompt",
+        "category": "D'thorga",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "dthorgaEditorLink.handoffCopy",
+        "title": "Copy a handoff's prompt",
+        "category": "D'thorga",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "dthorgaEditorLink.handoffStart",
+        "title": "Start a handoff in Claude Code",
+        "category": "D'thorga",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "dthorgaEditorLink.handoffRecord",
+        "title": "Open a handoff's record at its rows",
+        "category": "D'thorga",
+        "icon": "$(book)"
+      },
+      {
+        "command": "dthorgaEditorLink.handoffTake",
+        "title": "Mark a handoff taken",
+        "category": "D'thorga",
+        "icon": "$(check)"
       }
     ],
     "viewsContainers": {
@@ -121,6 +163,11 @@
         {
           "id": "dthorgaEditorLink.here",
           "name": "Here",
+          "contextualTitle": "D'thorga"
+        },
+        {
+          "id": "dthorgaEditorLink.handoffs",
+          "name": "Handoffs",
           "contextualTitle": "D'thorga"
         }
       ]
@@ -163,12 +210,73 @@
           "command": "dthorgaEditorLink.menu",
           "group": "navigation@3",
           "when": "view == dthorgaEditorLink.here"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffsPick",
+          "group": "navigation@1",
+          "when": "view == dthorgaEditorLink.handoffs"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffsRefresh",
+          "group": "navigation@2",
+          "when": "view == dthorgaEditorLink.handoffs"
         }
       ],
       "commandPalette": [
         {
           "command": "dthorgaEditorLink.goTo",
           "when": "false"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffStart",
+          "when": "dthorgaEditorLink:claudeCode"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dthorgaEditorLink.handoffCopy",
+          "group": "inline@1",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffCopy",
+          "group": "1_handoff@1",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffStart",
+          "group": "inline@2",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff && dthorgaEditorLink:claudeCode"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffStart",
+          "group": "1_handoff@2",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff && dthorgaEditorLink:claudeCode"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffRecord",
+          "group": "inline@3",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffRecord",
+          "group": "1_handoff@3",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffTake",
+          "group": "inline@4",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffTake",
+          "group": "1_handoff@4",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff"
+        },
+        {
+          "command": "dthorgaEditorLink.handoffRead",
+          "group": "1_handoff@5",
+          "when": "view == dthorgaEditorLink.handoffs && viewItem == handoff"
         }
       ]
     },

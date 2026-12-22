@@ -10,6 +10,9 @@ The queue lives in the Companion's own folder (`handoffs`), one JSON file per ha
 tests. It is not a setting: the Companion and the kit must agree on it. **The prompt is the handoff's**: `queue-add` runs
 design_progress.handoff through the same reader and saves the Markdown `handoff ID` prints. Nothing is ever deleted: taking one
 rewrites its file whole, through a `.partial` file moved over it. docs/design-progress.md, "The handoff queue", holds the format.
+
+The editor add-ons read the same queue through the language server (1.306.0, slice ho-s6, HO9): `listed` is what `queue-list` and
+the server both answer, `to_give` the prompt with its first line, and `record_places` where a slice's rows are in its record.
 """
 from __future__ import annotations
 
@@ -32,6 +35,8 @@ COMPANION = "D'thorga Companion"
 HANDOFF_ID = re.compile(r"^(?P<time>[0-9]{8}-[0-9]{6})(?:-(?P<n>[1-9][0-9]{0,2}))?-(?P<slice>[a-z][a-z0-9-]*-s[1-9][0-9]*)$")
 FIELDS = ("format", "id", "repository", "project", "slice", "name", "mode", "stops", "prompt", "queued", "queuedBy", "taken")
 MAX_BY = 200
+ROW_RANGE = re.compile(r"^(?P<letters>[A-Za-z]+)(?P<first>[0-9]{1,4})-(?P=letters)(?P<last>[0-9]{1,4})$")    # LC7-LC14
+MAX_RANGE = 200
 
 
 class QueueError(ValueError):
@@ -159,6 +164,100 @@ def take(where, wanted, by, force=False, now=None):
     return record
 
 
+def listed(where, found, unread, every=True):
+    """The queue as data, for `queue-list --json` and the editors' `dthorga/handoffs`: the folder, how many are not taken, the
+    handoffs newest first (the taken ones too when <every>), and the files that could not be read."""
+    return {"folder": str(where), "open": sum(1 for h in found if h["taken"] is None),
+            "handoffs": found if every else [h for h in found if h["taken"] is None], "unread": unread}
+
+
+def to_give(record):
+    """A handoff's prompt as an editor gives it to a session: one first line telling the session to take it, then the prompt (the
+    owner's card ho-ide-copy-takes, 20 Dec 2026: the session that gets it marks it taken, so a copy never pasted stays open)."""
+    return (f"Before anything else, take this handoff: from phobos-modkit's python folder (external/phobos-modkit/python in a game's "
+            f"repository), run `python -m phobos_modkit design-progress queue-take {record['id']} --by \"<your session's name>\"`. "
+            f"If it says another has taken it, stop and say so.\n\n{record['prompt']}")
+
+
+def each_row(named):
+    """The rows a slice's `rows` entry stands for: LC7-LC14 is LC7 to LC14, anything else itself."""
+    found = ROW_RANGE.match(named)
+    if not found or not 0 <= int(found["last"]) - int(found["first"]) < MAX_RANGE:
+        return [named]
+    return [f"{found['letters']}{n}" for n in range(int(found["first"]), int(found["last"]) + 1)]
+
+
+def row_place(lines, row):
+    """(how well, the line's index from 0, the column) of a design row such as HO7 in a record's lines, or None: its own heading
+    (0), else a line that begins with it, as a table's row or a list's point does (1), else the first line naming it (2)."""
+    named = re.compile(rf"(?<![\w-]){re.escape(row)}(?![\w-]|\.\d)")
+    best = None
+    for index, line in enumerate(lines):
+        found = named.search(line)
+        if not found:
+            continue
+        before = line[:found.start()]
+        if re.fullmatch(r"\s{0,3}#{1,6}\s+[\W_]*", before):
+            return 0, index, found.start()
+        rank = 1 if re.fullmatch(r"[\W_]*", before) else 2
+        if best is None or rank < best[0]:
+            best = rank, index, found.start()
+    return best
+
+
+def record_places(where, wanted, environ=None):
+    """Where a queued handoff's slice is written down: {"repository", "root", "slice", "records": [paths that are there],
+    "places": [{"row", "record", "line" (from 0), "column", "text"}] in the rows' order, "missing": [what was not found]}. The
+    records and rows are read from the slice's list as it is now, never from the handoff, in the handoff's repository as the games
+    list names it. Raises QueueError with the reason in words."""
+    from . import design_progress, games_list
+    found, _ = read_all(where)
+    record = next((h for h in found if h["id"] == wanted), None)
+    if record is None:
+        raise QueueError(f"no queued handoff is {wanted}")
+    name = record["repository"]
+    try:
+        root = next((e.folder for e in games_list.entries(games_list.games_file(environ=environ))
+                     if e.name.casefold() == name.casefold()), None)
+    except games_list.GamesListError as refused:
+        raise QueueError(str(refused)) from None
+    if root is None or not root.is_dir():
+        raise QueueError(f"{name} is not on D'thorga Companion's games list, or its folder is not there")
+    try:
+        projects = design_progress.load(root, environ)
+    except (ValueError, OSError) as refused:
+        raise QueueError(f"{name}'s design lists could not be read: {refused}") from None
+    project, one = next(((p, s) for p in projects for s in p["slices"] if s["id"] == record["slice"]), (None, None))
+    if one is None:
+        raise QueueError(f"no design list in {name} holds {record['slice']} now")
+    rows = list(dict.fromkeys([*one["rows"], *(r for piece in one["pieces"] for r in piece["rows"])]))
+    texts, missing = {}, []
+    for path in project["records"]:
+        file = (root / path).resolve()
+        try:
+            if not file.is_relative_to(root.resolve()):
+                raise OSError("outside the repository")
+            texts[path] = file.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            missing.append(path)
+    if not texts:
+        raise QueueError(f"{record['slice']}'s record is not there: " + (", ".join(missing) or "its list names none"))
+    places, placed = [], set()
+    for named in rows:
+        each = each_row(named)
+        for row in each:
+            spots = [(*spot, path) for path, lines in texts.items() if (spot := row_place(lines, row))]
+            if spots and row not in placed:
+                placed.add(row)
+                _rank, line, column, path = min(spots, key=lambda s: s[0])      # the first record, when two do as well
+                places.append({"row": row, "record": path, "line": line, "column": column,
+                               "text": texts[path][line].strip()[:160]})
+        if not placed.intersection(each):
+            missing.append(named)
+    return {"repository": name, "root": str(root), "slice": record["slice"], "records": list(texts), "places": places,
+            "missing": missing}
+
+
 def for_repositories(found, names):
     """The handoffs of the repositories named (by folder name, case ignored); every one when none is named."""
     if not names:
@@ -252,9 +351,7 @@ def run(args, write, environ, prompt_of):
     found, unread = read_all(where)
     if args.report == "queue-list":
         found = for_repositories(found, [Path(r).resolve().name for r in args.root])
-        write(list_report(found, unread, args.all), {"folder": str(where), "open": sum(1 for h in found if h["taken"] is None),
-                                                     "handoffs": found if args.all else [h for h in found if h["taken"] is None],
-                                                     "unread": unread})
+        write(list_report(found, unread, args.all), listed(where, found, unread, args.all))
         return 0
     waiting = [h for h in found if h["taken"] is None]
     if args.session_start:

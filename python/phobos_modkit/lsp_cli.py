@@ -5,8 +5,9 @@ protocol on standard input and output and needs pygls, the one library the kit's
 `check` says whether everything it needs is there, for a folder, in words. `runtime` fills an installer's runtime folder (1.198.0):
 the pinned wheels pygls needs, and both editor add-ons built, so D'thorga Companion carries them.
 
-The server reads the repository's connections, the game's tables and the kit's findings. It writes only two small files in
-D'thorga Companion's own folder: where the editor is (`editors/following.json`) and a place to open (`editors/open.json`).
+The server reads the repository's connections, the game's tables and the kit's findings, and the handoff queue. It writes only in
+D'thorga Companion's own folder: where the editor is (`editors/following.json`), a place to open (`editors/open.json`), and who
+took a handoff when the person presses Mark taken (as `design-progress queue-take`).
 
 Examples:
   python -m phobos_modkit lsp check --root ../phobos-rimworld
@@ -172,7 +173,8 @@ def main(argv=None, out=None, instream=None, outstream=None, environ=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"serve": {"effect": WRITES, "when": None,
                                   "note": "started by an editor's add-on, never by a person's press; writes only "
-                                          "editors/following.json and editors/open.json in D'thorga Companion's folder"},
+                                          "editors/following.json and editors/open.json in D'thorga Companion's folder, and "
+                                          "marks a handoff there taken when the person presses Mark taken"},
                         "check": {"question": "Does my editor's D'thorga language server have what it needs?"},
                         "runtime": {"effect": WRITES, "note": "for an installer: fetches the pinned wheels from PyPI's file "
                                                              "host, keyless, checks each by its sha256, and builds both "

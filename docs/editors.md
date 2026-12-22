@@ -4,7 +4,7 @@
 "I really like how VS Code and I guess, by extension, Visual Studio, outlines your code and symbollically ties-in its informational
 services with everything else." This is the design record, and the doc of the `lsp` command.
 
-**State:** built in kit 1.182.0 and Companion 0.147.0 (5 Dec 2026). **Nothing here is tested in an editor on screen.**
+**State:** built in kit 1.182.0 and Companion 0.147.0 (5 Dec 2026); the [Handoffs view](#handoffs-13060) in 1.306.0.
 
 ## The idea in one paragraph
 
@@ -35,7 +35,8 @@ flowchart LR
 | How does it change the way they work? | Companion's knowledge comes to the code instead of the other way round; the editor and the window move together |
 | What outside the thing itself notices? | Companion (it follows, and opens what the editor asks), and the gate's own findings, which now show while writing. Nothing in any game |
 
-No setting puts anything at risk: the server only reads, except the two small files it writes in Companion's own folder.
+No setting puts anything at risk: the server only reads, except in Companion's own folder: the two small files below, and a
+handoff marked taken on the person's press.
 
 ## The owner's choices (cards, 5 Dec 2026)
 
@@ -104,6 +105,9 @@ Started by an editor, never by a person; it reads stdin and writes stdout (LSP's
 | `workspace/executeCommand` `dthorga.openInCompanion` | Everywhere | Writes `open.json` |
 | Notification `dthorga/following` (from the add-on) | Everywhere | Writes `following.json` |
 | Request `dthorga/here` (from the add-on, 1.190.0) | Everywhere | What the side panel shows for a place: the thing that holds the line, the name under the cursor, where it is declared, every other place that names it (up to 100, and how many more), the thing's history and connections, Companion's address. `{"outside": true}` for a file in no open folder |
+| Request `dthorga/handoffs` (from the add-on, 1.306.0) | Anywhere | The handoff queue as `design-progress queue-list --all --json` gives it, newest first: `folder`, `open`, `handoffs`, `unread`. Each handoff also has `give`, its prompt under the first line that tells a session to take it |
+| Request `dthorga/takeHandoff` `{id, by}` (1.306.0) | Anywhere | Marks one taken, as `queue-take`: `{ok, handoff}`, or `{ok: false, refusal}` |
+| Request `dthorga/handoffRecord` `{id}` (1.306.0) | Anywhere | Where the slice's rows are in its records, read from its list now: `places`, each `{row, file, uri, line, character, endCharacter, text}`; `records`; `missing`. Or `{ok: false, refusal}` |
 | Notification `dthorga/state` (to the add-on, 1.190.0) | Each open folder | `reading`, `ready` or `failed`, with the words the log says, for the add-on's status bar and panel. An editor that does not know it ignores it |
 
 ### The files Companion reads (the contract)
@@ -265,6 +269,29 @@ add-on chooses, in this order (the VS Code add-on does the same), and logs which
 4. **As before**, and the failure words add: install D'thorga Companion, which carries everything the server needs, or set the
    Python setting.
 
+## Handoffs (1.306.0)
+
+phobos-rimworld's slice ho-s6 (rows HO7 and HO9 of its `docs/development/design-handoffs.md`; the owner's go of 22 Dec 2026, "Go
+ahead with ho-s6 as a new session"). The [handoff queue](design-progress.md#the-handoff-queue) beside "Here" in VS Code's D'thorga
+side bar. [The add-on's README](../editors/vscode/README.md) says what each button does.
+
+- **The server does the reading**: the three requests above. An add-on never opens a handoff's file; it only watches the folder
+  the server names, and asks again when a file there changes.
+- **Start in Claude Code** opens `vscode://anthropic.claude-code/open?prompt=...`, Claude Code's own link: a **new** panel, the
+  prompt in its box, not sent. Never with `session=`, which a session already open does not take. The link is not in Claude Code's
+  list of commands, so a later version may change it; when it does not open, the button offers Copy, and never types anything.
+- **What the link needs** (`editors/vscode/src/claudeLink.ts`): Claude Code decodes the prompt a second time and ends it at
+  `&session=` or `&windowId=`, so those, and any `%41` in the text, are encoded twice.
+- **Length is no limit**: inside VS Code the link goes from window to window, never through Windows' command line.
+
+**Agent choices, for the owner to revise:** the buttons are rows of their own under each handoff, the newest opened, as well as small
+icons on its row; the last ten taken are shown; a slice's rows written as a range (LC7-LC14) are each found; a row is looked for as
+a heading, then as a line that begins with it (a table's row), then anywhere.
+
+Checked on 22 Dec 2026 in VS Code 1.151.1, in a separate profile with a stand-in for Claude Code that reads the link as its 2.1.354
+does: the longest prompt queued (11,453 characters) and a made-up one of 64,253 arrived whole; the prompt's page, the record at its
+row, Mark taken, and a handoff saved while the editor was open. Claude Code's own panel was not part of that.
+
 ## Ready to install (1.198.0)
 
 The owner, 6 Dec 2026: "Let's put pygls into the installer", and "package it as a ready-to-go, installable thingy, maybe even as a
@@ -355,7 +382,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 
 | Report | What it does | Effect |
 | --- | --- | --- |
-| `serve` | Answers an editor on standard input and output; the editor's add-on starts it itself. Started by an editor's add-on, never by a person's press; writes only editors/following.json and editors/open.json in D'thorga Companion's folder. | writes |
+| `serve` | Answers an editor on standard input and output; the editor's add-on starts it itself. Started by an editor's add-on, never by a person's press; writes only editors/following.json and editors/open.json in D'thorga Companion's folder, and marks a handoff there taken when the person presses Mark taken. | writes |
 | `check` | Whether the language server has what it needs, for a folder: pygls, the games list, the game's tables, the kit's checks and D'thorga Companion's folder. | reads only |
 | `runtime` | For an installer: the pinned wheels pygls needs, unpacked into FOLDER/site, and both editor add-ons built into FOLDER/editors with their list (needs npm and the .NET SDK). For an installer: fetches the pinned wheels from PyPI's file host, keyless, checks each by its sha256, and builds both add-ons into the folder named. | writes |
 

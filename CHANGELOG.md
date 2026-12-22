@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.306.0] - 2026-12-22
+
+The handoff queue in VS Code (phobos-rimworld's slice ho-s6.1; the owner's go, 22 Dec 2026: "Go ahead with ho-s6 as a new session").
+
+### Added
+
+- **A Handoffs view in D'thorga Editor Link for VS Code**: the handoffs saved from D'thorga Companion's Designs page, newest first,
+  each with Copy, Start in Claude Code (a new panel, the prompt filled in and not sent), Open the record at its rows and Mark taken.
+  It follows the queue's folder by itself. [docs/editors.md](docs/editors.md#handoffs-13060).
+- **Three requests in the language server** for any editor: `dthorga/handoffs`, `dthorga/takeHandoff` and `dthorga/handoffRecord`,
+  over `design_queue.listed`, `to_give` and `record_places`.
+
 ## [1.305.0] - 2026-12-22
 
 ### Added

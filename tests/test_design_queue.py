@@ -159,6 +159,50 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.queue, dq.folder(self.environ))
         self.assertEqual("handoffs", dq.folder({"LOCALAPPDATA": str(self.base)}).name)
 
+    def record(self, text, rows=("AB1", "AB3-AB5", "AB9")):
+        """The sample list with rows and a record of <text>, ab-s2 queued: what `record_places` says of it."""
+        project = json.loads(json.dumps(PROJECT))
+        project["project"]["records"] = ["docs/ab.md", "docs/gone.md"]
+        next(s for s in project["slices"] if s["id"] == "ab-s2")["rows"] = list(rows)
+        self.write("docs/ab.md", text)
+        self.write("config/designs/ab.json", json.dumps(project))
+        wanted = self.add("ab-s2")[1]["handoff"]["id"]
+        return dq.record_places(self.queue, wanted, self.environ)
+
+    def test_a_record_opens_at_its_rows(self):
+        said = self.record("# Made up\n\nStatus: AB1 and AB3 are planned; AB10 is not AB9a.\n\n### AB1. The lamp\n\n"
+                           "| Row | What |\n| --- | --- |\n| **AB3** | a wick |\n| AB4 | oil, after AB3 |\n")
+        self.assertEqual([("AB1", 4, 4), ("AB3", 8, 4), ("AB4", 9, 2)],
+                         [(p["row"], p["line"], p["column"]) for p in said["places"]],
+                         "a heading first, then a table's own row, never the status line that names it earlier")
+        self.assertEqual(["docs/gone.md", "AB9"], said["missing"], "AB9a and AB10 are other rows; AB5 is only part of a range")
+        self.assertEqual((["docs/ab.md"], "repo", "ab-s2"), (said["records"], said["repository"], said["slice"]))
+
+    def test_a_row_named_only_in_passing_is_still_found(self):
+        said = self.record("# Made up\n\nAs for AB1, see below.\n", rows=["AB1"])
+        self.assertEqual([("AB1", 2)], [(p["row"], p["line"]) for p in said["places"]])
+
+    def test_a_record_that_cannot_be_opened_says_why(self):
+        with self.assertRaisesRegex(dq.QueueError, "no queued handoff is nothing"):
+            dq.record_places(self.queue, "nothing", self.environ)
+        wanted = self.add("ab-s2")[1]["handoff"]["id"]
+        with self.assertRaisesRegex(dq.QueueError, "not on D'thorga Companion's games list"):
+            (self.base / "games.json").write_text(json.dumps({"games": []}), encoding="utf-8")
+            dq.record_places(self.queue, wanted, self.environ)
+
+    def test_a_range_of_rows(self):
+        self.assertEqual(["LC7", "LC8", "LC9"], dq.each_row("LC7-LC9"))
+        for single in ("LC7a", "LC7-LD9", "LC9-LC7", "LC1-LC999"):
+            self.assertEqual([single], dq.each_row(single))
+
+    def test_what_an_editor_gives_a_session_starts_by_taking_it(self):
+        record = self.add("ab-s2")[1]["handoff"]
+        given = dq.to_give(record)
+        first, rest = given.split("\n\n", 1)
+        self.assertNotIn("\n", first, "one line")
+        self.assertIn(f"queue-take {record['id']} --by", first)
+        self.assertEqual(record["prompt"], rest, "the prompt follows whole")
+
 
 if __name__ == "__main__":
     unittest.main()

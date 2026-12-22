@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlparse
 from lsprotocol import types as t
 from pygls.lsp.server import LanguageServer
 
-from .. import __version__
+from .. import __version__, design_queue
 from . import companion
 from .knowledge import Workspace, from_utf16, to_utf16
 
@@ -23,6 +23,9 @@ NAME = "dthorga-editor-link"
 OPEN_COMMAND = "dthorga.openInCompanion"
 FOLLOWING = "dthorga/following"
 HERE = "dthorga/here"           # request: what the side panel shows for a place
+HANDOFFS = "dthorga/handoffs"               # request: the handoff queue, newest first
+TAKE_HANDOFF = "dthorga/takeHandoff"        # request: marks one taken
+HANDOFF_RECORD = "dthorga/handoffRecord"    # request: where a handoff's rows are in its design record
 STATE = "dthorga/state"         # notification to the editor: a folder is being read, is ready, or could not be read
 LOOK_EVERY = 1.0            # seconds between the background thread's looks for saves to act on
 
@@ -226,6 +229,42 @@ def _spot(workspace, place, cache):
             "text": (lines[index].strip() if index < len(lines) else "")[:160]}
 
 
+def handoffs(environ=None):
+    """The answer to `dthorga/handoffs`: the queue as `queue-list --all --json` gives it, each with `give`, the prompt as an editor
+    hands it over (`design_queue.to_give`)."""
+    where = design_queue.folder(environ)
+    said = design_queue.listed(where, *design_queue.read_all(where))
+    return {**said, "handoffs": [{**h, "give": design_queue.to_give(h)} for h in said["handoffs"]]}
+
+
+def take_handoff(wanted, by, environ=None):
+    """The answer to `dthorga/takeHandoff`: `queue-take`'s, {"ok", "handoff"} or {"ok": False, "refusal"}."""
+    try:
+        return {"ok": True, "handoff": design_queue.take(design_queue.folder(environ), wanted, by)}
+    except (design_queue.QueueError, OSError) as refused:
+        return {"ok": False, "refusal": str(refused)}
+
+
+def handoff_record(wanted, environ=None):
+    """The answer to `dthorga/handoffRecord`: `design_queue.record_places`, each record as {file, uri} and each place as an editor's
+    position ({row, uri, file, line, character, endCharacter, text}, from 0), or {"ok": False, "refusal"}."""
+    try:
+        said = design_queue.record_places(design_queue.folder(environ), wanted, environ)
+    except (design_queue.QueueError, OSError) as refused:
+        return {"ok": False, "refusal": str(refused)}
+    root, cache = Path(said["root"]).resolve(), {}
+    places = []
+    for place in said["places"]:
+        file = place["record"]
+        if file not in cache:
+            cache[file] = _lines(root / file)
+        spot = _range(cache[file], place["line"] + 1, place["column"], len(place["row"]))
+        places.append({"row": place["row"], "file": file, "uri": (root / file).as_uri(), "line": spot.start.line,
+                       "character": spot.start.character, "endCharacter": spot.end.character, "text": place["text"]})
+    return {"ok": True, "repository": said["repository"], "slice": said["slice"], "places": places, "missing": said["missing"],
+            "records": [{"file": r, "uri": (root / r).as_uri()} for r in said["records"]]}
+
+
 def build(workspace_factory=Workspace, environ=None):
     """The server, every feature registered."""
     server = Link(workspace_factory, environ)
@@ -348,6 +387,21 @@ def build(workspace_factory=Workspace, environ=None):
         if said["thing"] and said["thing"].get("file"):
             said["thing"]["at"] = _spot(workspace, {"file": said["thing"]["file"], "line": said["thing"]["line"]}, cache)
         return said
+
+    @server.feature(HANDOFFS)
+    @server.thread()
+    def queued(ls, _params):
+        return handoffs(ls.environ)
+
+    @server.feature(TAKE_HANDOFF)
+    @server.thread()
+    def taken(ls, params):
+        return take_handoff(str(_get(params, "id", "") or ""), str(_get(params, "by", "") or ""), ls.environ)
+
+    @server.feature(HANDOFF_RECORD)
+    @server.thread()
+    def recorded(ls, params):
+        return handoff_record(str(_get(params, "id", "") or ""), ls.environ)
 
     @server.feature(t.WORKSPACE_SYMBOL)
     @server.thread()

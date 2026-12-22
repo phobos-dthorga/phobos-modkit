@@ -2,7 +2,7 @@
 
 D'thorga Editor Link (dthorga) brings what the D'thorga tool kit knows about a mod repository into VS Code, and lets D'thorga
 Companion follow along. **Every action has a button**, and the keys come in two sets: VS Code's usual ones, or an easier set that
-never needs Fn, an F-key or three keys at once. **Not yet tested in VS Code on screen.** The whole design is in
+never needs Fn, an F-key or three keys at once. The whole design is in
 [docs/editors.md](../../docs/editors.md).
 
 ## Before you start
@@ -23,6 +23,21 @@ never needs Fn, an F-key or three keys at once. **Not yet tested in VS Code on s
 | **Hovering over a name** | The card ends in **Go to it**, **Where it's named** and **Open in Companion** |
 | **The line above each class, method and Def** | How many commits changed it, the newest changelog entry, its connections. Clicking it opens that thing in Companion |
 | **The D'thorga button** at the top right of a file, **"D'thorga" in the status bar**, or **right-click** | One menu of every action, each with its key |
+
+## Handoffs waiting for a session
+
+**Handoffs**, under "Here" in the D'thorga side bar, lists what **Hand off** on Companion's Designs page saved, newest first.
+Click one to read its prompt. Open its arrow for the buttons (they are also on the right-click menu, and on **D'thorga: Handoffs
+waiting for a session** in the command palette):
+
+| Button | What it does |
+| --- | --- |
+| **Copy** | The prompt, to paste into a session. Its first line tells the session to mark it taken, so copying alone changes nothing |
+| **Start in Claude Code** | A new Claude Code panel with the prompt filled in. **Nothing is sent until you press Enter.** The first time, VS Code asks whether Claude Code may open the link: **Open**, and tick the box not to be asked again. Shown only with the Claude Code extension installed |
+| **Open the record at its rows** | The design it follows, at its row; a list to pick from when it has several |
+| **Mark taken** | Takes it off the list, as "the owner, in VS Code" |
+
+The list follows the queue by itself; **Look for handoffs again** is at its top. The last ten taken are folded under **Taken**.
 
 ## What it knows
 

@@ -384,11 +384,14 @@ has it. Deterministic, with no AI.
 - **One untaken handoff per slice**: adding a slice already queued and not taken is refused, naming the one queued. A handoff
   that is already built is refused too; a dropped or merged slice and an ID no list holds, as for `handoff`.
 - **Modes**: `build` (the handoff's "build", and its "warn", whose waits not cleared are kept under `stops`) or `plan`.
+- **The editors show the queue too** (1.306.0, slice ho-s6): D'thorga Editor Link asks the language server for it, with Copy, Start
+  in Claude Code, Open the record at its rows and Mark taken ([editors](editors.md#handoffs-13060)).
 
 ### The folder and a handoff's file
 
 `handoffs/` in D'thorga Companion's own folder (`%LOCALAPPDATA%\<the Companion's id>\handoffs` on Windows, as `screen-notes`
 is); `PHOBOS_HANDOFFS` names another folder, for tests only. It is not a setting: the Companion and the kit must agree on it.
+
 **One file per handoff**, `<id>.json`, the id being the local time it was queued and the slice: `20261220-101500-ho-s4`, with
 `-2` and so on after the time when two land in one second (`20261220-101500-2-ho-s4`).
 

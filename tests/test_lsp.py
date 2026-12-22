@@ -6,6 +6,8 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -269,11 +271,40 @@ class AddOnTests(unittest.TestCase):
         panel = (KIT / "editors" / "vscode" / "src" / "here.ts").read_text(encoding="utf-8")
         for command in re.findall(r'"(dthorgaEditorLink\.\w+)"', panel):
             self.assertIn(command, commands, "every button's command is declared")
+        handoffs = (KIT / "editors" / "vscode" / "src" / "handoffs.ts").read_text(encoding="utf-8")
+        for name in ("HANDOFFS", "TAKE_HANDOFF", "HANDOFF_RECORD"):
+            ours = re.search(rf'^{name} = "([^"]+)"', server, re.M).group(1)
+            self.assertIn(f'const {name} = "{ours}"', handoffs)
+        for command in re.findall(r'"(dthorgaEditorLink\.\w+)"', handoffs):
+            self.assertIn(command, commands, "every handoff button's command is declared")
+        self.assertIn("dthorgaEditorLink.handoffs", [v["id"] for v in package["contributes"]["views"]["dthorga"]])
         for menu, items in package["contributes"]["menus"].items():
             for item in items:
                 self.assertIn(item["command"], commands, menu)
         self.assertEqual(package["version"], __import__("phobos_modkit").__version__, "the add-on carries the kit's version")
         self.assertIn("dthorga", package["description"], "found by either spelling")
+
+    def test_the_longest_prompt_reaches_claude_code_whole(self):
+        """HO9: the link's prompt, read back as VS Code (once) and Claude Code 2.1.354 (a second time, up to &session= or
+        &windowId=) read it. Runs the add-on's own claudeLink.ts, where Node can (22.6 or newer)."""
+        node = shutil.which("node")
+        prompt = ("Take this handoff: `queue-take ID --by \"<your session's name>\"`.\n\n# Hand off: ab-s2 \U0001F409 (été)\n\n"
+                  "100% of it, 50%41, %E2%82%AC, a+b, ?x=1&session=2&windowId=3#four, C:\\folder\\%20\n\n" + "- a row, and more\n" * 3000)
+        link = (KIT / "editors" / "vscode" / "src" / "claudeLink.ts").as_uri()
+        script = (f"import {{ claudeCodeLink }} from {json.dumps(link)}; let s = ''; process.stdin.setEncoding('utf8');"
+                  "for await (const part of process.stdin) s += part;"
+                  "process.stdout.write(claudeCodeLink('vscode', JSON.parse(s)));")
+        done = node and subprocess.run([node, "--experimental-strip-types", "--input-type=module", "-e", script],
+                                       input=json.dumps(prompt), capture_output=True, text=True, encoding="utf-8", check=False)
+        if not done or done.returncode:
+            self.skipTest("needs Node 22.6 or newer, which reads TypeScript")
+        from urllib.parse import unquote, urlsplit
+        said = urlsplit(done.stdout)
+        self.assertEqual(("vscode", "anthropic.claude-code", "/open", ""), (said.scheme, said.netloc, said.path, said.fragment))
+        query = unquote(said.query)                                                     # VS Code
+        second = re.search(r"(?:^|&)prompt=(.*?)(?=&(?:session|windowId)=|\Z)", query, re.S).group(1)
+        self.assertEqual(prompt, re.sub(r"%[0-9a-f]{2}(?:%[89ab][0-9a-f])*", lambda m: unquote(m[0], errors="strict"), second,
+                                        flags=re.I))                                    # Claude Code
 
     def test_the_easier_keys_never_need_fn_or_a_stretch(self):
         """The owner's choice by card, 6 Dec 2026: Alt and a letter the left hand reaches; never an F-key, never three keys."""
@@ -388,9 +419,46 @@ class ServerTests(unittest.TestCase):
         built = server.build()
         features = set(built.protocol.fm.features)
         for wanted in ("textDocument/documentSymbol", "textDocument/definition", "textDocument/references", "textDocument/hover",
-                       "textDocument/codeLens", "codeLens/resolve", "workspace/symbol", server.FOLLOWING, server.HERE):
+                       "textDocument/codeLens", "codeLens/resolve", "workspace/symbol", server.FOLLOWING, server.HERE,
+                       server.HANDOFFS, server.TAKE_HANDOFF, server.HANDOFF_RECORD):
             self.assertIn(wanted, features)
         self.assertIn(server.OPEN_COMMAND, built.protocol.fm.commands)
+
+    def test_the_handoffs_requests(self):
+        """1.306.0, slice ho-s6: the queue, taking one, and where its rows are, on a made-up queue and record."""
+        from phobos_modkit import design_queue as dq
+        from phobos_modkit.lsp import server
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "sample repo"
+            (root / "config" / "designs").mkdir(parents=True)
+            (root / "docs").mkdir()
+            (root / "config" / "designs" / "ab.json").write_text(json.dumps({"schemaVersion": 1, "project": {
+                "id": "ab", "title": "Made up", "records": ["docs/ab.md"]}, "slices": [
+                    {"id": "ab-s1", "name": "A lamp", "state": "firm", "rows": ["AB1-AB2"]}]}), encoding="utf-8")
+            (root / "docs" / "ab.md").write_text("# Made up\n\n| \U0001F409 AB1 | a lamp |\n\n### AB2. Its wick\n", encoding="utf-8")
+            (Path(tmp) / "games.json").write_text(json.dumps({"games": [{"id": "sample", "repositories": [str(root)]}]}),
+                                                  encoding="utf-8")
+            queue = Path(tmp) / "handoffs"
+            environ = {**support.isolated_environ(tmp), dq.VARIABLE: str(queue),
+                       "PHOBOS_COMPANION_GAMES": str(Path(tmp) / "games.json")}
+            self.assertEqual(([], 0), (server.handoffs(environ)["handoffs"], server.handoffs(environ)["open"]))
+            record = dq.add(queue, {"mode": "build", "slice": {"id": "ab-s1", "name": "A lamp"}, "repository": "sample repo",
+                                    "project": {"id": "ab"}, "stops": []}, "# Build it\n")
+            said = server.handoffs(environ)
+            self.assertEqual((1, str(queue)), (said["open"], said["folder"]), "the folder, for the add-on's watch")
+            self.assertTrue(said["handoffs"][0]["give"].endswith("# Build it\n"))
+            found = server.handoff_record(record["id"], environ)
+            self.assertEqual([("AB1", 2, 5, 8), ("AB2", 4, 4, 7)],
+                             [(p["row"], p["line"], p["character"], p["endCharacter"]) for p in found["places"]],
+                             "in UTF-16, as editors count: the dragon takes two")
+            self.assertEqual(root / "docs" / "ab.md", server.path_of(found["places"][0]["uri"]))
+            taken = server.take_handoff(record["id"], "the owner, in VS Code", environ)
+            self.assertEqual((True, "the owner, in VS Code"), (taken["ok"], taken["handoff"]["taken"]["by"]))
+            again = server.take_handoff(record["id"], "another", environ)
+            self.assertFalse(again["ok"])
+            self.assertIn("taken already, by the owner, in VS Code", again["refusal"])
+            self.assertEqual(0, server.handoffs(environ)["open"])
+            self.assertIn("no queued handoff", server.handoff_record("nothing", environ)["refusal"])
 
     def test_file_uris_become_paths(self):
         from phobos_modkit.lsp import server
