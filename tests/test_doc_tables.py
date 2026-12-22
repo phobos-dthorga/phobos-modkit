@@ -399,6 +399,39 @@ class Command(unittest.TestCase):
         self.assertEqual(cells[4:6], ["`Example.Extra`", "1.6, 1.7"])
         self.assertEqual(cells[6], "`A.One` or `B.Two`, not Some Thing, Some Thing, Some Thing and Harmony")
 
+    def sources(self, mods, **options):
+        config = json.loads(self.repo.text("config/doc-tables.json"))
+        config["tables"] = [{"doc": "docs/players.md", "kind": "third-party-sources",
+                             "options": {"game": "rimworld", "folders": ["mods"], "exclude": ["b."], **options}}]
+        self.repo.config(config)
+        write(self.repo.root / "config/source-repos.json", json.dumps({"format": 1, "updated": "2026-12-22", "mods": mods}))
+        code, data = self.repo.run("--write")
+        return code, data, [[c.strip() for c in line.strip("|").split("|")] for line in self.repo.text("docs/players.md").split("\n")
+                            if line.startswith("| ")][2:]
+
+    def test_third_party_sources_name_each_state_and_where_to_report(self):
+        code, data, rows = self.sources({
+            "some.author.thing": {"name": "Some Thing", "workshop_id": "7", "repository": "https://github.com/me/Thing",
+                                  "confirmed": "About/About.xml", "licence": "", "issues": True, "updated": "2026-12-01"},
+            "a.one": {"name": "One", "workshop_id": "8", "candidates": [
+                {"repository": "me/Papers", "found": "Workshop page", "note": "documents only: no source code in it"}],
+                "notes": {"note": "ask on Discord"}},
+            "brrainz.harmony": {"name": "Harmony", "workshop_id": "9", "shipped": 3}})
+        self.assertEqual(code, doc_tables.EXIT_OK, data)
+        self.assertNotIn("b.two", self.repo.text("docs/players.md").lower())
+        by_name = {r[0].split("]")[0].strip("["): r for r in rows}
+        self.assertIn("needs it", by_name["Harmony"][2])
+        self.assertEqual(by_name["Harmony"][3], "in the mod's own folder")
+        self.assertEqual(by_name["Some Thing"][3:7], ["[me/Thing](https://github.com/me/Thing)", "none stated", "2026-12-01",
+                                                      "[GitHub issues](https://github.com/me/Thing/issues)"])
+        self.assertTrue(by_name["One"][3].startswith("documents only: [me/Papers]"))
+        self.assertEqual(by_name["One"][7], "ask on Discord")
+
+    def test_a_tied_mod_not_in_the_source_register_fails(self):
+        code, data, _ = self.sources({"a.one": {"name": "One"}}, howToRecord="run the lookup")
+        self.assertEqual(code, doc_tables.EXIT_FAILED)
+        self.assertTrue([p for p in data["data"]["problems"] if "some.author.thing" in p and "run the lookup" in p])
+
     def test_a_game_without_an_adapter_says_so(self):
         config = json.loads(self.repo.text("config/doc-tables.json"))
         config["tables"][2]["options"]["game"] = "project-zomboid"

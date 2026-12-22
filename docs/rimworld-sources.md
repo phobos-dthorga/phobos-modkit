@@ -16,6 +16,11 @@ decompiling it: "the original source will be so much more rich in what it can of
   Calls are paced, every answer is cached for a week in the kit's cache, and a run that meets the limit says when to run again and
   keeps what it found. It never logs in or sends a token.
 
+- **"Documents only" is an answer too** (1.305.0): some authors put a guide on GitHub and no code. A repository of nothing but
+  documents and pictures is named as that.
+- **Some authors ship their source inside the mod's own folder.** The register counts the C# files there (`shipped`), so look
+  there before decompiling as well.
+
 ## Examples
 
 ```text
@@ -24,6 +29,7 @@ python -m phobos_modkit rimworld-sources --root ..                  every active
 python -m phobos_modkit rimworld-sources --root .. --write          record the answers in config/source-repos.json
 python -m phobos_modkit rimworld-sources --root .. --mod some.id --only-named   one installed mod
 python -m phobos_modkit rimworld-sources --root .. --recheck        look again at mods the register already confirmed
+python -m phobos_modkit rimworld-sources --root .. --installed --write   every tied mod, switched on or not
 python -m phobos_modkit rimworld-sources --root .. --no-search      links only, no GitHub search
 ```
 
@@ -39,6 +45,7 @@ Effect: reads public pages online. Reads GitHub and Steam keyless, paced and cac
 | `--root VALUE` | the project whose mods' tie-ins decide what to look up (default: here) | `.` |
 | `--mod PACKAGE_ID` | look up this installed mod too; may repeat |  |
 | `--only-named` | look up only the mods named with `--mod` |  |
+| `--installed` | look up every tied mod installed, switched on or not, and record those not installed as that (1.305.0) |  |
 | `--write` | record the answers in config/source-repos.json under the root |  |
 | `--recheck` | look again at mods the register already confirmed |  |
 | `--refresh` | ignore cached GitHub answers |  |
@@ -71,6 +78,9 @@ Which mods: the same tie-ins as [rimworld-archive](rimworld-archive.md), every a
 2. **Its Workshop page's description**, through the Workshop tool's cache (details are refreshed when an hour old).
 3. **A GitHub search** by the mod's name without bracketed tags, with "rimworld", only when neither of the above held a confirmed
    repository. The best three results are checked.
+4. **The other repositories of the authors already known** from the tied mods (1.305.0), for a mod still without one: up to three
+   whose names hold most of the words of the mod's name. An author with one public repository often has more; on 22 Dec 2026 this
+   found about fifteen that phobos-rimworld's search had missed.
 
 Each candidate is checked by fetching its top-level `About/About.xml` (from raw.githubusercontent.com, outside the API's hourly
 count). If that names another mod, the repository is that mod's and is passed over. If there is none, the repository's file list is
@@ -82,7 +92,11 @@ read and up to six About.xml files in it are checked, for repositories that hold
 
 With `--write`, the answers go to `config/source-repos.json` under the root, by package ID: the repository, where it was found,
 which About.xml confirmed it, its last push, licence and whether it is archived, the candidates passed over with why, and the date
-checked. Later runs take confirmed mods from the register without asking GitHub again, unless `--recheck`.
+checked; and, since 1.305.0, whether the repository takes issues, how many C# files the mod ships in its own folder, and the day
+its Workshop page was last updated. Mods never looked up go first, so a run GitHub's hourly limit ends has done the most useful
+part; a tied mod with no answer yet gets a row whose `missing` says why. A row's `notes` are written by hand and kept: `source`
+(a link found by hand), `guide`, `report` and `note`. doc-tables' `third-party-sources` table makes a page of it
+([doc-tables](doc-tables.md)). Later runs take confirmed mods from the register without asking GitHub again, unless `--recheck`.
 
 ## Effects
 

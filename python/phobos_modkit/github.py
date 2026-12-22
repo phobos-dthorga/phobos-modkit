@@ -226,6 +226,16 @@ class Client:
         status, body = self.fetch(f"{RAW}/{name}/{urllib.parse.quote(ref)}/{urllib.parse.quote(path)}", "raw")
         return body.decode("utf-8-sig", errors="replace") if status == 200 else None
 
+    def repositories(self, owner, pages=3):
+        """The full names of an owner's public repositories, up to 100 a page (1.305.0); [] for no such owner."""
+        found = []
+        for page in range(1, pages + 1):
+            data = self._json(f"{API}/users/{owner}/repos?per_page=100&page={page}", "api") or []
+            found += [item["full_name"] for item in data]
+            if len(data) < 100:
+                break
+        return found
+
     def search(self, query, count=3):
         """The full names of the best few repositories for a query."""
         data = self._json(f"{API}/search/repositories?q={urllib.parse.quote(query)}&per_page={count}", "search")

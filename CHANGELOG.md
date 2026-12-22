@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.305.0] - 2026-12-22
+
+### Added
+
+- **One table of the other authors' mods ours tie into, and where each one's source is** (the owner, 22 Dec 2026: "compiling a
+  document not only on the third-party things we depend upon the most, but additionally on where they keep their public source
+  code"). doc-tables' new kind `third-party-sources`: the most used first, with the source, licence, last update, where to report a
+  fault, and guides and notes. It fails for a tied mod the source register does not name. `third_party_table.py`;
+  docs/doc-tables.md.
+- **rimworld-sources looks up tied mods that are switched off too** (`--installed`), and records those not installed as that.
+- **It checks the known authors' other repositories** for a mod still without a source, by name and then by package ID
+  (`github.Client.repositories`). Two authors held most of the sources phobos-rimworld's search had missed.
+- **It tells a repository of documents from one of source**, counts the C# files a mod ships in its own folder, and keeps each
+  mod's last Workshop update and whether its repository takes issues.
+- **A register row's `notes` are written by hand and kept**: `source`, `guide`, `report` and `note`.
+
+### Changed
+
+- **Mods never looked up go first**, so a run GitHub's hourly limit ends has done the most useful part, and `--write` leaves a row
+  saying so for each it did not reach.
+
 ## [1.304.0] - 2026-12-22
 
 ### Added

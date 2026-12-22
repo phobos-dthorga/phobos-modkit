@@ -9,7 +9,14 @@ Candidates come from the cheapest place first: the mod's About.xml, then its Wor
 tool's cache, refreshed when an hour old), then, only when neither gives one, a GitHub search by the mod's name. A
 candidate counts only when the repository holds an About.xml naming the mod's own package ID, so a link to another
 mod (Harmony's, most often) is ruled out by the check, not by a list. A repository that exists but holds no such
-About.xml is listed as unconfirmed: it may hold the source alone.
+About.xml is listed as unconfirmed: it may hold the source alone, or only documents, and the report says which.
+
+Last, for a mod still without one, the other repositories of the authors already known from the tied mods, where a repository's
+name is like the mod's (1.305.0): an author with one public repository often has more.
+
+With --installed, every tied mod is looked up, switched on or not, and one not installed here is recorded as that. Mods never
+looked up go first. A row's "notes" (guide, report, source, note) are written by hand, and --write keeps them; doc-tables'
+third-party-sources table shows them beside what was found (1.305.0).
 
 Keyless and slow on purpose: GitHub allows 60 API calls an hour and 10 searches a minute without logging in, so calls
 are paced and cached for a week, and a run that meets the limit says so and keeps what it found. Writes nothing
@@ -36,13 +43,20 @@ from ...report import Bullets, Report, Table, envelope_text, home_redactor, keep
 from ... import source_clones
 from ...steam import workshop
 from . import loading, paths
-from .archive_cli import tied_active
+from .archive_cli import tied_active, tied_mods
 from .mods import ModIndex, _about_root, _text, default_roots
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 REGISTER = Path("config") / "source-repos.json"
 REGISTER_FORMAT = 1
 TREE_ABOUT_LIMIT = 6
+OWNERS_PLACE = "the author's other repositories"
+OWNER_TRIES, OWNER_MATCH = 3, 0.6   # how many of a known author's repositories to check, and how alike the names must be
+SMALL_WORDS = {"the", "a", "an", "of", "and", "for", "continued", "mod", "rimworld", "chapter", "1"}
+DOCUMENTS_NOTE = "documents only: no source code in it"
+DOCUMENTS = (".md", ".txt", ".pdf", ".rst", ".html", ".docx")
+# What an unlisted repository may hold beside its documents without being anyone's source.
+BESIDE_DOCUMENTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".gitignore", ".gitattributes")
 BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)")
 
 
@@ -52,6 +66,8 @@ def _parser():
     p.add_argument("--root", default=".", help="the project whose mods' tie-ins decide what to look up (default: here)")
     p.add_argument("--mod", action="append", default=[], metavar="PACKAGE_ID", help="look up this installed mod too; may repeat")
     p.add_argument("--only-named", action="store_true", help="look up only the mods named with --mod")
+    p.add_argument("--installed", action="store_true", help="look up every tied mod installed, switched on or not, and record those not "
+                                                            "installed as that (1.305.0)")
     p.add_argument("--write", action="store_true", help="record the answers in config/source-repos.json under the root")
     p.add_argument("--recheck", action="store_true", help="look again at mods the register already confirmed")
     p.add_argument("--refresh", action="store_true", help="ignore cached GitHub answers")
@@ -87,6 +103,17 @@ def _package_of(about_text):
     return loading.bare_id(_text(root, "packageId"))
 
 
+def documents_only(files):
+    """Whether a repository's files are documents (and pictures) and nothing else. A LICENSE is neither way a sign."""
+    named = [f.lower() for f in files if f.rsplit("/", 1)[-1].lower() not in ("license", "licence")]
+    return any(f.endswith(DOCUMENTS) for f in named) and all(f.endswith(DOCUMENTS + BESIDE_DOCUMENTS) for f in named)
+
+
+def shipped_source(folder):
+    """How many C# source files the mod ships in its own folder: some authors publish their source only there."""
+    return sum(1 for p in Path(folder).rglob("*.cs") if p.is_file() and "obj" not in p.parts)
+
+
 def verify(client, name, package_id):
     """(confirmed path or None, repository facts or None, note). Confirmed when an About.xml in the repository names
     the package ID."""
@@ -101,13 +128,51 @@ def verify(client, name, package_id):
     if facts is None:
         return None, None, "no such repository"
     full = facts.get("full_name") or name
-    abouts = [p for p in client.tree(full, facts.get("default_branch") or "HEAD") if p.lower().endswith("about/about.xml")]
+    files = client.tree(full, facts.get("default_branch") or "HEAD")
+    if documents_only(files):
+        return None, facts, DOCUMENTS_NOTE
+    abouts = [p for p in files if p.lower().endswith("about/about.xml")]
     for path in abouts[:TREE_ABOUT_LIMIT]:
         text = client.raw(full, facts.get("default_branch") or "HEAD", path)
         if text is not None and _package_of(text) == package_id:
             return path, facts, ""
     seen = ", ".join(sorted({_package_of(client.raw(full, facts.get("default_branch") or "HEAD", p) or "") or "?" for p in abouts[:2]}))
     return None, facts, (f"its About.xml names {seen}" if abouts else "no About.xml in it; it may hold the source alone")
+
+
+def name_match(mod_name, repository):
+    """How much of a mod's name a repository's name holds, 0 to 1, by whole words, small words and marks left out."""
+    words = [w for w in re.findall(r"[a-z0-9]+", BRACKETED.sub(" ", mod_name).lower().replace("'s", "")) if w not in SMALL_WORDS]
+    squashed = re.sub(r"[^a-z0-9]", "", repository.rsplit("/", 1)[-1].lower())
+    return sum(1 for w in words if w in squashed) / len(words) if words else 0.0
+
+
+def known_owners(rows):
+    """The GitHub owners whose repository was checked to be a mod's, by name."""
+    return sorted({r["repository"].removeprefix("https://github.com/").split("/")[0] for r in rows
+                   if r.get("confirmed") and r.get("repository", "").startswith("https://github.com/")}
+                  | {c["repository"].split("/")[0] for r in rows for c in r.get("candidates") or []
+                     if (c.get("note") or "").startswith("it is ") and c.get("found") != "GitHub search"}, key=str.lower)
+
+
+def confirm(finding, where, confirmed, facts, label):
+    """Fills a finding in with the repository an About.xml confirmed."""
+    facts = facts or {}
+    finding.update(repository=facts.get("html_url") or f"https://github.com/{label}", found=where, confirmed=confirmed,
+                   pushed=(facts.get("pushed_at") or "")[:10], licence=((facts.get("license") or {}).get("spdx_id") or ""),
+                   archived=bool(facts.get("archived")), issues=bool(facts.get("has_issues")))
+
+
+def look_among_owners(client, finding, repositories):
+    """Checks the repositories of known authors whose names are most like the mod's; fills the finding in when one is the mod's."""
+    scored = sorted(((name_match(finding["name"], r), r) for r in repositories), key=lambda s: (-s[0], len(s[1]), s[1].lower()))
+    for score, name in scored[:OWNER_TRIES]:
+        if score < OWNER_MATCH:
+            return
+        if _package_of(client.raw(name, "HEAD", "About/About.xml") or "") == finding["package_id"]:
+            confirm(finding, OWNERS_PLACE, "About/About.xml", client.repository(name), name)
+            finding["candidates"] = [c for c in finding["candidates"] if c["repository"].lower() != name.lower()]
+            return
 
 
 def search_terms(mod):
@@ -123,7 +188,7 @@ def look_up(client, mod, description, search=True):
     places = [("About.xml", links(about_text)), ("Workshop page", links(description))]
     finding = {"name": mod.name, "package_id": loading.bare_id(mod.package_id), "workshop_id": mod.workshop_id,
                "repository": "", "found": "", "confirmed": "", "pushed": "", "licence": "", "archived": False,
-               "candidates": []}
+               "issues": False, "shipped": shipped_source(mod.folder), "updated": "", "candidates": []}
     tried = set()
 
     def attempt(where, candidates):
@@ -134,10 +199,7 @@ def look_up(client, mod, description, search=True):
             confirmed, facts, note = verify(client, name, finding["package_id"])
             label = (facts or {}).get("full_name") or name
             if confirmed:
-                finding.update(repository=(facts or {}).get("html_url") or f"https://github.com/{label}", found=where,
-                               confirmed=confirmed, pushed=((facts or {}).get("pushed_at") or "")[:10],
-                               licence=(((facts or {}).get("license") or {}).get("spdx_id") or ""),
-                               archived=bool((facts or {}).get("archived")))
+                confirm(finding, where, confirmed, facts, label)
                 return True
             finding["candidates"].append({"repository": label, "found": where, "note": note})
         return False
@@ -152,6 +214,18 @@ def look_up(client, mod, description, search=True):
 
 # ---- The register ----
 
+def not_looked_up(package_id, name="", workshop_id="", why="not looked up yet"):
+    """A row for a mod with no answer yet, so the register names every tied mod: "missing" says why."""
+    return {"name": name or package_id, "package_id": package_id, "workshop_id": workshop_id, "repository": "", "found": "",
+            "confirmed": "", "pushed": "", "licence": "", "archived": False, "issues": False, "shipped": 0, "updated": "",
+            "candidates": [], "missing": why, "checked": ""}
+
+
+def merged_row(old, new):
+    """The new row with the old one's hand-written notes."""
+    return dict(new, notes=old["notes"]) if old and old.get("notes") else dict(new)
+
+
 def read_register(path):
     if not path.is_file():
         return {}
@@ -163,7 +237,8 @@ def write_register(path, mods, now):
     data = {"format": REGISTER_FORMAT,
             "description": "Where the public source of each mod this project ties into lives, from phobos-modkit's "
                            "rimworld-sources. A repository counts as confirmed only when an About.xml in it names the mod's "
-                           "package ID. Read a mod's source here before decompiling it (AGENTS.md).",
+                           "package ID. Read a mod's source here before decompiling it (AGENTS.md). A row's \"notes\" (guide, report, "
+                           "source, note) are written by hand and kept; everything else is the tool's.",
             "updated": now, "mods": dict(sorted(mods.items()))}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
@@ -250,29 +325,40 @@ def main(argv=None, settings_file=None, environ=None, out=None, get=None, post=N
         mods_config = Path(paths.config_path(args.config, environ, settings_file)) / "ModsConfig.xml"
         if not mods_config.is_file():
             raise GitHubError(f"No ModsConfig.xml at {mods_config}. Name the folder with --config.")
-        named = {loading.bare_id(m) for m in args.mod}
+        named, absent = {loading.bare_id(m) for m in args.mod}, []
         if args.only_named:
             installed = {loading.bare_id(m.package_id): m for m in ModIndex.scan(default_roots(game, workshop_folder)).mods}
             mods = [installed[m] for m in sorted(named) if m in installed]
         else:
-            mods, _, _, _ = tied_active(args.root, game, workshop_folder, mods_config, args.mod)
+            mods, watched, _, _ = tied_active(args.root, game, workshop_folder, mods_config, args.mod)
+            if args.installed:
+                every = {loading.bare_id(m.package_id): m for m in ModIndex.scan(default_roots(game, workshop_folder)).mods
+                         if m.source != "Ludeon"}
+                have = {loading.bare_id(m.package_id) for m in mods}
+                mods = list(mods) + [every[i] for i in sorted(watched - have) if i in every]
+                absent = [i for i in sorted(watched) if i not in every and not i.startswith("ludeon.")]
         register_path = Path(args.root) / REGISTER
         register = read_register(register_path)
         kept = {m.package_id: register[loading.bare_id(m.package_id)] for m in mods
                 if not args.recheck and register.get(loading.bare_id(m.package_id), {}).get("confirmed")}
-        wanted = [m for m in mods if m.package_id not in kept]
+        # The never looked up first, then the longest ago: a run GitHub's hourly limit ends has done the most useful part.
+        wanted = sorted((m for m in mods if m.package_id not in kept),
+                        key=lambda m: register.get(loading.bare_id(m.package_id), {}).get("checked") or "")
 
         options = {k: v for k, v in (("sleep", sleep), ("clock", clock)) if v is not None}
         client = Client(derived.folder(GITHUB_CACHE, args.cache, environ, settings_file), get=get or http_get,
                         refresh=args.refresh, **options)
-        ids = [m.workshop_id for m in wanted if m.workshop_id]
-        descriptions, problems = {}, []
+        # A register being written shows each mod's last Workshop update, the confirmed ones' too; Steam is asked, never GitHub.
+        ids = [m.workshop_id for m in (mods if args.write else wanted) if m.workshop_id]
+        descriptions, updated, problems = {}, {}, []
         if ids:
             wcache = derived.folder(workshop.CACHE_FOLDER, args.cache, environ, settings_file)
             done = workshop.refresh(ids, wcache, comments=False, **({"post": post} if post else {}))
             problems += done.problems
             with closing(sqlite3.connect(workshop.index_path(wcache))) as conn:
                 descriptions = dict(conn.execute("SELECT id, description FROM item"))
+                updated = {i: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+                           for i, t in conn.execute("SELECT id, time_updated FROM item") if t}
         findings = {}
         for mod in wanted:
             try:
@@ -282,13 +368,36 @@ def main(argv=None, settings_file=None, environ=None, out=None, get=None, post=N
                 break
             except GitHubError as error:
                 problems.append(f"{mod.name}: {error}")
+        try:
+            seekers = [f for f in findings.values() if not f["confirmed"]]
+            if seekers and not args.no_search:
+                everyone = {**register, **{f["package_id"]: f for f in findings.values()}}
+                repositories = [r for owner in known_owners(everyone.values()) for r in client.repositories(owner)]
+                for finding in seekers:
+                    look_among_owners(client, finding, repositories)
+            for key, row in kept.items():     # rows from before 1.305.0, which never asked whether issues are open
+                if args.write and "issues" not in row:
+                    facts = client.repository(row["repository"].removeprefix("https://github.com/")) or {}
+                    kept[key] = register[loading.bare_id(key)] = dict(row, issues=bool(facts.get("has_issues")))
+        except GitHubError as error:
+            problems.append(f"The authors' other repositories were not all checked: {error}")
         written = None
         if args.write:
             merged = dict(register)
             stamp = (clock() if clock else None)
             now = (datetime.fromtimestamp(stamp, timezone.utc) if stamp else datetime.now(timezone.utc)).strftime("%Y-%m-%d")
             for finding in findings.values():
-                merged[finding["package_id"]] = dict(finding, checked=now)
+                key = finding["package_id"]
+                merged[key] = merged_row(register.get(key), dict(finding, checked=now))
+            for mod in mods:
+                key = loading.bare_id(mod.package_id)
+                if key not in merged or (merged[key].get("missing") and mod.package_id not in findings):
+                    merged[key] = merged_row(register.get(key), not_looked_up(key, mod.name, mod.workshop_id))
+                if updated.get(mod.workshop_id):
+                    merged[key] = dict(merged[key], updated=updated[mod.workshop_id])
+            for key in absent:
+                if key not in merged:
+                    merged[key] = not_looked_up(key, why="not installed when last looked")
             write_register(register_path, merged, now)
             written = str(REGISTER)
         report = build_report(findings, kept, client, problems, args.top, written)

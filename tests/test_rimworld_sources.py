@@ -8,7 +8,8 @@ import unittest
 
 import support  # noqa: F401  (the package on the import path)
 from phobos_modkit.github import API, RAW, Client, RateLimited, links
-from phobos_modkit.games.rimworld.sources_cli import EXIT_OK, main, search_terms
+from phobos_modkit.games.rimworld.sources_cli import (DOCUMENTS_NOTE, EXIT_OK, OWNERS_PLACE, documents_only, main,
+                                                     name_match, search_terms)
 
 ABOUT = "<ModMetaData><name>{name}</name><packageId>{pid}</packageId>{extra}</ModMetaData>"
 
@@ -172,6 +173,83 @@ class CommandTests(unittest.TestCase):
         code, text = self.run_main(["--refresh"], fake=fresh)
         self.assertIn("4 taken from the register", text)
         self.assertFalse([u for u in fresh.calls if "me/Linked" in u])
+
+    def register(self):
+        return json.loads((self.project / "config" / "source-repos.json").read_text(encoding="utf-8"))["mods"]
+
+    def test_documents_only_shipped_source_and_the_last_update_are_recorded(self):
+        self.fake.repo("dev/Papers", tree={"README.md": "x", "Hooks.md": "x", "LICENSE": "x"})
+        shop = self.project.parent / "steamapps" / "workshop" / "content" / "294100"
+        write(shop / "5" / "About" / "About.xml", about("closed.mod", "<url>https://github.com/dev/Papers</url>"))
+        write(shop / "5" / "Source" / "One.cs", "class One { }")
+        write(shop / "5" / "Source" / "obj" / "Made.cs", "class Made { }")
+        code, text = self.run_main(["--write"])
+        self.assertEqual(code, EXIT_OK, text)
+        row = self.register()["closed.mod"]
+        self.assertEqual(row["candidates"][0]["note"], DOCUMENTS_NOTE)
+        self.assertEqual((row["confirmed"], row["shipped"]), ("", 1))
+
+    def test_documents_only_needs_documents_and_no_code(self):
+        self.assertTrue(documents_only(["README.md", "a/Guide.md", "LICENSE", "pic.png"]))
+        self.assertFalse(documents_only(["README.md", "Source/A.cs"]))
+        self.assertFalse(documents_only(["README.md", "Defs/A.xml"]))
+        self.assertFalse(documents_only([]))
+
+    def test_installed_takes_in_mods_switched_off_and_names_those_not_here(self):
+        shop = self.project.parent / "steamapps" / "workshop" / "content" / "294100"
+        write(shop / "6" / "About" / "About.xml", about("off.mod"))
+        write(self.project / "mods" / "Ours" / "LoadFolders.xml", "<loadFolders><v1.7><li IfModActive=\"Off.Mod\">a</li>"
+              "<li IfModActive=\"gone.mod\">b</li><li IfModActive=\"ludeon.rimworld.biotech\">c</li></v1.7></loadFolders>")
+        self.run_main(["--write"])
+        self.assertNotIn("off.mod", self.register())
+        self.run_main(["--write", "--installed"])
+        rows = self.register()
+        self.assertTrue(rows["off.mod"]["checked"])
+        self.assertEqual(rows["gone.mod"]["missing"], "not installed when last looked")
+        self.assertNotIn("ludeon.rimworld.biotech", rows)
+
+    def test_a_known_authors_other_repositories_are_checked_by_name_and_package_id(self):
+        shop = self.project.parent / "steamapps" / "workshop" / "content" / "294100"
+        write(shop / "5" / "About" / "About.xml", ABOUT.format(name="The Closed Door", pid="closed.mod", extra=""))
+        self.fake.pages[f"{API}/users/me/repos?per_page=100&page=1"] = json.dumps(
+            [{"full_name": "me/Closed-Door-Extras"}, {"full_name": "me/Closed-Door"}, {"full_name": "me/Else"}])
+        self.fake.repo("me/Closed-Door-Extras", root_about=about("extras.mod"))
+        self.fake.repo("me/Closed-Door", root_about=about("Closed.Mod"))
+        self.run_main(["--write"])
+        row = self.register()["closed.mod"]
+        self.assertEqual((row["repository"], row["found"]), ("https://github.com/me/Closed-Door", OWNERS_PLACE))
+        self.assertFalse([u for u in self.fake.calls if "me/Else" in u])
+
+    def test_names_are_matched_by_whole_words(self):
+        self.assertEqual(name_match("The Dead Man's Switch", "x/Dead-Man-Switch"), 1)
+        self.assertEqual(name_match("[sbz] Fridge", "x/Lamps"), 0)
+
+    def test_an_older_confirmed_row_learns_whether_issues_are_open(self):
+        self.run_main(["--write"])
+        path = self.project / "config" / "source-repos.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["mods"]["linked.mod"]["issues"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.run_main(["--write"])
+        self.assertIs(self.register()["linked.mod"]["issues"], False)
+
+    def test_hand_written_notes_are_kept(self):
+        self.run_main(["--write"])
+        path = self.project / "config" / "source-repos.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["mods"]["closed.mod"]["notes"] = {"note": "ask on Discord"}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.run_main(["--write", "--recheck"])
+        self.assertEqual(self.register()["closed.mod"]["notes"], {"note": "ask on Discord"})
+
+    def test_a_limited_run_records_every_mod_and_looks_at_the_rest_first_next_time(self):
+        self.run_main(["--write"], fake=FakeGitHub(self.fake.pages, limit_after=3))
+        rows = self.register()
+        self.assertEqual(len(rows), 5)
+        waiting = [k for k, r in rows.items() if r.get("missing")]
+        self.assertTrue(waiting)
+        self.run_main(["--write"])
+        self.assertFalse([k for k, r in self.register().items() if r.get("missing")])
 
     def test_a_rate_limit_keeps_what_was_found_and_says_what_is_left(self):
         limited = FakeGitHub(self.fake.pages, limit_after=3)

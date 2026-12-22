@@ -50,7 +50,7 @@ Without `--root` it reads the current folder. A consumer calls it through a thin
 <!-- generated: options doc-tables -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
+Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a tied mod is not in the source register, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Effect: writes, with `--write`. Fails when a table or a filled cell is missing o
 
 A table sits between `<!-- generated: table NAME -->` and `<!-- end generated -->`, NAME being its `name` or else its kind. A doc
 without the marks gains the table in a section of its own at its end (`## Projects`, `## Harmony patches`, `## What each mod
-needs`, `## Settings`, `## The game installed`); move it anywhere afterwards and `--write` keeps it there. The marks, reading and writing are the same code as
+needs`, `## Settings`, `## Other authors' mods and their sources`, `## The game installed`); move it anywhere afterwards and `--write` keeps it there. The marks, reading and writing are the same code as
 command-docs' (`generated_blocks.py`), and a doc keeps its own line endings.
 
 ### The kinds
@@ -245,6 +245,27 @@ the files do not say it rather than guess. A patch inside a conditional is read 
 **What a next game needs**: a `def_facts(root, options)` in `games/<game>/def_facts.py` returning the core's `FactsRead`: each thing's
 type, label and file, and a function from (thing, fact) to `Amounts`, `Refs`, `Number` or `Text` (`fact_cells.py`). Project Zomboid's
 item and recipe scripts would be read there; until an adapter exists, the table says so and fills nothing.
+
+#### `third-party-sources` (through the game's adapter; 1.305.0)
+
+The other authors' mods this repository's mods tie into, the most used first: how many of ours use each and which, where its
+source is, its licence, when it was last updated, where to report a fault, and its guides and notes. Made for one page to look at
+before reading, patching or reporting another author's mod (the owner, 22 Dec 2026).
+
+| Option | What it does |
+| --- | --- |
+| `game` | The game whose adapter reads the mods (`rimworld`) |
+| `folders` | Where the mods are (default `mods`) |
+| `register` | The source register (default `config/source-repos.json`, which [rimworld-sources](rimworld-sources.md) writes) |
+| `exclude` | Package ID openings to leave out, as the game's own content (`["Ludeon."]`) |
+| `names` | Names by package ID, for mods the register has no name for |
+| `howToRecord` | What the failure tells a reader to run |
+
+**It fails for a tied mod the register does not name**, so a new tie-in is looked up when it is added. A mod named only for load
+order is not counted as used. "None stated" for a licence means GitHub names none: that is not leave to reuse the code.
+
+**What a next game needs**: a `mod_requirements(folder)` in its adapter, as `mod-requirements` does, and a register of the same
+shape, which can be written by hand.
 
 #### `game-version` (through the game's adapter; 1.189.0)
 

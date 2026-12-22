@@ -1,4 +1,4 @@
-"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0; 1.181.0; 1.183.0; 1.189.0).
+"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0; 1.181.0; 1.183.0; 1.189.0; 1.305.0).
 
     doc-tables --root REPO              check: name each table that is missing or out of date (fails when one is, unless advisory)
     doc-tables --root REPO --write      write every table that is missing or out of date
@@ -15,6 +15,8 @@ the doc is its own and never touched, as with command-docs. Kinds:
                      listedIn, the hand-written pages that must name every setting the window shows (fails when one does not)
   fact-cells         chosen columns of a hand-written table, each row matched to the things it describes: facts from the
                      game's data files through its adapter, or settings' defaults (1.183.0; fact_cells.py)
+  third-party-sources  the other authors' mods ours tie into, the most used first: where each one's source, licence and fault
+                     reports are, from the repository's source register (1.305.0; third_party_table.py); fails for one not in it
   game-version       the version of the game installed on this PC and its own content (its expansions), through the game's
                      mod-list adapter (1.189.0); where the game is not found, the table is kept as written
 
@@ -35,6 +37,7 @@ import sys
 
 from . import dotnet_projects as projects_module
 from . import fact_cells
+from . import third_party_table
 from . import generated_blocks as blocks
 from .code import harmony
 from .manifest import READS, WRITES
@@ -46,9 +49,11 @@ CONFIG = "config/doc-tables.json"
 CONFIG_FORMAT = 1
 CELL = 10_000  # a doc's cells are never cut
 DEFAULT_RUN = "python -m phobos_modkit doc-tables --write"
-KINDS = ("dotnet-projects", "harmony-patches", "mod-requirements", "mod-settings", "fact-cells", "game-version")
+KINDS = ("dotnet-projects", "harmony-patches", "mod-requirements", "mod-settings", "fact-cells", "third-party-sources",
+         "game-version")
 HEADINGS = {"dotnet-projects": "## Projects", "harmony-patches": "## Harmony patches",
-            "mod-requirements": "## What each mod needs", "mod-settings": "## Settings", "game-version": "## The game installed"}
+            "mod-requirements": "## What each mod needs", "mod-settings": "## Settings",
+            "third-party-sources": "## Other authors' mods and their sources", "game-version": "## The game installed"}
 RULES = {"any": " or ", "all": " and "}
 
 
@@ -201,6 +206,18 @@ def _condition(conditions, names):
     return "; ".join(parts)
 
 
+def read_mods(root, folders, reader):
+    """[(folder, mod, tie-ins)] for each mod folder under the folders named, by name."""
+    read = []
+    for folder in folders:
+        base = Path(root) / folder
+        for sub in sorted((p for p in base.iterdir() if p.is_dir()), key=lambda p: p.name.lower()) if base.is_dir() else []:
+            found = reader(sub)
+            if found is not None:
+                read.append((sub, *found))
+    return read
+
+
 def requirements_table(root, options, config):
     root = Path(root)
     game = options.get("game")
@@ -212,13 +229,7 @@ def requirements_table(root, options, config):
                   "needs a `mod_requirements(folder)` in its adapter (phobos-modkit's `games/<game>/mod_list.py`) that returns "
                   "the mod and its optional tie-ins from the mod's own files (`docs/doc-tables.md`)."]
         return lines, {"game": game, "adapter": False, "mods": []}
-    read = []
-    for folder in folders:
-        base = root / folder
-        for sub in sorted((p for p in base.iterdir() if p.is_dir()), key=lambda p: p.name.lower()) if base.is_dir() else []:
-            found = reader(sub)
-            if found is not None:
-                read.append((sub, *found))
+    read = read_mods(root, folders, reader)
     names = {k.lower(): v for k, v in (options.get("names") or {}).items()}
     for _, mod, _ in read:
         names.setdefault(mod.id.lower(), mod.name)
@@ -245,6 +256,27 @@ def requirements_table(root, options, config):
               "on; they are not needed. **Works with** lists the mods that switch on extra content of this mod when they are on "
               "(\"or\": any one of them; \"and\": all of them)."]
     return lines, {"game": game, "adapter": True, "mods": data}
+
+
+# ---- third-party-sources ----
+
+def sources_table(root, options, config):
+    """The other authors' mods ours tie into, and where each one's source is (third_party_table)."""
+    game, path = options.get("game"), options.get("register") or third_party_table.REGISTER
+    reader = requirement_reader(game)
+    if reader is None:
+        return ([_note(config, "each mod's own files"), "",
+                 f"No game adapter reads {game or 'this game'}'s mod requirements yet, so this table cannot be made. A next game needs "
+                 f"a `mod_requirements(folder)` in its adapter and a source register at `{path}` (`docs/doc-tables.md`)."],
+                {"game": game, "adapter": False, "mods": [], "problems": []})
+    found = third_party_table.uses(read_mods(root, options.get("folders") or ["mods"], reader), options.get("exclude") or ())
+    mods, day = third_party_table.read_register(root, path)
+    rows, data, unrecorded = third_party_table.rows_of(found, mods, options.get("names"))
+    lines = [_note(config, f"each mod's own files and `{path}`"), "", third_party_table.summary(data, day), ""]
+    lines += table(third_party_table.HEADERS, rows, CELL) if rows else ["Our mods tie into no other author's mod."]
+    how = options.get("howToRecord") or "look it up and record it"
+    return lines, {"game": game, "adapter": True, "mods": data,
+                   "problems": [f"`{i}` is tied into but not in {path}: {how}" for i in unrecorded]}
 
 
 # ---- mod-settings ----
@@ -436,7 +468,8 @@ def version_table(root, options, config, adapter=None):
 
 
 BUILDERS = {"dotnet-projects": projects_table, "harmony-patches": patches_table, "mod-requirements": requirements_table,
-            "mod-settings": settings_table, "fact-cells": cells_table, "game-version": version_table}
+            "mod-settings": settings_table, "fact-cells": cells_table, "third-party-sources": sources_table,
+            "game-version": version_table}
 
 
 # ---- Planning and writing ----
@@ -526,6 +559,8 @@ def plan(root, config=None):
             else:
                 body, found = BUILDERS[entry["kind"]](root, entry.get("options") or {}, config)
             data.append({"doc": doc.path, "table": key_of(entry)[len("table "):], "kind": entry["kind"], "found": found})
+            if entry["kind"] == "third-party-sources":
+                problems += [f"{doc.path}: {p}" for p in found["problems"]]
             if body is None:    # a game-version table where the game is not found: kept as written
                 if key_of(entry) not in blocks.keys(text):
                     problems.append(f"{doc.path}: `{key_of(entry)}` is not written yet, and {found.get('game') or 'its game'} "
@@ -590,8 +625,8 @@ def report_of(docs, problems, data, written, wrote):
     if unread:
         report.section("Harmony attributes not read", Bullets(unread))
     no_adapter = [f"{t['doc']}: no adapter reads {t['found']['game']}'s mod "
-                  f"{'requirements' if t['kind'] == 'mod-requirements' else 'settings'} yet" for t in data
-                  if t["kind"] in ("mod-requirements", "mod-settings") and not t["found"]["adapter"]]
+                  f"{'settings' if t['kind'] == 'mod-settings' else 'requirements'} yet" for t in data
+                  if t["kind"] in ("mod-requirements", "mod-settings", "third-party-sources") and not t["found"]["adapter"]]
     if no_adapter:
         report.section("Tables that say they cannot be made", Bullets(no_adapter))
     partly = [f"{t['doc']}: {u}" for t in data if t["kind"] == "mod-settings" for u in t["found"]["unresolved"]]
@@ -644,7 +679,7 @@ def main(argv=None, out=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {None: {"effect": WRITES, "when": "--write"}},
             "question": "Do the tables in my docs, and the filled columns of hand-written ones, still match the repository's files?",
-            "note": "fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, "
+            "note": "fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a tied mod is not in the source register, "
                     "or a page a settings table lists in listedIn misses a setting; "
                     "with --write, writes only the generated tables in the docs config/doc-tables.json names"}
 
