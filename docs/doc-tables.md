@@ -267,7 +267,7 @@ order is not counted as used.
 **The Licence column** (1.308.0) gives a licence noted by hand, else GitHub's name for it, else what the author's own words say and
 where they say it ([rimworld-sources](rimworld-sources.md#the-licence-where-github-names-none)). "Read its terms" and "read it" mean a
 person must read the words, kept in the register's `licence_read`. "None found" means every place was read and none says anything,
-which is not leave to reuse the work; "not read yet" and "not all read yet" mean a later run will finish.
+which is not leave to reuse the work; "not read yet" waits for a later run, and "not all read" names a place that could not be read.
 
 **What a next game needs**: a `mod_requirements(folder)` in its adapter, as `mod-requirements` does, and a register of the same
 shape, which can be written by hand.

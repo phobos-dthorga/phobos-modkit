@@ -105,7 +105,7 @@ All are read, and `licence_read` in the row keeps the `state`, `licence`, `place
 | `part` | A licence for the art or the sounds alone, or not said of what | `read it: ..., perhaps for a part (...)` |
 | `unclear` | Words about a licence that name none the tool knows, or places that name different ones | `read it (...)` |
 | `none` | Every place was read, and none says anything | `none found` |
-| `unread` | A place could not be read | `not all read yet (...)` |
+| `unread` | A place could not be read, such as a Workshop page Steam no longer gives | `not all read (...)` |
 
 **Nothing is guessed, and this is not legal advice**: read the words before relying on a licence. A licence without its version is
 "read it". What a person found goes in the row's `notes` as `licence`, and wins. A row is read again when the mod was updated since,

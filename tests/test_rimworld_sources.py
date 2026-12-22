@@ -278,6 +278,14 @@ class CommandTests(unittest.TestCase):
         read = self.licence("linked.mod", "--recheck", "--refresh")
         self.assertEqual((read["state"], read["place"]), ("unread", "the repository's list of files"))
 
+    def test_a_workshop_page_steam_no_longer_gives_was_not_read(self):
+        def gone(url, data):
+            ids = [v for k, v in data.items() if k.startswith("publishedfileids")]
+            return 200, json.dumps({"response": {"publishedfiledetails": [{"publishedfileid": i, "result": 9} for i in ids]}}).encode()
+        self.post = gone
+        read = self.licence("closed.mod")
+        self.assertEqual((read["state"], read["place"]), ("unread", "Workshop page"))
+
     def test_a_licence_file_github_does_not_recognise_has_terms_to_read(self):
         self.unnamed("me/Linked", {"LICENSE": "Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International\n\nOne more term."})
         page = json.loads(self.fake.pages[f"{API}/repos/me/Linked"])

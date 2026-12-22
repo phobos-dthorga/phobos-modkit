@@ -223,4 +223,4 @@ def shown(row):
         return "none found"
     if row.get("missing"):
         return "not known"
-    return f"not all read yet ({place})" if state == UNREAD else "not read yet"
+    return f"not all read ({place})" if state == UNREAD else "not read yet"

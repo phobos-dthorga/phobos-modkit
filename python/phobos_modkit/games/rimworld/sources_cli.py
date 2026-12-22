@@ -472,7 +472,8 @@ def main(argv=None, settings_file=None, environ=None, out=None, get=None, post=N
             done = workshop.refresh(ids, wcache, comments=False, **({"post": post} if post else {}))
             problems += done.problems
             with closing(sqlite3.connect(workshop.index_path(wcache))) as conn:
-                descriptions = dict(conn.execute("SELECT id, description FROM item"))
+                # A page Steam no longer gives (result not 1) is kept as an empty row, which is not a page read.
+                descriptions = {i: d or "" for i, d in conn.execute("SELECT id, description FROM item WHERE result = 1")}
                 updated = {i: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
                            for i, t in conn.execute("SELECT id, time_updated FROM item") if t}
         findings = {}
