@@ -376,6 +376,32 @@ The owner's answer to card `ho-blocked` (19 Dec 2026, as the agent leaned): neve
 
 A dropped or merged slice, and an ID no list holds, are refused (exit 1, with the reason under `refusal`).
 
+### A slice built wholly in another repository (HO10)
+
+Added in 1.312.0 (phobos-rimworld's slice `ho-s7`, row HO10 of its `docs/development/design-handoffs.md`). **Where every entry of a
+slice's `touches` names the same other repository, the handoff is for a session there**, not in the repository its list is in.
+
+| Part | What changes |
+| --- | --- |
+| The opening | "for a session in" that repository, in **its own checkout**, never a submodule of it here; where the list, record and cards are |
+| 4. What to read first | That repository's `AGENTS.md`, its shared rules and the rules files its touches fall in; the record is named with the list's repository |
+| 5. What to claim | The list file by the list's repository, the paths by the other one, and the next version of the product they raise there (one that no product owns is the product whose changelog is the root `CHANGELOG.md`) |
+| 6. What finishing means | That repository's changelog, gate and release rule; then **a second, small commit in the list's repository**, which marks the slice built, moves the pin where it is a submodule, and runs that repository's own gate |
+
+- **Have the second commit ready first**: once the list's repository reads a changelog that names the slice, its gate refuses every
+  commit until the list says built.
+- **What stays with the list's repository**: a slice with paths in two repositories, even two others; a slice with no `touches`;
+  and **a planning handoff**, since its record and cards are there.
+- **A piece asked for by its ID is handed off alone** when its own `touches` all lie in one other repository and the slice's do
+  not. `slice.handed` says which of the two the handoff is for.
+- **Its release rule** is the sentence of its `AGENTS.md` that begins "Tag each version" or "Tag each release", with the
+  `release.md` or `releases.md` the same point names, and the shared rule beside it. With no such sentence, the handoff says so.
+- **Where that repository is read from**: its checkout on the games list, which has the newest versions; else a submodule, at its
+  pin. **One on neither is said, never refused**: the handoff stays with the list's repository and names that one's gate only.
+
+`--json` gives `repository` (where the session is), `listRepository` (where the list is) and `builtIn`: `null`, or `repository`,
+`onThisPc`, `gate`, `changelogs`, `release` (`words`, `document`) and `pin`.
+
 ## The handoff queue
 
 Added in 1.295.0 (phobos-rimworld's slice `ho-s4`, piece `ho-s4.1`, row HO7 of its `docs/development/design-handoffs.md`; the
@@ -406,6 +432,7 @@ is); `PHOBOS_HANDOFFS` names another folder, for tests only. It is not a setting
   "format": 1,
   "id": "20261220-101500-ho-s4",
   "repository": "phobos-rimworld",
+  "listRepository": "phobos-rimworld",
   "project": "ho",
   "slice": "ho-s4",
   "name": "Companion: Hand off, Run together and Ask a session about these on the Designs page",
@@ -422,7 +449,8 @@ is); `PHOBOS_HANDOFFS` names another folder, for tests only. It is not a setting
 | --- | --- |
 | `format` | `1`. A reader refuses another |
 | `id` | The file's name without `.json`: `YYYYMMDD-HHMMSS`, an optional `-N`, then the slice's ID |
-| `repository` | The repository's folder name, as the games list and claims board name it |
+| `repository` | The folder name of the repository the session works in, as the games list and claims board name it: [another than the list's](#a-slice-built-wholly-in-another-repository-ho10) for a slice built wholly there |
+| `listRepository` | The repository whose list and record hold the slice (1.312.0). A file saved before then has none, and is read as its `repository` |
 | `project`, `slice`, `name` | The project's ID, the slice's ID (a piece's ID queues its slice, as `handoff` does) and its name |
 | `mode` | `build` or `plan` |
 | `stops` | The waits not cleared, for a build handed off with a warning; empty otherwise |

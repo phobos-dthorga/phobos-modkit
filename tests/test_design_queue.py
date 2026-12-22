@@ -178,6 +178,28 @@ class Queue(unittest.TestCase):
         self.assertEqual(["docs/gone.md", "AB9"], said["missing"], "AB9a and AB10 are other rows; AB5 is only part of a range")
         self.assertEqual((["docs/ab.md"], "repo", "ab-s2"), (said["records"], said["repository"], said["slice"]))
 
+    def test_a_slice_built_elsewhere_is_queued_there_and_its_record_opens_at_home(self):
+        project = json.loads(json.dumps(PROJECT))
+        one = next(s for s in project["slices"] if s["id"] == "ab-s2")
+        one.update(rows=["AB1"], touches=[{"repository": "other", "path": "src/"}])
+        self.write("docs/ab.md", "# Made up\n\n### AB1. The lamp\n")
+        self.write("config/designs/ab.json", json.dumps(project))
+        record = self.add("ab-s2")[1]["handoff"]
+        self.assertEqual(("other", "repo"), (record["repository"], record["listRepository"]))
+        self.assertEqual(1, self.add("ab-s2")[0], "queued already")
+        _, data = self.run_dp("queue-brief", "--root", str(self.base / "other"), "--session-start")
+        self.assertEqual(["ab-s2"], [h["slice"] for h in data["handoffs"]])
+        self.assertEqual(0, self.run_dp("queue-brief", "--root", str(self.root), "--session-start")[1]["open"])
+        said = dq.record_places(self.queue, record["id"], self.environ)
+        self.assertEqual(("repo", [("AB1", 2)]), (said["repository"], [(p["row"], p["line"]) for p in said["places"]]))
+
+    def test_a_handoff_saved_before_1_312_is_its_own_repository_s(self):
+        record = self.add("ab-s2")[1]["handoff"]
+        path = self.queue / f"{record['id']}.json"
+        path.write_text(json.dumps({k: v for k, v in record.items() if k != "listRepository"}), encoding="utf-8")
+        found, unread = dq.read_all(self.queue)
+        self.assertEqual(([], "repo"), (unread, found[0]["listRepository"]))
+
     def test_a_row_named_only_in_passing_is_still_found(self):
         said = self.record("# Made up\n\nAs for AB1, see below.\n", rows=["AB1"])
         self.assertEqual([("AB1", 2)], [(p["row"], p["line"]) for p in said["places"]])

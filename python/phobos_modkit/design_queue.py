@@ -33,7 +33,9 @@ MODES = (BUILD, PLAN)
 COMPANION = "D'thorga Companion"
 # A handoff's id: the local time it was queued, `-N` when two land in one second, then the slice's ID.
 HANDOFF_ID = re.compile(r"^(?P<time>[0-9]{8}-[0-9]{6})(?:-(?P<n>[1-9][0-9]{0,2}))?-(?P<slice>[a-z][a-z0-9-]*-s[1-9][0-9]*)$")
-FIELDS = ("format", "id", "repository", "project", "slice", "name", "mode", "stops", "prompt", "queued", "queuedBy", "taken")
+FIELDS = ("format", "id", "repository", "listRepository", "project", "slice", "name", "mode", "stops", "prompt", "queued", "queuedBy",
+          "taken")
+LIST = "listRepository"     # since 1.312.0 (HO10): the repository whose list holds the slice; a file without it, its `repository`
 MAX_BY = 200
 ROW_RANGE = re.compile(r"^(?P<letters>[A-Za-z]+)(?P<first>[0-9]{1,4})-(?P=letters)(?P<last>[0-9]{1,4})$")    # LC7-LC14
 MAX_RANGE = 200
@@ -64,7 +66,7 @@ def _problem(record, name):
         return "not a JSON object"
     if record.get("format") != FORMAT:
         return f"format {record.get('format')!r}, not {FORMAT}"
-    missing = [f for f in FIELDS if f not in record]
+    missing = [f for f in FIELDS if f not in record and f != LIST]
     if missing:
         return "no " + ", ".join(missing)
     if record["id"] != name or not HANDOFF_ID.match(name):
@@ -74,6 +76,8 @@ def _problem(record, name):
     for key in ("repository", "project", "slice", "name", "prompt", "queued", "queuedBy"):
         if not isinstance(record[key], str):
             return f"{key} is not text"
+    if not isinstance(record.get(LIST, ""), str):
+        return f"{LIST} is not text"
     if not isinstance(record["stops"], list) or not all(isinstance(s, str) for s in record["stops"]):
         return "stops is not a list of text"
     taken = record["taken"]
@@ -99,7 +103,7 @@ def read_all(where):
         if why:
             unread.append({"file": child.name, "why": why})
             continue
-        found.append({k: record[k] for k in FIELDS})
+        found.append({k: record["repository"] if k == LIST and not record.get(k) else record[k] for k in FIELDS})
     return sorted(found, key=lambda h: (h["queued"], h["id"]), reverse=True), unread
 
 
@@ -126,14 +130,17 @@ def add(where, data, prompt, by=None, now=None):
     if data["mode"] == "built":
         raise QueueError(f"{data['slice']['id']} is already built: nothing to hand off")
     slice_id, repository = data["slice"]["id"], data["repository"]
+    listed_in = data.get(LIST) or repository
     found, _ = read_all(where)
-    waiting = next((h for h in found if h["slice"] == slice_id and h["repository"] == repository and h["taken"] is None), None)
+    waiting = next((h for h in found if h["slice"] == slice_id and h["repository"] == repository and h[LIST] == listed_in
+                    and h["taken"] is None), None)
     if waiting:
         raise QueueError(f"{slice_id} is queued already, not taken: {waiting['id']}", existing=waiting["id"])
     by = (by or COMPANION).strip()[:MAX_BY] or COMPANION
     now = now or datetime.now(timezone.utc)
     record = {"format": FORMAT, "id": _new_id(where, slice_id, now.astimezone()), "repository": repository,
-              "project": data["project"]["id"], "slice": slice_id, "name": data["slice"]["name"],
+              LIST: listed_in, "project": data["project"]["id"], "slice": slice_id,
+              "name": (data["slice"].get("handed") or data["slice"])["name"],
               "mode": PLAN if data["mode"] == PLAN else BUILD, "stops": list(data["stops"]), "prompt": prompt,
               "queued": _utc(now), "queuedBy": by, "taken": None}
     _write(where, record)
@@ -208,14 +215,14 @@ def row_place(lines, row):
 def record_places(where, wanted, environ=None):
     """Where a queued handoff's slice is written down: {"repository", "root", "slice", "records": [paths that are there],
     "places": [{"row", "record", "line" (from 0), "column", "text"}] in the rows' order, "missing": [what was not found]}. The
-    records and rows are read from the slice's list as it is now, never from the handoff, in the handoff's repository as the games
-    list names it. Raises QueueError with the reason in words."""
+    records and rows are read from the slice's list as it is now, never from the handoff, in the repository that holds the list (its
+    `listRepository`, not where the slice is built) as the games list names it. Raises QueueError with the reason in words."""
     from . import design_progress, games_list
     found, _ = read_all(where)
     record = next((h for h in found if h["id"] == wanted), None)
     if record is None:
         raise QueueError(f"no queued handoff is {wanted}")
-    name = record["repository"]
+    name = record[LIST]
     try:
         root = next((e.folder for e in games_list.entries(games_list.games_file(environ=environ))
                      if e.name.casefold() == name.casefold()), None)

@@ -4,6 +4,28 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.312.0] - 2026-12-22
+
+**A slice built wholly in another repository is handed to a session there** (phobos-rimworld's slice ho-s7, row HO10 of its
+`docs/development/design-handoffs.md`; the owner's go of 22 Dec 2026).
+
+### Added
+
+- **`design-progress handoff` names the repository a slice is built in.** Where every path in its `touches` lies in one other
+  repository, the prompt is for a session there, with that repository's rules to read, version to claim, changelog, gate and
+  release rule. Marking the slice built in its list follows as a second, small commit, with the list's own repository's gate.
+  Before, it was handed to the list's repository and told to run the wrong gate
+  ([docs/design-progress.md](docs/design-progress.md#a-slice-built-wholly-in-another-repository-ho10)).
+- **A piece built wholly elsewhere is handed off alone** when asked for by its ID, where its slice is spread over repositories.
+- **The handoff queue files it under that repository**, so a session starting there is told of it and the editors list it there.
+  A queued handoff's new `listRepository` says where its list is, so Open the record still finds the rows. Handoffs saved before
+  are read as they were.
+
+### Unchanged
+
+- A slice with paths in more than one repository, one with no `touches`, and a planning handoff stay with the list's repository. A
+  repository that is not on this PC is said, never refused.
+
 ## [1.311.0] - 2026-12-22
 
 **A place for the timings of D'thorga Companion's own pages, and Clean up lists them** (phobos-rimworld's slice sp-s1.2, the kit's

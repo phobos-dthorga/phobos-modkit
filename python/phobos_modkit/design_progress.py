@@ -33,7 +33,9 @@ submodule or the games list, and a repository on neither is noted, never refused
 **A handoff** (1.288.0, phobos-rimworld's slice ho-s1, HO1 and HO2) is one slice's prompt for a session, in six parts: what to
 build, where it stands, its cards and picks, what to read first, what to claim and what finishing means. It reads what `list` reads,
 through the same reader, and the repository's AGENTS.md and shared rules for what to read. With no go it is a planning handoff; a go
-with other waits open hands off with those waits in bold first (the owner's card ho-blocked).
+with other waits open hands off with those waits in bold first (the owner's card ho-blocked). **A slice built wholly in another
+repository is handed to a session there** (1.312.0, slice ho-s7, HO10), with that repository's rules, gate, changelog and release
+rule, and the list marked built here in a second commit.
 
 **The git cross-check** (1.291.0, phobos-rimworld's slice ho-s3, HO5) is design_crosscheck's; the handoff carries one slice's
 part of it as `crossCheck`.
@@ -581,6 +583,11 @@ def find_repository(root, name, environ=None):
     for folder in _submodule_folders(root):
         if folder.name == name and folder.is_dir() and any(folder.iterdir()):
             return folder.resolve()
+    return _listed_repository(name, environ)
+
+
+def _listed_repository(name, environ=None):
+    """A repository's own checkout, as the owner's games list names it, or None."""
     try:
         listed = games_list.entries(games_list.games_file(environ=environ))
     except games_list.GamesListError:
@@ -1059,6 +1066,8 @@ _RULES_LINK = re.compile(r"\[`?([^\]`]*AGENTS\.md)`?\]\(([^)\s]*AGENTS\.md)\)")
 _LABEL = re.compile(r"^\*\*(.+?)\*\*")
 _TABLE_ROW = re.compile(r"^\|\s*(.+?)\s*\|\s*\[[^\]]*\]\(([^)\s]+\.md)\)\s*\|\s*$")
 _GATE = re.compile(r"gate is `([^`]+)`")
+_TAG_EACH = re.compile(r"\bTag each (?:version|release)\b.*?(?=\*\*|\.\s|\.?$)")
+_RELEASE_DOCUMENT = re.compile(r"[\w./-]*\breleas(?:e|es|ing)\.md\b")
 NO_TOUCHES = ("The slice names no `touches` (what it changes), so these are every rules file the root AGENTS.md names; read the "
               "one for each folder the work goes into")
 NO_TOUCHES_MODS = ("The slice names no `touches`, so which mods it raises is not known: these are the mods the project has raised "
@@ -1101,6 +1110,51 @@ def rules_files(root, records=()):
                       "covers": _text(item[link.end():].lstrip(". "), 400),
                       "holdsRecord": any(r.replace("\\", "/").startswith(folder) for r in records)})
     return found
+
+
+def built_elsewhere(touches, home):
+    """The one other repository every one of these touches lies in (HO10), or None: some lie at home, in two others, or there are
+    none."""
+    names = {t.get("repository") or home for t in touches}
+    return names.pop() if len(names) == 1 and home not in names else None
+
+
+def release_rule(folder):
+    """How a repository's AGENTS.md says a version is released (HO10): {"words": its sentence beginning "Tag each", "document": the
+    release document the same bullet names, or None}. None when it has no such sentence."""
+    try:
+        text = (Path(folder) / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for item in _bullets(text):
+        told = _TAG_EACH.search(item)
+        if told:
+            document = _RELEASE_DOCUMENT.search(item)
+            return {"words": told.group(0).strip(), "document": document.group(0) if document else None}
+    return None
+
+
+def _elsewhere(root, name, touches, environ=None):
+    """What a handoff says of the other repository a slice is built wholly in (HO10): its gate, the changelogs its touches raise
+    and its release rule, read from its own checkout on the games list, where the session works and the newest versions are, else
+    from where find_repository finds it (a submodule, at its pin). `pin` is the submodule here that a new version moves.
+    (the data, its folder or None when it is not on this PC, the products raised as a claim names them)."""
+    from . import products
+    root = Path(root).resolve()
+    folder = _listed_repository(name, environ) or find_repository(root, name, environ)
+    if folder is None:
+        return {"repository": name, "onThisPc": False, "gate": None, "changelogs": [], "release": None, "pin": None}, None, []
+    live = products.load_or_none(folder) or []
+    raised = [p for t in touches if not t["record"] for p in touched_products(live, t["path"])]
+    # A program beside its plugins owns no paths of its own: what no product owns is the one whose changelog is the repository's.
+    raised = raised or [p for p in live if p.changelog == "CHANGELOG.md" and not p.merged_into]
+    raised = list({p.id: p for p in raised}.values())
+    changelogs = list(dict.fromkeys(p.changelog for p in raised))
+    pin = next((f.relative_to(root).as_posix() for f in (s.resolve() for s in _submodule_folders(root))
+                if f.name == name and f.is_relative_to(root)), None)
+    return {"repository": name, "onThisPc": True, "gate": gate_of(folder), "changelogs": changelogs or ["CHANGELOG.md"],
+            "release": release_rule(folder), "pin": pin}, folder, [
+                {"id": p.id, "mod": p.name, "repository": name, "latest": _latest(folder, p)} for p in raised]
 
 
 def rules_for(found, touches):
@@ -1225,7 +1279,10 @@ def handoff(repositories, wanted, environ=None):
     """One slice's handoff (HO1) as data: what to build, where it stands, its cards and picks, what to read first, what to claim and
     what finishing means, from <repositories> as `progress` gives them (the same reader `list` uses, never a second copy). Its mode
     follows the owner's card ho-blocked (HO2): no go is a planning handoff; a go with other waits open hands off with a warning, the
-    waits not cleared under `stops`. Raises DesignError for an ID no list holds, and a dropped or merged slice."""
+    waits not cleared under `stops`. **A slice to build whose touches all lie in one other repository is handed to a session there**
+    (HO10): `repository` is then that one and `builtIn` what it asks for, while `listRepository` is always the list's, where the
+    slice is marked built. A piece asked for by its ID is handed off alone when its own touches do so and the slice's do not. A
+    planning handoff stays here, where the record and the cards are. Raises DesignError for an ID no list holds, and a dropped or merged slice."""
     found = _find(repositories, wanted)
     if found is None:
         refused = [f"{r['repository']}: {r['refusal']}" for r in repositories if r.get("refusal")]
@@ -1249,15 +1306,24 @@ def handoff(repositories, wanted, environ=None):
     cards, picks_ = cards_and_picks(root, environ)
     named_cards, named_picks = _naming(cards, one), _naming(picks_, one)
     records = project["records"]
-    rules_file, shared = shared_rules(root)
-    gate = gate_of(root)
     list_file = project["file"].replace("\\", "/")
     touches = slice_touches(one)
     home = repository["repository"]
-    every_rule = rules_files(root, records)
+    handed, built_in, there, raised = one, None, None, []
+    if mode in (BUILD, WARN):
+        away = built_elsewhere(touches, home)
+        if not away and piece and not piece["built"]:
+            away = built_elsewhere(piece.get("touches") or [], home)
+            if away:
+                handed, touches = piece, piece["touches"]
+        if away:
+            built_in, there, raised = _elsewhere(root, away, touches, environ)
+    # The rules a session reads are its own repository's.
+    rules_file, shared = shared_rules(there or root)
+    every_rule = rules_files(there or root, [] if there else records)
     if touches:
-        mods, missing = touched_mods(root, touches, environ)
-        rules = rules_for(every_rule, touches)
+        mods, missing = (raised, []) if there else touched_mods(root, touches, environ)
+        rules = rules_for(every_rule, [{**t, "repository": None} for t in touches] if there else touches)
         touch_files = list(dict.fromkeys(t["path"] for t in touches if (t.get("repository") or home) == home))
         other_files = list(dict.fromkeys(f"{t['repository']} {t['path']}" for t in touches
                                          if (t.get("repository") or home) != home))
@@ -1267,8 +1333,9 @@ def handoff(repositories, wanted, environ=None):
         mods, rules, touch_files, other_files = project_mods(root, project, environ), every_rule, [], []
         read_limit, mods_limit = NO_TOUCHES, NO_TOUCHES_MODS
     return {
-        "mode": mode, "stops": stops, "repository": repository["repository"],
-        "slice": {"id": one["id"], "name": one["name"], "state": one["state"], "rows": one["rows"], "tests": one["tests"],
+        "mode": mode, "stops": stops, "repository": built_in["repository"] if there else home, "listRepository": home,
+        "builtIn": built_in,
+        "slice": {"id": one["id"], "handed": {"id": handed["id"], "name": handed["name"]}, "name": one["name"], "state": one["state"], "rows": one["rows"], "tests": one["tests"],
                   "piece": {"id": piece["id"], "name": piece["name"], "rows": piece["rows"]} if piece else None,
                   "pieces": [{"id": p["id"], "name": p["name"], "state": p["state"], "built": p["built"], "rows": p["rows"]}
                              for p in one["pieces"]],
@@ -1292,8 +1359,9 @@ def handoff(repositories, wanted, environ=None):
         "claims": {"files": [list_file] + (records if mode == PLAN else [f for f in touch_files if f not in records + [list_file]]),
                    "otherFiles": [] if mode == PLAN else other_files,
                    "mods": [] if mode == PLAN else mods, "limit": mods_limit},
-        "finishing": _finishing(mode, one["id"], list_file, gate),
-        "crossCheck": _cross_check(repositories, repository["repository"], one["id"], environ),
+        "finishing": (_finishing_elsewhere(handed["id"], list_file, home, gate_of(root), built_in) if there
+                      else _finishing(mode, handed["id"], list_file, gate_of(root))),
+        "crossCheck": _cross_check(repositories, home, one["id"], environ),
     }
 
 
@@ -1322,8 +1390,38 @@ def _cross_words(cross, single=True):
     return lines
 
 
+def _gate_words(gate, whose="the repository"):
+    return f"`{gate} && git commit ...`" if gate else f"the gate {whose}'s AGENTS.md names, with the commit chained on it"
+
+
+_SETTINGS_TOLD = ("Tell the owner of every setting added, removed or given a new default: the mod, its label, what it does, its "
+                  "default and where to find it")
+
+
+def _finishing_elsewhere(slice_id, list_file, home, home_gate, built_in):
+    """What finishing means for a slice built wholly in another repository (HO10): that repository's changelog, gate and release,
+    then the list marked built in the list's own repository, a second and small commit with that one's gate."""
+    name, release = built_in["repository"], built_in["release"]
+    steps = [f"Name it as `slice {slice_id}` ({home}'s) in the opening paragraph of the version that builds it, never an item, in "
+             f"{name}'s " + " or ".join(built_in["changelogs"]),
+             f"In {name}, run {_gate_words(built_in['gate'], name)}, then push"]
+    if release:
+        steps.append(f"Release it as {name}'s AGENTS.md says: \"{release['words']}\""
+                     + (f", by {release['document']}" if release["document"] else "")
+                     + ". Where it makes GitHub releases, publish this one yourself once every check on GitHub has passed (the "
+                     "shared rule), and tell the owner which version is out")
+    else:
+        steps.append(f"{name}'s AGENTS.md names no tag or release for a version, so there is none to make")
+    pin = f", move the pin of {built_in['pin']} to that version" if built_in["pin"] else ""
+    return steps + [
+        f"Then a second, small commit in {home}, straight after{pin}: mark {slice_id} built in {list_file} (`built`: the repository "
+        f"{name}, the product and its version), run {_gate_words(home_gate, home)}, and push. Have it ready first: once {home}'s "
+        "gate reads a changelog that names the slice, it refuses every commit there until the list says built",
+        _SETTINGS_TOLD, "Release every claim once committed"]
+
+
 def _finishing(mode, slice_id, list_file, gate):
-    gate_words = f"`{gate} && git commit ...`" if gate else "the gate the repository's AGENTS.md names, with the commit chained on it"
+    gate_words = _gate_words(gate)
     if mode == PLAN:
         return [f"Plan {slice_id}, never build it: the owner has not given its go",
                 "Write what it builds into its record's rows, and each question still open as a card in config/decisions.json, "
@@ -1334,8 +1432,7 @@ def _finishing(mode, slice_id, list_file, gate):
     return [f"Mark {slice_id} built in {list_file} (`built`: the mod and its version) in the commit that builds it",
             f"Name it as `slice {slice_id}` in that version's changelog, in a mod's opening paragraph, never an item",
             f"Run {gate_words}, then push",
-            "Tell the owner of every setting added, removed or given a new default: the mod, its label, what it does, its default "
-            "and where to find it",
+            _SETTINGS_TOLD,
             "Release every claim once committed"]
 
 
@@ -1344,8 +1441,10 @@ _MODE_WORDS = {BUILD: "Hand off", WARN: "Hand off, with waits not cleared", PLAN
 
 def handoff_report(data):
     """The handoff as a prompt to paste into a session: its six parts in HO1's order, through the kit's report."""
-    one, project = data["slice"], data["project"]
-    rep = Report(f"{_MODE_WORDS[data['mode']]}: {one['id']}, {one['name']}")
+    one, project, home, built_in = data["slice"], data["project"], data["listRepository"], data["builtIn"]
+    handed, away = one["handed"], data["repository"] != data["listRepository"]
+    there = f"{home} " if away else ""   # before a path that is in the list's repository, not the session's
+    rep = Report(f"{_MODE_WORDS[data['mode']]}: {handed['id']}, {handed['name']}")
     if data["mode"] == BUILT:
         rep.lines.append(f"{one['id']} is built ({_built_words({**one, 'pieces': []}) or 'by its pieces'}), so there is nothing "
                          "to hand off.")
@@ -1353,16 +1452,27 @@ def handoff_report(data):
         rep.section("What its commits changed, against its touches", Bullets(
             cross or ["Its touches named every file its commits changed"]))
         return rep
-    rep.lines.append(f"A handoff for a session in {data['repository']}, from {project['file']}. Everything below is read from "
-                     "the lists, cards, picks and files; nothing here is a judgement.")
+    rep.lines.append(f"A handoff for a session in {data['repository']}, from {there}{project['file']}. Everything below is "
+                     "read from the lists, cards, picks and files; nothing here is a judgement.")
+    if away:
+        rep.lines.append(f"**It is built wholly in {data['repository']}: work in that repository's own checkout"
+                         + (f", never in {home}'s submodule {built_in['pin']}" if built_in["pin"] else "")
+                         + f".** Its list, record and cards are in {home}, where it is marked built.")
+    elif built_in:
+        rep.lines.append(f"**It is built wholly in {built_in['repository']}, which is not on this PC** (neither a submodule of "
+                         f"{home} nor on the games list), so its gate, changelog and release rule could not be read: only {home}'s "
+                         "gate is named below.")
     if data["mode"] == PLAN:
         rep.lines.append(f"**{one['id']} has no go from the owner. Plan it and write its cards; never build it.**")
     elif data["mode"] == WARN:
         rep.lines.append(f"**Not cleared: {'; '.join(data['stops'])}. Begin the work, and stop at the point that needs it.**")
     rows = ", ".join(one["rows"]) or "none named"
     build = [f"{one['id']}: {one['name']}", f"Project {project['id']}: {project['title']}"]
-    build += [f"Record {r['path']}, rows {rows}" for r in data["readFirst"]["records"]]
-    if one["piece"]:
+    build += [f"Record {there}{r['path']}, rows {rows}" for r in data["readFirst"]["records"]]
+    if handed["id"] != one["id"]:
+        build.append(f"Build its piece {handed['id']} alone, {handed['name']}: the slice's other pieces are not all built in "
+                     f"{built_in['repository']}")
+    elif one["piece"]:
         build.append(f"Asked for its piece {one['piece']['id']}, {one['piece']['name']}: the handoff is for the whole slice")
     build += [f"Piece {p['id']}: {p['name']}" + (f" (built: {_built_words({'built': p['built'], 'pieces': []})})"
                                                   if p["built"] else "" if p["state"] == FIRM else f" ({p['state']})")
@@ -1384,9 +1494,13 @@ def handoff_report(data):
     told += [f"Open: pick {p['id']}, {p['title']}" for p in cards["picksOpen"]]
     if cards["unread"]:
         told.append("The repository's cards could not be read, so none are shown")
+    if told and away:
+        told.append(f"They are in {home}'s config/, so acting on one is part of the commit there")
     rep.section("3. The cards for it", Bullets(told or ["No card or pick names it"]))
     first = data["readFirst"]
-    reading = [f"{r['path']}, rows {rows}" for r in first["records"]]
+    reading = [f"{there}{r['path']}, rows {rows}" for r in first["records"]]
+    if away:
+        reading.append("AGENTS.md, this repository's own rules")
     if first["sharedRulesFile"]:
         reading.append(f"{first['sharedRulesFile']}, as every session does")
     reading += [f"{r['path']}: before {r['before'][0].lower() + r['before'][1:]}" for r in first["sharedRules"]]
@@ -1400,7 +1514,7 @@ def handoff_report(data):
     rep.section("4. What to read first", Bullets(list(dict.fromkeys(reading))), *([Bullets([first["limit"]])] if first["limit"]
                                                                                    else []))
     claims = data["claims"]
-    claiming = [f"`claims take \"{data['repository']} {f}\" --by SESSION`" for f in claims["files"]]
+    claiming = [f"`claims take \"{home} {f}\" --by SESSION`" for f in claims["files"]]
     claiming += [f"`claims take \"{f}\" --by SESSION`" for f in claims.get("otherFiles", [])]
     claiming += [f"The next version of {m['mod']}" + (f" in {m['repository']}" if m["repository"] else "")
                  + (f", after {m['latest']}" if m["latest"] else "") + ", if the slice raises it" for m in claims["mods"]]
