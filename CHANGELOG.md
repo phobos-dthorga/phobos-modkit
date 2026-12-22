@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.310.1] - 2026-12-22
+
+**The Mods page no longer sits for minutes at a full bar** (the owner's screen note 20261222-173410, "This page is repeatedly
+stalling again when it shouldn't be").
+
+### Fixed
+
+- **`installs status` reads settings changes only for mods an install would change.** An uncommitted edit anywhere under
+  `sharedSources` had counted every mod as out of step, so while any session was editing code, the repository's `settingsChanges`
+  command ran again for every installed commit: eight on phobos-rimworld, about 18 seconds each
+  ([docs/installs.md](docs/installs.md#what-else-status-compares)).
+- **The bar moves while they are read, and names the mods.** It had shown its last step, "13 of 13", for all of them.
+
 ## [1.310.0] - 2026-12-22
 
 **A slice can be seen in play by another repository's test rows** (phobos-rimworld's slice dp-s6, the kit's part; the owner's card

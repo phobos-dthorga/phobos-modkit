@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import installs, installs_cli
@@ -315,6 +316,33 @@ class StatusTests(unittest.TestCase):
             self.assertEqual((mod["update"]["gain"], mod["update"]["lose"]), ([], []))
             self.assertEqual([p["would"]["text"] for p in mod["update"]["reworded"]], ["**Wheels turn.** Now on ice too."])
             self.assertEqual([e["text"] for e in mod["update"]["trimmed"]], ["Safe with a running save."])
+
+    def test_settings_are_read_only_for_mods_an_install_would_change_and_each_read_is_counted(self):
+        # 1.310.1: an uncommitted edit under a shared folder had every mod's settings read again, behind a full progress bar.
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp)
+            config = json.loads((f.repo / "config" / "installs.json").read_text(encoding="utf-8"))
+            config.update(sharedSources=["src"], settingsChanges=["x", "{commit}"])
+            (f.repo / "config" / "installs.json").write_text(json.dumps(config), encoding="utf-8")
+            for name, commit in (("Same", "a" * 40), ("Thing", "b" * 40), ("Third", "c" * 40)):
+                write_mod(f.repo / "mods" / name, "0.3.0", NEW_LOG)
+                write_mod(f.game / "Mods" / name, "0.3.0" if name == "Same" else "0.2.0", NEW_LOG if name == "Same" else OLD_LOG)
+                installs.write_record(f.game / "Mods" / name, {"format": 1, "mod": name, "version": "0.3.0", "commit": commit})
+            asked, said = [], []
+
+            class Result:
+                returncode, stdout, stderr = 0, "[]", ""
+
+            def run(command, **_):
+                asked.append(command[1][0])
+                return Result()
+
+            where = installs.place(f.repo, environ=support.isolated_environ(tmp))
+            with mock.patch.object(installs.AskedOnce, "uncommitted", lambda self, paths: ["src/Shared/Edited.cs"]):
+                states = installs.survey(where, measure=False, run=run, progress=lambda *a: said.append(a))
+            self.assertEqual({s.mod: s.settings for s in states}, {"Same": None, "Thing": [], "Third": []})
+            self.assertEqual(asked, ["b", "c"])
+            self.assertEqual([a[1:3] for a in said if a[0] == "Reading what settings an install would change"], [(1, 2), (2, 2)])
 
     def test_an_unknown_mod_is_refused_in_the_envelope(self):
         with tempfile.TemporaryDirectory() as tmp:

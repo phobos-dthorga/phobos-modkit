@@ -1007,8 +1007,7 @@ def survey(where, mods=None, measure=True, run=subprocess.run, progress=None):
         asked = {}
         for state in states:
             mark_duplicates(state.backups, digests, _rebuilt_check(where, state.mod, builds, asked))
-    progress("Reading what settings an install would change", len(names) + 1, len(names) + 1)
-    _add_settings(where, states, run)
+    _add_settings(where, states, run, progress)
     return states
 
 
@@ -1018,17 +1017,24 @@ def answers_of(where):
     return Answers(checks.ANSWERS, where.root, where.environ, where.settings)
 
 
-def _add_settings(where, states, run):
+def _add_settings(where, states, run, progress):
     """Settings changes since each installed commit, read once per commit, for mods not already in step. Each answer is kept by
-    the commit and the working tree's state, so the repository's command runs again only when either changed (1.211.0)."""
+    the commit and the working tree's state, so the repository's command runs again only when either changed (1.211.0).
+
+    A mod whose files are all the same and whose projects need no build is in step, whatever is uncommitted: an install would
+    change nothing of it. Until 1.310.1 an uncommitted edit anywhere in `sharedSources` put every mod out of step, so each edit had
+    the command run for every installed commit, over two minutes with the progress bar full (the owner's screen note
+    20261222-173410)."""
     by_commit = {}
     for state in states:
-        in_step = state.files is not None and state.files["total"] == 0 and not state.needs_build and not state.uncommitted
+        in_step = state.files is not None and state.files["total"] == 0 and not state.needs_build
         if state.commit and not in_step:
             by_commit.setdefault(state.commit, []).append(state)
     state_now = checks.tree_state(where.root) if by_commit else None
     answers = answers_of(where) if by_commit else None
-    for commit, group in by_commit.items():
+    for position, (commit, group) in enumerate(by_commit.items(), 1):
+        progress("Reading what settings an install would change", position, len(by_commit),
+                 ", ".join(state.repository.name or state.mod for state in group))
         found, note = checks.remembered_settings_changes(where.root, where.config, commit, state_now, answers, run)
         for state in group:
             state.settings_note = note
