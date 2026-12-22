@@ -5,10 +5,14 @@ another to let go, and breaks a lock older than `stale_s`, which a run that stop
 which process holds it, so a lock whose process has ended is broken at once (1.175.1): D'thorga Companion ends its own reading
 tools as it closes, and the next run would otherwise wait on one that is gone. The claims
 board, safe copies' destinations, the build of the kit's C# tools and a repository's builds (build_lock, 1.103.0) each hold one.
+
+A run that waits says so on its progress lines, every few seconds, with the process it waits for (1.309.0): a program watching it can
+then tell a run that waits its turn from one that is stuck, and which run is in the way.
 """
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import re
@@ -16,7 +20,11 @@ import sys
 import threading
 import time
 
+from .progress import Progress
+
 POLL_S = 0.05
+# A run says it waits once it has waited this long, and again each time this long passes.
+SAY_EVERY_S = 3.0
 # Windows can refuse a rename or a delete for a moment while a virus scanner or the indexer holds a file just written.
 HELD_TRIES = 50
 HELD_WAIT_S = 0.02
@@ -121,6 +129,22 @@ def _left_behind(lock):
         return False
 
 
+def holder(lock):
+    """The number of the process a lock names, or None: written by `_take`, or as `pid` by build_lock."""
+    try:
+        said = Path(lock).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    if said.startswith(HOLDER):
+        number = said[len(HOLDER):].strip()
+        return int(number) if number.isdecimal() else None
+    try:
+        pid = json.loads(said).get("pid")
+    except (ValueError, AttributeError):
+        return None
+    return pid if isinstance(pid, int) else None
+
+
 def _take(lock):
     handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     try:
@@ -130,14 +154,17 @@ def _take(lock):
 
 
 @contextmanager
-def held(lock, wait_s, stale_s, poll_s=POLL_S, clock=time.monotonic, now=time.time, sleep=time.sleep, busy=None):
+def held(lock, wait_s, stale_s, poll_s=POLL_S, clock=time.monotonic, now=time.time, sleep=time.sleep, busy=None, say=None):
     """Holds the lock file `lock` while the block runs; raises LockBusy when another run holds it past `wait_s`.
 
     `busy()`, when given, is called once, the first time this run has to wait, so a program can say why it is not moving
-    (1.277.0: a progress bar sat still for minutes while another run held a lock, and the owner read it as stalled)."""
+    (1.277.0: a progress bar sat still for minutes while another run held a lock, and the owner read it as stalled).
+    `say` is the Progress a wait is told on, by default the program's own, which is silent unless someone asked for progress."""
     lock = Path(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    deadline = clock() + wait_s
+    began = clock()
+    deadline, say_at, said = began + wait_s, began + SAY_EVERY_S, False
+    say = say or Progress()
     polls = 0
     while True:
         try:
@@ -155,8 +182,13 @@ def held(lock, wait_s, stale_s, poll_s=POLL_S, clock=time.monotonic, now=time.ti
                 raise LockBusy(str(lock)) from None
             if busy and polls == 0:
                 busy()
+            if clock() >= say_at:
+                say.waiting(holder(lock), f"waited {clock() - began:.0f} s for another run to finish")
+                say_at, said = clock() + SAY_EVERY_S, True
             polls += 1
             sleep(poll_s)
+    if said:
+        say.waiting(None)
     try:
         yield
     finally:

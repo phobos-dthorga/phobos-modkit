@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.309.0] - 2026-12-22
+
+**One stuck reading must never freeze every page: the tool kit's part** (the owner, 22 Dec 2026: "Can we defend against this sort of
+thing in the future?").
+
+### Added
+
+- **A run that waits for another says so, and names it.** While it waits for a lock (the shared index files, the kit's C# tools, a
+  repository's builds), its progress lines give the process it waits for every three seconds, then say the wait is over. D'thorga
+  Companion can then tell a reading that waits from one that is stuck ([docs/manifest.md](docs/manifest.md#progress)).
+- **Odd but valid C# is read under a time limit in the gate** (`fixtures/dotnet/OddFixture`, `tests/test_odd_csharp.py`): generic
+  namesakes, types built on themselves, nested namesakes, awkward strings. A reader that goes round for ever fails the gate, named.
+
+### Checked
+
+- **Every other walk up a parent chain in the kit**, Python and C#, for the fault 1.308.1 mended: each already looks at a name once,
+  stops at a set depth, or climbs a tree that cannot loop. None needed changing.
+
 ## [1.308.1] - 2026-12-22
 
 ### Fixed

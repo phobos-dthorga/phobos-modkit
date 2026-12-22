@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Odd but valid C# for tests/test_odd_csharp.py: built by the tests, never committed as a DLL. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>OddFixture</AssemblyName>
+  </PropertyGroup>
+
+</Project>

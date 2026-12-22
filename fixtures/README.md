@@ -87,6 +87,11 @@ library (left out of the connections).
 constant, a property and a method with a comment above it; `Mod` refers to `Core` and names them, with a parameter, a local and a
 property of .NET's own `string`. Its names are made up.
 
+`dotnet/OddFixture/` is odd but valid C# (1.309.0), written by hand for `tests/test_odd_csharp.py`: generic classes built on their plain
+namesakes and the other way about, types built on themselves, nested namesakes, partial types that call each other, and strings,
+brackets and directives that a reader of text can lose its place in. Every reader of C# must read it to the end within a time limit.
+**When a reader trips over a new shape, add the smallest example of it there.**
+
 ## Workshop gallery fixtures
 
 `tests/test_steam_publish_gallery.py` writes its own one-pixel PNG from PNG chunk and zlib format knowledge, and makes gallery

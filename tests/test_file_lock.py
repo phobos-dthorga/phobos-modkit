@@ -1,4 +1,6 @@
 """The shared lock file (1.70.2), and the C# tools built under it: two runs starting together build a tool once."""
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +11,7 @@ import time
 import unittest
 
 import support  # noqa: F401  (the package on the import path)
-from phobos_modkit import __version__, dotnet_tools, file_lock, native
+from phobos_modkit import __version__, dotnet_tools, file_lock, native, progress
 
 
 class Held(unittest.TestCase):
@@ -131,6 +133,37 @@ class Held(unittest.TestCase):
             pass
         thread.join()
         self.assertEqual(said, ["waiting"])
+
+    def test_a_run_that_waits_says_whom_it_waits_for_again_and_again_and_when_it_is_over(self):
+        # 1.309.0: a program that ends a reading gone silent must hear that this one only waits, and which run is in the way.
+        self.lock.parent.mkdir(parents=True)
+        self.lock.write_text(f"{file_lock.HOLDER}{os.getpid()}\n", encoding="utf-8")
+        at, stream = [0.0], io.StringIO()
+
+        def sleep(seconds):
+            at[0] += seconds
+            if at[0] >= 7:
+                self.lock.unlink(missing_ok=True)
+
+        say = progress.Progress({progress.ENV: "1"}, stream)
+        with file_lock.held(self.lock, 60, 3600, poll_s=0.5, clock=lambda: at[0], sleep=sleep, say=say):
+            pass
+        heard = [json.loads(line) for line in stream.getvalue().splitlines()]
+        self.assertEqual([line["holder"] for line in heard], [os.getpid(), os.getpid(), None])
+        self.assertIn("waited 3 s", heard[0]["detail"])
+
+    def test_a_run_that_does_not_wait_long_says_nothing(self):
+        stream = io.StringIO()
+        with file_lock.held(self.lock, 5, 60, say=progress.Progress({progress.ENV: "1"}, stream)):
+            pass
+        self.assertEqual(stream.getvalue(), "")
+
+    def test_the_holder_is_read_however_the_lock_names_it(self):
+        self.lock.parent.mkdir(parents=True)
+        for said, pid in (("process 12\n", 12), ('{"purpose": "a gate", "pid": 34}', 34), ("", None), ("process x", None), ("[1]", None)):
+            self.lock.write_text(said, encoding="utf-8")
+            self.assertEqual(file_lock.holder(self.lock), pid, said)
+        self.assertIsNone(file_lock.holder(self.lock.with_name("none")))
 
 
 class ToolBuilds(unittest.TestCase):

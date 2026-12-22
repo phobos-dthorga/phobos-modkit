@@ -181,6 +181,7 @@ output is untouched: the envelope arrives whole at the end.
 {"progress": 1, "label": "Building PhobosFramework", "step": 3, "of": 23}
 {"progress": 1, "label": "Reading the save"}
 {"progress": 1, "detail": "  copied 412 files"}
+{"progress": 1, "holder": 4120, "detail": "waited 6 s for another run to finish"}
 ```
 
 | Field | What it holds |
@@ -188,6 +189,7 @@ output is untouched: the envelope arrives whole at the end.
 | `label` | What is being done now, in words a person can read. A line without one keeps the last label |
 | `step`, `of` | How far along, when the command can count its work (`step` from 1). Without them the work cannot be counted: show that it is working, not how far |
 | `detail` | A line of the work's own output, as a second, quieter status |
+| `holder` | While the run waits for another to let go of a lock (1.309.0): that run's process number, every few seconds, then `null` once the wait is over. A program can then tell a run that waits from one that is stuck, and which run is in the way. `null` throughout when the lock names no process |
 
 A command adds progress with `phobos_modkit.progress.Progress(environ)`, called like a function. **A repository's own command can
 speak the same lines**: `installs build` and `install` run it with the variable set, pass its progress lines on, and turn its

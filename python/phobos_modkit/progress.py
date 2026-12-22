@@ -10,6 +10,7 @@ line by line while it runs. Each progress line is one JSON object:
 - label: what is being done now, in words a person can read. A line without one keeps the last label.
 - step and of: how far along, when the command can count its work (step from 1). Without them the work cannot be counted.
 - detail: a line of the work's own output, as a second, quieter status under the label.
+- holder: the process this run waits for, while it waits for another to let go of a lock (1.309.0); null once the wait is over.
 
 Standard output is untouched: the envelope or the Markdown still arrives whole at the end. Without the variable nothing is written,
 so a person at a console and every test see no change. A repository's own command (an install, a build) can speak the same lines:
@@ -59,6 +60,14 @@ class Progress:
     def __call__(self, label=None, step=None, of=None, detail=None):
         if self.on:
             self.write(line(label, step, of, detail))
+
+    def waiting(self, holder, detail=None):
+        """Says this run waits for the process `holder` to let go of what it needs, or, with None, that the wait is over."""
+        if self.on:
+            message = {"progress": FORMAT, "holder": holder}
+            if detail:
+                message["detail"] = str(detail)
+            self.write(json.dumps(message, ensure_ascii=False))
 
     def write(self, text):
         """Writes one ready-made progress line (a child command's, passed on)."""
