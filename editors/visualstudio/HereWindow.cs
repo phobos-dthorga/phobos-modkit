@@ -111,6 +111,18 @@ internal sealed class HereData : NotifyPropertyChangedObject
         this.Lay(mine, null, this.Read(answer["result"] as JsonObject, place), following);
     }
 
+    /// <summary>Gives every row that does something its button.</summary>
+    internal static void Arm(IEnumerable<HereSection> sections)
+    {
+        foreach (PickRow row in sections.SelectMany(section => section.Rows))
+        {
+            if (row.Run is Func<CancellationToken, Task> run)
+            {
+                row.Press = new AsyncCommand((_, ct) => run(ct));
+            }
+        }
+    }
+
     private static string Plural(int count, string one) => $"{count} {one}{(count == 1 ? string.Empty : "s")}";
 
     private List<HereSection> Read(JsonObject? here, Spot place)
@@ -210,23 +222,17 @@ internal sealed class HereData : NotifyPropertyChangedObject
         }
 
         sections.Add(new HereSection("Things to do", string.Empty, this.navigator.Actions(null, following)));
-        foreach (PickRow row in sections.SelectMany(section => section.Rows))
-        {
-            if (row.Run is Func<CancellationToken, Task> run)
-            {
-                row.Press = new AsyncCommand((_, ct) => run(ct));
-            }
-        }
-
+        Arm(sections);
         this.Status = status ?? string.Empty;
         this.Sections = new ObservableList<HereSection>(sections);
     }
 }
 
-/// <summary>The window's content: <c>HereControl.xaml</c> bound to <see cref="HereData"/>.</summary>
+/// <summary>A window's content: <c>HereControl.xaml</c> (a status line and sections of buttons) bound to <see cref="HereData"/> or
+/// <see cref="HandoffsData"/>.</summary>
 internal sealed class HereControl : RemoteUserControl
 {
-    public HereControl(HereData data)
+    public HereControl(NotifyPropertyChangedObject data)
         : base(data)
     {
     }

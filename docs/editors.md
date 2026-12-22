@@ -273,7 +273,8 @@ add-on chooses, in this order (the VS Code add-on does the same), and logs which
 
 phobos-rimworld's slice ho-s6 (rows HO7 and HO9 of its `docs/development/design-handoffs.md`; the owner's go of 22 Dec 2026, "Go
 ahead with ho-s6 as a new session"). The [handoff queue](design-progress.md#the-handoff-queue) beside "Here" in VS Code's D'thorga
-side bar. [The add-on's README](../editors/vscode/README.md) says what each button does.
+side bar, and since 1.307.0 in a window of its own in Visual Studio, **D'thorga: Handoffs** (add-on 0.3.0). The READMEs say what
+each button does: [VS Code](../editors/vscode/README.md), [Visual Studio](../editors/visualstudio/README.md).
 
 - **The server does the reading**: the three requests above. An add-on never opens a handoff's file; it only watches the folder
   the server names, and asks again when a file there changes.
@@ -284,13 +285,18 @@ side bar. [The add-on's README](../editors/vscode/README.md) says what each butt
   `&session=` or `&windowId=`, so those, and any `%41` in the text, are encoded twice.
 - **Length is no limit**: inside VS Code the link goes from window to window, never through Windows' command line.
 
+- **In Visual Studio** there is no Start in Claude Code, as Claude Code has no panel there: Copy stands. The prompt opens as a
+  read-only file in the temporary folder, since its editor opens files only; and Copy asks Windows for the clipboard itself, as
+  VisualStudio.Extensibility has none.
+
 **Agent choices, for the owner to revise:** the buttons are rows of their own under each handoff, the newest opened, as well as small
 icons on its row; the last ten taken are shown; a slice's rows written as a range (LC7-LC14) are each found; a row is looked for as
 a heading, then as a line that begins with it (a table's row), then anywhere.
 
 Checked on 22 Dec 2026 in VS Code 1.151.1, in a separate profile with a stand-in for Claude Code that reads the link as its 2.1.354
 does: the longest prompt queued (11,453 characters) and a made-up one of 64,253 arrived whole; the prompt's page, the record at its
-row, Mark taken, and a handoff saved while the editor was open. Claude Code's own panel was not part of that.
+row, Mark taken, and a handoff saved while the editor was open. Claude Code's own panel was not part of that. The Visual Studio add-on builds with no warnings, and its clipboard part gave back
+64,000 characters unchanged; its window was not opened.
 
 ## Ready to install (1.198.0)
 

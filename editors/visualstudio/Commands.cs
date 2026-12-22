@@ -21,6 +21,7 @@ internal static class Places
         [
             ToolbarChild.Command<WhatToDoCommand>(),
             ToolbarChild.Command<ShowHereCommand>(),
+            ToolbarChild.Command<ShowHandoffsCommand>(),
             ToolbarChild.Separator,
             ToolbarChild.Command<GoToDeclarationCommand>(),
             ToolbarChild.Command<ShowNamedCommand>(),
@@ -41,6 +42,7 @@ internal static class Places
         [
             MenuChild.Command<WhatToDoCommand>(),
             MenuChild.Command<ShowHereCommand>(),
+            MenuChild.Command<ShowHandoffsCommand>(),
             MenuChild.Separator,
             MenuChild.Command<GoToDeclarationCommand>(),
             MenuChild.Command<ShowNamedCommand>(),

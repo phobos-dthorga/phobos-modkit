@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.307.0] - 2026-12-22
+
+The handoff queue in Visual Studio (phobos-rimworld's slice ho-s6.2, which finishes ho-s6).
+
+### Added
+
+- **A D'thorga: Handoffs window in D'thorga Editor Link for Visual Studio** (add-on 0.3.0), from the D'thorga toolbar, Extensions,
+  D'thorga, or View, Other Windows: each handoff with Copy, Read the prompt, Open the record at its rows and Mark taken.
+  [docs/editors.md](docs/editors.md#handoffs-13060).
+
+### Changed
+
+- **The Visual Studio add-on asks the server nothing until the server has been told it is ready**, and its windows can ask again at
+  that moment.
+
 ## [1.306.0] - 2026-12-22
 
 The handoff queue in VS Code (phobos-rimworld's slice ho-s6.1; the owner's go, 22 Dec 2026: "Go ahead with ho-s6 as a new session").

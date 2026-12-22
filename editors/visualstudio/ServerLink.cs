@@ -46,6 +46,9 @@ internal sealed class ServerLink : IDisposable
     /// <summary>Gets a value indicating whether the server has been started and told <c>initialized</c>.</summary>
     public bool IsReady => this.ready;
 
+    /// <summary>Raised once the server has been told <c>initialized</c>, each time it starts.</summary>
+    public event Action? BecameReady;
+
     /// <summary>Gets or sets how to start the server again: set by the provider, run by Start the Editor Link again.</summary>
     public Func<Task<string>>? Restart { get; set; }
 
@@ -184,6 +187,7 @@ internal sealed class ServerLink : IDisposable
             byte[]? body;
             while ((body = await ReadFrameAsync(fromEditor)) is not null)
             {
+                bool starting = false;
                 if (this.process is null)
                 {
                     body = await this.StartOnInitializeAsync(body, editorEnd, prepare);
@@ -194,10 +198,16 @@ internal sealed class ServerLink : IDisposable
                 }
                 else if (!this.ready && Mentions(body, "\"initialized\""))
                 {
-                    this.ready = true;
+                    starting = true;
                 }
 
                 await this.WriteFrameAsync(this.toServer!, body, this.toServerLock);
+                if (starting)
+                {
+                    // After the message itself, so a request of ours never reaches the server before it.
+                    this.ready = true;
+                    this.BecameReady?.Invoke();
+                }
             }
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)

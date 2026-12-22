@@ -34,5 +34,7 @@
   "DThorgaEditorLink.Restart.DisplayName": "Start the Editor Link again",
   "DThorgaEditorLink.Restart.Tooltip": "Stop the D'thorga language server and start it afresh.",
   "DThorgaEditorLink.ShowHere.DisplayName": "D'thorga: Here",
-  "DThorgaEditorLink.ShowHere.Tooltip": "Show the window of what the kit knows about the caret's place, all buttons."
+  "DThorgaEditorLink.ShowHere.Tooltip": "Show the window of what the kit knows about the caret's place, all buttons.",
+  "DThorgaEditorLink.ShowHandoffs.DisplayName": "D'thorga: Handoffs",
+  "DThorgaEditorLink.ShowHandoffs.Tooltip": "Show the work saved in D'thorga Companion for a session to take: copy its prompt, open its record, mark it taken."
 }

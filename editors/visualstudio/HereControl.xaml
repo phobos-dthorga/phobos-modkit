@@ -3,7 +3,7 @@
               xmlns:vs="http://schemas.microsoft.com/visualstudio/extensibility/2022/xaml"
               xmlns:styles="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
               xmlns:colors="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0">
-  <!-- The D'thorga: Here window (HereWindow.cs): a status line, then sections of buttons. -->
+  <!-- The D'thorga: Here and D'thorga: Handoffs windows (HereWindow.cs, HandoffsWindow.cs): a status line, then sections of buttons. -->
   <Border Background="{DynamicResource {x:Static colors:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
           TextElement.Foreground="{DynamicResource {x:Static colors:EnvironmentColors.ToolWindowTextBrushKey}}"
           Padding="6">

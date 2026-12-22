@@ -76,6 +76,9 @@ internal sealed class Navigator
         this.extensibility = extensibility;
     }
 
+    /// <summary>Gets Visual Studio, for a window's own dialogs.</summary>
+    public VisualStudioExtensibility Extensibility => this.extensibility;
+
     /// <summary>Raised when the caret has rested for half a second (FollowAlong), for the D'thorga: Here window.</summary>
     public event Action<Spot>? Settled;
 
@@ -337,6 +340,9 @@ internal sealed class Navigator
     public async Task ShowHereAsync(CancellationToken cancellationToken)
         => await this.extensibility.Shell().ShowToolWindowAsync<HereWindow>(activate: true, cancellationToken);
 
+    public async Task ShowHandoffsAsync(CancellationToken cancellationToken)
+        => await this.extensibility.Shell().ShowToolWindowAsync<HandoffsWindow>(activate: true, cancellationToken);
+
     /// <summary>The "What to do here" menu: every action, labelled, as one list of buttons.</summary>
     public async Task WhatToDoAsync(IClientContext? context, CancellationToken cancellationToken)
     {
@@ -354,6 +360,7 @@ internal sealed class Navigator
         new("List what this file holds", "The Defs and keys in this file, each a button", ct => this.ListFileAsync(context, ct)),
         new("Find a Def or method by name", "Type part of a name, then pick", this.FindByNameAsync),
         new("Show the D'thorga: Here window", "What the kit knows of the caret's place, all buttons", this.ShowHereAsync),
+        new("Show the D'thorga: Handoffs window", "Work saved in Companion for a session to take", this.ShowHandoffsAsync),
         following
             ? new("Follow along is on: turn it off", "Companion stops following the caret", this.ToggleFollowAlongAsync)
             : new("Follow along is off: turn it on", "Companion shows the place the caret rests on", this.ToggleFollowAlongAsync),

@@ -330,7 +330,7 @@ class AddOnTests(unittest.TestCase):
         folder = KIT / "editors" / "visualstudio"
         code = "\n".join(p.read_text(encoding="utf-8") for p in folder.glob("*.cs"))
         server = self.server_text()
-        for name in ("FOLLOWING", "OPEN_COMMAND"):
+        for name in ("FOLLOWING", "OPEN_COMMAND", "HANDOFFS", "TAKE_HANDOFF", "HANDOFF_RECORD"):
             ours = re.search(rf'^{name} = "([^"]+)"', server, re.M).group(1)
             self.assertIn(f'"{ours}"', code)
         self.assertIn('"-m phobos_modkit lsp serve"', code, "it starts the same server")

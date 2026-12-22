@@ -5,19 +5,17 @@ Fn or a chord across the keyboard. It starts the D'thorga language server from p
 when a game's data file is open, and links Visual Studio with D'thorga Companion. The design and the server are in
 [docs/editors.md](../../docs/editors.md).
 
-**Not yet tested in Visual Studio.** It builds; its link to the server was run against a stand-in server outside Visual Studio.
-Nothing here has been seen on screen, the buttons and the window included.
-
 ## The buttons
 
 **Turn the toolbar on once: View, Toolbars, D'thorga.** Visual Studio hides a new toolbar until you tick it.
 
 | Where | What is there |
 | --- | --- |
-| **The D'thorga toolbar** | What to do here, D'thorga: Here, Go to where it's declared, Show every place that names it, Go back to where I was, Open in D'thorga Companion, List what this file holds, Find a Def or method by name, Turn Follow along on or off |
+| **The D'thorga toolbar** | What to do here, D'thorga: Here, D'thorga: Handoffs, Go to where it's declared, Show every place that names it, Go back to where I was, Open in D'thorga Companion, List what this file holds, Find a Def or method by name, Turn Follow along on or off |
 | **Right-click in the editor** | What to do here, Go to where it's declared, Show every place that names it, Go back to where I was, Open in D'thorga Companion. They sit beside Visual Studio's own Go To Definition |
 | **Extensions, D'thorga** | Every action, the log and Start the Editor Link again |
 | **The D'thorga: Here window** (View, Other Windows, or the toolbar) | What the kit knows of the place the caret rests on, every row a button. Its own small toolbar: What to do here, Open in Companion, Follow along, the log |
+| **The D'thorga: Handoffs window** (View, Other Windows, or the toolbar) | The work saved in D'thorga Companion for a session to take, each with its buttons |
 | **Tools** | Open in D'thorga Companion, where it has always been |
 
 What each one does:
@@ -35,6 +33,7 @@ What each one does:
 | **Show the Editor Link's log** | Its last 300 lines, newest first, as text you can select and copy |
 | **Start the Editor Link again** | Stops the server and lets Visual Studio start it afresh |
 | **D'thorga: Here** | Opens the window below |
+| **D'thorga: Handoffs** | Opens the window of handoffs, below that |
 
 **The D'thorga: Here window** asks the server again half a second after the caret rests, as VS Code's side panel does:
 
@@ -48,6 +47,16 @@ What each one does:
 
 The first answer in a session takes a few seconds (the server reads the repository once). The kit's findings are not in the window:
 Visual Studio shows them in its Error List.
+
+**The D'thorga: Handoffs window** (0.3.0) lists what **Hand off** on Companion's Designs page saved, newest first, and follows the
+queue by itself. It docks beside D'thorga: Here. Each handoff has four buttons:
+
+- **Copy**: the prompt, to paste into a session. Its first line tells the session to mark it taken, so copying alone changes nothing.
+- **Read the prompt**: as a read-only Markdown file, in Visual Studio's editor.
+- **Open the record at its rows**: the design it follows, at its row; a list to pick from when it has several.
+- **Mark taken**: takes it off the list, as "the owner, in Visual Studio".
+
+It needs the server running, as every button does, and a tool kit of 1.306.0 or newer.
 
 **No keyboard shortcuts are added** (the owner chose easier keys for Companion and VS Code only).
 
@@ -133,7 +142,8 @@ plus `"game"` when the Game setting is set.
 - **The buttons ask the server themselves.** VisualStudio.Extensibility (17.14) has no way for an out-of-process extension to run
   one of Visual Studio's own commands (Go To Definition, Find All References, Navigate Backward, Go To Member, Go To All). So the
   buttons send the server's own requests (`textDocument/definition`, `textDocument/references`, `textDocument/documentSymbol`,
-  `workspace/symbol`, and `dthorga/here` for the window) and open the place with Visual Studio's document API. They work in C# files
+  `workspace/symbol`, `dthorga/here` for the Here window, and `dthorga/handoffs`, `dthorga/takeHandoff` and `dthorga/handoffRecord` for the
+  Handoffs window) and open the place with Visual Studio's document API. They work in C# files
   too, once the server is running, because the server reads a file it was not given from disk. Visual Studio's own commands still
   work as ever for what its language client shows.
 
@@ -194,7 +204,6 @@ versions may support more: the capabilities line in the Output window is the tru
 
 ## Limits
 
-- **Not yet tested in Visual Studio**, in either version.
 - **The buttons, menus, toolbar and window have never been seen.** Where Visual Studio puts the right-click entries (group
   `IDG_VS_CODEWIN_NAVIGATETOLOCATION`, beside Go To Definition) and how the window's dark theme looks are unchecked.
 - **The buttons need the server running**, which starts with the first XML, JSON or Lua file opened. Before that they say so.

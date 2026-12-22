@@ -16,7 +16,7 @@ internal sealed class EditorLinkExtension : Extension
             displayName: "D'thorga Editor Link",
             description: "D'thorga Editor Link (dthorga): starts the D'thorga language server from phobos-modkit for game data files, "
                 + "and links Visual Studio with D'thorga Companion: Follow along, Open in D'thorga Companion, a D'thorga toolbar, "
-                + "menus and the D'thorga: Here window, so every action is a button.")
+                + "menus and the D'thorga: Here and D'thorga: Handoffs windows, so every action is a button.")
         {
             License = "LICENSE.txt",
             MoreInfo = "https://github.com/phobos-dthorga/phobos-modkit/blob/main/docs/editors.md",

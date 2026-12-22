@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DThorga.EditorLink</RootNamespace>
     <NeutralLanguage>en-US</NeutralLanguage>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>Phobos A. D'thorga</Authors>
     <Copyright>Phobos A. D'thorga</Copyright>
     <!-- Microsoft still marks three of the APIs used as previews: the language server provider, settings and the Output
