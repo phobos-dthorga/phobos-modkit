@@ -77,6 +77,7 @@ NAMES = {
     "kenshiWorkshopPath": "Kenshi's Workshop folder",
     "ostranautsWorkshopPath": "Ostranauts' Workshop folder",
     "companionGamesPath": "Your games list",
+    "companionSpeedPath": "Timings of the Companion's own pages",
 }
 
 
@@ -90,7 +91,7 @@ def _known():
 
 def _declared_by_kit():
     """The settings the kit itself reads, each from the module that owns it."""
-    from . import assembly_archive, cache, claims, decisions, game_files, game_folders, history, installs_committed, mod_list
+    from . import assembly_archive, cache, claims, companion_speed, decisions, game_files, game_folders, history, installs_committed, mod_list
     from . import records, safe_copies
     from . import safe_copies_daily
     from .code import compare
@@ -127,6 +128,9 @@ def _declared_by_kit():
                 default=lambda environ: game_files.steam_root({k: v for k, v in environ.items() if k != game_files.STEAM[1]})),
         Setting(*paths.CACHE, "Where the tools keep what they work out from your files: save indexes, cached pages, the "
                 "changelogs' history", "folder", default=lambda environ: paths.DEFAULT_CACHE),
+        Setting(*companion_speed.SETTING, "Where D'thorga Companion keeps the timings of its own pages, in a folder named "
+                "companion-speed: a local disk that is not synced", "folder",
+                default=lambda environ: paths.cache_root(environ=environ)),
         Setting(*VERDICTS, "Where your test verdicts are kept (one file for each repository)", "folder",
                 default=lambda environ: paths.companion_data(environ) / "test-verdicts"),
         Setting(*DECISIONS, "Where your word on notes no test row names is kept", "folder",

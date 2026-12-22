@@ -129,14 +129,24 @@ def cache_policies():
     return policies
 
 
+def _set_elsewhere(root, policies, environ, settings_file):
+    """The folders a policy's setting puts outside the cache: always its own folder inside the one chosen, never the chosen one."""
+    found = []
+    for policy in policies.values():
+        if policy.get("setting"):
+            chosen = resolve(*policy["setting"], None, environ=environ, settings_file=settings_file)
+            if chosen is not None and (chosen / policy["folder"]).is_dir() and chosen.resolve() != root.resolve():
+                found.append(chosen / policy["folder"])
+    return sorted(found)
+
+
 def cache_items(root, policies, older_than_days, now, environ=None, settings_file=None):
     """(items, notes) for the kit's cache folder."""
     items, notes = [], []
     root = Path(root)
-    if not root.is_dir():
-        return items, notes
     cutoff = now - older_than_days * DAY
-    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+    folders = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    for folder in folders + _set_elsewhere(root, policies, environ, settings_file):
         policy = policies.get(folder.name, {})
         if policy.get("keep"):
             notes.append(f"Kept the {folder.name} cache: {policy['keep']}.")

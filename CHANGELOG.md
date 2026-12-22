@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.311.0] - 2026-12-22
+
+**A place for the timings of D'thorga Companion's own pages, and Clean up lists them** (phobos-rimworld's slice sp-s1.2, the kit's
+part).
+
+### Added
+
+- **A setting, `companionSpeedPath` ("Timings of the Companion's own pages")**: the folder the Companion keeps them in, inside one
+  named companion-speed. It starts as the tools' cache (`modkitCachePath`), so nothing needs choosing where that is on a roomy disk.
+- **`cleanup` lists the timings of a Companion version not used for 14 days**, wherever that setting puts them, and says that what
+  they came to is kept. A cache policy may name such a `setting` ([docs/cleanup.md](docs/cleanup.md#a-tools-cache-policy)).
+
 ## [1.310.1] - 2026-12-22
 
 **The Mods page no longer sits for minutes at a full bar** (the owner's screen note 20261222-173410, "This page is repeatedly

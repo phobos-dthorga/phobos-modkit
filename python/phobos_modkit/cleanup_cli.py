@@ -15,10 +15,12 @@ from pathlib import Path
 import sys
 
 from .cleanup import CleanupError, apply, survey
+from .companion_speed import CACHE_POLICY
 from .manifest import WRITES
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
+CACHE_POLICIES = [CACHE_POLICY]
 
 
 def _parser():

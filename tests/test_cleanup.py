@@ -151,6 +151,19 @@ class Cache(unittest.TestCase):
         self.assertEqual(["a recording, unchanged for 40 days; it cannot be made again"], [i.why for i in items])
         self.assertIn("rimworld-perf", cleanup.cache_policies())
 
+    def test_a_folder_its_setting_puts_elsewhere_is_listed_and_nothing_beside_it(self):
+        chosen = Path(self.temp.name) / "chosen"
+        folder(chosen / "companion-speed" / "0.1.0", 40)
+        folder(chosen / "companion-speed" / "0.2.0", 1)
+        folder(chosen / "someone-elses", 40)
+        environ = {"PHOBOS_COMPANION_SPEED": str(chosen), "PHOBOS_SETTINGS": str(chosen / "none.json")}
+        policies = {"companion-speed": cleanup.cache_policies()["companion-speed"]}
+        items, _ = cleanup.cache_items(self.cache, policies, 14, NOW, environ)
+        self.assertEqual([("Cache: companion-speed", "0.1.0")], [(i.group, i.path.name) for i in items])
+        self.assertIn("40 days", items[0].why)
+        items, _ = cleanup.cache_items(chosen, policies, 14, NOW, environ)
+        self.assertEqual(1, sum(i.path.name == "0.1.0" for i in items), "a setting naming the cache itself lists it once")
+
     def test_a_save_index_is_stale_once_its_save_changes(self):
         from phobos_modkit.games.rimworld import save as saves
         saves_folder = Path(self.temp.name) / "Saves"

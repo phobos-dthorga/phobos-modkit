@@ -48,6 +48,9 @@ A command module may declare `CACHE_POLICIES`, a list of dicts for its folders i
 - `stale`: a function `(path, environ, settings_file)` returning why one file is no longer any use, or `None`. The
   save index uses this: an index whose save has been saved again would be rebuilt at the next question anyway.
 - `keep`: a reason the folder is never cleared.
+- `aged`: why an old entry goes, with `{days}` for its age, for what cannot be rebuilt.
+- `setting`: the setting that may put the folder elsewhere, as `(key, variable)`. Only a folder of the policy's own name inside the
+  chosen one is ever listed (1.311.0; the timings of D'thorga Companion's own pages, `companionSpeedPath`).
 
 A folder with no policy follows the age rule alone.
 
