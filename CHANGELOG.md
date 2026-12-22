@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.304.0] - 2026-12-22
+
+### Added
+
+- **A shared rule: a tool that measures a game states its own cost, and its report shows that cost apart** (the owner, 22 Dec 2026,
+  by card: "Yes, a shared rule"). `rules/measuring.md`, read before building or changing a meter, a timer, a profiler's hook or a
+  watch. It came from phobos-rimworld, where D'thorga Framework's per-map meter cost about 2 ms a tick of every recording for six
+  days and was counted as our mods' own. The rule also has a tool list everything that switches it on, and choose a sampling figure
+  that reaches every thing in turn. A repository reads it when its pin next moves.
+
 ## [1.303.0] - 2026-12-22
 
 ### Fixed
