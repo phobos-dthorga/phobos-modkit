@@ -78,6 +78,7 @@
     "art-audit": "docs/art-audit.md",
     "command-docs": "docs/command-docs.md",
     "bundle": "docs/bundle.md",
+    "doc-budget": "docs/doc-budget.md",
     "doc-tables": "docs/doc-tables.md",
     "gate": "docs/gate.md",
     "python-tests": "docs/python-tests.md",

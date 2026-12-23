@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.317.0] - 2026-12-23
+
+**A word budget for each documentation page** (the owner's choice by card, 23 Dec 2026: "Budget in the gate", after a guide tidied
+on 5 Dec had doubled in eighteen days).
+
+### Added
+
+- **`doc-budget`: a page over its word budget fails a repository's gate.** It counts only what a person wrote, and a budget is
+  raised by hand in `config/doc-budget.json`, so the raise shows in its commit. [docs/doc-budget.md](docs/doc-budget.md).
+
 ## [1.316.0] - 2026-12-23
 
 **A shared rule for every game and tool: a screen reads clearly** (the owner's yes by card `lc-read-shared-rule`, 23 Dec 2026: "Yes,

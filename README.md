@@ -68,6 +68,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`crash-dump`](docs/crash-dump.md) | any | what a Windows crash dump says failed, whether a call loop ran away, and its methods from a full dump |
 | [`decisions`](docs/decisions.md) | any | the questions waiting for the owner, with options and the agent's lean; records answers |
 | [`design-progress`](docs/design-progress.md) | any | how far along each design project is, slice by slice, and what each slice waits on |
+| [`doc-budget`](docs/doc-budget.md) | any | a word budget for each documentation page, so a tidied page stays tidy |
 | [`doc-tables`](docs/doc-tables.md) | any | tables in a repository's own docs filled from its files: projects, Harmony patches, mod requirements, settings, and the fact columns and cells of hand-written tables |
 | [`effects`](docs/effects.md) | any | what a repository's data says a thing does, and whether anything reads it |
 | [`feeds`](docs/feeds.md) | any | a feed folder's index and checks, and reading feeds from GitHub with the last good copy kept |
