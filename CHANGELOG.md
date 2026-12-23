@@ -4,8 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.316.0] - 2026-12-23
+
+**A shared rule for every game and tool: a screen reads clearly** (the owner's yes by card `lc-read-shared-rule`, 23 Dec 2026: "Yes,
+for every game"; the checklist of phobos-rimworld's `docs/development/launch-control.md`). The trap and the test fix below were
+committed earlier the same day and are released with it.
+
 ### Added
 
+- **A screen reads clearly**: seven lines every screen is held to, read before designing or changing one, and D'thorga Companion's
+  pages are held to them too. The wording is the agent's, for the owner to revise. [rules/designs.md](rules/designs.md#a-screen-reads-clearly);
+  the "Before" table of [rules/every-session.md](rules/every-session.md) now names screens.
 - **A trap in the list every session reads**: two checkouts of one Rust repository share a build folder, and Cargo takes the newer build
   for both. rules/traps.md.
 

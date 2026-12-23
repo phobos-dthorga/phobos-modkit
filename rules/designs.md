@@ -1,9 +1,9 @@
 # Rules for designing a new behaviour, in every Phobos and D'thorga repository
 
 Read before designing or building a new behaviour for any game or mod (something a player can newly do, or that newly happens to
-them), and before adding or changing an upgrade or its picture. The four questions a behaviour answers, the setting a riskier one
-has, an upgrade that agrees with the picture of what it is fitted to, what is possible staying in view, honest data rather than
-dice, and stored charge that is never flattened by surprise. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
+them), before adding or changing an upgrade or its picture, and **before designing or changing any screen**. The four questions a
+behaviour answers, the setting a riskier one has, an upgrade that agrees with the picture of what it is fitted to, what is possible
+staying in view, a screen that reads clearly, honest data rather than dice, and stored charge that is never flattened by surprise. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
 
 ## A new behaviour answers for itself
 
@@ -61,6 +61,26 @@ dice, and stored charge that is never flattened by surprise. The rules for every
     "Keep hidden").
 - **Existing buttons were swept on the owner's word** (6 Dec 2026: "sweep every button now and list them first"); a button added
   later follows the rule as it is written.
+
+## A screen reads clearly
+
+- **Read this before designing or changing any screen**: a window, a panel, a tab, a map with marks on it, a page. **Every screen
+  is held to the seven lines below** (owner, 23 Dec 2026, by card, asked whether the checklist written for the RimWorld launch
+  control screen should become a rule for every game: "Yes, for every game"). The seven lines are the agent's wording, taken from
+  that screen's design record, for the owner to revise.
+  1. **Each part of the screen has a name.**
+  2. **Every coloured picture has a key, and no meaning rests on colour alone**: a shape, a letter or a word stands beside it.
+  3. **A figure is never cut, and says its time and its unit.**
+  4. **A step shows its answer; the last step says the whole in one sentence.**
+  5. **One thing has one name, on every screen and in every letter**; where a game has display modes, one name in each mode.
+  6. **The keys that work are shown.**
+  7. **An empty screen says the next thing to do.**
+- **D'thorga Companion's pages are held to it too** (the owner, with the rule): a page of a tool is a screen, and its reader is
+  owed the same. Where a line speaks of a game, read the tool: its figures, its steps, its names, its keys.
+- **The design record of a screen says how it meets each line**, or which line does not apply and why (a screen with no steps has
+  no fourth line to meet). This is the agent's default, for the owner to revise.
+- **Existing screens follow the rule when next touched**, not in a sweep (the agent's default, after the other rules here), unless
+  the owner asks for a review round.
 
 ## Honest data, not dice
 
