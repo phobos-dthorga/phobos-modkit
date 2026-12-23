@@ -2,7 +2,20 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
-## [Unreleased]
+## [1.318.0] - 2026-12-23
+
+**A run of the kit begun before it is asked, for programs that ask it often** (the owner's go, 23 Dec 2026; slice sp-s5.1 of
+phobos-rimworld, rows SP20 and SP25 of its docs/development/companion-speed.md).
+
+### Added
+
+- **`python -m phobos_modkit --ready` waits for its words, answers once and ends.** It reads what almost every report uses, then
+  waits for one line, a JSON list of an ordinary run's words; the answer and the exit code are the ordinary run's. Its input ending
+  first ends it. `ready.py`; [docs/architecture.md](docs/architecture.md#the-command-model). `claims list` took 0.02 s that way
+  against 0.13 s, and `settings list` 0.16 s against 0.39 s, with the installed Python on the owner's PC on one day.
+- **A program can keep the kit's compiled files in a folder of its own**, with `-X pycache_prefix=FOLDER`, while
+  PYTHONDONTWRITEBYTECODE still keeps what the kit starts from writing any. `cleanup` lists D'thorga Companion's once a version has not
+  used them for a while.
 
 ### Changed
 

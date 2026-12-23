@@ -67,6 +67,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | Module | Holds |
 | --- | --- |
 | `__main__.py` | `python -m phobos_modkit <command>`: looks the command up in `commands.py`, imports only that module, calls its `main(argv)` |
+| `ready.py` | `--ready`: a run begun beforehand that waits for its words, answers once and ends; the folder of D'thorga Companion's compiled files |
 | `commands.py` | `COMMANDS`: every command's module and one-line summary (57 on 3 Dec 2026: 41 for any game, 16 RimWorld's, which are listed in `games/rimworld/commands.py`) |
 | `manifest.py` | The effects (`reads`, `reads-online`, `writes`, `runs`, `owner-press`, `owner-only`) and the `manifest` command, which reads each command's `MANIFEST` and parser |
 | `report.py` | The report model (`Report`, `Section`, `Fact`, `Table`, `Bullets`, `Code`, `Chart`, `Globe`), redaction, `render_markdown`, `render_json`, `envelope_text` |
@@ -171,6 +172,10 @@ sequenceDiagram
   This is what D'thorga Companion reads; its shape is a promise ([manifest](manifest.md)).
 - **Progress**: one JSON object per line on standard error, `{"progress": 1, "label", "step", "of", "detail"}`, only with
   `PHOBOS_MODKIT_PROGRESS=1`. Standard output stays the envelope alone.
+- **A run begun beforehand** (`python -m phobos_modkit --ready`, `ready.py`): it waits for one line on standard input, a JSON list
+  of the words above, then is the ordinary run, once. Its input ending first ends it. Whoever begins it must not use it after the
+  kit's files or the games' tools changed. `-X pycache_prefix=FOLDER` lets the kit keep its compiled files there, even with
+  `PYTHONDONTWRITEBYTECODE` set for what it starts.
 - **Generated blocks** (`generated_blocks.py`): text between `<!-- generated: KEY -->` and `<!-- end generated -->`.
   `command-docs` writes each command's reports-and-options block and the README's command index from the manifest; `doc-tables`
   writes a repository's tables from its own files. Both keep a file's own line endings, and both fail their check when a block

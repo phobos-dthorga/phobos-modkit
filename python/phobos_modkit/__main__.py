@@ -4,7 +4,11 @@ from __future__ import annotations
 from importlib import import_module
 import sys
 
-from .commands import COMMANDS
+# A program that keeps compiled files from being written everywhere may give this process a folder of its own (`ready.py`).
+if isinstance(sys._xoptions.get("pycache_prefix"), str):
+    sys.dont_write_bytecode = False
+
+from .commands import COMMANDS  # noqa: E402
 
 
 # The oldest Python the kit runs on (the owner's choice of 28 Nov 2026: 3.14, for its built-in zstd compression).
@@ -20,6 +24,15 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    if argv == ["--ready"]:
+        from . import ready
+        try:
+            argv = ready.words()
+        except ValueError as problem:
+            print(f"--ready takes one line, a JSON list of an ordinary run's words: {problem}", file=sys.stderr)
+            return 2
+        if argv is None:
+            return 0
     if not argv or argv[0] in ("-h", "--help") or argv[0] not in COMMANDS:
         print("usage: python -m phobos_modkit <command> [options]\n\ncommands:")
         for name, (_, summary) in COMMANDS.items():
