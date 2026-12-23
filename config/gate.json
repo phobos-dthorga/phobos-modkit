@@ -24,7 +24,9 @@
          "run": ["uv", "run", "--no-project", "--python", "3.14", "python", "-m", "phobos_modkit", "python-tests", "--root", "{root}",
                  "-W", "error"]},
         {"name": "command docs", "cwd": "python",
-         "run": ["{python}", "-m", "phobos_modkit", "command-docs", "--root", "{root}"]}
+         "run": ["{python}", "-m", "phobos_modkit", "command-docs", "--root", "{root}"]},
+        {"name": "doc budget", "cwd": "python",
+         "run": ["{python}", "-m", "phobos_modkit", "doc-budget", "check", "--root", "{root}"]}
       ]
     }
   ]

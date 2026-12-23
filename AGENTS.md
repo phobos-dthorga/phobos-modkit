@@ -168,7 +168,13 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   cargo build --release --locked
   PHOBOS_REQUIRE_NATIVE=1 python -m phobos_modkit python-tests --root .. -W error   (from python/; each test file on its own)
   cd python && python -m phobos_modkit command-docs
+  cd python && python -m phobos_modkit doc-budget check --root ..
   ```
+
+  **The last holds the README and each page of `docs/` to a word budget** (owner, 23 Dec 2026, by card for every repository:
+  "Budget in the gate"; `config/doc-budget.json`, `docs/doc-budget.md`). A commit that takes a page over its number fails:
+  tighten the page first, and raise the number by hand only when the page truly needs the room, saying why in the commit.
+  Generated option tables are not counted.
 
   The gate runs the Python tests with `python-tests`, a test file to a process and several at once (1.226.0); CI runs them in one
   process with `unittest discover`, so both ways stay working.

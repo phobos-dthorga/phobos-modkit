@@ -58,3 +58,7 @@ jobs:
         shell: bash
         working-directory: python
         run: ${{ matrix.python }} -m phobos_modkit command-docs
+      - name: Check no page is over its word budget
+        shell: bash
+        working-directory: python
+        run: ${{ matrix.python }} -m phobos_modkit doc-budget check --root ..

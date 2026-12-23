@@ -4,6 +4,12 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+### Changed
+
+- **This repository's own pages have word budgets, held by its gate.** The README and each page of docs have a number in
+  config/doc-budget.json, their size on 23 Dec 2026 plus a quarter and never under 600; the gate's new doc budget step fails a
+  commit that takes a page over it. Generated option tables are not counted. No tool changes.
+
 ## [1.317.1] - 2026-12-23
 
 ### Fixed
