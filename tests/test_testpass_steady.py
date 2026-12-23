@@ -89,10 +89,12 @@ class SeenOften(unittest.TestCase):
 
     def test_the_report_shows_seen_often_apart(self):
         repo = Repo(seen=many("vehicles.track-thrown", 10, 3) + [seen("harrier.sortie", 2)])
+        doc = repo.root / "docs" / "test-pass.md"       # a row asking for a look: seen often, and never accepted for it (1.315.0)
+        doc.write_text(repo.doc().replace("The tank stops |", "The tank looks right |"), encoding="utf-8")
         try:
             code, text = repo.run("report")
             self.assertEqual(code, 0)
-            self.assertIn("1 seen often, 1 seen working", text)
+            self.assertIn("1 seen often, 1 seen working, 0 accepted", text)
             self.assertIn("## Seen often, awaiting your word", text)
             self.assertIn("10 notes, 3 days, 2 things", text)
             self.assertNotIn("untested", text.lower())
@@ -127,7 +129,7 @@ class Brief(unittest.TestCase):
         doc = root / "docs" / "test-pass.md"
         text = doc.read_text(encoding="utf-8").replace(
             "| 1 | **A thrown track** (Framework 0.115.0) | Destroy a track | The tank stops |",
-            "| 1 | **A thrown track** (Framework 0.116.0) | Destroy a track | The tank stops |\n"
+            "| 1 | **A thrown track** (Framework 0.116.0) | Destroy a track | The tank looks right |\n"
             "| 5 | **A new winch** (Framework 0.116.0) | Winch a truck out | It comes out of the mud |")
         doc.write_text(text, encoding="utf-8")
 

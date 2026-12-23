@@ -222,6 +222,19 @@ class FigureNotes(unittest.TestCase):
                     note={"key": "k", "mod": "m", "figures": {"a": "x"}})
         self.assertEqual(live.source, "live")
 
+    def test_a_fault_marks_the_figures_note_or_stands_against_its_row(self):
+        """1.315.0: a test row's evidence says when the same rule found a fault on the thing."""
+        rows = [checks.Row("T1", "one", {"level": 3}), checks.Row("T2", "two", {"level": 30})]
+        rule = {"id": "high", "title": "High", "source": "save", "read": {"level": "x"}, "fault": "level > 20", "row": "9"}
+        noting = checks.parse_check({**rule, "note": {"key": "k", "mod": "m", "figures": {"level": "level"}}}, "x")
+        notes = checks.notes_of(checks.judge(noting, rows), "2026-11-26T00:00:00Z", "1.1.0")
+        self.assertEqual([note.get("failed", False) for note in notes], [False, True])
+        self.assertEqual(checks.findings_of(checks.judge(noting, rows), "t"), [])
+        found = checks.findings_of(checks.judge(checks.parse_check(rule, "x"), rows), "2026-11-26T00:00:00Z")
+        self.assertEqual([(n["on"], n["row"], n["failed"]) for n in found], [("T2", "9", True)])
+        look = checks.parse_check({**rule, "level": "look"}, "x")
+        self.assertEqual(checks.findings_of(checks.judge(look, rows), "t"), [])
+
     def test_a_live_checks_figures_are_kept_for_test_pass(self):
         """1.134.0: each noted figure becomes one seen-in-play line, with its mod's version and marked live."""
         check = rule(fault=None, source="live", select={"type": "T"}, read={"watts": "leadWatts"},

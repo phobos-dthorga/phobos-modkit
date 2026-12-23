@@ -558,10 +558,13 @@ def notes_of(result, time, version, source="check", extra=None):
     """The figures a rule noted, as notes in the seen-in-play format (1.129.0), for a test list's evidence map to judge.
     <time> is when the state was read (a save's time), <version> the version of the note's mod that wrote that state."""
     notes = []
+    wrong = {f.row.id for f in result.findings} if result.check.level == "fault" else set()
     for noted in result.noted:
         note = {"format": 1, "time": time, "key": noted.key, "mod": result.check.note["mod"], "version": version,
                 "on": noted.row.id, "kind": noted.row.kind, "source": source, "check": result.check.id,
                 "detail": f"{noted.row.kind}: {noted.detail}" if noted.row.kind else noted.detail}
+        if noted.row.id in wrong:                    # the rule's own fault, on the same thing: a test row's fault too (1.315.0)
+            note["failed"] = True
         if noted.variant:
             note["variant"] = noted.variant
         if noted.figures:
@@ -569,6 +572,20 @@ def notes_of(result, time, version, source="check", extra=None):
         note.update(extra or {})
         notes.append(note)
     return notes
+
+
+def judges_a_row(check):
+    """Whether a check with no note of its own still speaks to a test row: a fault it finds stands against that row (1.315.0)."""
+    return bool(check.row and check.fault is not None and check.level == "fault" and not check.note)
+
+
+def findings_of(result, time, source="check", extra=None):
+    """What a check with no note found, each as a note naming the test row it stands against (1.315.0). It says no mod or version."""
+    if not judges_a_row(result.check):
+        return []
+    return [{"format": 1, "time": time, "key": f"check.{result.check.id}", "row": result.check.row, "failed": True, "on": f.row.id,
+             "kind": f.row.kind, "source": source, "check": result.check.id, "detail": f"{f.row.label or f.row.id}: {f.text}", **(extra or {})}
+            for f in result.findings]
 
 
 def report(title, results, facts=(), caveat=""):

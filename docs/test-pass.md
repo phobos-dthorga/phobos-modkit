@@ -4,6 +4,8 @@ What a repository's in-game test list is waiting for, from the game's seen-in-pl
 
 ## Read this first
 
+- **Only the owner's word makes a row tested or passed** (the shared rule, `rules/every-session.md`). A test list may also
+  **accept** a row without it, **by proof** or as **seen often**, and says which; that is never a pass.
 - **A seen-in-play note never passes a row.** It says a feature ran without an error, not that it looked right. A row the notes
   flag is "seen working, awaiting the owner's word" until the owner gives a verdict.
 - **`apply` previews unless given `--apply`**, and then writes only inside the test list. It never removes text, except the
@@ -14,7 +16,9 @@ What a repository's in-game test list is waiting for, from the game's seen-in-pl
   notes older than the row, and notes out of the order a rule demands are listed apart and do not mark a row seen.
 
 - **"Seen often" is a step, never a pass** (1.293.0): a row whose notes reach the bar is shown apart from rows seen once, in
-  `report` and its JSON (`steady`). The test list itself is not changed by it, and only the owner's verdict passes a row.
+  `report` and its JSON (`steady`). Only the owner's verdict passes a row.
+- **A row can leave the waiting list without the owner** (1.315.0), [accepted](#accepted-without-the-owners-word) by proof or, weaker,
+  as seen often. `apply` writes that into the list, and takes it out again when a fault takes the row back.
 - **`brief` is for a session's end** (1.293.0): `brief --since REV` lists a few rows the session wrote or changed, for the owner's
   yes or no in a line. It reads only.
 - **Only the notes written since the last look are read** (1.313.0), so a log of hundreds of megabytes is quick after its first
@@ -28,6 +32,8 @@ python -m phobos_modkit test-pass apply --root REPO               what apply wou
 python -m phobos_modkit test-pass apply --root REPO --apply       write it
 python -m phobos_modkit test-pass code --root REPO                where the code notes each row's keys
 python -m phobos_modkit test-pass brief --root REPO --since REV   a short list of this session's rows for the owner
+python -m phobos_modkit test-pass brief --root REPO --taken-back  rows a fault took back; prints nothing when there are none
+python -m phobos_modkit test-pass claims --root REPO --rows 751   a row's fingerprints, for writing or checking its claims
 ```
 
 `--seen PATH` (repeatable) and `--verdicts PATH` name other files; `--all` lists every row.
@@ -39,27 +45,31 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 
 | Report | What it does | Effect |
 | --- | --- | --- |
-| `report` | Rows waiting for the owner, rows seen often and seen working, verdicts not yet written. | reads only |
-| `apply` | Write verdicts and seen-working notes into the test list; a preview without `--apply`. | writes, with `--apply` |
+| `report` | Rows waiting for the owner, rows accepted or taken back, rows seen working, verdicts not yet written. | reads only |
+| `apply` | Write verdicts, accepted rows and seen-working notes into the test list; a preview without `--apply`. | writes, with `--apply` |
 | `brief` | A short list for the owner at a session's end: a few rows of its work, for a yes or no. | reads only |
+| `claims` | Rows' words and claims, with the fingerprints the evidence map holds, and what each waits for. | reads only |
 | `code` | Where the code notes each row's keys, and in which method, function or type. Where the code notes each row's keys; for a program joining rows to code. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | all | the repository (default: the current folder) |  |
-| `--seen VALUE` | `report`, `apply`, `brief` | a seen-in-play notes file (repeatable; default: from the config's game) |  |
-| `--verdicts VALUE` | `report`, `apply`, `brief` | the owner's verdicts file (default: D'thorga Companion's, for this repository) |  |
-| `--decisions VALUE` | `report`, `apply`, `brief` | the owner's decisions on notes no row names (default: D'thorga Companion's) |  |
-| `--settings VALUE` | `report`, `apply`, `brief` | a JSON settings file naming paths |  |
-| `--verdict ROW:WORD[:NOTE]` | `report`, `apply`, `brief` | a verdict the owner gave in conversation (WORD passed, partial or failed; repeatable) |  |
-| `--no-saves` | `report`, `apply`, `brief` | leave out the saves' histories, when the evidence map names them (1.121.0); faster |  |
-| `--fresh` | `report`, `apply`, `brief` | read the whole notes file again, whatever is kept of it (1.313.0); slower, the same answer |  |
+| `--seen VALUE` | all but `claims`, `code` | a seen-in-play notes file (repeatable; default: from the config's game) |  |
+| `--verdicts VALUE` | all but `claims`, `code` | the owner's verdicts file (default: D'thorga Companion's, for this repository) |  |
+| `--decisions VALUE` | all but `claims`, `code` | the owner's decisions on notes no row names (default: D'thorga Companion's) |  |
+| `--settings VALUE` | all but `claims`, `code` | a JSON settings file naming paths |  |
+| `--verdict ROW:WORD[:NOTE]` | all but `claims`, `code` | a verdict the owner gave in conversation (WORD passed, partial, failed or taken-back; repeatable) |  |
+| `--no-saves` | all but `claims`, `code` | leave out the saves' histories, when the evidence map names them (1.121.0); faster |  |
+| `--fresh` | all but `claims`, `code` | read the whole notes file again, whatever is kept of it (1.313.0); slower, the same answer |  |
 | `--all` | `report`, `apply` | list every row, not only those waiting |  |
 | `--top N` | `report`, `apply` | rows per table (default 40) | `40` |
 | `--apply` | `apply` | write the test list; without it, only show what would change |  |
 | `--since REV` | `brief` | the commit the session's work started from: rows the test list gained or changed since |  |
 | `--rows ID[,ID]` | `brief` | rows to list by number (repeatable) |  |
+| `--taken-back` | `brief` | only the rows a fault took back; prints nothing when there are none (1.315.0) |  |
 | `--top N` | `brief` | rows in the list (default 5) | `5` |
+| `--rows ID[,ID]` | `claims` | rows to show by number (repeatable; default: every row whose claims are written) |  |
+| `--top N` | `claims` | rows to list (default 40) | `40` |
 | `--top N` | `code` | places to list (default 40) | `40` |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -81,6 +91,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `unrowed` | Keys that need no row, with why |
 | `versionNames` | Only for a repository with no [products](products.md) yet: how each mod is written in rows (`{"D'thorga Framework": "Framework"}`, or a list). The products' `inRows` gives it otherwise (1.177.0) |
 | `seenOften` | Optional (1.293.0): the bar for [seen often](#seen-often), `{"notes": 10, "days": 3, "spread": 2}`, any of the three, whole numbers of at least 1. The kit's default stands for what is left out |
+| `claimShown` | Optional (1.315.0): how often each claim must be shown for proof, `{"notes": 3, "days": 2}` |
+| `claimsFrom` | Optional (1.315.0): the first row number that needs its claims from the start, for the repository's own check (`testpass_accept.new_row_problems`) |
+| `watch` | Optional (1.315.0): the keys of notes a mod writes about itself: `{"errors": key, "sessions": key}`. See [what a mod notes about itself](#what-a-mod-notes-about-itself) |
 | `saved` | Optional (1.121.0): lists a mod keeps in its saves to read as notes too. See [Saved histories](#saved-histories). Live checks' figures (1.134.0) are read too, from the kit's cache (`live-notes/<game>.jsonl`), whenever that file exists |
 
 **A piece of evidence** is a key, or an object narrowing it:
@@ -90,7 +103,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `key` | The note's key |
 | `variant` | Only notes of this case (a stage's label) |
 | `detail` | Only notes whose detail fits this wildcard, ignoring case (`"*track*"`) |
-| `expect` | The figures it should show: `{"W": ">= 300", "loadsA": "> 0"}`; forms `>= N`, `> N`, `<= N`, `< N`, `= N`, `A..B` |
+| `expect` | The figures it should show: `{"W": ">= 300", "loadsA": "> 0"}`; forms `>= N`, `> N`, `<= N`, `< N`, `= N`, `A..B`. A note without them is about another case, never a fault |
+| `must` | Figures that hold **every** time, in the same forms (1.315.0). `expect`, a case or a detail picks the notes; `must` judges each of them, and **a miss is a fault**. A note that lacks the figure shows nothing either way |
 
 **How a part is judged**, from its matching notes: notes older than the newest version of their mod the row names are *stale*; a
 fresh note that meets every expectation counts (*expected* when the item has any, *seen* when not); fresh notes that never do are
@@ -122,6 +136,18 @@ thing that is; `variant`, which case of the feature; `values`, figures by name a
 ```json
 {"format":1,"time":"2026-11-19T12:00:00Z","key":"vehicles.grid-hook-up","mod":"D'thorga Framework","version":"0.138.0","detail":"M2A3 Bradley: 960 W","on":"Vehicle_M2A3Bradley412","kind":"M2A3Bradley","values":{"W":960,"loadsA":30,"chargingA":4}}
 ```
+
+### What a mod notes about itself
+
+Since 1.315.0, for [accepted rows](#accepted-without-the-owners-word):
+
+- **`"failed": true`** on any note says the thing went wrong. It is a fault for every row the note stands for, unless its figures say
+  it is about another case. A save check's `fault` gives it by itself: on its `note`, or, for a check with no note, against its `row`.
+- **An error of the mod's own**, under the key `watch.errors` names: `on` is the method it came from (`Class.Method`), `through` a
+  list of the mod's own methods it passed through, `detail` its words. It stands against every row whose notes one of those methods
+  writes ([`code`](#where-the-code-notes-each-row-code)); one that fits no row is listed by itself.
+- **A session's start**, under the key `watch.sessions` names: one note for each mod, with its version. Without them a silent log proves
+  nothing, so "nothing red" is never taken as shown.
 
 ### Saved histories
 
@@ -213,6 +239,59 @@ its JSON gives each row `steady`: `{notes, days, saves, things, often, short}`, 
 are about ten sessions' sightings. **It never writes the test list**: a row seen often stays "seen working, awaiting the owner's
 word" there.
 
+### Accepted without the owner's word
+
+phobos-rimworld's slice ta-s2, under the shared rule (`rules/every-session.md`): **accepted is never tested or passed**, and always says on
+what. It is worked out at every reading from the notes, never set by anybody.
+
+| | Accepted by proof | Accepted, seen often |
+| --- | --- | --- |
+| The row's claims | written, and agreed by a second reader, for the words as they are now | need not be written |
+| What the notes show | every claim with evidence, at least 3 times on 2 days each | the row ran |
+| The row as a whole | reaches the [seen-often](#seen-often) bar | the same |
+| Faults | none standing | none standing |
+| A look, sound, words or feel | left for the owner, and the row still waits for that alone | never accepted: a word search of "what passes" decides until its claims are read |
+
+A row with any verdict of the owner's, in part or whole, is left alone.
+
+**A row's claims** are its parts, each saying how it is settled:
+
+```json
+"751": {"claims": "3f9a1c02de", "read": "session A", "checked": {"by": "session B", "as": "77b0c1a9e4"}, "parts": {
+  "one is worn, the rest stay": {"proof": "figure", "evidence": [{"key": "stack.worn", "must": {"worn": "= 1", "lost": "= 0"}}]},
+  "it is put back": {"proof": "result", "evidence": ["stack.returned"]},
+  "nothing red": {"proof": "clean"},
+  "a sleeper wakes": {"needs": "a note as they wake"},
+  "the tab reads well": {"owner": "words"}
+}}
+```
+
+| A claim | Settled by |
+| --- | --- |
+| `"proof": "figure"` | figures read back from the game; its evidence needs `must` |
+| `"proof": "result"` | a note written only once the game's own state shows it done |
+| `"proof": "saved"` | a save check's note that found no fault |
+| `"proof": "absence"` | a figure or check that would show the bad thing |
+| `"proof": "clean"` | 3 noted sessions on 2 days, of each mod the row's notes come from, with no error through the row's code |
+| `"owner"` | the owner alone: `look`, `sound`, `words` or `feel` |
+| `"needs"` | nothing yet: what would show it. The row can't be accepted by proof |
+
+**`claims --rows ID` prints both fingerprints.** `claims` is of the row's words, with its title and the version in it; `checked.as` is of the
+words and the claims with their evidence. Change either and the row's claims are read again. The second reader is never the first.
+
+**A fault** is a `must` missed, a note that says it failed, an order rule broken, a save check's finding, or an error of the mod's own through the
+row's code. It counts from the version the row names on. **Only notes from a newer version of the mod that failed count after it**, so a fix
+proves itself afresh, and another mod's notes only where they went on after it; a fault that names no version (a save check with no note) is answered by a version first seen after it. A save
+check is read from the newest saves, so its finding goes when no save there shows it. A row that was accepted, or would be but for the
+fault, is **taken back**: it heads the report as a session's work, and `brief --taken-back` lists only those, printing nothing when there are none.
+
+**The owner takes a row back** with the verdict word `taken-back` (in their verdicts file, or `--verdict ROW:taken-back:NOTE`). It then waits for
+their own word, whatever the notes show.
+
+In the JSON each row has `standing`: `{way, text, but_for, claims, claims_state, short, taken_back, by_owner, mod, version, last, faults}`,
+`way` being `"proof"`, `"often"` or null and `short` what each way still lacks; or null for a row with the owner's word or no evidence.
+`accepted` counts them, and `own_errors` lists the errors that fit no row.
+
 ### What is kept between runs
 
 phobos-rimworld's slice sp-s3.1 (row SP14 of its companion-speed record): the owner's log had grown to 256 MB and a million notes.
@@ -221,7 +300,8 @@ not the notes**, in its cache (`test-pass/tally-<repository>-<tag>.sqlite`, 3.5 
 
 | Kept | Read again from the log's start when |
 | --- | --- |
-| Each row's tally: by part, and by the mod, version and source that wrote the notes; how many count and how many are off, with their first and last time, days, saves, things and kinds, and the last three | the row's own words in the evidence map change; the other rows stand |
+| Each row's tally: by part, and by the mod, version and source that wrote the notes; how many count, how many are off and how many are faults, with their first and last time, days, saves, things and kinds, and the last three | the row's own words in the evidence map change; the other rows stand |
+| A mod's own errors and session starts (1.315.0): by mod, version and method | the key the map gives them changes |
 | The notes each order rule names, whole | the rule's `first` or `then` changes |
 | Each key's notes taken together | never alone |
 
@@ -268,6 +348,10 @@ code with it: a row's code, and a method's rows. It reads text, so a key in a co
 | A verdict, passed in part | `**Passed in part: the owner, 17 Nov 2026, through D'thorga Companion: note.**` |
 | A verdict, failed | `**Failed: the owner, 17 Nov 2026, through D'thorga Companion: note.**` |
 | A verdict given in conversation | the same, with `in conversation` in place of `through D'thorga Companion` |
+| Accepted by proof (1.315.0) | `**Accepted by proof, 17 Nov 2026 (D'thorga Framework 0.118.0): 3 of 3 claims; 14 notes, 5 days.**`, with `; its look left for the owner` where one is |
+| Accepted as seen often | `**Accepted, seen often, 17 Nov 2026 (D'thorga Framework 0.118.0): 14 notes, 5 days, no fault noted.**` |
+| Taken back by the owner | `**Taken back: the owner, 17 Nov 2026, in conversation: note.**` |
 | Seen, no verdict, row open or passed in part | `**Seen working by the game, 17 Nov 2026 (D'thorga Framework 0.118.0); awaiting the owner's word.**` |
 
-A sentence already in the cell is not added again, so running apply twice changes nothing the second time.
+A sentence already in the cell is not added again, so running apply twice changes nothing the second time. An accepted sentence takes
+the place of the seen-working one, keeps the counts of the day it was written, and goes when the row is no longer accepted.

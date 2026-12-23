@@ -21,7 +21,8 @@ DOC = """# Tests
 | 4 | **A radio** | It speaks |
 """
 CONFIG = {"doc": "doc.md", "versionNames": {"D'thorga Framework": "Framework"}, "prefixes": {},
-          "rows": {"1": ["track"], "2": [{"key": "pump", "expect": {"W": ">= 300"}}],
+          "watch": {"errors": "err", "sessions": "start"},
+          "rows": {"1": ["track", {"key": "radio", "expect": {"V": "> 0"}, "must": {"W": ">= 300"}}], "2": [{"key": "pump", "expect": {"W": ">= 300"}}],
                    "3": {"parts": {"hot": [{"key": "stage", "variant": "hot"}, "pump"], "any": ["stage", {"key": "pump", "detail": "a*"}]}},
                    "4": ["odd \u00e9 key", {"key": "radio", "detail": "*Lilien*"}]},
           "shared": {"stage": "x", "pump": "x"},
@@ -34,7 +35,7 @@ def lines(count, seed):
     found = []
     for n in range(count):
         line = {"time": f"2026-11-{pick.randint(1, 28):02}T10:{pick.randint(0, 59):02}:00Z",
-                "key": pick.choice(["track", "pump", "stage", "odd \u00e9 key", "radio", "nobody"]), "mod": "D'thorga Framework",
+                "key": pick.choice(["track", "pump", "stage", "odd \u00e9 key", "radio", "nobody", "err", "start"]), "mod": "D'thorga Framework",
                 "version": pick.choice(["0.1.0", "0.2.0", "0.3.0"]), "detail": pick.choice(["a: x", "b", "Lilien: \u706b", ""])}
         for name, values in (("on", ["", "Thing1", "Thing2", "\u7adc3"]), ("variant", ["", "hot", "cold"]), ("kind", ["", "Pump"]),
                              ("save", ["", "Autosave-1"])):
@@ -42,7 +43,11 @@ def lines(count, seed):
             if value:
                 line[name] = value
         if pick.random() < 0.6:
-            line["values"] = {"W": pick.choice([0, 299, 300, 960])}
+            line["values"] = {"W": pick.choice([0, 299, 300, 960]), "V": pick.choice([0, 1])}
+        if pick.random() < 0.02:
+            line["failed"] = True
+        if line["key"] == "err":
+            line["through"] = ["Tracks.Mend", pick.choice(["Tracks.Throw", "Pump.Draw"])]
         text = json.dumps(line, ensure_ascii=pick.random() < 0.3)
         found.append("not a note" if pick.random() < 0.02 else text)
     return found
@@ -160,6 +165,7 @@ class Kept(unittest.TestCase):
         self.assertEqual(self.same(), 0)
         with mock.patch.object(testpass_tally, "WAY", testpass_tally.WAY + 1):
             self.assertGreater(self.same(), 0)
+        self.assertEqual(self.same(), 0)             # each way keeps its own file: going back reads nothing again
 
     def test_two_runs_at_once_never_mix_their_readings(self):
         """The slower run read less of the log: its tallies must not be written over the faster one's."""

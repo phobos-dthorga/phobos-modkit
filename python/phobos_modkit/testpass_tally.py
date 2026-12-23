@@ -29,8 +29,10 @@ from . import __version__, cache as derived
 from . import testpass
 from .remembered import BUSY_TIMEOUT_S, SAFE_NAME, digest
 
-# How the tallies are worked out: raised whenever that changes, never with the kit's version (remembered.py, 1.279.0).
-WAY = 1
+# How the tallies are worked out: raised whenever that changes, never with the kit's version (remembered.py, 1.279.0). It is part of
+# the kept file's name, as in filepieces.py: two pins of the kit in use at once each keep their own, and neither throws out the other's.
+# 2 (1.315.0): a note that shows a fault is kept apart, and a mod's own errors and session starts have tallies.
+WAY = 2
 FORMAT = "1"
 NAMESPACE = "test-pass"
 DIGEST_BYTES = 64 * 1024
@@ -104,7 +106,8 @@ def _see(found, note, rank):
 @dataclass
 class Group:
     """What one version of one mod showed of a row, from one source (the game, a save, a check). `parts` holds each part's buckets by
-    name: "good" (the notes that count) and "off" (without the figures the row expects). `keys` counts a note once however many of
+    name: "good" (the notes that count), "off" (without the figures the row expects) and "fault" (1.315.0: a figure that must hold
+    did not, or the note says it failed). `keys` counts a note once however many of
     the row's parts it stands for."""
     parts: dict = field(default_factory=dict)        # part number -> {bucket name: Bucket}
     keys: dict = field(default_factory=dict)         # key -> Seen
@@ -125,15 +128,17 @@ class RowTally:
     def add(self, note, position):
         group, counted = None, None
         for number, items in self.by_key[note.key].items():
-            matched = [item for item in items if item.matches(note)]
-            if not matched:
+            said = [(item, item.judge(note)) for item in items]
+            said = [(item, word) for item, word in said if word]
+            if not said:
                 continue
-            met = [item for item in matched if item.meets(note)]
+            words = {word for _, word in said}
+            name = "fault" if "fault" in words else "good" if "good" in words else "off"
             if group is None:
                 group = self.groups.setdefault((note.mod, note.version, note.source), Group())
             buckets = group.parts.setdefault(number, {})
-            buckets.setdefault("good" if met else "off", Bucket()).add(note, position, any(item.expect for item in met))
-            if met and counted is None:
+            buckets.setdefault(name, Bucket()).add(note, position, any(item.expect or item.must for item, word in said if word == "good"))
+            if name == "good" and counted is None:
                 counted = number
         if counted is not None:
             _see(group.keys, note, (note.time, counted, position))
@@ -194,6 +199,28 @@ class OrderTally:
         self.notes = [_unpack_note(n) for n in value]
 
 
+class WatchTally:
+    """A mod's own errors, or its sessions' starts (1.315.0): a Bucket for each mod, version and method (none for a start)."""
+
+    def __init__(self, key):
+        self.key = key
+        self.groups = {}                             # (mod, version, method) -> Bucket
+        self.wanted = {key}
+
+    def add(self, note, position):
+        self.groups.setdefault((note.mod, note.version, note.on), Bucket()).add(note, position, False)
+        return True
+
+    def pack(self, things):
+        return [[*key, [b.count, b.first, b.last, sorted(b.days), [[at, _pack_note(n)] for at, n in b.newest]]]
+                for key, b in self.groups.items()]
+
+    def unpack(self, value, things):
+        for mod, version, on, (count, first, last, days, newest) in value:
+            self.groups[(mod, version, on)] = Bucket(count, first, last, set(days),
+                                                     newest=[(at, _unpack_note(n)) for at, n in newest])
+
+
 def _pack_seen(seen):
     return [seen.first, seen.count, list(seen.rank), seen.mod, seen.version, seen.detail]
 
@@ -204,11 +231,12 @@ def _unpack_seen(value):
 
 
 def _pack_note(n):
-    return [n.key, n.time, n.mod, n.version, n.detail, n.on, n.kind, n.variant, n.values, n.tick, n.source, n.save]
+    return [n.key, n.time, n.mod, n.version, n.detail, n.on, n.kind, n.variant, n.values, n.tick, n.source, n.save, n.failed,
+            list(n.through)]
 
 
 def _unpack_note(value):
-    return testpass.Note(*value)
+    return testpass.Note(*value[:-1], tuple(value[-1]))
 
 
 class Things:
@@ -359,7 +387,7 @@ class Kept:
     def __init__(self, root, log, environ=None, settings=None):
         root = Path(root).resolve()
         tag = hashlib.sha1(f"{root}\n{Path(log).resolve()}".lower().encode("utf-8")).hexdigest()[:10]
-        self.path = derived.folder(NAMESPACE, None, environ, settings) / f"tally-{SAFE_NAME.sub('-', root.name)}-{tag}.sqlite"
+        self.path = derived.folder(NAMESPACE, None, environ, settings) / f"tally-{SAFE_NAME.sub('-', root.name)}-{tag}.v{WAY}.sqlite"
         self.expected = {"format": FORMAT, "way": str(WAY)}
         self.stamp = ""                              # the writing this run's reading stands on; None: what is there is broken
 
@@ -415,12 +443,14 @@ class Kept:
 @dataclass
 class Tallied:
     """What every note read comes to: `rows` (row id -> RowTally), `keys` (key -> Seen), `orders` (one OrderTally a rule, in the
-    rules' order), how many notes were read and how many lines could not be."""
+    rules' order), how many notes were read and how many lines could not be; `watch` (name -> WatchTally) a mod's own errors and
+    session starts, for the names the map gives a key."""
     rows: dict
     keys: dict
     orders: list
     notes: int
     unreadable: int
+    watch: dict = field(default_factory=dict)
 
 
 KEYS = "keys"
@@ -428,16 +458,19 @@ THINGS = "things"
 
 
 def _item_words(item):
-    return [item.key, item.variant, item.detail, [[c.name, c.text] for c in item.expect]]
+    return [item.key, item.variant, item.detail, [[c.name, c.text] for c in item.expect], [[c.name, c.text] for c in item.must]]
 
 
-def tally(paths, mapping, rules, extra=(), kept=None):
+def tally(paths, mapping, rules, extra=(), kept=None, watch=None):
     """The notes of every path, then the extra notes' objects, taken together. `mapping` is row id -> [testpass.Part], `rules` the
-    order rules. `kept`, a Kept for the first path, lets that log be read from where the last run stopped."""
+    order rules. `kept`, a Kept for the first path, lets that log be read from where the last run stopped. `watch` names the keys of
+    a mod's own errors and session starts."""
     tallies, words = {KEYS: KeyTally()}, {KEYS: ""}
     for row, parts in mapping.items():
         tallies[f"row:{row}"] = RowTally(parts)
         words[f"row:{row}"] = digest([[p.name, [_item_words(i) for i in p.items]] for p in parts])
+    for name, key in (watch or {}).items():
+        tallies[f"watch:{name}"], words[f"watch:{name}"] = WatchTally(key), key
     order_names = []
     for rule in rules:
         # Not its name, row or "since", which are judged afresh: rules on the same notes share one tally.
@@ -461,7 +494,8 @@ def tally(paths, mapping, rules, extra=(), kept=None):
         position += 1
     rows = {row: tallies[f"row:{row}"] for row in mapping}
     keys = tallies[KEYS].keys
-    return Tallied(rows, keys, [tallies[n] for n in order_names], sum(s.count for s in keys.values()), unreadable)
+    return Tallied(rows, keys, [tallies[n] for n in order_names], sum(s.count for s in keys.values()), unreadable,
+                   {name: tallies[f"watch:{name}"] for name in watch or {}})
 
 
 class _Shifted:
@@ -522,4 +556,6 @@ def _read_log(path, tallies, words, kept, base, everything):
 def _empty(tally):
     if isinstance(tally, RowTally):
         return RowTally(tally.parts)
+    if isinstance(tally, WatchTally):
+        return WatchTally(tally.key)
     return OrderTally(tally.rule) if isinstance(tally, OrderTally) else KeyTally()

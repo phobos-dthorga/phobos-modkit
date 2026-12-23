@@ -16,7 +16,8 @@ values. The design and its reasons: phobos-rimworld's
 - **A missing value never makes a fault by comparison**: `x > 1` is false when `x` was not saved. Test for it with `x == None`.
 - **A figure is evidence, never a verdict** (1.129.0). A rule's `note` turns the figures it reads into seen-in-play notes, which a
   test list's evidence map judges against what each row expects. A figure that meets the expectation says the state was right at
-  that moment; whether it *looked* right, and whether the row passes, is still the owner's word.
+  that moment; whether it *looked* right, and whether the row passes, is still the owner's word. A row may be **accepted** on such
+  figures, which is never a pass, and a rule's `fault` on the same thing takes that back ([test-pass](test-pass.md#accepted-without-the-owners-word)).
 
 ## Examples
 

@@ -38,9 +38,13 @@ theirs by the agent that moved them, for the owner to revise.
 
 - **Practical working slices over speculative frameworks, and never invent hour estimates.** Explain what works, what was
   checked and what remains uncertain.
-- **Nothing counts as tested until the owner says so**, so never claim a test the owner has not reported: a build, a unit test, a
-  run on a fixture or a browser audit is never a test in the game or on screen. **But never label anything "untested", "not yet
-  tested" or "partly tested"** (owner, 7 Dec 2026: "I do test things, I'm just really bad at reporting it"): not in a changelog,
+- **Only the owner's word makes a thing tested or passed.** A repository's test list may also **accept** a row without it, and always
+  says on what: **by proof**, when every claim a machine can check was shown true in the running game by figures or checked results;
+  or **seen often**, when it ran there many times, on several days, with no fault noted, which is weaker. Say "accepted", which of
+  the two, and the version; never "tested" or "passed". A later fault takes it back. How a thing looks, sounds, reads or feels is
+  only ever the owner's. A build, a unit test, a run on a fixture or a browser audit is never proof. (Owner, 23 Dec 2026: "Yes to the
+  wording", replacing "Nothing counts as tested until the owner says so".)
+- **Never label anything "untested", "not yet tested" or "partly tested"** (owner, 7 Dec 2026: "I do test things, I'm just really bad at reporting it"): not in a changelog,
   a Workshop page, a README, an About file, a guide, a record, a reply or a Companion page. The owner plays far more than they
   report; their verdicts live in the test list, and a row with none means no verdict given, never "untested".
 - **A session that wrote or changed rows in a repository's test list ends its last reply with the short list** (owner, 20 Dec

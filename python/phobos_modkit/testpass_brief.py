@@ -37,7 +37,7 @@ def plain(markdown, limit=None):
 
 
 def _waiting(row, evidence):
-    return row.status in ("open", "partial", "seen") and row.id not in evidence.verdicts
+    return evidence.waits(row)
 
 
 def pick(evidence, lines=(), ids=(), top=TOP):
@@ -84,6 +84,7 @@ def build(evidence, seen, unseen, chosen, since=None):
     total = len(seen) + len(unseen)
     report = Report(f"Short list: {total} row{'' if total == 1 else 's'} from this work for your word")
     where = f"since {since}" if since else "named"
+    report.lines.extend(taken_back_lines(evidence))
     if not total:
         report.lines.append(f"No row {where} waits for your word.")
         return report
@@ -99,6 +100,13 @@ def build(evidence, seen, unseen, chosen, since=None):
         "A session writes each answer with test-pass apply --verdict ROW:passed --apply (or ROW:failed:NOTE).",
     ]))
     return report
+
+
+def taken_back_lines(evidence):
+    """A line for each row a fault took back (1.315.0): a session's work, not the owner's."""
+    found = [(r, evidence.standing[r.line]) for r in evidence.rows if r.line in evidence.standing and evidence.standing[r.line].taken_back]
+    return [f"**{r.id}. {r.title}** was taken back by a fault, for a session to look into: {plain(s.faults[-1].text, 160)} "
+            f"({s.faults[-1].made or 'no version'}, {testpass.day(s.faults[-1].time)})." for r, s in found]
 
 
 def data(evidence, seen, unseen, chosen, since=None):

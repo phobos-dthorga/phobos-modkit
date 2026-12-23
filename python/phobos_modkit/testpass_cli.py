@@ -7,13 +7,16 @@
                                               write a verdict the owner gave in conversation
     test-pass code --root REPO                where the code notes each row's keys, and in which method (1.36.0)
     test-pass brief --root REPO --since REV   a short list for the owner at a session's end: a few rows of its work (1.293.0)
+    test-pass brief --root REPO --taken-back  rows a fault took back, for a session's start; says nothing when there are none (1.315.0)
+    test-pass claims --root REPO --rows ID    a row's words and claims, with the fingerprints the map holds (1.315.0)
 
 The repository's config/test-evidence.json names the test list and maps rows to evidence: keys, narrowed by a case or the detail,
 with the figures they should show, in parts, with rules on the order of notes. The notes file comes from --seen, or from the game the
 config names (its adapter knows where the mod writes it). Verdicts come from --verdicts, the environment variable
 PHOBOS_TEST_VERDICTS, a settings file's companionTestVerdictsPath, or D'thorga Companion's own folder; the owner's decisions on notes
 no row names from --decisions, PHOBOS_TEST_KEY_DECISIONS, companionTestKeyDecisionsPath or the same folder. A note never passes a
-row; only a verdict does. apply writes only inside the test list.
+row; only a verdict does. A row may be accepted without one, by proof or as seen often, and says which (1.315.0). apply writes only
+inside the test list.
 """
 from __future__ import annotations
 
@@ -24,8 +27,8 @@ import os
 from pathlib import Path
 import sys
 
-from . import cache as derived, changes, checks as check_engine, checks_live, connections, testpass, testpass_brief, testpass_code, \
-    testpass_tally
+from . import cache as derived, changes, checks as check_engine, checks_live, connections, testpass, testpass_accept, testpass_brief, \
+    testpass_code, testpass_tally
 from .progress import Progress
 from .manifest import READS, WRITES
 from .paths import COMPANION_ID, companion_data, resolve  # noqa: F401  (COMPANION_ID: read by callers)
@@ -77,8 +80,8 @@ def _parser():
     p = argparse.ArgumentParser(prog="test-pass", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     sub = p.add_subparsers(dest="report", required=True)
-    for name, helptext in (("report", "rows waiting for the owner, rows seen often and seen working, verdicts not yet written"),
-                           ("apply", "write verdicts and seen-working notes into the test list; a preview without --apply"),
+    for name, helptext in (("report", "rows waiting for the owner, rows accepted or taken back, rows seen working, verdicts not yet written"),
+                           ("apply", "write verdicts, accepted rows and seen-working notes into the test list; a preview without --apply"),
                            ("brief", "a short list for the owner at a session's end: a few rows of its work, for a yes or no")):
         s = sub.add_parser(name, help=helptext)
         s.add_argument("--root", help="the repository (default: the current folder)")
@@ -87,7 +90,7 @@ def _parser():
         s.add_argument("--decisions", help="the owner's decisions on notes no row names (default: D'thorga Companion's)")
         s.add_argument("--settings", help="a JSON settings file naming paths")
         s.add_argument("--verdict", action="append", default=[], metavar="ROW:WORD[:NOTE]",
-                       help="a verdict the owner gave in conversation (WORD passed, partial or failed; repeatable)")
+                       help="a verdict the owner gave in conversation (WORD passed, partial, failed or taken-back; repeatable)")
         s.add_argument("--no-saves", action="store_true",
                        help="leave out the saves' histories, when the evidence map names them (1.121.0); faster")
         s.add_argument("--fresh", action="store_true",
@@ -96,6 +99,8 @@ def _parser():
             s.add_argument("--since", metavar="REV",
                            help="the commit the session's work started from: rows the test list gained or changed since")
             s.add_argument("--rows", action="append", default=[], metavar="ID[,ID]", help="rows to list by number (repeatable)")
+            s.add_argument("--taken-back", action="store_true",
+                           help="only the rows a fault took back; prints nothing when there are none (1.315.0)")
             s.add_argument("--top", type=int, default=testpass_brief.TOP,
                            help=f"rows in the list (default {testpass_brief.TOP})")
         else:
@@ -105,6 +110,13 @@ def _parser():
         s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
         if name == "apply":
             s.add_argument("--apply", action="store_true", help="write the test list; without it, only show what would change")
+    s = sub.add_parser("claims", help="rows' words and claims, with the fingerprints the evidence map holds, and what each waits for")
+    s.add_argument("--root", help="the repository (default: the current folder)")
+    s.add_argument("--rows", action="append", default=[], metavar="ID[,ID]",
+                   help="rows to show by number (repeatable; default: every row whose claims are written)")
+    s.add_argument("--top", type=int, default=40, help="rows to list (default 40)")
+    s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     s = sub.add_parser("code", help="where the code notes each row's keys, and in which method, function or type")
     s.add_argument("--root", help="the repository (default: the current folder)")
     s.add_argument("--top", type=int, default=40, help="places to list (default 40)")
@@ -132,6 +144,37 @@ def code_report(root, config, environ, top):
     return report, {"doc": config["doc"], "places": found, "unplaced": missing}
 
 
+def claims_report(root, config, ids, top):
+    """Rows' claims and the fingerprints that go with them (1.315.0): what a session writing or checking claims copies into the map."""
+    rows = testpass.parse_rows((root / config["doc"]).read_text(encoding="utf-8"))
+    written = testpass.parse_all_claims(config)
+    chosen = [r for r in rows if (r.id in ids if ids else r.id in written)]
+    report = Report(f"Claims: {len(chosen):,} rows, {len(written):,} of {len(rows):,} rows have theirs written")
+    missing = [i for i in ids if i not in {r.id for r in rows}]
+    if missing:
+        report.lines.append("Not in the test list: " + ", ".join(missing) + ".")
+    found = []
+    for row in chosen:
+        claims = written.get(row.id)
+        state = testpass_accept.claims_state(row, claims)
+        found.append({"id": row.id, "title": row.title, "words": testpass_accept.words_of(row), "claims": testpass_accept.fingerprint(row),
+                      "checked_as": testpass_accept.agreed(row, claims.parts) if claims else None, "state": state,
+                      "read": claims.read_by if claims else "", "checked_by": claims.checked_by if claims else "",
+                      "clean": list(claims.clean) if claims else [], "owner": claims.owner if claims else {},
+                      "needs": claims.needs if claims else {}})
+    if found:
+        report.section("Fingerprints", Table(
+            ["#", "Row", "\"claims\"", "\"checked\": \"as\"", "Stands"],
+            [[f["id"], f["title"], f["claims"], f["checked_as"] or "-", testpass_accept.CLAIM_WORDS[f["state"]]] for f in found[:top]],
+            total=len(found)))
+        report.lines.append("\"claims\" says which words were read. The second reader, never the one who wrote them, puts their name in "
+                            "\"checked\" with the fingerprint beside it; a change to the row's words or its evidence undoes both.")
+    problems = testpass_accept.new_row_problems(config, rows)
+    if problems:
+        report.section("New rows without what they need", Bullets(problems[:top]))
+    return report, {"doc": config["doc"], "rows": found, "missing": missing, "problems": problems}
+
+
 def _version(version):
     return ".".join(str(n) for n in version)
 
@@ -142,7 +185,8 @@ def _figures(values):
 
 def _note_data(note):
     return {"key": note.key, "time": note.time, "mod": note.mod, "version": note.version, "detail": note.detail, "on": note.on,
-            "kind": note.kind, "variant": note.variant, "values": note.values, "tick": note.tick, "source": note.source or "game"}
+            "kind": note.kind, "variant": note.variant, "values": note.values, "tick": note.tick, "source": note.source or "game",
+            "failed": note.failed}
 
 
 def _kinds_words(kinds):
@@ -166,17 +210,47 @@ def _row_data(row, evidence):
                       "detail": s.detail} for s in evidence.sightings(row.id)],
             "evidence_keys": evidence.keys(row.id),
             "parts": [] if check is None else [
-                {"name": p.name, "state": p.state, "seen": p.good, "expected": p.expected,
+                {"name": p.name, "state": p.state, "seen": p.good, "expected": p.expected, "faults": p.fault,
                  "off": [_note_data(n) for n in p.off_last[-3:]], "stale": p.stale,
                  "stale_version": p.stale_version}
                 for p in check.parts],
             "kinds": [] if check is None else check.kinds,
             "steady": _steady_data(evidence.steadiness(row.id)),
+            "standing": _standing_data(evidence.standing.get(row.line)),
             "versions": {m: _version(v) for m, v in sorted(evidence.versions.get(row.line, {}).items())},
             "order_problems": [_order_data(o) for o in evidence.order if o.row == row.id],
             "verdict": None if verdict is None else {"verdict": verdict.verdict, "time": verdict.time, "note": verdict.note,
                                                      "via": verdict.via, "versions": verdict.versions},
             "pending": evidence.pending(row)}
+
+
+def _standing_data(standing):
+    """How a row with no verdict stands (1.315.0), or None for one with a verdict or no evidence mapped. `way` is "proof", "often" or
+    null; accepted is never passed."""
+    if standing is None:
+        return None
+    return {"way": standing.way or None, "text": standing.text().strip("*") if standing.way else None, "but_for": standing.but_for,
+            "claims": standing.claims, "claims_state": standing.state, "short": standing.short if not standing.way else {},
+            "taken_back": standing.taken_back, "by_owner": standing.by_owner, "mod": standing.mod, "version": standing.version,
+            "last": standing.last, "faults": [_fault_data(f) for f in standing.faults]}
+
+
+def _fault_data(fault):
+    return {"kind": fault.kind, "mod": fault.mod, "version": fault.version, "time": fault.time, "text": fault.text}
+
+
+def _error_data(error):
+    return {"mod": error.mod, "version": error.version, "method": error.method, "count": error.count, "last": error.last,
+            "text": error.text, "through": list(error.through)}
+
+
+def accepted_counts(evidence):
+    """{"proof", "often", "for_a_look", "taken_back", "by_owner"}: how many rows stand each way (1.315.0). "for_a_look" are those by
+    proof with a claim left for the owner; they are counted in "proof" too."""
+    found = list(evidence.standing.values())
+    return {"proof": sum(s.way == testpass_accept.PROOF for s in found), "often": sum(s.way == testpass_accept.OFTEN for s in found),
+            "for_a_look": sum(bool(s.way and s.but_for) for s in found), "taken_back": sum(s.taken_back for s in found),
+            "by_owner": sum(s.by_owner for s in found)}
 
 
 def _steady_data(steady):
@@ -212,7 +286,7 @@ def _unrowed_data(evidence):
 
 
 def figure_checks(root, game):
-    """(the repository's save checks that note figures, a sentence when its check file could not be read) (1.129.0). A broken
+    """(the repository's save checks that note figures, or whose fault stands against a test row, a sentence when its check file could not be read) (1.129.0). A broken
     check file never stops the report: its figures are left out, and the report says why."""
     path = Path(root) / check_engine.CHECK_FILE
     if not path.is_file():
@@ -222,7 +296,7 @@ def figure_checks(root, game):
     except ImportError:
         return [], None
     try:
-        return [c for c in check_engine.load_checks(path, "save", kinds) if c.note], None
+        return [c for c in check_engine.load_checks(path, "save", kinds) if c.note or check_engine.judges_a_row(c)], None
     except check_engine.CheckError as error:
         return [], f"The figure checks were left out: {error}"
 
@@ -252,9 +326,10 @@ def saved_notes(config, environ, settings, skip=False, root=None):
     except Exception as error:  # noqa: BLE001 - a save that cannot be read must not stop the report
         return [], [], sentences + [f"The saves' histories could not be read ({error})."]
     with_ledger = sum(1 for _, _, ledger in read if ledger)
-    from_checks = sum(1 for note in notes if note.get("source") == "check")
+    from_checks = sum(1 for note in notes if note.get("source") == "check" and "row" not in note)
+    noting = sum(1 for check in figures if check.note)
     sentences.insert(0, f"{len(notes) - from_checks:,} notes read from the histories in the newest {len(read):,} saves"
-                     + (f", and {from_checks:,} figures noted by {len(figures):,} save checks" if figures else "")
+                     + (f", and {from_checks:,} figures noted by {noting:,} save checks" if noting else "")
                      + (f"; {len(read) - with_ledger:,} of them hold no version ledger, so their notes count as stale for any row "
                         "naming a version" if with_ledger < len(read) else "") + ".")
     return notes, read, sentences
@@ -262,14 +337,17 @@ def saved_notes(config, environ, settings, skip=False, root=None):
 
 def build_report(evidence, changed=None, applied=False, everything=False, top=40, map_problems=(), row_problems=()):
     rows = evidence.rows
-    waiting = [r for r in rows if r.status in ("open", "partial", "seen") and r.id not in evidence.verdicts]
+    waiting = [r for r in rows if evidence.waits(r)]
+    stands = [(r, evidence.standing[r.line]) for r in rows if r.line in evidence.standing]
+    counts = accepted_counts(evidence)
+    accepted = counts["proof"] + counts["often"]
     seen = [r for r in waiting if evidence.sightings(r.id)]
     often = [r for r in seen if evidence.often(r.id)]
     once = [r for r in seen if not evidence.often(r.id)]
     unwritten = [r for r in rows if r.id in evidence.verdicts and evidence.pending(r)]
     if changed is None:
         title = (f"Test pass: {len(waiting):,} rows waiting for the owner, {len(often):,} seen often, {len(once):,} seen working, "
-                 f"{len(unwritten):,} verdicts not yet written")
+                 f"{accepted:,} accepted, {len(unwritten):,} verdicts not yet written")
     else:
         title = f"Test pass: {len(changed):,} rows {'written' if applied else 'to write (preview)'}"
     report = Report(title)
@@ -281,6 +359,9 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
     report.lines.append(f"Seen often (1.293.0): at least {bar['notes']} notes that count, on {bar['days']} days, from "
                         f"{bar['spread']} saves or on {bar['spread']} things where the notes say, every part seen and none out of "
                         "order; a step before a verdict, never one.")
+    report.lines.append(f"Accepted without your word (1.315.0), which is never tested or passed: {counts['proof']:,} by proof "
+                        f"({counts['for_a_look']:,} of them but for their look), {counts['often']:,} as seen often; "
+                        f"{counts['taken_back']:,} taken back by a fault, {counts['by_owner']:,} by you.")
     if changed is not None:
         if changed:
             report.section("Written" if applied else "Would write", Table(
@@ -290,6 +371,33 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
         if not applied and changed:
             report.lines.append("**Preview only. Add --apply to write the test list.**")
         return report
+    back = [(r, s) for r, s in stands if s.taken_back]
+    if back:
+        report.section("Taken back by a fault: for a session to look into", Table(
+            ["#", "Row", "What went wrong", "In", "When"],
+            [[r.id, r.title, s.faults[-1].text, s.faults[-1].made, testpass.day(s.faults[-1].time)] for r, s in back[:top]], total=len(back)))
+    against = [(r, s) for r, s in stands if s.faults and not s.way and not s.taken_back]
+    if against:
+        report.section("A fault stands against these, never accepted yet", Table(
+            ["#", "Row", "What went wrong", "In", "When"],
+            [[r.id, r.title, s.faults[-1].text, s.faults[-1].made, testpass.day(s.faults[-1].time)] for r, s in against[:top]],
+            total=len(against)))
+    if evidence.errors:
+        report.section("Errors of ours that fit no row: nothing is taken back for them", Table(
+            ["Method", "Error", "In", "Notes", "Last"],
+            [[e.method, e.text, f"{e.mod} {e.version}".strip(), f"{e.count:,}", testpass.day(e.last)] for e in evidence.errors[:top]],
+            total=len(evidence.errors)))
+    for way, heading in ((testpass_accept.PROOF, "Accepted by proof"), (testpass_accept.OFTEN, "Accepted, seen often: weaker than proof")):
+        shelf = [(r, s) for r, s in stands if s.way == way]
+        if shelf:
+            report.section(heading, Table(
+                ["#", "Row", "On", "In", "Left for you"],
+                [[r.id, r.title, _steady_words(s.steady), f"{s.mod} {s.version}".strip(), s.left_words() if s.but_for else ""]
+                 for r, s in shelf[:top]], total=len(shelf)))
+    reread = [r for r, s in stands if s.state == testpass_accept.CHANGED]
+    if reread:
+        report.section("Claims to read again: the row's words changed", Table(["#", "Row"], [[r.id, r.title] for r in reread[:top]],
+                                                                             total=len(reread)))
     if evidence.order:
         report.section("Out of order: a note came without the one that should come before it", Table(
             ["Rule", "Row", "On", "When", "Detail"],
@@ -322,6 +430,7 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
             [[r.id, r.title, evidence.verdicts[r.id].verdict, testpass.day(evidence.verdicts[r.id].time), evidence.verdicts[r.id].note]
              for r in unwritten[:top]], total=len(unwritten)))
     shown = {r.line for r in seen}
+    shown |= {r.line for r, s in stands if s.way}
     listed = rows if everything else [r for r in waiting if r.line not in shown]
     if listed:
         report.section("Every row" if everything else "Still waiting, nothing seen yet", Table(
@@ -346,9 +455,40 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
     return report
 
 
+def _ids(given):
+    return [part.strip() for text in given for part in text.split(",") if part.strip()]
+
+
+def _methods(root, config, environ):
+    """{method: the rows whose notes it writes}, for an error to find the rows it came through (1.315.0)."""
+    conn = connections.open_graph(root, environ, None, Progress(environ))
+    try:
+        found = testpass_code.places(root, config, conn)
+    finally:
+        conn.close()
+    rows = {}
+    for place in found:
+        if place["thing"]:
+            rows.setdefault(place["thing"]["name"], set()).update(place["rows"])
+    return rows
+
+
 def _brief(args, root, config, evidence, out, redact):
     """The short list for the owner at a session's end (1.293.0)."""
-    ids = [part.strip() for given in args.rows for part in given.split(",") if part.strip()]
+    ids = _ids(args.rows)
+    if args.taken_back:
+        lines = testpass_brief.taken_back_lines(evidence)
+        report = Report(f"Test rows taken back by a fault: {len(lines):,}")
+        report.lines.append("Each was accepted, or would be, until this. It is work for a session, not the owner: find the cause, and a "
+                            "newer version has to show the row working afresh (test-pass report).")
+        report.section("Rows", Bullets(lines))
+        if args.json:
+            out.write(envelope_text("test-pass", report, redact, {"taken_back": [
+                {"id": r.id, "title": r.title, **_standing_data(evidence.standing[r.line])} for r in evidence.rows
+                if r.line in evidence.standing and evidence.standing[r.line].taken_back]}) + "\n")
+        elif lines:
+            out.write(render_markdown(report, redact) + "\n")
+        return EXIT_OK
     if not args.since and not ids:
         print("test-pass brief: give --since REV (the commit the session's work started from) or --rows ID", file=sys.stderr)
         return EXIT_USAGE
@@ -375,10 +515,12 @@ def main(argv=None, environ=None, out=None, now=None):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact else home_redactor()
     root = Path(args.root or ".").resolve()
-    if args.report == "code":
+    if args.report in ("code", "claims"):
         try:
-            report, data = code_report(root, testpass.load_config(root), environ, args.top)
-        except (testpass.TestPassError, connections.ConnectionsError) as error:
+            config = testpass.load_config(root)
+            report, data = (code_report(root, config, environ, args.top) if args.report == "code"
+                            else claims_report(root, config, _ids(args.rows), args.top))
+        except (testpass.TestPassError, connections.ConnectionsError, FileNotFoundError) as error:
             print(redact(str(error)), file=sys.stderr)
             return EXIT_USAGE
         out.write((envelope_text("test-pass", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
@@ -392,10 +534,11 @@ def main(argv=None, environ=None, out=None, now=None):
         given = [testpass.parse_verdict(text, stamp) for text in args.verdict]
         from_saves, saves_read, saves_sentences = saved_notes(config, environ, args.settings, args.no_saves, root)
         evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], from_saves,
-                                   None if args.fresh or not seen else testpass_tally.Kept(root, seen[0], environ, args.settings))
+                                   None if args.fresh or not seen else testpass_tally.Kept(root, seen[0], environ, args.settings),
+                                   lambda: _methods(root, config, environ))
         problems = testpass.map_problems(config) + testpass.repeated_evidence(root)
         row_problems = testpass.row_problems(evidence.rows)
-    except testpass.TestPassError as error:
+    except (testpass.TestPassError, connections.ConnectionsError) as error:
         print(redact(str(error)), file=sys.stderr)
         return EXIT_USAGE
     if args.report == "brief":
@@ -415,6 +558,7 @@ def main(argv=None, environ=None, out=None, now=None):
             "decisions_file": str(decisions), "rows": [_row_data(r, evidence) for r in evidence.rows],
             "order_problems": [_order_data(o) for o in evidence.order], "unchecked_order": evidence.unchecked_order,
             "unrowed": _unrowed_data(evidence), "map_problems": problems, "row_problems": row_problems,
+            "accepted": accepted_counts(evidence), "own_errors": [_error_data(e) for e in evidence.errors],
             "saves_read": [{"save": name, "notes": count, "ledger": ledger} for name, count, ledger in saves_read]}
     out.write((envelope_text("test-pass", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_OK
@@ -424,4 +568,5 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"report": {"question": "Which in-game tests are waiting for me, and which has the game seen working?"},
                         "apply": {"effect": WRITES, "when": "--apply"},
                         "brief": {"question": "Which few rows of a session's work should I give a yes or no?"},
+                        "claims": {"question": "Which rows have their claims written and checked, and what is each one's fingerprint?"},
                         "code": {"note": "where the code notes each row's keys; for a program joining rows to code"}}}

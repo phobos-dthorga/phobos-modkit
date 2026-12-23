@@ -33,7 +33,7 @@ import sqlite3
 
 from ... import __version__
 from ... import cache as derived, file_lock
-from ...checks import notes_of
+from ...checks import findings_of, notes_of
 from . import paths
 from . import save as saves
 from . import save_checks
@@ -173,14 +173,18 @@ LATEST = 2 ** 62    # a tick after every line of a ledger: the version running w
 
 def figures_from_save(conn, save, meta, figure_checks, ledger_key):
     """Every note the figure checks give in one save (1.129.0): one per thing each applies to, at the save's time and the version
-    its ledger says was running then. A check that cannot run here gives nothing."""
+    its ledger says was running then. A check that cannot run here gives nothing. A check with no note that names a test row gives what
+    it found, as faults against that row (1.315.0)."""
     if not figure_checks:
         return []
     ledger = read_ledger(conn, ledger_key)
     time = _iso(save)
     found = []
     for result in save_checks.run(conn, save, meta, figure_checks):
-        found.extend(notes_of(result, time, version_at(ledger, result.check.note["mod"], LATEST), "check", {"save": save.name}))
+        if result.check.note:
+            found.extend(notes_of(result, time, version_at(ledger, result.check.note["mod"], LATEST), "check", {"save": save.name}))
+        else:
+            found.extend(findings_of(result, time, "check", {"save": save.name}))
     return found
 
 

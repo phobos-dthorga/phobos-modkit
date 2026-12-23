@@ -137,7 +137,8 @@ verdict; counts shown otherwise").
   left out. `rows` stays for the record's rows: the two are different lists.
 - **Only a verdict passes a row, never a sighting.** A row's standing is its own last cell in the test list (as `test-pass` reads
   it), and the owner's latest verdict in D'thorga Companion's file for the repository stands over it until `test-pass apply` writes
-  it in. A row "seen working by the game, awaiting the owner's word" has not passed. **The rows and verdicts are read by the
+  it in. A row "seen working by the game, awaiting the owner's word" has not passed, nor has one the test list **accepted**, by proof or
+  as seen often (the shared rule, `rules/every-session.md`). **The rows and verdicts are read by the
   test-pass code** (`testpass.parse_rows`, `testpass.read_verdicts`, `test-pass`'s own verdicts path), never a second copy (DP9).
 - **`list --json` gives the count** in each slice's `seen`: `{"named": 3, "passed": 2, "partial": 1, "failed": 0, "missing": [], "unread": []}`,
   `missing` being the named rows their test list does not hold and `unread` those that could not be looked up (1.310.0); `null` when `seenInPlay` is `null`. The Markdown report shows "yes"

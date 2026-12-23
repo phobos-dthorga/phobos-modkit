@@ -136,7 +136,7 @@ repositories in [manifest](manifest.md) but nobody imports it yet; it is not lis
 | Name (`phobos_modkit.`) | Used by | Way out |
 | --- | --- | --- |
 | `testpass.load_config`, `parse_rows`, `parse_mapping` | rimworld `scripts/deploy.py` (`test_rows_text`, the rows file the Framework's test-moment message reads) | `test-pass report --json` gives `data.rows[]` with `evidence_keys`, but not each key's case and detail wildcard that the rows file holds. **Until a report carries them, this import stays**; a `test-pass rows --json` report would end it (not built) |
-| `testpass.mapped_keys`, `map_problems`, `parse_mapping` | rimworld `tests/test_test_evidence.py` | A consumer test of its own evidence map; `test-pass report --json` for what the kit checks |
+| `testpass.mapped_keys`, `map_problems`, `parse_mapping`, `testpass_accept.new_row_problems` | rimworld `tests/test_test_evidence.py` | A consumer test of its own evidence map; `test-pass report --json` for what the kit checks |
 | `artaudit.load_config`, `audit`, `kinds_of`, `accepted_of`, `NO_RECORD`, `NOT_OURS` | rimworld `tests/test_art_audit.py` | `artaudit_cli.main(['report', '--root', ROOT, '--json'])` and read `data.images[]` and `data.uses[]` |
 | `cleanup.load_rules`, `rule_items`, `DAY` | rimworld `tests/test_cleanup.py` | `cleanup_cli.main(['--root', ROOT, '--json'])` and read `data.items[]` and `data.groups[]` |
 | `source_clones.existing`, `drive`, `short_of_space`, `BUDGET_BYTES` | rimworld `scripts/source-repos.py` (`watch_line`) | `rimworld-sources` already reports the clones, the budget and the drive's free space in its "Source clones" section; the one-line summary could come from its `--json` |

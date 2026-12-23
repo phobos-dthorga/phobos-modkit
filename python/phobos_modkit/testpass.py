@@ -25,6 +25,10 @@ from D'thorga Companion (`make-row` or `no-row`, per key). None of it passes a r
 Since 1.293.0 (phobos-rimworld's card rv-judging-pace, the owner's "Both", 20 Dec 2026) a row seen working is also judged for how
 steadily it was seen: a row whose notes that count reach the map's `seenOften` bar (so many notes, on so many days, in so many saves
 or on so many things) is **seen often**, a step between seen working and a verdict. It still passes nothing.
+
+Since 1.315.0 (phobos-rimworld's docs/development/accepting-tests.md, slice ta-s2) a row can be **accepted** without the owner's word,
+by proof or as seen often, and a later fault takes it back: testpass_accept.py. Accepted is never passed. For it the map gains
+`must` (figures that hold every time), claims, and the keys of a mod's own errors and session starts (`watch`).
 """
 from __future__ import annotations
 
@@ -36,12 +40,13 @@ from pathlib import Path
 import re
 
 CONFIG = Path("config") / "test-evidence.json"
-VERDICTS = ("passed", "partial", "failed", "cleared")
+TAKEN_BACK = "taken-back"        # the owner's word that a row may not be accepted without them (1.315.0): never a verdict on the row
+VERDICTS = ("passed", "partial", "failed", "cleared", TAKEN_BACK)
 # The owner's word on a note no row names (D'thorga Companion, 1.19.0).
 DECISIONS = ("make-row", "no-row", "cleared")
 # Where a verdict was given, and how the test list says so.
 VIA = {"companion": "through D'thorga Companion", "conversation": "in conversation"}
-_WORDS = {"passed": "Passed", "partial": "Passed in part", "failed": "Failed"}
+_WORDS = {"passed": "Passed", "partial": "Passed in part", "failed": "Failed", TAKEN_BACK: "Taken back"}
 SEEN_TEXT = "Seen working by the game"
 _SEEN_MARK = re.compile(r"\s*\*\*Seen working by the game[^*]*awaiting the owner's word\.\*\*")
 _PARTS_MARK = re.compile(r"Seen working by the game[^*]*?: (\d+) of \d+ parts")
@@ -50,13 +55,18 @@ _STATUS = [("partial", re.compile(r"Passed in part")), ("partial", re.compile(r"
            ("passed", re.compile(r"\bPassed\b")),
            ("failed", re.compile(r"\*\*Failed\b")), ("seen", re.compile(re.escape(SEEN_TEXT)))]
 # A verdict or seen sentence in a row's cell: left out when reading which versions the row was written for.
-_STATUS_SENTENCE = re.compile(r"\*\*[^*]*(?:the owner|" + re.escape(SEEN_TEXT) + r")[^*]*\*\*")
+_STATUS_SENTENCE = re.compile(r"\*\*[^*]*(?:the owner|" + re.escape(SEEN_TEXT) + r")[^*]*\*\*|\*\*Accepted(?: by proof|, seen often)[^*]*\*\*")
 _HEADING = re.compile(r"^(#{2,6})\s+(.*\S)\s*$")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _CHECK = re.compile(r"^\s*(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)\s*$")
 _RANGE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*\.\.\s*(-?\d+(?:\.\d+)?)\s*$")
-_ITEM_FIELDS = {"key", "variant", "detail", "expect"}
+_ITEM_FIELDS = {"key", "variant", "detail", "expect", "must"}
+# How a claim may be settled (1.315.0): by the machine, or by the owner alone.
+PROOFS = ("figure", "result", "saved", "absence")
+CLEAN = "clean"                     # nothing red from the row's own code: settled by the errors and session starts a mod notes
+OWNERS = ("look", "sound", "words", "feel")
+_ROW_FIELDS = {"parts", "claims", "read", "checked"}
 # The bar for "seen often" (1.293.0): an agent default, for the owner to revise (card rv-seen-often-bar); a repository's map may set
 # its own under "seenOften". `spread` is the saves the notes came from, or, for notes that name no save, the things they were seen on;
 # it is not asked of a row whose notes name neither.
@@ -120,6 +130,8 @@ class Note:
     tick: int = None
     source: str = ""
     save: str = ""                  # the save a note from a save came from (1.293.0 reads it)
+    failed: bool = False            # the note says the thing went wrong (1.315.0)
+    through: tuple = ()             # an error's own methods, the one it came from first (1.315.0)
 
 
 @dataclass(frozen=True)
@@ -189,6 +201,7 @@ class Item:
     variant: str | None = None
     detail: str | None = None
     expect: tuple = ()
+    must: tuple = ()                # figures that hold every time: a miss is a fault (1.315.0)
 
     @property
     def narrowed(self):
@@ -201,11 +214,41 @@ class Item:
     def meets(self, note):
         return all(check.holds(note.values) for check in self.expect)
 
+    def judge(self, note):
+        """What a note says of this piece: None (not about it), "good", "off" (another case, or a figure is missing) or "fault"
+        (1.315.0). `expect` picks the notes, then `must` judges them; a note saying it failed is a fault unless its figures say it is
+        about another case."""
+        if not self.matches(note):
+            return None
+        if note.failed:
+            return "off" if any(c.name in note.values and not c.holds(note.values) for c in self.expect) else "fault"
+        if not self.meets(note):
+            return "off"
+        if any(c.name in note.values and not c.holds(note.values) for c in self.must):
+            return "fault"
+        return "good" if all(c.name in note.values for c in self.must) else "off"
+
 
 @dataclass(frozen=True)
 class Part:
     name: str
     items: tuple
+    proof: str = ""                 # how it is settled, where the row's claims are written (1.315.0)
+
+
+@dataclass(frozen=True)
+class Claims:
+    """A row's claims as a session read them (1.315.0): the fingerprint of the words it read, who read them, who checked them and the
+    fingerprint they agreed to. The claims with evidence are the row's parts; the others are `clean`, `owner` (name -> look, sound,
+    words or feel) and `needs` (name -> what would show it, which nothing does yet)."""
+    words: str
+    read_by: str = ""
+    checked_by: str = ""
+    checked_as: str = ""
+    clean: tuple = ()
+    owner: dict = field(default_factory=dict)
+    needs: dict = field(default_factory=dict)
+    parts: dict = field(default_factory=dict)       # as written, for the fingerprint the second reader agrees to
 
 
 @dataclass(frozen=True)
@@ -235,12 +278,13 @@ class OrderProblem:
     time: str
     detail: str
     version: str = ""               # the build of the note that came without its first (1.313.0)
+    mod: str = ""                   # and the mod that wrote it (1.315.0)
 
 
 @dataclass
 class PartCheck:
-    """What the notes say of one part. state: none; seen; expected (seen, with the figures the row expects); off (seen, but
-    never with them); or stale (seen only on a version older than the row). The notes themselves are not kept (1.313.0): `good`,
+    """What the notes say of one part. state: none; seen; expected (seen, with the figures the row expects); fault (1.315.0: only
+    ever seen going wrong); off (seen, but never with the figures); or stale (seen only on a version older than the row). The notes themselves are not kept (1.313.0): `good`,
     `off` and `stale` count them, `off_last` holds the last few that were off, `stale_last` the mod and version of the last stale
     one, and `off_newest` the time and version of the newest that was off, whatever the row's version."""
     name: str
@@ -253,6 +297,8 @@ class PartCheck:
     stale_last: tuple = ("", "")
     stale_version: str = ""
     off_newest: tuple = ("", "")
+    fault: int = 0
+    days: set = field(default_factory=set)          # the days of the notes that count
 
 
 @dataclass
@@ -289,6 +335,22 @@ class Evidence:
     unrowed: dict = field(default_factory=dict)    # key -> why it needs no row
     versions: dict = field(default_factory=dict)   # a row's line -> {mod: the newest version it names} (every row, 1.177.0)
     bar: dict = field(default_factory=lambda: dict(SEEN_OFTEN))  # the bar for seen often (1.293.0)
+    claims: dict = field(default_factory=dict)     # row id -> Claims (1.315.0)
+    standing: dict = field(default_factory=dict)   # a row's line -> testpass_accept.Standing, for a row with no verdict
+    errors: list = field(default_factory=list)     # testpass_accept.OwnError no row's code explains
+    taken_back: dict = field(default_factory=dict) # row id -> the owner's Verdict taking it back
+
+    def accepted(self, row):
+        """How the row is accepted (testpass_accept.Standing), or None (1.315.0)."""
+        found = self.standing.get(row.line)
+        return found if found is not None and found.way else None
+
+    def waits(self, row):
+        """Whether the row still asks for the owner's word: no verdict, and not accepted with nothing left to look at."""
+        if row.status not in ("open", "partial", "seen") or row.id in self.verdicts:
+            return False
+        accepted = self.accepted(row)
+        return accepted is None or bool(accepted.but_for)
 
     def steadiness(self, row_id):
         """How steadily the row was seen working, or None when no note counts for it (1.293.0). A row in parts is seen often only
@@ -317,6 +379,13 @@ class Evidence:
         if verdict is not None:
             text = verdict_text(verdict)
             return None if text in cell else text
+        taken = self.taken_back.get(row.id)
+        if taken is not None and row.status in ("open", "partial", "seen"):
+            text = verdict_text(taken)
+            return None if text in cell else text
+        accepted = self.accepted(row)
+        if accepted is not None:
+            return None if accepted.written_in(cell) else accepted.text()
         check = self.checks.get(row.id)
         if check is None or not check.seen_parts or row.status not in ("open", "partial", "seen"):
             return None
@@ -328,7 +397,10 @@ class Evidence:
         """Whether apply takes back its own "seen working" sentence from this row (1.19.1): the row has no verdict, and no note read
         stands for it now (its notes are older than the row, miss its figures, or no longer fit its evidence). Never when no notes
         were read at all, so a missing or moved notes file takes nothing back."""
-        if not self.notes or row.id in self.verdicts or not _SEEN_MARK.search(row.cells[-1] if row.cells else ""):
+        cell = row.cells[-1] if row.cells else ""
+        if self.notes and row.id not in self.verdicts and ACCEPTED_MARK.search(cell) and self.accepted(row) is None:
+            return True
+        if not self.notes or row.id in self.verdicts or not _SEEN_MARK.search(cell):
             return False
         check = self.checks.get(row.id)
         return check is None or not check.seen_parts
@@ -365,7 +437,7 @@ def parse_check(name, text, where=""):
 
 
 def parse_item(value, where=""):
-    """A key, or {"key", "variant", "detail", "expect"}."""
+    """A key, or {"key", "variant", "detail", "expect", "must"}."""
     if isinstance(value, str) and value:
         return Item(value)
     if not isinstance(value, dict) or not isinstance(value.get("key"), str) or not value["key"]:
@@ -373,31 +445,98 @@ def parse_item(value, where=""):
     unknown = sorted(set(value) - _ITEM_FIELDS)
     if unknown:
         raise TestPassError(f"{CONFIG}{where}: evidence for {value['key']} has fields it does not know: {', '.join(unknown)}")
-    expect = value.get("expect") or {}
-    if not isinstance(expect, dict):
-        raise TestPassError(f"{CONFIG}{where}: expect is an object of figures, such as {{\"W\": \">= 300\"}}")
+    expect, must = value.get("expect") or {}, value.get("must") or {}
+    for name, given in (("expect", expect), ("must", must)):
+        if not isinstance(given, dict):
+            raise TestPassError(f"{CONFIG}{where}: {name} is an object of figures, such as {{\"W\": \">= 300\"}}")
     variant, detail = value.get("variant"), value.get("detail")
     return Item(value["key"], None if variant is None else str(variant), None if detail is None else str(detail),
-                tuple(parse_check(str(n), t, where) for n, t in sorted(expect.items())))
+                tuple(parse_check(str(n), t, where) for n, t in sorted(expect.items())),
+                tuple(parse_check(str(n), t, where) for n, t in sorted(must.items())))
+
+
+def _claim(where, name, value):
+    """One claim of a row with no evidence of its own, or None: ("clean", ""), ("owner", kind) or ("needs", words) (1.315.0)."""
+    if not isinstance(value, dict) or "evidence" in value:
+        return None
+    if value == {"proof": CLEAN}:
+        return CLEAN, ""
+    if set(value) == {"owner"} and value["owner"] in OWNERS:
+        return "owner", value["owner"]
+    if set(value) == {"needs"} and isinstance(value["needs"], str) and value["needs"].strip():
+        return "needs", value["needs"].strip()
+    raise TestPassError(f"{CONFIG}{where}: claim {name!r} is {{\"proof\": one of {', '.join(PROOFS)}, \"evidence\": [...]}}, "
+                        f"{{\"proof\": \"{CLEAN}\"}}, {{\"owner\": one of {', '.join(OWNERS)}}} or {{\"needs\": \"what would show it\"}}")
+
+
+def parse_claims(row, value):
+    """A row's Claims, or None for a row whose claims nobody has written (1.315.0)."""
+    if not isinstance(value, dict) or "claims" not in value:
+        return None
+    where = f" row {row}"
+    if not isinstance(value["claims"], str) or not value["claims"]:
+        raise TestPassError(f"{CONFIG}{where}: \"claims\" is the fingerprint test-pass claims prints for the row's words")
+    read, checked = value.get("read") or "", value.get("checked") or {}
+    if not isinstance(read, str) or not isinstance(checked, dict) or set(checked) - {"by", "as"}:
+        raise TestPassError(f"{CONFIG}{where}: \"read\" names who wrote the claims, and \"checked\" is "
+                            "{\"by\": who read them again, \"as\": the fingerprint they agreed to}")
+    sorted_out = {"clean": [], "owner": {}, "needs": {}}
+    for name, part in value["parts"].items():
+        found = _claim(where, name, part)
+        if found is None:
+            if not isinstance(part, dict):
+                raise TestPassError(f"{CONFIG}{where}: part {name!r} says no \"proof\", which a row with claims needs in every part")
+        elif found[0] == CLEAN:
+            sorted_out["clean"].append(str(name))
+        else:
+            sorted_out[found[0]][str(name)] = found[1]
+    return Claims(value["claims"], read.strip(), str(checked.get("by") or "").strip(), str(checked.get("as") or ""),
+                  tuple(sorted_out["clean"]), sorted_out["owner"], sorted_out["needs"], value["parts"])
 
 
 def parse_parts(row, value):
-    """A row's evidence: a list (one part, the whole row) or {"parts": {name: [evidence, ...]}}."""
+    """A row's evidence: a list (one part, the whole row) or {"parts": {name: [evidence, ...]}}. Since 1.315.0 a part may be a claim,
+    {"proof": how, "evidence": [...]}; a claim with no evidence of its own is parse_claims' and gives no part here."""
     where = f" row {row}"
     if isinstance(value, list):
         return [Part("", tuple(parse_item(v, where) for v in value))]
-    if isinstance(value, dict) and set(value) == {"parts"} and isinstance(value["parts"], dict) and value["parts"]:
+    if isinstance(value, dict) and "parts" in value and not set(value) - _ROW_FIELDS and isinstance(value["parts"], dict) and value["parts"]:
         parts = []
         for name, items in value["parts"].items():
+            if _claim(where, name, items) is not None:
+                if "claims" not in value:
+                    raise TestPassError(f"{CONFIG}{where}: part {name!r} is a claim, so the row needs \"claims\", its words' fingerprint")
+                continue
+            proof = ""
+            if isinstance(items, dict):
+                proof, given = items.get("proof"), items["evidence"]
+                if set(items) != {"proof", "evidence"} or proof not in PROOFS:
+                    raise TestPassError(f"{CONFIG}{where}: part {name!r} is {{\"proof\": one of {', '.join(PROOFS)}, \"evidence\": [...]}}")
+                items = given
             if not isinstance(items, list) or not items:
                 raise TestPassError(f"{CONFIG}{where}: part {name!r} names no evidence")
-            parts.append(Part(str(name), tuple(parse_item(v, f"{where}, part {name!r}") for v in items)))
+            part = Part(str(name), tuple(parse_item(v, f"{where}, part {name!r}") for v in items), proof)
+            if proof == "figure" and not all(item.must for item in part.items):
+                raise TestPassError(f"{CONFIG}{where}: part {name!r} is proven by a figure, so its evidence needs \"must\": the bound "
+                                    "that figure has to meet every time")
+            parts.append(part)
         return parts
     raise TestPassError(f"{CONFIG}{where}: give a list of evidence, or {{\"parts\": {{\"name\": [evidence]}}}}")
 
 
 def parse_mapping(config):
     return {str(r): parse_parts(r, v) for r, v in (config.get("rows") or {}).items()}
+
+
+def has_owners_word(row):
+    """Whether the row's last cell holds a verdict of the owner's, even with a sentence of this tool's after it (1.315.0)."""
+    return any(name != "seen" and pattern.search(row.cells[-1] if row.cells else "") for name, pattern in _STATUS)
+
+
+def parse_all_claims(config):
+    """{row id: Claims} for every row whose claims are written (1.315.0)."""
+    found = {str(r): parse_claims(r, v) for r, v in (config.get("rows") or {}).items()}
+    return {row: claims for row, claims in found.items() if claims is not None}
 
 
 def parse_order(config):
@@ -495,6 +634,10 @@ def _figures(values):
     return {str(k): v for k, v in values.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
 
 
+def _names(value):
+    return tuple(str(v) for v in value if isinstance(v, str)) if isinstance(value, list) else ()
+
+
 def note_from(line):
     """A Note from one line's object, or None when it has no key or time."""
     key, time = str(line.get("key") or ""), str(line.get("time") or "")
@@ -504,11 +647,21 @@ def note_from(line):
     return Note(key, time, str(line.get("mod") or ""), str(line.get("version") or ""), str(line.get("detail") or ""),
                 str(line.get("on") or ""), str(line.get("kind") or ""), str(line.get("variant") or ""), _figures(line.get("values")),
                 tick if isinstance(tick, int) and not isinstance(tick, bool) else None, str(line.get("source") or ""),
-                str(line.get("save") or ""))
+                str(line.get("save") or ""), line.get("failed") is True, _names(line.get("through")))
 
 
 def read_verdicts(paths):
-    """Each row's latest verdict; a later "cleared" removes it."""
+    """Each row's latest verdict; a later "cleared" removes it. A row taken back has none (`read_taken_back`)."""
+    latest, bad = _latest_words(paths)
+    return {r: v for r, v in latest.items() if v.verdict != TAKEN_BACK}, bad
+
+
+def read_taken_back(paths):
+    """The rows whose latest word is that they may not be accepted without the owner (1.315.0)."""
+    return {r: v for r, v in _latest_words(paths)[0].items() if v.verdict == TAKEN_BACK}
+
+
+def _latest_words(paths):
     latest, bad = {}, 0
     for path in paths:
         entries, unread = _lines(path)
@@ -545,7 +698,7 @@ def read_decisions(paths):
 
 
 def parse_verdict(text, time):
-    """A verdict given on the command line, "ROW:WORD" or "ROW:WORD:NOTE" (WORD passed, partial or failed), stamped with
+    """A verdict given on the command line, "ROW:WORD" or "ROW:WORD:NOTE" (WORD passed, partial, failed or taken-back), stamped with
     <time> and marked as given in conversation. Raises TestPassError, saying what is wrong, for anything else."""
     parts = text.split(":", 2)
     if len(parts) < 2 or not parts[0].strip() or parts[1].strip() not in _WORDS:
@@ -621,21 +774,24 @@ def is_stale(mod, version, versions):
     return bool(newest and version and version < newest)
 
 
-def check_row(tally, versions):
-    """How a row stands, from its tally (testpass_tally.RowTally) and the versions its text names."""
-    fresh = {key: group for key, group in tally.groups.items() if not is_stale(key[0], key[1], versions)}
+def check_row(tally, versions, keep=None):
+    """How a row stands, from its tally (testpass_tally.RowTally) and the versions its text names. <keep>(key, group), where given,
+    leaves out more of what is fresh: what a fault made worthless (1.315.0)."""
+    fresh = {key: group for key, group in tally.groups.items()
+             if not is_stale(key[0], key[1], versions) and (keep is None or keep(key, group))}
     parts = []
     for number, part in enumerate(tally.parts):
-        good, off = ([group.parts[number][name] for group in fresh.values() if name in group.parts.get(number, {})]
-                     for name in ("good", "off"))
+        good, off, wrong = ([group.parts[number][name] for group in fresh.values() if name in group.parts.get(number, {})]
+                            for name in ("good", "off", "fault"))
         old = [(key, bucket) for key, group in tally.groups.items() if key not in fresh
                for bucket in group.parts.get(number, {}).values()]
         if good:
             state = "expected" if any(b.figures for b in good) else "seen"
         else:
-            state = "off" if off else "stale" if old else "none"
+            state = "fault" if wrong else "off" if off else "stale" if old else "none"
         found = PartCheck(part.name, state, sum(b.count for b in good), sum(b.count for b in off), sum(b.count for _, b in old),
-                          [c.shown for item in part.items for c in item.expect])
+                          [c.shown for item in part.items for c in item.expect + item.must])
+        found.fault, found.days = sum(b.count for b in wrong), set().union(*(b.days for b in good))
         found.off_last = [n for _, n in sorted((pair for b in off for pair in b.newest), key=lambda pair: pair[0])]
         if old:
             found.stale_last = max(old, key=lambda pair: pair[1].newest[-1][0])[0][:2]
@@ -723,16 +879,18 @@ def check_order(rules, notes):
                 if rule.then.matches(note):
                     if not warned and not head:
                         problems.append(OrderProblem(rule.name, rule.row, on, note.kind, note.time, note.detail,
-                                                             note.version))
+                                                             note.version, note.mod))
                     warned = False
     return problems, unchecked
 
 
-def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=(), kept=None):
+def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=(), kept=None, methods=None):
     """Everything the reports need. <given> are verdicts from the command line; each replaces the file's for its row.
-    <extra_notes> are note objects from elsewhere than a file: a game's saved histories (1.121.0). <kept>, a testpass_tally.Kept for
-    the first of <seen_paths>, lets only what was written there since the last look be read (1.313.0); the answer is the same."""
-    from . import testpass_tally
+    <extra_notes> are note objects from elsewhere than a file: a game's saved histories (1.121.0); one naming a `row` is a save check's
+    fault against that row (1.315.0). <kept>, a testpass_tally.Kept for
+    the first of <seen_paths>, lets only what was written there since the last look be read (1.313.0); the answer is the same.
+    <methods>, a function giving {method: rows it notes}, is asked only when a mod has noted an error of its own (1.315.0)."""
+    from . import testpass_accept, testpass_tally
     config = config or load_config(root)
     doc = Path(root) / config["doc"]
     try:
@@ -742,11 +900,15 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     mapping = parse_mapping(config)
     rules = parse_order(config)
     prefixes = tuple(config.get("prefixes", {}))
-    found = testpass_tally.tally(seen_paths, mapping, rules, extra_notes, kept)
+    claims, watch, shown = parse_all_claims(config), testpass_accept.parse_watch(config), testpass_accept.parse_shown(config)
+    found = testpass_tally.tally(seen_paths, mapping, rules, [n for n in extra_notes if not n.get("row")], kept, watch)
     verdicts, bad_verdicts = read_verdicts(verdict_paths)
+    taken_back = read_taken_back(verdict_paths)
     decisions, bad_decisions = read_decisions(decision_paths)
     for verdict in given:
-        verdicts[verdict.row] = verdict
+        verdicts.pop(verdict.row, None)
+        taken_back.pop(verdict.row, None)
+        (taken_back if verdict.verdict == TAKEN_BACK else verdicts)[verdict.row] = verdict
     names = version_names(root, config)
     checks = {}
     versions_of = {}
@@ -762,10 +924,12 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     unrowed = {str(k): str(v) for k, v in (config.get("unrowed") or {}).items()}
     mapped = {item.key for parts in mapping.values() for part in parts for item in part.items}
     seen = {s.key: s for s in sightings_of([found.keys])}
-    unmapped = sorted(k for k in seen if k not in mapped and k not in unrowed
+    unmapped = sorted(k for k in seen if k not in mapped and k not in unrowed and k not in watch.values()
                       and not (k in decisions and decisions[k].decision == "no-row"))
-    return Evidence(rows, seen, verdicts, mapping, prefixes, found.unreadable + bad_verdicts + bad_decisions, unmapped, found.notes, checks,
-                    order, unchecked, decisions, unrowed, versions_of, parse_bar(config))
+    evidence = Evidence(rows, seen, verdicts, mapping, prefixes, found.unreadable + bad_verdicts + bad_decisions, unmapped, found.notes,
+                        checks, order, unchecked, decisions, unrowed, versions_of, parse_bar(config), claims, taken_back=taken_back)
+    testpass_accept.stand(evidence, found, shown, methods, [n for n in extra_notes if n.get("row")])
+    return evidence
 
 
 # ---- Writing ----
@@ -800,6 +964,9 @@ def seen_text(sightings, check=None):
     return f"**{SEEN_TEXT}, {day(last.last)}{made}{parts}; awaiting the owner's word.**"
 
 
+ACCEPTED_MARK = re.compile(r"\s*\*\*Accepted(?: by proof|, seen often)[^*]*\*\*")
+
+
 def _parts_marked(cell):
     """How many parts the row's seen sentence already names; 0 when it names none."""
     found = _PARTS_MARK.search(cell)
@@ -807,6 +974,7 @@ def _parts_marked(cell):
 
 
 WITHDRAWN = "takes back its seen-working sentence: no note stands for the row now"
+NO_LONGER = "takes back its accepted sentence: the row is not accepted now"
 
 
 def apply_to_text(text, evidence):
@@ -820,14 +988,16 @@ def apply_to_text(text, evidence):
         if sentence is None:
             if evidence.withdraws(row):
                 cells = list(row.cells)
-                cells[-1] = _SEEN_MARK.sub("", cells[-1]).rstrip()
+                was_accepted = ACCEPTED_MARK.search(cells[-1]) is not None
+                cells[-1] = ACCEPTED_MARK.sub("", _SEEN_MARK.sub("", cells[-1])).rstrip()
                 lines[row.line] = "| " + " | ".join(cells) + " |"
-                changed.append((row, WITHDRAWN))
+                changed.append((row, NO_LONGER if was_accepted else WITHDRAWN))
             continue
         cells = list(row.cells)
         last = cells[-1]
-        if row.id in evidence.verdicts or sentence.startswith("**" + SEEN_TEXT):
+        if row.id in evidence.verdicts or not sentence.startswith("**Taken back"):
             last = _SEEN_MARK.sub("", last)
+        last = ACCEPTED_MARK.sub("", last)           # a verdict, a take-back, another way of being accepted, or none any more
         cells[-1] = (last.rstrip() + " " + sentence).strip()
         lines[row.line] = "| " + " | ".join(cells) + " |"
         changed.append((row, sentence))

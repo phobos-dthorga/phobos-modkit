@@ -101,7 +101,7 @@ and D'thorga Companion the same day; the others when next worked on.
 | Never use Figma; diagrams are Mermaid | modkit, companion, rimworld, ostranauts, kenshi, log | [every-session.md](every-session.md) |
 | Run the gate before a commit and chain the commit on its exit code | modkit, companion, rimworld, kenshi, log | [every-session.md](every-session.md) |
 | Write plainly: answer first, short sentences, bold for must-dos, tables for comparisons | modkit, companion, rimworld, kenshi, log | [every-session.md](every-session.md) |
-| Nothing counts as tested until the owner says so | companion, rimworld, kenshi | [every-session.md](every-session.md) |
+| Only the owner's word makes a thing tested or passed (until 23 Dec 2026: nothing counts as tested until the owner says so) | companion, rimworld, kenshi | [every-session.md](every-session.md) |
 | D'thorga is the one brand for everything new; plain names; the "dthorga" spelling on public pages | companion, rimworld (and in part modkit, kenshi, scope) | [brand.md](brand.md) |
 | The changelog's form: Unreleased, then dated Draft and Released entries, by section | rimworld, ostranauts, kenshi (and read by this kit's tools) | [changelogs.md](changelogs.md) |
 

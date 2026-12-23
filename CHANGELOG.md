@@ -4,6 +4,37 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.315.0] - 2026-12-23
+
+**A test row can leave the waiting list without the owner's word: accepted by proof, or, weaker, as seen often. A later fault takes
+it back** (phobos-rimworld's slice ta-s1, slice ta-s2.1 and slice ta-s2.2, rows TA1 to TA4, TA7 and TA9 of its `docs/development/accepting-tests.md`).
+Accepted is never tested or passed. The rule and the tool that needs it are in one commit.
+
+### Changed
+
+- **The shared rule on testing has the owner's new words** (their yes, 23 Dec 2026), in
+  [rules/every-session.md](rules/every-session.md): only their word makes a thing tested or passed, and a test list may accept a row
+  without it, always saying on what. How a thing looks, sounds, reads or feels is only ever theirs. Every guide that repeated the old
+  rule now says the same.
+- **`test-pass report` counts accepted rows apart**, and no longer among those waiting. `apply` writes an accepted row's sentence into
+  the test list, and takes it out when the row is no longer accepted. `brief` leaves accepted rows out.
+- **A row that asks for a look, a sound or wording is never accepted for being seen often.** Until a session has read what the row
+  claims, a word search decides.
+- **Two versions of the kit in use at once no longer throw out each other's tallies** of the game's log: each way of working them out
+  keeps its own file, so switching between them reads nothing again.
+
+### Added
+
+- **Claims**: a row's parts can each say how they are settled (a figure, a result, a save check, no error, or the owner alone), agreed
+  by a second reader. `test-pass claims` prints the fingerprints that tie them to the row's words
+  ([docs/test-pass.md](docs/test-pass.md#accepted-without-the-owners-word)).
+- **`must`**: a figure that has to hold every time, where `expect` only picks which notes count. A miss is a fault.
+- **What takes a row back**: a `must` missed, a note that says it failed, an order rule broken, a save check's fault, or an error of the
+  mod's own through the row's code. Only a newer version can prove the row again. `brief --taken-back` lists those rows, for a
+  session's start.
+- **The owner takes a row back** with the word `taken-back`, and it then waits for them.
+- **A check for new rows** (`claimsFrom` in the evidence map): from that number on, a row comes with its claims.
+
 ## [1.314.0] - 2026-12-23
 
 **The Mods page, the code map and Code health answer sooner while work is going on**: each now reads only the files that changed since
