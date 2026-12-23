@@ -124,6 +124,7 @@ class Brief(unittest.TestCase):
         self.repo = Repo(seen=many("vehicles.track-thrown", 10, 3))
         root = self.repo.root
         git(root, "init", "-q")
+        git(root, "config", "core.fsmonitor", "false")  # Git's file watcher can hang the add that follows
         git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "docs/test-pass.md")
         git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "start")
         doc = root / "docs" / "test-pass.md"

@@ -9,6 +9,11 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 - **A trap in the list every session reads**: two checkouts of one Rust repository share a build folder, and Cargo takes the newer build
   for both. rules/traps.md.
 
+### Fixed
+
+- **A test of the short list could hang the gate** (23 minutes on 23 Dec 2026): its throwaway repository left Git's file watcher on.
+  tests/test_testpass_steady.py.
+
 ## [1.315.0] - 2026-12-23
 
 **A test row can leave the waiting list without the owner's word: accepted by proof, or, weaker, as seen often. A later fault takes
