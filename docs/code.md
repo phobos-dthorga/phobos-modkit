@@ -91,6 +91,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | `guards`, `repeats` | the repository (default: the current folder) |  |
 | `--config VALUE` | `guards` | the guards (default: config/code-guards.json in the repository) |  |
 | `--all` | `guards` | also list each match an exception excuses, with why |  |
+| `--fresh` | `guards` | read every file again, whatever is kept of it (1.314.0); slower, the same answer |  |
 | `--config VALUE` | `repeats` | what was left on purpose (default: config/code-repeats.json in the repository, if any) |  |
 | `--min-lines N` | `repeats` | lines of code in the smallest block (default 6, or the file's minLines) |  |
 | `--min-same N` | `repeats` | hide same-shape families with less than this share of lines alike (default 0.1) |  |

@@ -15,11 +15,13 @@ overrides, patches, uses, imports), each marked exact or by name. Four readers f
 When the game is named and has a table of them (`data_names`, 1.117.0), a fifth adds the names that cross between its data
 files and its code: the things its data files declare (a translation key, a data object) and what names each (`datanames.py`).
 
-The graph is kept per repository in the kit's cache, rebuilt when any file it was read from changes.
+The graph is kept per repository in the kit's cache, rebuilt when any file it was read from changes. What each
+C# file and assembly gave is kept too (1.314.0), so a rebuild reads only those that changed and joins them afresh.
 """
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -29,7 +31,7 @@ import re
 import sqlite3
 import time
 
-from .. import cache as derived, file_lock
+from .. import cache as derived, file_lock, filepieces
 
 CACHE_NAMESPACE = "connections"
 SCHEMA = "2"   # 2 (1.128.0): TypeScript, Svelte and Rust
@@ -98,16 +100,45 @@ class Graph:
             self.edges.append(Edge(source, target, kind, exact))
 
 
+_WALKED = ContextVar("walked", default=None)
+
+
+@contextmanager
+def one_walk():
+    """While it lasts, a repository's folders are walked once however many readers ask for its files (1.314.0: they were walked
+    eighteen times a reading). Kept short, so that a file gone meanwhile is not asked for."""
+    token = _WALKED.set({})
+    try:
+        yield
+    finally:
+        _WALKED.reset(token)
+
+
+def walked(key, walk):
+    """walk()'s answer, taken once in a one_walk."""
+    kept = _WALKED.get()
+    if kept is None:
+        return walk()
+    if key not in kept:
+        kept[key] = walk()
+    return kept[key]
+
+
 def source_files(root, suffixes):
     """Every file under root with one of these suffixes, skipping build, dependency and private folders, as (relative, path)."""
     root = Path(root)
+    return [(relative, root / relative) for relative, name in walked(("files", str(root)), lambda: _every_file(root))
+            if name.endswith(suffixes)]
+
+
+def _every_file(root):
+    """(relative path, its name in lower case) of each, as text: making a Path of each takes longer than the walk."""
     found = []
     for folder, folders, files in os.walk(root):
         folders[:] = sorted(f for f in folders if f not in SKIP and not f.startswith("."))
-        for name in sorted(files):
-            if name.lower().endswith(suffixes):
-                path = Path(folder) / name
-                found.append((path.relative_to(root).as_posix(), path))
+        under = os.path.relpath(folder, root).replace(os.sep, "/")
+        prefix = "" if under == "." else under + "/"
+        found.extend((prefix + name, name.lower()) for name in sorted(files))
     return found
 
 
@@ -151,28 +182,30 @@ def join_window_to_host(root, graph, environ=None):
 
 def _inputs(root, table=None):
     from . import csharp, datanames, defs, lua, pycode, rustcode, webcode
-    found = (csharp.inputs(root) + defs.inputs(root) + lua.inputs(root) + pycode.inputs(root) + webcode.inputs(root)
-             + rustcode.inputs(root))
-    return found + (datanames.inputs(root, table) if table else [])
+    with one_walk():
+        found = (csharp.inputs(root) + defs.inputs(root) + lua.inputs(root) + pycode.inputs(root) + webcode.inputs(root)
+                 + rustcode.inputs(root))
+        return found + (datanames.inputs(root, table) if table else [])
 
 
-def read_graph(root, environ=None, progress=None, table=None):
+def read_graph(root, environ=None, progress=None, table=None, settings=None):
     """Every reader's part of the graph, freshly read. `table` is a game's table of the names that cross between its data files
     and its code (`data_names.table_for`), read last, over what the others found."""
     from . import csharp, datanames, defs, lua, pycode, rustcode, webcode
     graph = Graph()
-    steps = [("C#", csharp.read), ("XML Defs", defs.read), ("Lua", lua.read), ("Python", pycode.read),
+    steps = [("C#", lambda root, graph, environ: csharp.read(root, graph, environ, settings)), ("XML Defs", defs.read), ("Lua", lua.read), ("Python", pycode.read),
              ("TypeScript and Svelte", webcode.read), ("Rust", rustcode.read), ("window to host", join_window_to_host)]
     if table:
         steps.append(("data names", lambda root, graph, environ: datanames.read(root, graph, environ, table)))
-    for position, (label, reader) in enumerate(steps, 1):
-        if progress:
-            progress(f"Reading the {label} code", position, len(steps))
-        before_nodes, before_edges = len(graph.nodes), len(graph.edges)
-        how = reader(root, graph, environ)
-        if how:
-            graph.readers.append({"language": label, "how": how, "nodes": len(graph.nodes) - before_nodes,
-                                  "edges": len(graph.edges) - before_edges})
+    with one_walk():
+        for position, (label, reader) in enumerate(steps, 1):
+            if progress:
+                progress(f"Reading the {label} code", position, len(steps))
+            before_nodes, before_edges = len(graph.nodes), len(graph.edges)
+            how = reader(root, graph, environ)
+            if how:
+                graph.readers.append({"language": label, "how": how, "nodes": len(graph.nodes) - before_nodes,
+                                      "edges": len(graph.edges) - before_edges})
     return graph
 
 
@@ -192,14 +225,16 @@ def open_graph(root, environ=None, settings=None, progress=None, rebuild=False, 
     with derived.one_builder(path, ConnectionsError):
         # The run this one waited for may have just read it (1.175.1: two reading at once shared one half-built file).
         if rebuild or not derived.is_current(path, wanted):
-            _keep_graph(root, environ, progress, table, path, wanted)
+            # A rebuild asked for reads every file again, whatever is kept of it.
+            asked = {**(os.environ if environ is None else environ), filepieces.FRESH: "1"} if rebuild else environ
+            _keep_graph(root, asked, progress, table, path, wanted, settings)
     return sqlite3.connect(path)
 
 
-def _keep_graph(root, environ, progress, table, path, wanted):
+def _keep_graph(root, environ, progress, table, path, wanted, settings=None):
     """Reads the repository's graph and puts it in the cache at `path`."""
     started = time.monotonic()
-    graph = read_graph(root, environ, progress, table)
+    graph = read_graph(root, environ, progress, table, settings)
     temporary = file_lock.own_name(path)
     derived.remove(temporary)
     with closing(sqlite3.connect(temporary)) as conn:
@@ -207,10 +242,6 @@ def _keep_graph(root, environ, progress, table, path, wanted):
             CREATE TABLE nodes (id TEXT PRIMARY KEY, name TEXT, kind TEXT, language TEXT, file TEXT, line INTEGER, "end" INTEGER,
                                 owner TEXT, external INTEGER, assembly TEXT);
             CREATE TABLE edges (source TEXT, target TEXT, kind TEXT, exact INTEGER);
-            CREATE INDEX edges_source ON edges (source);
-            CREATE INDEX edges_target ON edges (target);
-            CREATE INDEX nodes_name ON nodes (name COLLATE NOCASE);
-            CREATE INDEX nodes_file ON nodes (file);
         """)
         conn.executemany("INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          [(n.id, n.name, n.kind, n.language, n.file, n.line, n.end, n.owner, int(n.external), n.assembly)
@@ -218,6 +249,10 @@ def _keep_graph(root, environ, progress, table, path, wanted):
         unique = {(e.source, e.target, e.kind): e for e in graph.edges if e.source in graph.nodes and e.target in graph.nodes}
         conn.executemany("INSERT INTO edges VALUES (?, ?, ?, ?)",
                          [(e.source, e.target, e.kind, int(e.exact)) for e in unique.values()])
+        # After the rows: an index grown row by row takes longer and more room.
+        for name, on in (("edges_source", "edges (source)"), ("edges_target", "edges (target)"),
+                         ("nodes_name", "nodes (name COLLATE NOCASE)"), ("nodes_file", "nodes (file)")):
+            conn.execute(f"CREATE INDEX {name} ON {on}")
         derived.write_meta(conn, {**wanted, "readers": json.dumps(graph.readers), "seconds": f"{time.monotonic() - started:.2f}"})
         conn.commit()
     file_lock.patiently(lambda: derived.remove(path))

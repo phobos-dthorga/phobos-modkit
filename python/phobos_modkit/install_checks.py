@@ -22,7 +22,7 @@ import re
 import subprocess
 import sys
 
-from . import testpass
+from . import filepieces, testpass
 
 SKIP_DIRS = {"__pycache__", "obj", "bin", ".git"}
 SKIP_SUFFIXES = (".pyc", ".pdb")
@@ -382,10 +382,23 @@ ANSWERS = "installs"      # the kit cache's folder for the answers installs stat
 SETTINGS_CHANGES_WAY = 1
 
 
+def settings_state(root, config):
+    """What the repository's settings command reads of its working tree, for an answer to depend on. Where the config names those
+    files (`settingsInputs`, patterns; 1.314.0), each one's size and time: a commit to a record or a picture then asks nothing again.
+    Where it names none, the whole tree's state (tree_state), None when git cannot say."""
+    patterns = config.get("settingsInputs")
+    if not patterns:
+        return tree_state(root)
+    files = {name for names in filepieces.matching(root, patterns, SETTINGS_SKIPPED).values() for name in names}
+    return {"inputs": [[name, filepieces.stamp(Path(root) / name)] for name in sorted(files)]}
+
+
+SETTINGS_SKIPPED = (".git", "obj", "bin", "__pycache__")
+
+
 def remembered_settings_changes(root, config, commit, state, answers, run=subprocess.run):
-    """settings_changes, kept by what it depends on (1.211.0): the command, the commit, and the tree's state (tree_state). The
-    repository's command reads its working tree, so any commit or uncommitted change works it out afresh. Only an answer that
-    could be read is kept. Without a state (git could not say) it always asks the command."""
+    """settings_changes, kept by what it depends on (1.211.0): the command, the commit, and the state of what the command reads
+    (settings_state). Only an answer that could be read is kept. Without a state (git could not say) it always asks the command."""
     if not config.get("settingsChanges") or not commit or state is None or answers is None:
         return settings_changes(root, config, commit, run)
     from .remembered import digest

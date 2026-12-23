@@ -15,6 +15,9 @@ so a repository's gate holds them. Read by a person, an agent session before a c
   it starts, once per line.
 - **Matching is text, never meaning.** A guard is as good as its pattern: write it narrow enough that the shared place's callers
   do not match it, and test it on the repository before turning the gate step on.
+- **Only files that changed are read again** (1.314.0): what the guards found in a file is kept in the kit's cache (`code-guards/`)
+  until the file, or the words of a guard that reads it, changes. Exceptions are judged afresh every time. `--fresh` reads every
+  file, and so does a gate run `--fresh`.
 - **An exception that excuses nothing now is listed, not failed** (agent choice, for the owner to revise): it may be the shared
   place while it is being built. Take it out when it is truly gone.
 

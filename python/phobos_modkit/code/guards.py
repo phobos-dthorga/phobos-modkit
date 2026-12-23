@@ -11,6 +11,9 @@ the repository's own file, `config/code-guards.json`, never this module:
   and a pattern may span lines. `"strings": true` keeps string and character literals (comments are still blanked), for a guard
   that must see one, such as a refusal shaped `return "Key"`.
 
+The folders are walked once for every guard, and what the guards found in a file is kept until the file, or the words of a guard
+that reads it, changes (1.314.0). Exceptions are judged afresh every time.
+
 Matching is by text, never by meaning. It only reads.
 """
 from __future__ import annotations
@@ -22,10 +25,15 @@ import json
 from pathlib import Path
 import re
 
+from .. import filepieces
+from ..remembered import digest
 from . import languages
 
 CONFIG = Path("config") / "code-guards.json"
 SKIPPED_PARTS = {"obj", "bin", ".git", ".vs", "node_modules", "external", ".local"}
+# What a file's matches depend on besides the file and the guards' words: raised when the blanking or the matching changes.
+WAY = 1
+PIECES = "code-guards"
 KEYS = ("id", "rule", "use", "pattern", "files")
 
 
@@ -116,34 +124,17 @@ def _matches(relative, pattern):
 
 def files_under(root: Path, globs) -> list[str]:
     """Every file under root matching one of the globs, as sorted relative paths; build and private folders are skipped."""
-    root = Path(root)
-    found = set()
-    for pattern in globs:
-        for path in root.glob(pattern):
-            if path.is_file():
-                relative = path.relative_to(root).as_posix()
-                if SKIPPED_PARTS.isdisjoint(relative.split("/")[:-1]):
-                    found.add(relative)
-    return sorted(found)
+    return sorted({name for names in filepieces.matching(root, globs, SKIPPED_PARTS).values() for name in names})
 
 
-def check(root: Path, guards) -> Result:
-    """Every place a guard's pattern matches outside its exceptions. Each file is read and blanked once, whatever guards read it."""
-    root = Path(root)
-    result = Result(guards)
-    wanted = {}
-    for guard in guards:
-        for relative in files_under(root, guard.files):
-            wanted.setdefault(relative, []).append(guard)
-    result.files = len(wanted)
-    used = set()                                         # (guard id, exception path) that excused a hit
-    for relative in sorted(wanted):
-        text = (root / relative).read_text(encoding="utf-8", errors="replace")
+def _matched(files, wanted):
+    """{relative: [[guard's place in the file's list, line, the line as written]]} for each file."""
+    read = {}
+    for relative, path in files:
+        text = path.read_text(encoding="utf-8", errors="replace")
         language = languages.for_path(relative)
-        if language is None:
-            result.unread.append(relative)
-        views, starts, lines, seen = {}, None, None, set()
-        for guard in wanted[relative]:
+        views, starts, lines, seen, hits = {}, None, None, set(), []
+        for place, guard in enumerate(wanted[relative]):
             view = "strings" if guard.strings else "code"
             if view not in views:
                 views[view] = text if language is None else (language.uncommented if guard.strings else language.blank)(text)
@@ -152,16 +143,49 @@ def check(root: Path, guards) -> Result:
                     starts = [0] + [at + 1 for at, char in enumerate(text) if char == "\n"]
                     lines = text.split("\n")
                 number = bisect_right(starts, found.start())
-                if (guard.id, number) in seen:              # one line, one finding, however often it matches
+                if (place, number) in seen:                 # one line, one finding, however often it matches
                     continue
-                seen.add((guard.id, number))
-                hit = Hit(guard.id, relative, number, lines[number - 1].strip())
-                excuse = next((e for e in guard.exceptions if _matches(relative, e["path"])), None)
-                if excuse is None:
-                    result.hits.append(hit)
-                else:
-                    result.excused.append((hit, excuse["why"]))
-                    used.add((guard.id, excuse["path"]))
+                seen.add((place, number))
+                hits.append([place, number, lines[number - 1].strip()])
+        read[relative] = hits
+    return read
+
+
+def check(root: Path, guards, pieces=None) -> Result:
+    """Every place a guard's pattern matches outside its exceptions. Each file is read and blanked once, whatever guards read it.
+    `pieces`, a filepieces.Pieces, keeps what was found in each file until it or its guards' words change."""
+    root = Path(root)
+    result = Result(guards)
+    under = filepieces.matching(root, [pattern for guard in guards for pattern in guard.files], SKIPPED_PARTS)
+    wanted = {}
+    for guard in guards:
+        for relative in {name for pattern in guard.files for name in under[pattern]}:
+            wanted.setdefault(relative, []).append(guard)
+    result.files = len(wanted)
+    files = [(relative, root / relative) for relative in sorted(wanted)]
+    if pieces is None:
+        read = _matched(files, wanted)
+    else:
+        words = {}                                       # most files are read by one of a few sets of guards
+        def also(relative):
+            key = tuple(guard.id for guard in wanted[relative])
+            if key not in words:
+                words[key] = digest([[g.pattern.pattern, g.strings] for g in wanted[relative]])
+            return words[key]
+        read = pieces.read(files, lambda changed: _matched(changed, wanted), also)
+    used = set()                                         # (guard id, exception path) that excused a hit
+    for relative, _ in files:
+        if languages.for_path(relative) is None:
+            result.unread.append(relative)
+        for place, number, text in read[relative]:
+            guard = wanted[relative][place]
+            hit = Hit(guard.id, relative, number, text)
+            excuse = next((e for e in guard.exceptions if _matches(relative, e["path"])), None)
+            if excuse is None:
+                result.hits.append(hit)
+            else:
+                result.excused.append((hit, excuse["why"]))
+                used.add((guard.id, excuse["path"]))
     for guard in guards:
         for exception in guard.exceptions:
             if (guard.id, exception["path"]) not in used:

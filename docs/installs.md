@@ -85,6 +85,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `installOnly` | Optional: files only an install has (patterns), left out of the file comparison; the install record always is. A pattern with no `/` matches a file's name; one with a `/` its path in the mod, such as `Textures/PhobosGuide/*` (1.266.0) |
 | `build` | Optional: `projects` (a glob of C# projects), `modProperty` (the project property naming the mod it builds into), `shared` (root build files every project reads) and `command` (the repository's build command) |
 | `settingsChanges` | Optional: a command printing, as JSON, the settings added, removed or given a new default since `{commit}`: `mod`, `key`, `label`, `what`, `before`, `after` |
+| `settingsInputs` | Optional (1.314.0): the files the `settingsChanges` command reads, as patterns from the root (`src/**/*.cs`), its own script and the tools it calls included. Its answers are then kept until one of those changes, instead of until anything in the repository does. **Name every file it reads**: one left out is a change that is not seen. `obj` and `bin` folders are left out |
 | `settingsHistory` | Optional (1.40.0): a command printing, as JSON, every setting change in the repository's history, oldest first: `time`, `commit` (null for what is not committed yet), `subject`, and the fields above. `installs settings` gives it newest first, with each mod's product name; `history timeline` adds the committed ones as facts |
 
 ### The install record
@@ -141,7 +142,7 @@ empty by a newer kit.
 
 | Answer | Kept by | Asked of git |
 | --- | --- | --- |
-| `settings` (the repository's `settingsChanges` command, about 5.6 s) | the command, the installed commit, HEAD, and every file `git status` names with its size and time | the command runs again after any commit or uncommitted change; files git ignores are not in the key |
+| `settings` (the repository's `settingsChanges` command, about 5.6 s) | the command, the installed commit, and every file `settingsInputs` names with its size and time (1.314.0); without `settingsInputs`, HEAD and every file `git status` names | without `settingsInputs` the command runs again after any commit or uncommitted change; files git ignores are not in the key |
 | The commits behind each changelog entry (`changes.entry_commits`, git blame, about 0.3 s a changelog) | the newest commit that touched the changelog, and the changelog's size and time | one walk of the history for every changelog, stopped once each is found |
 | `files`' `rebuilt` and `sources` | not kept: always read | one `git diff --name-status` per installed commit and one list of new files a run, for every project (it had been two calls per project, 74 in all) |
 | `uncommitted`, `commitsSince` | not kept: always read | one `git status` a run, and one `git log` per installed commit |

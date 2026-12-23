@@ -21,7 +21,7 @@ from pathlib import Path
 import re
 import sys
 
-from .. import cache as derived
+from .. import cache as derived, filepieces
 from ..report import Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from . import checks, compare, guards, index, repeats
 from .scan import DECOMPILER_NOTE
@@ -30,7 +30,7 @@ from ..manifest import READS, RUNS
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 REPORTS = ("summary", "find", "outline", "show", "refs", "compare", "guards", "repeats")
 REPOSITORY_REPORTS = ("guards", "repeats")                   # read a repository by --root, not corpora
-FLAGS = ("--rebuild", "--json", "--no-redact", "--raw", "--all")      # options that take no value
+FLAGS = ("--rebuild", "--json", "--no-redact", "--raw", "--all", "--fresh")      # options that take no value
 SHOW_LINES = 150
 TEXT_WIDTH = 150
 
@@ -87,6 +87,8 @@ def _parser():
     g = sub.add_parser("guards", parents=[repo], help="new copies of what the repository keeps in one place; fails on one")
     g.add_argument("--config", help="the guards (default: config/code-guards.json in the repository)")
     g.add_argument("--all", action="store_true", help="also list each match an exception excuses, with why")
+    g.add_argument("--fresh", action="store_true",
+                   help="read every file again, whatever is kept of it (1.314.0); slower, the same answer")
     r = sub.add_parser("repeats", parents=[repo],
                        help="blocks of code repeated across files, and near-copies that have drifted apart; never fails")
     r.add_argument("--config", help="what was left on purpose (default: config/code-repeats.json in the repository, if any)")
@@ -109,8 +111,9 @@ def _repository_report(args, settings_file, environ):
     """(report, data, exit code) of guards or repeats, which read one repository rather than corpora."""
     root = Path(args.root or ".").resolve()
     if args.report == "guards":
+        pieces = None if args.fresh else filepieces.Pieces(guards.PIECES, root, guards.WAY, environ, settings_file)
         try:
-            report, data, failed = checks.guards_report(root, args.config, args.all)
+            report, data, failed = checks.guards_report(root, args.config, args.all, pieces)
         except guards.GuardsError as fault:
             return Report("Code guards: the guards cannot be used", [str(fault)]), {"error": str(fault)}, EXIT_USAGE
         return report, data, EXIT_FAILED if failed else EXIT_OK

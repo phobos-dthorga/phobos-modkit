@@ -16,7 +16,9 @@ viewing". D'thorga Companion's code viewer and Code map page are its first consu
 - **Private and build folders are never read**: `.local` (decompiled code of other authors stays there), `external`, `obj`,
   `node_modules`, `target`, `dist`, and every folder whose name starts with a dot.
 - **The graph is kept in the kit's cache**, one file a repository, and read again when any file it came from changes: about 7 s
-  for phobos-rimworld or phobos-ostranauts the first time, under a second after.
+  for phobos-rimworld or phobos-ostranauts the first time, under a second after. **What each C# file and each built assembly gave is
+  kept beside it** (1.314.0, `connections-csharp/` and `connections-assemblies/`), so the next reading reads only those that changed;
+  joining them is done afresh, since one file's change can move another's links. `--rebuild` reads every file again.
 - **Name the game (`--game`) to see across its data files** (1.117.0): translation keys and data objects become things, and
   what names them is connected, by the game's table of rules. Without it every report is as it was. RimWorld and Ostranauts
   have a table; "Names between a game's data files and its code" below.

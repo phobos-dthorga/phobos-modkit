@@ -1019,7 +1019,7 @@ def answers_of(where):
 
 def _add_settings(where, states, run, progress):
     """Settings changes since each installed commit, read once per commit, for mods not already in step. Each answer is kept by
-    the commit and the working tree's state, so the repository's command runs again only when either changed (1.211.0).
+    the commit and the files the repository's command reads, so it runs again only when either changed (1.211.0, 1.314.0).
 
     A mod whose files are all the same and whose projects need no build is in step, whatever is uncommitted: an install would
     change nothing of it. Until 1.310.1 an uncommitted edit anywhere in `sharedSources` put every mod out of step, so each edit had
@@ -1030,7 +1030,7 @@ def _add_settings(where, states, run, progress):
         in_step = state.files is not None and state.files["total"] == 0 and not state.needs_build
         if state.commit and not in_step:
             by_commit.setdefault(state.commit, []).append(state)
-    state_now = checks.tree_state(where.root) if by_commit else None
+    state_now = checks.settings_state(where.root, where.config) if by_commit else None
     answers = answers_of(where) if by_commit else None
     for position, (commit, group) in enumerate(by_commit.items(), 1):
         progress("Reading what settings an install would change", position, len(by_commit),

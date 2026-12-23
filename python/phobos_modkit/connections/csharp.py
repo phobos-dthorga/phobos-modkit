@@ -13,11 +13,17 @@ import re
 import subprocess
 import tempfile
 
-from .. import assemblies
+from .. import assemblies, filepieces
 from ..code import scan
-from . import Node, source_files
+from . import Node, source_files, walked
 
 LANGUAGE = "csharp"
+# What each file gave is kept until it changes (1.314.0, filepieces.py). Each number is raised when that reading changes: what the
+# scanner finds in a source file, and what the assembly reader says of an assembly.
+SOURCE_WAY = 1
+BUILT_WAY = 1
+SOURCE_PIECES = "connections-csharp"
+BUILT_PIECES = "connections-assemblies"
 SKIPPED_BASES = {"System.Object", "System.ValueType", "System.Enum", "System.MulticastDelegate", ""}
 _ASSEMBLY_NAME = re.compile(r"<AssemblyName>\s*([^<$]+?)\s*</AssemblyName>")
 _CALL = re.compile(r"\b([A-Za-z_]\w*)\s*(?:<[^<>()]*>)?\s*\(")
@@ -46,6 +52,10 @@ def assembly_names(root):
 
 def built_assemblies(root):
     """The newest built .dll of each of the repository's projects, outside obj folders."""
+    return walked(("built", str(root)), lambda: _built_assemblies(root))
+
+
+def _built_assemblies(root):
     wanted = {name.lower(): name for name in assembly_names(root)}
     newest = {}
     for folder, folders, files in os.walk(root):
@@ -92,18 +102,40 @@ def _run(tool, command, paths):
     return [json.loads(line) for line in result.stdout.decode("utf-8").splitlines() if line.strip()]
 
 
-def _source_map(root):
-    """Every declaration in the repository's C# source by full name: (file, first line, last line, kind)."""
-    places = {}
-    for relative, path in source_files(root, (".cs",)):
+def _scanned(files):
+    """{relative: [[full name, first line, last line, kind]]} of each file's declarations."""
+    read = {}
+    for relative, path in files:
         try:
             found = scan.declarations(path.read_text(encoding="utf-8", errors="replace"))
-        except Exception:  # noqa: BLE001 (a file the scanner cannot read still leaves the rest)
+        except OSError:
             continue
-        for d in found:
-            if d.kind != "namespace":
-                places.setdefault(d.full, (relative, d.start, d.end, d.kind))
+        except Exception:  # noqa: BLE001 (a file the scanner cannot read still leaves the rest)
+            found = []
+        read[relative] = [[d.full, d.start, d.end, d.kind] for d in found if d.kind != "namespace"]
+    return read
+
+
+def _source_map(root, environ=None, settings=None):
+    """Every declaration in the repository's C# source by full name: (file, first line, last line, kind)."""
+    places, files = {}, source_files(root, (".cs",))
+    read = filepieces.Pieces(SOURCE_PIECES, root, SOURCE_WAY, environ, settings).read(files, _scanned)
+    for relative, _ in files:
+        for full, start, end, kind in read.get(relative, ()):
+            places.setdefault(full, (relative, start, end, kind))
     return places
+
+
+def _read_assemblies(root, tool, dlls, environ=None, settings=None):
+    """What the assembly reader says of each assembly: ([calls record], [patches record]), in the assemblies' order. An assembly is
+    read without looking at the others, so each one's records are its own."""
+    def work(files):
+        paths = [path for _, path in files]
+        records = zip(_run(tool, "calls", paths), _run(tool, "patches", paths), strict=True)
+        return {name: list(pair) for (name, _), pair in zip(files, records, strict=True)}
+    files = [(path.relative_to(root).as_posix(), path) for path in dlls]
+    read = filepieces.Pieces(BUILT_PIECES, root, BUILT_WAY, environ, settings).read(files, work)
+    return [read[name][0] for name, _ in files], [read[name][1] for name, _ in files]
 
 
 def _place(node, places):
@@ -113,16 +145,16 @@ def _place(node, places):
     return node
 
 
-def read(root, graph, environ=None):
+def read(root, graph, environ=None, settings=None):
     root = Path(root)
     if not source_files(root, (".cs",)) and not _projects(root):
         return None
-    places = _source_map(root)
+    places = _source_map(root, environ, settings)
     dlls = built_assemblies(root)
     if dlls:
         try:
             tool = assemblies.ensure_reader(environ)
-            read_built(graph, _run(tool, "calls", dlls), _run(tool, "patches", dlls), places)
+            read_built(graph, *_read_assemblies(root, tool, dlls, environ, settings), places)
             return f"exact, from {len(dlls)} built assembl{'y' if len(dlls) == 1 else 'ies'}"
         except (assemblies.ReaderError, RuntimeError, OSError, ValueError):
             pass   # the source still gives the shape, by name

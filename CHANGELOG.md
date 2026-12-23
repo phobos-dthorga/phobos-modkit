@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.314.0] - 2026-12-23
+
+**The Mods page, the code map and Code health answer sooner while work is going on**: each now reads only the files that changed since
+it last looked (phobos-rimworld's slices sp-s3.2, sp-s3.3 and sp-s3.4, rows SP15 to SP17 of its
+`docs/development/companion-speed.md`). Every answer is as it was, word for word. Times are the owner's PC, on phobos-rimworld.
+
+### Changed
+
+- **How the code connects is read from the C# files and assemblies that changed.** The Tests page's list of where the code notes each
+  row takes 10 seconds after an edit, where it took 16; the code map, Changes and the editors read the same graph
+  ([docs/connections.md](docs/connections.md)).
+- **`code guards` takes under a second, where it took 18**: it goes through the folders once for all the guards, and reads only files
+  that changed ([docs/code-guards.md](docs/code-guards.md)).
+
+### Added
+
+- **A repository can name the files its settings command reads** (`settingsInputs` in its `config/installs.json`), so `installs status`
+  asks it again only when one of those changes. A look at the Mods page takes 5 seconds, where it took 17, after a commit that touched
+  none of them ([docs/installs.md](docs/installs.md)). A repository that names none keeps the old rule.
+- **`code guards --fresh`** reads every file again, whatever is kept, and so does every tool of the kit in a gate run `--fresh`.
+
 ## [1.313.0] - 2026-12-23
 
 **The Tests page's reading takes seconds, however large the game's log of features seen working has grown** (phobos-rimworld's slice

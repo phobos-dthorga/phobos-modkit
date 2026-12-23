@@ -10,7 +10,7 @@ import time
 
 import subprocess
 
-from .. import cache
+from .. import cache, filepieces
 from ..report import Bullets, Code, Report, Table, envelope_text, home_redactor, render_markdown
 from . import inputs, stamp, tree
 from .runner import CONFIG, GateError, load, run, run_step, select
@@ -255,7 +255,9 @@ def main(argv=None, out=None, environ=None, runner=None, which=None, git=subproc
             options["remembered"] = {} if args.fresh else dict(remembered)
             if git is not subprocess.run:
                 options["git"] = git
-            results = run(stages, root, environ, args.jobs, args.keep_going, logs, **options)
+            # Every step reads afresh too: nothing a tool kept of a file stands in for reading it (filepieces.py, 1.314.0).
+            asked = {**environ, filepieces.FRESH: "1"} if args.fresh else environ
+            results = run(stages, root, asked, args.jobs, args.keep_going, logs, **options)
             try:
                 inputs.save(remembered_at, remembered, results)
             except OSError as error:

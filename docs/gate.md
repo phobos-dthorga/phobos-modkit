@@ -16,7 +16,8 @@ at the owner's request for tools that keep agent sessions lean.
   them anyway. Steps inside a stage all run.
 - **A slow step can name its inputs, and then runs only when they change** (`inputs`, 1.226.0): when its files and its command
   are as they were at its last passing run, it passes without running, and the report names it under "Not run again".
-  `--fresh` runs every step. A clone with no runs remembered, CI's included, runs everything.
+  `--fresh` runs every step, and has each of the kit's tools read every file afresh, whatever it keeps of one (1.314.0:
+  `PHOBOS_MODKIT_FRESH=1`, for the steps' own programs to heed too). A clone with no runs remembered, CI's included, runs everything.
 - **A quick check can run again on what the commit holds** (`atCommit`, 1.235.0): when a commit leaves out a file the passing run
   saw, or HEAD moved since it ran, the commit guard runs the marked steps on what is staged, and one that fails refuses the commit.
   A check sees what is staged only if it reads through `phobos_modkit.gate.tree` ([below](#checks-that-read-what-the-commit-holds)).

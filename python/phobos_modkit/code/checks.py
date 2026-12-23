@@ -17,11 +17,11 @@ MEMBERS_SHOWN = 4          # members side by side in a drift's table
 
 # ---------------------------------------------------------------- guards
 
-def guards_report(root: Path, config_path=None, everything=False):
+def guards_report(root: Path, config_path=None, everything=False, pieces=None):
     root = Path(root)
     name = root.resolve().name
     config, found = guards.load(root, Path(config_path) if config_path else None)
-    result = guards.check(root, found)
+    result = guards.check(root, found, pieces)
     by_id = {g.id: g for g in found}
     new = len(result.hits)
     report = Report(f"Code guards: {new:,} new {'copy' if new == 1 else 'copies'} in {name}" if new
