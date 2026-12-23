@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.313.0] - 2026-12-23
+
+**The Tests page's reading takes seconds, however large the game's log of features seen working has grown** (phobos-rimworld's slice
+sp-s3.1, row SP14 of its `docs/development/companion-speed.md`).
+
+### Changed
+
+- **`test-pass` reads only the notes written since its last look.** On the owner's log, 256 MB and a million notes, a report took 41
+  seconds and now takes 5; the first run after this update reads it all once, in about 20. The answer is the same, word for word
+  ([docs/test-pass.md](docs/test-pass.md#what-is-kept-between-runs)).
+
+### Added
+
+- **`--fresh`** on `report`, `apply` and `brief` reads the whole log again, whatever is kept.
+- **For programs that judge the notes**: each part of a row says when, and on which version, a note last missed the figures the row
+  expects, and a broken order rule names the version it was broken on.
+
 ## [1.312.1] - 2026-12-23
 
 **RimWorld log triage says when the game's log was turned back on after its message limit**, instead of calling everything after

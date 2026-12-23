@@ -234,36 +234,42 @@ class OrderProblem:
     kind: str
     time: str
     detail: str
+    version: str = ""               # the build of the note that came without its first (1.313.0)
 
 
 @dataclass
 class PartCheck:
     """What the notes say of one part. state: none; seen; expected (seen, with the figures the row expects); off (seen, but
-    never with them); or stale (seen only on a version older than the row)."""
+    never with them); or stale (seen only on a version older than the row). The notes themselves are not kept (1.313.0): `good`,
+    `off` and `stale` count them, `off_last` holds the last few that were off, `stale_last` the mod and version of the last stale
+    one, and `off_newest` the time and version of the newest that was off, whatever the row's version."""
     name: str
     state: str
-    good: list
-    off: list
-    stale: list
-    expected: list
+    good: int = 0
+    off: int = 0
+    stale: int = 0
+    expected: list = field(default_factory=list)
+    off_last: list = field(default_factory=list)
+    stale_last: tuple = ("", "")
+    stale_version: str = ""
+    off_newest: tuple = ("", "")
 
 
 @dataclass
 class RowCheck:
+    """A row's parts, and its notes that count: not older than the row, and with any figures it expects. A note standing for
+    several of its parts counts once in `sightings`."""
     parts: list
     versions: dict
+    sightings: list = field(default_factory=list)   # a Sighting a key, in key order
+    kinds: list = field(default_factory=list)
+    days: set = field(default_factory=set)
+    saves: set = field(default_factory=set)
+    things: set = field(default_factory=set)
 
     @property
     def seen_parts(self):
         return [p for p in self.parts if p.state in ("seen", "expected")]
-
-    @property
-    def good(self):
-        return sorted({id(n): n for p in self.parts for n in p.good}.values(), key=lambda n: n.time)
-
-    @property
-    def kinds(self):
-        return kinds_of(self.good)
 
 
 @dataclass
@@ -275,7 +281,7 @@ class Evidence:
     prefixes: tuple
     unreadable: int = 0             # note, verdict or decision lines that could not be read
     unmapped: list = field(default_factory=list)   # keys seen that no row names, nor unrowed, nor decided no-row
-    notes: list = field(default_factory=list)
+    notes: int = 0                  # how many notes were read
     checks: dict = field(default_factory=dict)     # row id -> RowCheck
     order: list = field(default_factory=list)      # OrderProblem
     unchecked_order: int = 0        # notes an order rule names that say nothing of what they were seen on
@@ -302,7 +308,7 @@ class Evidence:
     def sightings(self, row_id):
         """The row's notes that count, by key: not older than the row, and with any figures it expects."""
         check = self.checks.get(row_id)
-        return aggregate(check.good) if check else []
+        return check.sightings if check else []
 
     def pending(self, row):
         """The sentence apply would add to this row now, or None."""
@@ -501,49 +507,6 @@ def note_from(line):
                 str(line.get("save") or ""))
 
 
-def read_notes(paths, extra=()):
-    """Every note, in the order written, then the extra notes' objects (saved histories, 1.121.0), and how many lines could not
-    be read."""
-    notes, bad = [], 0
-    for path in paths:
-        lines, unread = _lines(path)
-        bad += unread
-        for line in lines:
-            note = note_from(line)
-            if note is None:
-                bad += 1
-            else:
-                notes.append(note)
-    for line in extra:
-        note = note_from(line)
-        if note is None:
-            bad += 1
-        else:
-            notes.append(note)
-    return notes, bad
-
-
-def aggregate(notes):
-    """Notes taken together by key, in key order."""
-    seen = {}
-    for note in notes:
-        found = seen.get(note.key)
-        if found is None:
-            seen[note.key] = Sighting(note.key, note.time, note.time, 1, note.mod, note.version, note.detail)
-            continue
-        found.count += 1
-        found.first = min(found.first, note.time)
-        if note.time >= found.last:
-            found.last, found.mod, found.version, found.detail = note.time, note.mod, note.version, note.detail
-    return [seen[k] for k in sorted(seen)]
-
-
-def read_seen(paths):
-    """Each key's notes taken together, and how many lines could not be read."""
-    notes, bad = read_notes(paths)
-    return {s.key: s for s in aggregate(notes)}, bad
-
-
 def read_verdicts(paths):
     """Each row's latest verdict; a later "cleared" removes it."""
     latest, bad = {}, 0
@@ -639,6 +602,8 @@ def row_versions(row, names):
     found = {}
     for mod, aliases in names.items():
         for alias in [aliases] if isinstance(aliases, str) else list(aliases):
+            if alias + " " not in text:              # most rows name one mod of a dozen, and the pattern is slow to say no
+                continue
             pattern = re.compile(r"(\S+ )?(?<![\w'])" + re.escape(alias) + r" v?(\d+(?:\.\d+){1,3})\b")
             for match in pattern.finditer(text):
                 before = (match.group(1) or "").strip().lstrip("([{*_`\"'")
@@ -650,46 +615,52 @@ def row_versions(row, names):
     return found
 
 
-def is_stale(note, versions):
-    """Whether the note came from an older version of its mod than the newest its row names."""
-    newest, version = versions.get(note.mod), version_tuple(note.version)
+def is_stale(mod, version, versions):
+    """Whether a note came from an older version of its mod than the newest its row names."""
+    newest, version = versions.get(mod), version_tuple(version)
     return bool(newest and version and version < newest)
 
 
-def kinds_of(notes):
-    """What kinds of thing the notes were seen on: their kind, or the detail's words before its first colon."""
-    return sorted({n.kind or n.detail.split(":")[0].strip() for n in notes if n.kind or n.detail.split(":")[0].strip()})
+def check_row(tally, versions):
+    """How a row stands, from its tally (testpass_tally.RowTally) and the versions its text names."""
+    fresh = {key: group for key, group in tally.groups.items() if not is_stale(key[0], key[1], versions)}
+    parts = []
+    for number, part in enumerate(tally.parts):
+        good, off = ([group.parts[number][name] for group in fresh.values() if name in group.parts.get(number, {})]
+                     for name in ("good", "off"))
+        old = [(key, bucket) for key, group in tally.groups.items() if key not in fresh
+               for bucket in group.parts.get(number, {}).values()]
+        if good:
+            state = "expected" if any(b.figures for b in good) else "seen"
+        else:
+            state = "off" if off else "stale" if old else "none"
+        found = PartCheck(part.name, state, sum(b.count for b in good), sum(b.count for b in off), sum(b.count for _, b in old),
+                          [c.shown for item in part.items for c in item.expect])
+        found.off_last = [n for _, n in sorted((pair for b in off for pair in b.newest), key=lambda pair: pair[0])]
+        if old:
+            found.stale_last = max(old, key=lambda pair: pair[1].newest[-1][0])[0][:2]
+            found.stale_version = max((key[1] for key, _ in old), key=lambda v: version_tuple(v) or ())
+        found.off_newest = max(((group.parts[number]["off"].last, key[1]) for key, group in tally.groups.items()
+                                if "off" in group.parts.get(number, {})), default=("", ""))
+        parts.append(found)
+    counting = [group.parts[number]["good"] for group in fresh.values() for number in group.parts if "good" in group.parts[number]]
+    return RowCheck(parts, versions, sightings_of(group.keys for group in fresh.values()),
+                    sorted(set().union(*(b.kinds for b in counting))), set().union(*(b.days for b in counting)),
+                    set().union(*(b.saves for b in counting)), set().union(*(b.things for b in counting)))
 
 
-def index_by_key(notes):
-    """Each note's place in the list, under its key: a part can match only notes with one of its items' keys, so it looks at those
-    alone, in the list's order (1.147.1; every part scanning every note took most of a minute on a long-kept list)."""
-    found = {}
-    for place, note in enumerate(notes):
-        found.setdefault(note.key, []).append(place)
+def sightings_of(tallies):
+    """Tallies by key ({key: testpass_tally.Seen}) added together: a Sighting a key, in key order."""
+    by_key = {}
+    for keys in tallies:
+        for key, seen in keys.items():
+            by_key.setdefault(key, []).append(seen)
+    found = []
+    for key in sorted(by_key):
+        newest = max(by_key[key], key=lambda s: s.rank)
+        found.append(Sighting(key, min(s.first for s in by_key[key]), newest.rank[0], sum(s.count for s in by_key[key]),
+                              newest.mod, newest.version, newest.detail))
     return found
-
-
-def check_part(part, notes, versions, by_key=None):
-    """How one part of a row stands. `by_key`, from `index_by_key(notes)`, narrows the notes first; the answer is the same."""
-    if by_key is not None:
-        notes = [notes[place] for place in sorted({place for item in part.items for place in by_key.get(item.key, ())})]
-    matched = [n for n in notes if any(item.matches(n) for item in part.items)]
-    stale = [n for n in matched if is_stale(n, versions)]
-    fresh = [n for n in matched if not is_stale(n, versions)]
-    good = [n for n in fresh if any(item.matches(n) and item.meets(n) for item in part.items)]
-    off = [n for n in fresh if not any(item.matches(n) and item.meets(n) for item in part.items)]
-    expected = [c.shown for item in part.items for c in item.expect]
-    if good:
-        figures = any(item.expect and item.matches(n) and item.meets(n) for n in good for item in part.items)
-        state = "expected" if figures else "seen"
-    elif off:
-        state = "off"
-    elif stale:
-        state = "stale"
-    else:
-        state = "none"
-    return PartCheck(part.name, state, good, off, stale, expected)
 
 
 def parse_bar(config):
@@ -709,13 +680,10 @@ def parse_bar(config):
 
 def steadiness(check, bar, out_of_order=False):
     """How steadily a row's counting notes show it: how many, on how many days, from how many saves and on how many things."""
-    notes = check.good
-    days = len({n.time[:10] for n in notes})
-    saves = len({n.save for n in notes if n.save})
-    things = len({n.on for n in notes if n.on})
+    notes, days, saves, things = sum(s.count for s in check.sightings), len(check.days), len(check.saves), len(check.things)
     short = []
-    if len(notes) < bar["notes"]:
-        short.append(f"{len(notes)} of {bar['notes']} notes")
+    if notes < bar["notes"]:
+        short.append(f"{notes} of {bar['notes']} notes")
     if days < bar["days"]:
         short.append(f"{days} of {bar['days']} days")
     # A feature seen on nothing in particular (a log revived) names no thing and no save: its spread cannot be judged, so it is not
@@ -726,7 +694,7 @@ def steadiness(check, bar, out_of_order=False):
         short.append(f"{len(check.seen_parts)} of {len(check.parts)} parts")
     if out_of_order:
         short.append("a note out of order")
-    return Steadiness(len(notes), days, saves, things, not short, tuple(short))
+    return Steadiness(notes, days, saves, things, not short, tuple(short))
 
 
 def check_order(rules, notes):
@@ -754,14 +722,17 @@ def check_order(rules, notes):
                     warned = True
                 if rule.then.matches(note):
                     if not warned and not head:
-                        problems.append(OrderProblem(rule.name, rule.row, on, note.kind, note.time, note.detail))
+                        problems.append(OrderProblem(rule.name, rule.row, on, note.kind, note.time, note.detail,
+                                                             note.version))
                     warned = False
     return problems, unchecked
 
 
-def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=()):
+def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=(), kept=None):
     """Everything the reports need. <given> are verdicts from the command line; each replaces the file's for its row.
-    <extra_notes> are note objects from elsewhere than a file: a game's saved histories (1.121.0)."""
+    <extra_notes> are note objects from elsewhere than a file: a game's saved histories (1.121.0). <kept>, a testpass_tally.Kept for
+    the first of <seen_paths>, lets only what was written there since the last look be read (1.313.0); the answer is the same."""
+    from . import testpass_tally
     config = config or load_config(root)
     doc = Path(root) / config["doc"]
     try:
@@ -771,27 +742,29 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     mapping = parse_mapping(config)
     rules = parse_order(config)
     prefixes = tuple(config.get("prefixes", {}))
-    notes, bad_seen = read_notes(seen_paths, extra_notes)
+    found = testpass_tally.tally(seen_paths, mapping, rules, extra_notes, kept)
     verdicts, bad_verdicts = read_verdicts(verdict_paths)
     decisions, bad_decisions = read_decisions(decision_paths)
     for verdict in given:
         verdicts[verdict.row] = verdict
     names = version_names(root, config)
     checks = {}
-    by_key = index_by_key(notes)
     versions_of = {}
     for row in rows:
         versions = versions_of[row.line] = row_versions(row, names)
-        parts = mapping.get(row.id)
-        if parts:
-            checks[row.id] = RowCheck([check_part(p, notes, versions, by_key) for p in parts], versions)
-    order, unchecked = check_order(rules, notes)
+        if mapping.get(row.id):
+            checks[row.id] = check_row(found.rows[row.id], versions)
+    order, unchecked = [], 0
+    for rule, named in zip(rules, found.orders):
+        problems, unsaid = check_order([rule], named.notes)
+        order.extend(problems)
+        unchecked += unsaid
     unrowed = {str(k): str(v) for k, v in (config.get("unrowed") or {}).items()}
     mapped = {item.key for parts in mapping.values() for part in parts for item in part.items}
-    seen = {s.key: s for s in aggregate(notes)}
+    seen = {s.key: s for s in sightings_of([found.keys])}
     unmapped = sorted(k for k in seen if k not in mapped and k not in unrowed
                       and not (k in decisions and decisions[k].decision == "no-row"))
-    return Evidence(rows, seen, verdicts, mapping, prefixes, bad_seen + bad_verdicts + bad_decisions, unmapped, notes, checks,
+    return Evidence(rows, seen, verdicts, mapping, prefixes, found.unreadable + bad_verdicts + bad_decisions, unmapped, found.notes, checks,
                     order, unchecked, decisions, unrowed, versions_of, parse_bar(config))
 
 

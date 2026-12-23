@@ -24,7 +24,8 @@ import os
 from pathlib import Path
 import sys
 
-from . import cache as derived, changes, checks as check_engine, checks_live, connections, testpass, testpass_brief, testpass_code
+from . import cache as derived, changes, checks as check_engine, checks_live, connections, testpass, testpass_brief, testpass_code, \
+    testpass_tally
 from .progress import Progress
 from .manifest import READS, WRITES
 from .paths import COMPANION_ID, companion_data, resolve  # noqa: F401  (COMPANION_ID: read by callers)
@@ -89,6 +90,8 @@ def _parser():
                        help="a verdict the owner gave in conversation (WORD passed, partial or failed; repeatable)")
         s.add_argument("--no-saves", action="store_true",
                        help="leave out the saves' histories, when the evidence map names them (1.121.0); faster")
+        s.add_argument("--fresh", action="store_true",
+                       help="read the whole notes file again, whatever is kept of it (1.313.0); slower, the same answer")
         if name == "brief":
             s.add_argument("--since", metavar="REV",
                            help="the commit the session's work started from: rows the test list gained or changed since")
@@ -163,9 +166,9 @@ def _row_data(row, evidence):
                       "detail": s.detail} for s in evidence.sightings(row.id)],
             "evidence_keys": evidence.keys(row.id),
             "parts": [] if check is None else [
-                {"name": p.name, "state": p.state, "seen": len(p.good), "expected": p.expected,
-                 "off": [_note_data(n) for n in p.off[-3:]], "stale": len(p.stale),
-                 "stale_version": max((n.version for n in p.stale), key=lambda v: testpass.version_tuple(v) or (), default="")}
+                {"name": p.name, "state": p.state, "seen": p.good, "expected": p.expected,
+                 "off": [_note_data(n) for n in p.off_last[-3:]], "stale": p.stale,
+                 "stale_version": p.stale_version}
                 for p in check.parts],
             "kinds": [] if check is None else check.kinds,
             "steady": _steady_data(evidence.steadiness(row.id)),
@@ -304,13 +307,13 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
     if off:
         report.section("Seen, but not with the figures the row expects", Table(
             ["#", "Row", "Part", "Last seen with", "Expects"],
-            [[r.id, r.title, p.name or "the row", _figures(p.off[-1].values), "; ".join(p.expected)] for r, p in off[:top]],
+            [[r.id, r.title, p.name or "the row", _figures(p.off_last[-1].values), "; ".join(p.expected)] for r, p in off[:top]],
             total=len(off)))
     stale = [(r, p) for r in waiting if r.id in evidence.checks for p in evidence.checks[r.id].parts if p.state == "stale"]
     if stale:
         report.section("Seen only before the row last changed", Table(
             ["#", "Row", "Part", "Last seen on", "The row names"],
-            [[r.id, r.title, p.name or "the row", f"{p.stale[-1].mod} {p.stale[-1].version}",
+            [[r.id, r.title, p.name or "the row", " ".join(p.stale_last),
               ", ".join(f"{m} {_version(v)}" for m, v in sorted(evidence.checks[r.id].versions.items()))]
              for r, p in stale[:top]], total=len(stale)))
     if unwritten:
@@ -318,7 +321,8 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
             ["#", "Row", "Verdict", "When", "Note"],
             [[r.id, r.title, evidence.verdicts[r.id].verdict, testpass.day(evidence.verdicts[r.id].time), evidence.verdicts[r.id].note]
              for r in unwritten[:top]], total=len(unwritten)))
-    listed = rows if everything else [r for r in waiting if r not in seen]
+    shown = {r.line for r in seen}
+    listed = rows if everything else [r for r in waiting if r.line not in shown]
     if listed:
         report.section("Every row" if everything else "Still waiting, nothing seen yet", Table(
             ["#", "Row", "Status", "Section"], [[r.id, r.title, r.status, r.section] for r in listed[:top]], total=len(listed)))
@@ -387,7 +391,8 @@ def main(argv=None, environ=None, out=None, now=None):
         stamp = (now or datetime.now(timezone.utc)).isoformat()
         given = [testpass.parse_verdict(text, stamp) for text in args.verdict]
         from_saves, saves_read, saves_sentences = saved_notes(config, environ, args.settings, args.no_saves, root)
-        evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], from_saves)
+        evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], from_saves,
+                                   None if args.fresh or not seen else testpass_tally.Kept(root, seen[0], environ, args.settings))
         problems = testpass.map_problems(config) + testpass.repeated_evidence(root)
         row_problems = testpass.row_problems(evidence.rows)
     except testpass.TestPassError as error:

@@ -17,6 +17,8 @@ What a repository's in-game test list is waiting for, from the game's seen-in-pl
   `report` and its JSON (`steady`). The test list itself is not changed by it, and only the owner's verdict passes a row.
 - **`brief` is for a session's end** (1.293.0): `brief --since REV` lists a few rows the session wrote or changed, for the owner's
   yes or no in a line. It reads only.
+- **Only the notes written since the last look are read** (1.313.0), so a log of hundreds of megabytes is quick after its first
+  reading. `--fresh` reads it all again. See [What is kept](#what-is-kept-between-runs).
 
 ## Examples
 
@@ -51,6 +53,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--settings VALUE` | `report`, `apply`, `brief` | a JSON settings file naming paths |  |
 | `--verdict ROW:WORD[:NOTE]` | `report`, `apply`, `brief` | a verdict the owner gave in conversation (WORD passed, partial or failed; repeatable) |  |
 | `--no-saves` | `report`, `apply`, `brief` | leave out the saves' histories, when the evidence map names them (1.121.0); faster |  |
+| `--fresh` | `report`, `apply`, `brief` | read the whole notes file again, whatever is kept of it (1.313.0); slower, the same answer |  |
 | `--all` | `report`, `apply` | list every row, not only those waiting |  |
 | `--top N` | `report`, `apply` | rows per table (default 40) | `40` |
 | `--apply` | `apply` | write the test list; without it, only show what would change |  |
@@ -209,6 +212,28 @@ its JSON gives each row `steady`: `{notes, days, saves, things, often, short}`, 
 (`"4 of 10 notes"`), or null when no note counts. A game's notes are written once a session for each thing and case, so ten notes
 are about ten sessions' sightings. **It never writes the test list**: a row seen often stays "seen working, awaiting the owner's
 word" there.
+
+### What is kept between runs
+
+phobos-rimworld's slice sp-s3.1 (row SP14 of its companion-speed record): the owner's log had grown to 256 MB and a million notes.
+A mod only adds lines to its log, so the kit keeps how far it has read, and reads on from there. It keeps **what the notes came to,
+not the notes**, in its cache (`test-pass/tally-<repository>-<tag>.sqlite`, 3.5 MB for that log); deleting it only makes the next run slow.
+
+| Kept | Read again from the log's start when |
+| --- | --- |
+| Each row's tally: by part, and by the mod, version and source that wrote the notes; how many count and how many are off, with their first and last time, days, saves, things and kinds, and the last three | the row's own words in the evidence map change; the other rows stand |
+| The notes each order rule names, whole | the rule's `first` or `then` changes |
+| Each key's notes taken together | never alone |
+
+- **A row that names a newer version is judged again without reading the log**, since the tallies are kept by version.
+- **All of it is read again** when the log is shorter than what was read, or the first or last 64 KB of what was read differ. **An edit
+  by hand in the middle of the log is not noticed**: use `--fresh`.
+- A last line still being written counts in that answer and is not kept.
+- The notes read from saves, live checks and any `--seen` file after the first are read whole each time.
+- Two runs at once cannot mix what they keep: the one that finishes second leaves the other's in place.
+
+For programs: `testpass_tally.Bucket` holds sets, so versions can be added together, and `PartCheck.off_newest` gives the time and
+version of the newest note that was off, whatever version the row names. An order problem says the `version` that broke the rule.
 
 ### The short list for a session's end: `brief`
 
