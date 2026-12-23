@@ -7,7 +7,7 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 ## [1.314.0] - 2026-12-23
 
 **The Mods page, the code map and Code health answer sooner while work is going on**: each now reads only the files that changed since
-it last looked (phobos-rimworld's slices sp-s3.2, sp-s3.3 and sp-s3.4, rows SP15 to SP17 of its
+it last looked (phobos-rimworld's slice sp-s3.2, slice sp-s3.3 and slice sp-s3.4, rows SP15 to SP17 of its
 `docs/development/companion-speed.md`). Every answer is as it was, word for word. Times are the owner's PC, on phobos-rimworld.
 
 ### Changed
