@@ -6,7 +6,8 @@ Keeps a tidied page tidy. A repository's gate runs `check`; a person or a sessio
 
 - **A page over its budget fails the repository's gate.** Tighten the page, or raise its number by hand in
   `config/doc-budget.json`; the raise shows in the commit, so say why in its message.
-- **Only words a person wrote are counted**: generated blocks, HTML comments and code blocks are left out.
+- **Only words a person wrote are counted**: generated blocks, HTML comments and code blocks are left out, and so are a
+  table's bars and a list's dashes, so a paragraph made into a table costs no room.
 - **A new page takes the config's `default`** until it is given a budget of its own.
 - **`set --all` is for the commit that ends a tidy-up**, never a way to let a grown page through.
 

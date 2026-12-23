@@ -34,9 +34,12 @@ FENCE = re.compile(r"^(```|~~~).*?^\1[^\n]*$", re.DOTALL | re.MULTILINE)
 
 
 def count_words(text):
-    """The words a person wrote in a Markdown page: everything outside generated blocks, HTML comments and code blocks."""
+    """The words a person wrote in a Markdown page: everything outside generated blocks, HTML comments and code blocks. A
+    token with no letter or digit in it (a table's bars and rules, a list's dash) is no word, so turning a paragraph into a
+    table never costs a page room (1.317.1)."""
     text = text.replace("\r\n", "\n")
-    return len(FENCE.sub("", COMMENT.sub("", GENERATED.sub("", text))).split())
+    return sum(1 for token in FENCE.sub("", COMMENT.sub("", GENERATED.sub("", text))).split()
+               if any(c.isalnum() for c in token))
 
 
 def budget_for(words, headroom=HEADROOM):

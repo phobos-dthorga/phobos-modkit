@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.317.1] - 2026-12-23
+
+### Fixed
+
+- **`doc-budget` counted a table's bars as words**, so turning a paragraph into a table cost a page room. A token with
+  no letter or digit in it is no longer counted.
+
 ## [1.317.0] - 2026-12-23
 
 **A word budget for each documentation page** (the owner's choice by card, 23 Dec 2026: "Budget in the gate", after a guide tidied

@@ -49,11 +49,14 @@ def run(root, *args):
 
 class CountingWords(unittest.TestCase):
     def test_generated_blocks_comments_and_code_are_not_counted(self):
-        # "# A page" is 3, "Five words stand here now." 5, "Three more words." 3
-        self.assertEqual(11, doc_budget.count_words(PAGE))
+        # "A page" is 2 (its # is no word), "Five words stand here now." 5, "Three more words." 3
+        self.assertEqual(10, doc_budget.count_words(PAGE))
+
+    def test_a_tables_bars_and_a_lists_dashes_are_not_words(self):
+        self.assertEqual(4, doc_budget.count_words("| One | two |\n| --- | --- |\n- three\n* * *\nfour\n"))
 
     def test_windows_line_ends_count_the_same(self):
-        self.assertEqual(11, doc_budget.count_words(PAGE.replace("\n", "\r\n")))
+        self.assertEqual(10, doc_budget.count_words(PAGE.replace("\n", "\r\n")))
 
     def test_a_budget_is_the_words_plus_headroom_rounded_up(self):
         self.assertEqual(50, doc_budget.budget_for(11))
@@ -72,10 +75,10 @@ class TheCheck(unittest.TestCase):
 
     def test_a_page_over_its_budget_fails_and_says_by_how_much(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = repository(tmp, {"pages": ["docs/*.md"], "budgets": {"docs/a.md": 10}}, {"docs/a.md": PAGE})
+            root = repository(tmp, {"pages": ["docs/*.md"], "budgets": {"docs/a.md": 9}}, {"docs/a.md": PAGE})
             code, text = run(root, "check")
             self.assertEqual(doc_budget.EXIT_OVER, code)
-            self.assertIn("docs/a.md: 11 words, budget 10 (1 over)", text)
+            self.assertIn("docs/a.md: 10 words, budget 9 (1 over)", text)
             self.assertIn("config/doc-budget.json", text)
 
     def test_a_page_with_no_budget_takes_the_default(self):
@@ -138,7 +141,7 @@ class SettingBudgets(unittest.TestCase):
             root = repository(tmp, {"pages": ["docs/*.md"], "budgets": {"docs/a.md": 20}}, {"docs/a.md": PAGE})
             code, text = run(root, "list", "--json")
             data = json.loads(text)["data"]
-            self.assertEqual([{"page": "docs/a.md", "words": 11, "budget": 20, "room": 9, "over": False, "own": True}], data["pages"])
+            self.assertEqual([{"page": "docs/a.md", "words": 10, "budget": 20, "room": 10, "over": False, "own": True}], data["pages"])
 
 
 if __name__ == "__main__":
