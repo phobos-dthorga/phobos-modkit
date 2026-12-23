@@ -4,6 +4,11 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+### Added
+
+- **A trap in the list every session reads**: two checkouts of one Rust repository share a build folder, and Cargo takes the newer build
+  for both. rules/traps.md.
+
 ## [1.315.0] - 2026-12-23
 
 **A test row can leave the waiting list without the owner's word: accepted by proof, or, weaker, as seen often. A later fault takes

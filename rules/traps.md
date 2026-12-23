@@ -48,6 +48,9 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   or Read with `offset` and `limit`.
 - **Edits in a sibling repository land before its gate**: send the edits, see each succeed, and only then start the gate and commit
   in a later step. A gate started beside a refused edit has committed the wrong thing.
+- **Two checkouts of one Rust repository share a build folder, and Cargo takes the newer build for both** (23 Dec 2026: "no
+  `held_answers` in the root", for a file plainly there): after another worktree's gate, `touch` the crate's `src/lib.rs` files
+  before building, under the "PC heavy run" claim.
 
 ## Tool calls
 
