@@ -16,6 +16,7 @@ The claims board, with its rule in `rules/every-session.md`. D'thorga Companion'
 - **A session names itself as other sessions address it** (`phobos-rimworld-11`), so a refused claim tells you whom to ask.
 - **Nothing expires by itself.** A claim older than a day is shown as old; `--force` takes it over or lets it go once its session
   has ended or agreed.
+- **A board that cannot be read is never an empty one** (1.333.0): see [A damaged board](#a-damaged-board).
 
 ## Examples
 
@@ -34,8 +35,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `list` | Every claim, oldest first, with its age. | reads only |
-| `take` | Holds a thing for a session. Adds or refreshes one claim on the board. | writes |
-| `release` | Lets a thing go. Removes a session's claims from the board. | writes |
+| `take` | Holds a thing for a session. Adds or refreshes one claim on the board, putting a damaged board's last good copy back first. | writes |
+| `release` | Lets a thing go. Removes a session's claims from the board, putting a damaged board's last good copy back first. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -56,7 +57,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 ## Outputs
 
 With `--json` ([common options](common-options.md)), `list`'s `data.claims` holds each claim's `what`, `by`, `taken` (UTC), `note`
-when given, `hours` and `old`; `data.board` is the file. `take` and `release` answer `data.ok`, with `refusal` when refused.
+when given, `hours` and `old`; `data.board` is the file. `take` and `release` answer `data.ok`, with `refusal` when refused. A
+damaged board adds `data.unreadable` to `list`, and `data.mended` to the `take` or `release` that put it right.
 
 ## Effects
 
@@ -64,8 +66,22 @@ when given, `hours` and `old`; `data.board` is the file. `take` and `release` an
 
 One file, `claims.json` in D'thorga Companion's folder (`claimsPath`, `PHOBOS_CLAIMS`): `{"format": 1, "claims": [...]}`. Every
 change holds `claims.json.lock` (made with exclusive create, waited on for up to ten seconds, broken when a crashed run left it more
-than a minute old) and writes the board whole through `claims.json.partial`.
+than a minute old) and writes the board whole, on the disk before it takes the old one's place (`files.atomic_write`). The board as
+it was before that change stays beside it as `claims.json.last-good`.
+
+### A damaged board
+
+On 24 Dec 2026 a power cut left the board full of random bytes, and `list` said "nothing held". Now, when it is damaged, or gone
+while its copy is there:
+
+| Report | With a last good copy | Without one |
+| --- | --- | --- |
+| `list` | Shows the copy's claims and their time; changes nothing | Says the board cannot be read; exits 3 |
+| `take`, `release` | Set the damaged file aside (`claims.json.damaged-<UTC time>`), put the copy back, say so, then do what was asked | Refuse, and leave the file alone |
+
+**The copy is one change behind**: after it is put back, check that what you hold is still listed. A board another program only holds
+open is never set aside: try again.
 
 ## Failures and exit codes
 
-- A refused `take` or `release` exits 3.
+- A refused `take` or `release`, or a `list` of a damaged board with no copy, exits 3.

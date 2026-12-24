@@ -25,6 +25,7 @@ regular note that it was running, so the cut came a little after it; the scan st
 from __future__ import annotations
 
 import argparse
+import codecs
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
@@ -58,6 +59,11 @@ XML_LIKE = {".xml", ".csproj", ".props", ".targets", ".rws"}
 NORMAL_EMPTY_SUFFIXES = (".up2date", ".stamp", ".lock", ".gitkeep", ".keep", ".typed")
 NORMAL_EMPTY_NAMES = {"__init__.py", "LOCK", ".nojekyll"}
 JSON_WITH_COMMENTS = re.compile(r"(^|[\\/])(tsconfig[^\\/]*|jsconfig[^\\/]*|\.vscode[\\/][^\\/]+|[^\\/]+\.jsonc)$", re.I)
+# Kinds a game or tool never writes as anything but text; a .txt, .cfg, .ini, .lua or .rws may be compiled or packed on purpose.
+ALWAYS_TEXT = TEXT - {".txt", ".cfg", ".ini", ".lua", ".rws"}
+CONTROLS = bytes(b for b in range(1, 32) if b not in b"\t\n\r\f\x1b")
+SCRAMBLED_SHARE = 0.03  # random bytes are about a tenth control characters (agent default)
+SAMPLE = 64 * 1024
 BUILD_PARTS = {"obj", "bin", "dist", "target", "build", "assemblies", ".svelte-kit"}
 
 
@@ -139,6 +145,21 @@ def _judge_binary(path, ext, size):
     return None if _by_design(path, ext, size) else f"all zero bytes ({size:,} bytes)"
 
 
+def _scrambled(ext, head):
+    """Whether a file of a kind that is always text starts with bytes that are no text at all (1.333.0: a cut on 24 Dec 2026 left the
+    claims board its right size and full of random bytes): not UTF-8, no mark of another encoding, and many control characters,
+    which text saved in an old code page does not have."""
+    if ext not in ALWAYS_TEXT or head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return False
+    if len(head) - len(head.translate(None, CONTROLS)) <= len(head) * SCRAMBLED_SHARE:
+        return False
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(head)      # a letter the sample cuts in two is no fault
+        return False
+    except UnicodeDecodeError:
+        return True
+
+
 def judge(path, size=None, looks=True):
     """(damage, worth a look): what is wrong with the file, each None when nothing is. With `looks` false, JSON and XML are not
     parsed for a worth-a-look line (zeroed's look over days of changes, 1.193.0: parsing every changed file was the slow part)."""
@@ -163,6 +184,8 @@ def judge(path, size=None, looks=True):
         at = data.find(NUL_RUN)
         if at >= 0:
             return f"a run of zero bytes from byte {at:,} ({size:,} bytes)", None
+        if _scrambled(ext, head[:SAMPLE]):
+            return f"not text any more: random bytes ({size:,} bytes)", None
     elif head.startswith(NUL_RUN):
         return "starts with zero bytes", None
     if ext == ".png":
@@ -284,8 +307,25 @@ def default_places(environ=None, games=None, home=None, with_games=True):
 
 
 def board_claims(environ=None):
-    from .claims import board_file, read_board
-    return read_board(board_file(environ))
+    """The board's claims, from its last good copy when a cut damaged the board itself."""
+    from .claims import board_file, board_or_copy
+    return board_or_copy(board_file(environ))[0]
+
+
+def _judge_board(path, board, damage, look):
+    """(damage, look, how it comes back) for the claims board and the files beside it (1.333.0). The board either reads as one or is
+    damaged, with nothing in between; a copy set aside is what an earlier cut left, already dealt with."""
+    from . import claims
+    if path == board:
+        _, trouble = claims.board_or_copy(board)
+        if trouble is None:
+            return None, None, None
+        return (trouble.why, None, trouble.way_back()) if trouble.damaged else (None, trouble.why, None)
+    if path.name.startswith(board.name + claims.SET_ASIDE):
+        return None, "the claims board as it was found damaged, set aside; `claims list` shows the board as it is now", None
+    if path == claims.last_good(board) and damage:
+        return damage, None, "its last good copy, for a cut that damages the board: the next claim taken or released writes it again"
+    return damage, look, None
 
 
 # ---- Scanning ----
@@ -434,11 +474,12 @@ def _claimed_by(relative, paths):
     return None
 
 
-def scan(places, since, fsck=True, claims=(), progress=None, looks=True, windows=None):
+def scan(places, since, fsck=True, claims=(), progress=None, looks=True, windows=None, board=None):
     """Reads each place's files changed since `since` (seconds since 1970), only those within `windows` when given (cut_windows),
     git's changed files and the claimed ones, and notes on each place what is damaged and (with `looks`) what is worth a look.
-    `progress(label, step, of)` hears each place begin."""
+    `progress(label, step, of)` hears each place begin. `board` is the claims board, read whatever its age in the place holding it."""
     paths = claimed_paths(claims)
+    board = Path(board) if board else None
     for n, place in enumerate(places):
         if progress:
             progress(f"Looking through {place.label}", n, len(places))
@@ -451,7 +492,10 @@ def scan(places, since, fsck=True, claims=(), progress=None, looks=True, windows
                     seen.add(path)
         for path, _ in _recent(place.folder, since, windows):
             seen.add(path)
+        if board is not None and board.parent == place.folder and board.is_file():
+            seen.add(board)
         for path in sorted(seen):
+            back = None
             try:
                 damage, look = judge(path, looks=looks)
             except FileNotFoundError:     # gone since it was listed: a lock or temporary file, not damage
@@ -460,6 +504,9 @@ def scan(places, since, fsck=True, claims=(), progress=None, looks=True, windows
                 damage, look = None, "in use by a program, so it could not be read"
             except OSError as e:
                 damage, look = f"cannot be read: {e}", None
+            if board is not None and path.parent == board.parent:
+                damage, look, back = _judge_board(path, board, damage, look)
+                look = look if looks else None
             place.checked += 1
             try:
                 relative = path.relative_to(place.folder).as_posix()
@@ -468,6 +515,8 @@ def scan(places, since, fsck=True, claims=(), progress=None, looks=True, windows
             if damage:
                 by = _claimed_by(relative, paths)
                 found = whose(place, path)
+                if back:
+                    found["comesBack"] = f"the claims board: {back}"
                 if by:
                     found["comesBack"] = f"claimed by {by} on the claims board, who was writing it: {found['comesBack']}"
                 try:
@@ -543,7 +592,8 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
         why = f"Windows recorded no cut here, so the last {NO_CUT_HOURS} hours"
     places = (root_places(args.root) if args.root else
               default_places(environ, home=home, with_games=not args.no_games))
-    scan(places, start.timestamp(), fsck=not args.no_fsck, claims=board_claims(environ))
+    from .claims import board_file
+    scan(places, start.timestamp(), fsck=not args.no_fsck, claims=board_claims(environ), board=board_file(environ))
     from . import workshop_look
     workshop = [] if args.root or args.no_games else workshop_look.look(environ, since=start.timestamp())
     if not args.root:

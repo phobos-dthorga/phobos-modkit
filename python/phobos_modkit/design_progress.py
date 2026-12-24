@@ -1632,7 +1632,11 @@ def main(argv=None, out=None, environ=None):
     repositories = [_each(root, lambda r: read_progress(r, environ)) for root in roots or ["."]]
     if args.report == "plan":
         from . import claims, design_plan
-        meanings = claims.meanings(claims.board_file(environ), claims.known_names(environ))
+        try:
+            meanings = claims.meanings(claims.board_file(environ), claims.known_names(environ))
+        except claims.ClaimError as refused:
+            write(Report(f"No plan: {refused}"), {"ok": False, "refusal": str(refused)})
+            return EXIT_FAILED
         data = design_plan.plan(repositories, meanings, environ)
         write(design_plan.plan_report(data, how), data)
         return EXIT_OK

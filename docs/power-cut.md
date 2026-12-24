@@ -65,7 +65,7 @@ Effect: reads only. Reads only and deletes nothing; exits 1 when a file is damag
 | --- | --- | --- |
 | Repositories | Every one on the owner's games list (`games.json`), or each `--root`; with its worktrees (found by their `.git` file) and submodules; ignored build outputs included | A build output: delete it and build again. A tracked file: git's last committed copy. A new file: written again |
 | A game's own places | Through the game's adapter, `places()`: for RimWorld the installed mods, the Workshop's copies, saves and settings (`--no-games` leaves them out) | Saves and settings from the safe copies; a mod by installing it again |
-| D'thorga Companion's data | Its folder, with the claims board in it; the browser engine's own folder (`EBWebView`) is left out, as it keeps zero-filled files on purpose and rebuilds itself | The Companion's records copy, or deleted so it starts afresh |
+| D'thorga Companion's data | Its folder, with the claims board in it; the browser engine's own folder (`EBWebView`) is left out, as it keeps zero-filled files on purpose and rebuilds itself | The claims board: the next claim taken or released [puts its last good copy back](claims.md#a-damaged-board). The rest: the Companion's records copy, or deleted so it starts afresh |
 | The kit's cache | `modkitCachePath` | Deleted: the tool that made it makes it again |
 | Agents' notes | `~/.claude/projects/*/memory` and `~/.claude/plans` | The safe copies' notes list |
 
@@ -104,7 +104,7 @@ JSON carries the findings as `data.workshop`, each with `problems`, `recover` an
 
 | Damage | Worth a look (never counted as damage) |
 | --- | --- |
-| A file of a kind with content (text, pictures, DLLs, archives) that is empty; any file wholly of zero bytes (below 4 KB only for those kinds and git's own files: a game's own data file may be a few zero bytes by design); a file not read as text that starts with 512 zero bytes; a run of 512 zero bytes in a text file; a PNG whose first bytes or end are missing | JSON, JSONL or XML that no longer reads (it may be the file's own format: JSON with comments is left out); a file in use that could not be read |
+| A file of a kind with content (text, pictures, DLLs, archives) that is empty; any file wholly of zero bytes (below 4 KB only for those kinds and git's own files: a game's own data file may be a few zero bytes by design); a file not read as text that starts with 512 zero bytes; a run of 512 zero bytes in a text file; a file of a kind that is always text (JSON, XML, code, Markdown) holding random bytes (1.333.0); a claims board that does not read as one; a PNG whose first bytes or end are missing | JSON, JSONL or XML that no longer reads (it may be the file's own format: JSON with comments is left out); a file in use that could not be read |
 
 Empty by design, never flagged: build stamps (`*.Up2Date`, `*.lscache.stamp`, `*.stamp`), lock files (`*.lock`), `.gitkeep`,
 `__init__.py`, `py.typed`.

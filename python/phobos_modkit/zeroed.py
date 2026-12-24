@@ -47,7 +47,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import cache as derived, power_cut
+from . import cache as derived, claims, power_cut
 from .manifest import READS, WRITES
 from .paths import companion_data  # noqa: F401  (tests reach the Companion's folder through here)
 from .progress import Progress
@@ -68,7 +68,7 @@ def survey(places, environ=None, progress=None, since=0, windows=None):
     power-cut's, with `advice` (how it comes back) as zeroed named it."""
     places = [q for p in places or [] for q in ([p] if isinstance(p, power_cut.Place) else power_cut.root_places([p]))]
     power_cut.scan(places, since, fsck=False, claims=power_cut.board_claims(environ), progress=progress, looks=False,
-                   windows=windows)
+                   windows=windows, board=claims.board_file(environ))
     rows = [dict(d, advice=d["comesBack"], place=p.label) for p in places for d in p.damaged]
     rows.sort(key=lambda r: -r["changed"])
     return rows

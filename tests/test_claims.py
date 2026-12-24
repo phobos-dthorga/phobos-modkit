@@ -2,13 +2,15 @@
 from datetime import datetime, timedelta, timezone
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import claims, products, records, screen_notes
+from phobos_modkit import claims, files, products, records, screen_notes
 
 NOW = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
 
@@ -134,7 +136,6 @@ class ClaimsTests(unittest.TestCase):
         lock = Path(str(self.board) + ".lock")
         lock.write_text("", encoding="utf-8")
         old = datetime.now().timestamp() - claims.LOCK_STALE_S - 5
-        import os
         os.utime(lock, (old, old))
         claims.take(self.board, "row 1", "session-a")
         self.assertEqual(len(claims.read_board(self.board)), 1)
@@ -159,6 +160,130 @@ class ClaimsTests(unittest.TestCase):
         code = screen_notes.main(["resolve", "nonsense", "--how", "x", "--json"], out,
                                  {screen_notes.VARIABLE: self.temp.name})
         self.assertEqual(json.loads(out.getvalue())["data"]["refusal"].startswith("'nonsense'"), True)
+
+
+class DamagedBoardTests(unittest.TestCase):
+    """A board a power cut damaged is said to be, never taken for an empty one (1.333.0 on; 24 Dec 2026)."""
+    RANDOM = bytes((n * 167 + n // 7 * 91 + 31) % 256 for n in range(12633))
+    ZEROS = bytes(12633)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.folder = Path(self.temp.name)
+        self.board = self.folder / "claims.json"
+        self.environ = {"PHOBOS_CLAIMS": str(self.board)}
+        self.copy = claims.last_good(self.board)
+
+    def run_cli(self, *argv):
+        out = io.StringIO()
+        code = claims.main([*argv, "--json"], out, self.environ)
+        return code, json.loads(out.getvalue())["data"], out.getvalue()
+
+    def names(self):
+        return sorted(p.name for p in self.folder.iterdir())
+
+    def test_without_a_copy_every_report_says_so_and_the_file_stays(self):
+        for data, why in ((self.RANDOM, "is not text any more"), (self.ZEROS, "is all zero bytes"), (b"", "is empty"),
+                          (b'{"format": 1, "cla', "does not read as JSON"), (b'{"format": 1}', "holds no list of claims")):
+            with self.subTest(why):
+                self.board.write_bytes(data)
+                for argv in (["list"], ["take", "row 1", "--by", "a"], ["release", "row 1", "--by", "a"],
+                             ["release", "--all", "--by", "a"]):
+                    code, found, text = self.run_cli(*argv)
+                    self.assertEqual(code, claims.EXIT_REFUSED, argv)
+                    self.assertIn(why, found["refusal"])
+                    self.assertNotIn("nothing held", text)
+                self.assertEqual(self.board.read_bytes(), data)
+                self.assertEqual(self.names(), ["claims.json"])
+
+    def test_list_shows_the_copy_and_changes_nothing(self):
+        claims.take(self.board, "row 1", "a")
+        claims.take(self.board, "row 2", "b")
+        for data in (self.RANDOM, self.ZEROS):
+            self.board.write_bytes(data)
+            before = self.names()
+            code, found, text = self.run_cli("list")
+            self.assertEqual(code, claims.EXIT_OK)
+            self.assertEqual([c["what"] for c in found["claims"]], ["row 1"])
+            self.assertTrue(found["unreadable"]["damaged"])
+            self.assertIn("last good copy", text)
+            self.assertEqual((self.board.read_bytes(), self.names()), (data, before))
+
+    def test_a_change_puts_the_copy_back_and_keeps_the_damaged_file(self):
+        for data in (self.RANDOM, self.ZEROS):
+            for change in (["take", "row 3", "--by", "c"], ["release", "row 1", "--by", "a"]):
+                with self.subTest(change=change, first=data[:1]), tempfile.TemporaryDirectory() as temp:
+                    board = Path(temp) / "claims.json"
+                    self.environ = {"PHOBOS_CLAIMS": str(board)}
+                    claims.take(board, "row 1", "a")
+                    claims.take(board, "row 2", "b")
+                    board.write_bytes(data)
+                    code, found, text = self.run_cli(*change, "--no-redact")
+                    self.assertEqual(code, claims.EXIT_OK)
+                    self.assertEqual(Path(found["mended"]["setAside"]).read_bytes(), data)
+                    self.assertIn("put back", text)
+                    held = [c["what"] for c in claims.read_board(board)]
+                    self.assertEqual(held, ["row 1", "row 3"] if change[0] == "take" else [])
+                    self.assertNotIn("mended", self.run_cli("take", "row 9", "--by", "d")[1])
+
+    def test_a_refused_change_says_the_board_was_mended_too(self):
+        claims.take(self.board, "row 1", "a")
+        claims.take(self.board, "row 2", "b")
+        self.board.write_bytes(self.RANDOM)
+        code, found, _ = self.run_cli("take", "row 1", "--by", "c")
+        self.assertEqual((code, found["mended"]["claims"]), (claims.EXIT_REFUSED, 1))
+
+    def test_a_board_that_is_gone_comes_back_and_one_never_made_is_empty(self):
+        self.assertEqual(claims.read_board(self.board), [])
+        claims.take(self.board, "row 1", "a")
+        claims.take(self.board, "row 2", "b")
+        self.board.unlink()
+        with self.assertRaises(claims.BoardUnreadable):
+            claims.read_board(self.board)
+        self.assertIsNone(claims.mend(self.board)["setAside"])
+        self.assertEqual([c["what"] for c in claims.read_board(self.board)], ["row 1"])
+
+    def test_a_board_that_cannot_be_opened_is_never_set_aside(self):
+        claims.take(self.board, "row 1", "a")
+        claims.take(self.board, "row 2", "b")
+        read = Path.read_bytes
+
+        def held(path):
+            if path == self.board:
+                raise PermissionError(13, "in use")
+            return read(path)
+
+        with mock.patch.object(Path, "read_bytes", held), mock.patch.object(claims.file_lock, "HELD_WAIT_S", 0):
+            code, found, _ = self.run_cli("take", "row 3", "--by", "c")
+        self.assertEqual(code, claims.EXIT_REFUSED)
+        self.assertIn("try again", found["refusal"])
+        self.assertEqual([c["what"] for c in claims.read_board(self.board)], ["row 1", "row 2"])
+
+    def test_the_library_never_writes_over_a_board_it_cannot_read(self):
+        self.board.write_bytes(self.RANDOM)
+        with self.assertRaises(claims.ClaimError):
+            claims.take(self.board, "row 1", "a")
+        self.assertEqual(self.board.read_bytes(), self.RANDOM)
+
+    def test_the_copy_is_the_board_before_the_change_and_the_new_one_is_on_the_disk_first(self):
+        claims.take(self.board, "row 1", "a")
+        self.assertFalse(self.copy.exists())
+        before = self.board.read_bytes()
+        steps, fsync, replace = [], os.fsync, os.replace
+        with mock.patch.object(files.os, "fsync", lambda n: (steps.append("disk"), fsync(n))[1]), \
+                mock.patch.object(files.os, "replace", lambda a, b: (steps.append(Path(b).name), replace(a, b))[1]):
+            claims.take(self.board, "row 2", "b")
+        self.assertEqual(steps, ["claims.json.last-good", "disk", "claims.json"])
+        self.assertEqual(self.copy.read_bytes(), before)
+        self.assertEqual(self.names(), ["claims.json", "claims.json.last-good"])
+
+    def test_a_disk_without_links_gets_a_copy(self):
+        claims.take(self.board, "row 1", "a")
+        before = self.board.read_bytes()
+        with mock.patch.object(claims.os, "link", side_effect=OSError("no links here")):
+            claims.take(self.board, "row 2", "b")
+        self.assertEqual(self.copy.read_bytes(), before)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,12 @@ is shown as old, so a session that ended without letting go is easy to see, and 
 
 The board is one file, claims.json in D'thorga Companion's folder (claimsPath, PHOBOS_CLAIMS), changed under a lock file and
 written whole; the Companion's Home shows it (owner's go-ahead, 19 Nov 2026, the Companion's docs/later.md item 3).
+
+A board that cannot be read is never taken for an empty one (1.333.0, after a power cut on 24 Dec 2026 left it full of random bytes
+and `list` said "nothing held"). Each change goes to the disk before it replaces the board, and the board as it was before that
+change stays beside it, as claims.json.last-good. When the board is damaged, or gone while that copy is there, `list` says so and shows
+the copy's claims, changing nothing; the next `take` or `release` sets the damaged file aside, puts the copy back and says so. With no
+copy to put back, both refuse.
 """
 from __future__ import annotations
 
@@ -34,9 +40,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 
 from . import file_lock
+from .files import atomic_write
 from .manifest import READS, WRITES
 from .paths import companion_data, resolve
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -49,10 +57,32 @@ LOCK_WAIT_S = 10.0
 LOCK_STALE_S = 60.0
 MAX_WORDS = 200
 MAX_NOTE = 500
+LAST_GOOD = ".last-good"        # the board as it was before its last change, beside it
+SET_ASIDE = ".damaged-"         # a damaged board, set aside with the time
 
 
 class ClaimError(ValueError):
     """A request this command refuses, with the reason in words."""
+
+
+class BoardUnreadable(ClaimError):
+    """The board is there but says nothing that can be read, or is gone while its last good copy is there. `why` says what is wrong;
+    `damaged` is false when it could only not be opened, so it may be whole; `copy` holds the last good copy's claims, None without
+    one, and `copied` when that copy was written."""
+
+    def __init__(self, path, why, damaged, copy, copied):
+        self.path, self.why, self.damaged, self.copy, self.copied = Path(path), why, damaged, copy, copied
+        super().__init__(f"the claims board {why}, so what is held cannot be told ({path}); {self.way_back()}")
+
+    def way_back(self):
+        """How the board comes back, in words."""
+        if not self.damaged:
+            return "another program may hold it: try again in a moment"
+        if self.copy is None:
+            return ("there is no last good copy beside it: ask each session what it holds, or read an earlier `claims list` in a "
+                    "session's transcript, then write the board again, or move the file away to start an empty one")
+        return (f"the next `claims take` or `claims release` sets it aside and puts back the last good copy, {_held(self.copy)} as of "
+                f"{self.copied}; a change made just before the damage may be missing")
 
 
 def board_file(environ=None):
@@ -261,22 +291,120 @@ def _locked(path):
         raise ClaimError("the claims board is busy; try again in a moment") from None
 
 
-def read_board(path):
-    """The claims on the board; [] when it is missing or unreadable."""
+def _held(claims):
+    return f"{len(claims)} claim{'' if len(claims) == 1 else 's'}"
+
+
+def last_good(path):
+    """The board's last good copy, beside it."""
+    return Path(str(path) + LAST_GOOD)
+
+
+def _claims_in(data):
+    """The claims in a board's bytes; ValueError, saying what is wrong, when they are not a board."""
+    if not data:
+        raise ValueError("is empty (0 bytes)")
+    if not data.strip(b"\0"):
+        raise ValueError(f"is all zero bytes ({len(data):,} bytes)")
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        read = json.loads(data.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        raise ValueError(f"is not text any more ({len(data):,} bytes)") from None
+    except ValueError:
+        raise ValueError(f"does not read as JSON any more ({len(data):,} bytes)") from None
+    found = read.get("claims") if isinstance(read, dict) else None
+    if not isinstance(found, list):
+        raise ValueError("holds no list of claims")
+    return [c for c in found if isinstance(c, dict) and c.get("what") and c.get("by")]
+
+
+def _copy_of(path):
+    """(the last good copy's claims, when it was written), or (None, None) without one that reads."""
+    copy = last_good(path)
+    try:
+        found = _claims_in(file_lock.patiently(copy.read_bytes))
+        return found, datetime.fromtimestamp(copy.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
     except (OSError, ValueError):
-        return []
-    found = data.get("claims") if isinstance(data, dict) else None
-    return [c for c in found if isinstance(c, dict) and c.get("what") and c.get("by")] if isinstance(found, list) else []
+        return None, None
+
+
+def read_board(path):
+    """The claims on the board; [] when there has never been one. BoardUnreadable when it is damaged, cannot be opened, or is gone
+    while its last good copy is there (1.333.0): never [] for a board that held something."""
+    path = Path(path)
+    try:
+        return _claims_in(file_lock.patiently(path.read_bytes))
+    except FileNotFoundError:
+        if not last_good(path).exists():
+            return []
+        why, damaged = "is gone", True
+    except OSError as error:
+        why, damaged = f"cannot be opened ({error.strerror or error})", False
+    except ValueError as error:
+        why, damaged = str(error), True
+    raise BoardUnreadable(path, why, damaged, *_copy_of(path))
+
+
+def board_or_copy(path):
+    """(claims, trouble): the board's claims and None, or its last good copy's (none without one) and the BoardUnreadable that says
+    what is wrong. For a report that only reads."""
+    try:
+        return read_board(path), None
+    except BoardUnreadable as trouble:
+        return trouble.copy or [], trouble
+
+
+def _keep_as(path, kept):
+    """Gives a file a second name, replacing what had it, while the first stays. A link writes none of its bytes again, so what a cut
+    interrupts is never the copy; a disk without links gets a copy."""
+    fresh = file_lock.own_name(kept)
+    fresh.unlink(missing_ok=True)
+    try:
+        try:
+            os.link(path, fresh)
+        except OSError:
+            shutil.copy2(path, fresh)
+        file_lock.patiently(lambda: os.replace(fresh, kept))
+    finally:
+        fresh.unlink(missing_ok=True)
 
 
 def _write_board(path, claims):
+    """Writes the board whole, on the disk before it takes the old one's place, which stays as the last good copy. Only for a caller
+    that holds the lock and has just read the board, so what it keeps is known to be good."""
     path = Path(path)
-    partial = Path(str(path) + ".partial")
-    partial.write_text(json.dumps({"format": BOARD_FORMAT, "claims": claims}, indent=2, ensure_ascii=False) + "\n",
-                       encoding="utf-8", newline="\n")
-    file_lock.patiently(lambda: os.replace(partial, path))
+    data = (json.dumps({"format": BOARD_FORMAT, "claims": claims}, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if path.exists():
+        _keep_as(path, last_good(path))
+    file_lock.patiently(lambda: atomic_write(path, data))
+
+
+def mend(path, now=None):
+    """Puts the last good copy back over a board that is damaged or gone, the damaged file set aside first (1.333.0). Returns what was
+    done, {why, setAside, claims, asOf}, or None when the board reads; BoardUnreadable when there is no copy to put back, or the board
+    could only not be opened."""
+    path = Path(path)
+    try:
+        read_board(path)
+        return None
+    except BoardUnreadable:
+        pass
+    with _locked(path):
+        try:
+            read_board(path)            # another session may have mended it while this one waited
+            return None
+        except BoardUnreadable as trouble:
+            if not trouble.damaged or trouble.copy is None:
+                raise
+            aside = None
+            if path.exists():
+                stamp = f"{path}{SET_ASIDE}{_now(now).strftime('%Y%m%d-%H%M%S')}"
+                aside = next(p for p in (Path(stamp + (f"-{n}" if n else "")) for n in range(MAX_SPAN)) if not p.exists())
+                _keep_as(path, aside)
+            data = last_good(path).read_bytes()
+            file_lock.patiently(lambda: atomic_write(path, data))
+            return {"why": trouble.why, "setAside": str(aside) if aside else None, "claims": len(trouble.copy),
+                    "asOf": trouble.copied}
 
 
 def _hours(taken, now):
@@ -289,9 +417,13 @@ def _hours(taken, now):
 
 def listed(path, now=None):
     """Every claim, oldest first, each with its age in hours and whether it is old."""
+    return _aged(read_board(path), now)
+
+
+def _aged(claims, now=None):
     now = _now(now)
     found = []
-    for claim in sorted(read_board(path), key=lambda c: c.get("taken", "")):
+    for claim in sorted(claims, key=lambda c: c.get("taken", "")):
         hours = _hours(claim.get("taken"), now)
         found.append({**claim, "hours": hours, "old": hours is not None and hours >= OLD_HOURS})
     return found
@@ -388,6 +520,12 @@ def _age(hours):
     return f"{round(hours * 60)} min" if hours < 1 else f"{hours:g} h"
 
 
+def _mended_line(mended):
+    aside = f"The damaged file is set aside: {mended['setAside']}. " if mended["setAside"] else ""
+    return (f"**The claims board {mended['why']}, so its last good copy was put back**: {mended['claims']} held as of {mended['asOf']}. "
+            f"{aside}A change made just before the damage may be missing: check that what you hold is still listed.")
+
+
 def main(argv=None, out=None, environ=None, cwd=None):
     out = out or sys.stdout
     try:
@@ -396,11 +534,17 @@ def main(argv=None, out=None, environ=None, cwd=None):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact else home_redactor()
     path = board_file(environ)
+    mended = None
 
     def answer(report, data):
+        if mended:
+            report.lines.insert(0, _mended_line(mended))
+            data["mended"] = mended
         out.write((envelope_text("claims", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
 
     try:
+        if args.report in ("take", "release"):
+            mended = mend(path)
         if args.report == "take":
             claim = take(path, in_repository(args.what, cwd), args.by, args.note, force=args.force, known=known_names(environ))
             answer(Report(f"Claimed: {claim['what']}, by {claim['by']}"), {"ok": True, "claim": claim})
@@ -425,19 +569,29 @@ def main(argv=None, out=None, environ=None, cwd=None):
     except ClaimError as refused:
         answer(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED
-    found = listed(path)
-    report = Report(f"Claims: {len(found)} held" if found else "Claims: nothing held")
+    held, trouble = board_or_copy(path)
+    found = _aged(held)
+    data = {"board": str(path), "oldHours": OLD_HOURS, "claims": found}
+    if trouble:
+        data["unreadable"] = {"why": trouble.why, "damaged": trouble.damaged, "asOf": trouble.copied}
+        if trouble.copy is None:
+            answer(Report(f"Claims: unknown, {trouble}"), {**data, "ok": False, "refusal": str(trouble)})
+            return EXIT_REFUSED
+        report = Report(f"Claims: the board {trouble.why}; {len(found)} held in its last good copy")
+        report.lines.append(f"**These are from the copy, as of {trouble.copied}**, not the board ({path}): {trouble.way_back()}.")
+    else:
+        report = Report(f"Claims: {len(found)} held" if found else "Claims: nothing held")
     if found:
         report.section("Held", Table(["What", "By", "For", "Note"],
                                      [[c["what"], c["by"], _age(c["hours"]) + (" (old)" if c["old"] else ""), c.get("note", "")]
                                       for c in found]))
     report.section("How", Bullets(["Before using a shared version number, test row or file: claims take WHAT --by SESSION.",
                                    "When it is committed: claims release WHAT --by SESSION."]))
-    answer(report, {"board": str(path), "oldHours": OLD_HOURS, "claims": found})
+    answer(report, data)
     return EXIT_OK
 
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which agent session is working on what?"},
-                        "take": {"effect": WRITES, "note": "adds or refreshes one claim on the board"},
-                        "release": {"effect": WRITES, "note": "removes a session's claims from the board"}}}
+                        "take": {"effect": WRITES, "note": "adds or refreshes one claim on the board, putting a damaged board's last good copy back first"},
+                        "release": {"effect": WRITES, "note": "removes a session's claims from the board, putting a damaged board's last good copy back first"}}}

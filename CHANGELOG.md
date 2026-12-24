@@ -2,6 +2,26 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.333.0] - 2026-12-24
+
+**A power cut can no longer empty the claims board without a word** (24 Dec 2026: a cut left it its right size and full of random
+bytes, `claims list` said "nothing held", and the next claim taken would have written over 76).
+
+### Added
+
+- **The board as it was before its last change stays beside it**, as `claims.json.last-good`. When the board is damaged or gone, the
+  next `take` or `release` sets the damaged file aside, puts that copy back and says so; with no copy, both refuse and leave the file
+  alone. `claims.py`; [docs/claims.md](docs/claims.md).
+- **`power-cut` and `zeroed check` call a text file full of random bytes damaged**, and name the claims board, whatever its fault,
+  with its own way back. `power_cut.py`; [docs/power-cut.md](docs/power-cut.md).
+
+### Fixed
+
+- **`claims list` says when the board cannot be read, and never calls it empty**: it shows the last good copy's claims and their time,
+  changing nothing, or exits 3 when there is no copy.
+- **Each change to the board is on the disk before it takes the old board's place**, through the kit's own `files.atomic_write`.
+- **`design-progress plan` stops, saying why, when the board cannot be read**, rather than planning as if nothing were held.
+
 ## [1.329.0] - 2026-12-24
 
 **Surfaces that repeat, drawn by a script and seamless because they are built that way** (slice pt-s1 and slice pt-s2.1 of

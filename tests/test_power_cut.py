@@ -73,6 +73,12 @@ class Judging(unittest.TestCase):
     def test_damage(self):
         self.assertIn("all zero bytes", self.judged("Thing.dll", b"\0" * 2048)[0])
         self.assertEqual(self.judged("page.json", b"")[0], "empty (0 bytes)")
+        random = bytes((n * 167 + n // 7 * 91 + 31) % 256 for n in range(5000))
+        self.assertIn("random bytes", self.judged("page.json", random)[0])
+        self.assertIsNone(self.judged("packed.cfg", random)[0])                       # may be packed on purpose
+        self.assertIsNone(self.judged("old.cs", "// caf\u00e9\n".encode("cp1252") * 50)[0])
+        self.assertIsNone(self.judged("wide.xml", "<Defs />".encode("utf-16"))[0])
+        self.assertIsNone(self.judged("cut.md", b"x" + "\u2013".encode() * 60000)[0])  # the sample ends inside a letter
         self.assertIn("a run of zero bytes from byte 6", self.judged("notes.md", b"# Note" + b"\0" * 600 + b"rest")[0])
         self.assertIn("not a PNG", self.judged("icon.png", b"PNG?" + b"x" * 40)[0])
         self.assertIn("cut short", self.judged("cut.png", b"\x89PNG\r\n\x1a\n" + b"x" * 200)[0])
@@ -154,6 +160,45 @@ class OnARepository(unittest.TestCase):
         self.assertEqual(found["new.cs"]["claimedBy"], "research-round")
         self.assertTrue(found["new.cs"]["comesBack"].startswith("claimed by research-round on the claims board"))
         self.assertIsNone(found["Defs.xml"]["claimedBy"])
+
+    def look_with_board(self, data):
+        from phobos_modkit import claims
+        environ = isolated_environ(self.base / "env")
+        environ.pop("PHOBOS_CLAIMS", None)
+        board = claims.board_file(environ)
+        claims.take(board, "repo new.cs", "research-round")
+        claims.take(board, "row 1", "lm3")
+        board.write_bytes(data)
+        os.utime(board, (1_700_000_000, 1_700_000_000))       # read whatever its age
+        places = [power_cut.Place("companion", "data", board.parent), power_cut.Place("repository", "repo", self.repo, self.repo)]
+        power_cut.scan(places, time.time() - 3600, fsck=False, claims=power_cut.board_claims(environ), board=board)
+        return board, places
+
+    def test_a_damaged_claims_board_is_damage_with_its_own_way_back(self):
+        random = bytes((n * 167 + n // 7 * 91 + 31) % 256 for n in range(12633))
+        for data, why in ((random, "not text any more"), (bytes(12633), "all zero bytes"), (b'{"format": 1, "cl', "JSON")):
+            with self.subTest(why):
+                board, (companion, repo) = self.look_with_board(data)
+                found = {d["file"]: d for d in companion.damaged}
+                self.assertIn(why, found["claims.json"]["what"])
+                self.assertIn("puts back the last good copy", found["claims.json"]["comesBack"])
+                self.assertEqual(companion.looks, [])
+                self.assertEqual(next(d for d in repo.damaged if d["file"] == "new.cs")["claimedBy"], "research-round")
+                self.assertEqual(board.read_bytes(), data)
+                for path in board.parent.glob("claims.json*"):
+                    path.unlink()
+
+    def test_a_mended_board_is_only_worth_a_look(self):
+        from phobos_modkit import claims
+        board, _ = self.look_with_board(bytes(12633))
+        claims.mend(board)
+        for path in board.parent.glob("claims.json.damaged-*"):
+            os.utime(path)
+        place = power_cut.Place("companion", "data", board.parent)
+        power_cut.scan([place], time.time() - 3600, fsck=False, board=board)
+        self.assertEqual(place.damaged, [])
+        self.assertEqual(len(place.looks), 1)
+        self.assertIn("set aside", place.looks[0]["what"])
 
     def test_only_claims_that_name_a_file_count(self):
         self.assertEqual(power_cut.claimed_paths([{"what": "phobos-rimworld docs/development/x.md", "by": "a"},
