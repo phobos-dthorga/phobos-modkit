@@ -60,6 +60,7 @@ STABLE = {
     "games.rimworld.paths": ("config_path", "crashes_path"),
     "games.rimworld.textures": ("DEFAULT_TODDS", "RIMSORT_OPTIMIZED", "trim_folder"),
     "artaudit": ("record_home", "mirrors_of"),
+    "patterns": ("PatternError", "draw", "laid"),
     "picks": ("offer",),
     "doc_tables": ("settings_reader",),
     "dotnet_metadata": ("read_assembly_types", "TypeIndex"),
@@ -92,7 +93,7 @@ class LibraryApiTest(unittest.TestCase):
         listed = [f"{m}.main" for m in ENTRY_POINTS] + [f"{m}.{n}" for m, names in STABLE.items() for n in names]
         missing = [name for name in listed if f"`{name}`" not in text]
         self.assertEqual([], missing, "docs/library-api.md does not list these stable names")
-        self.assertEqual(79, len(listed), "the doc's count of stable names")
+        self.assertEqual(82, len(listed), "the doc's count of stable names")
 
 
 if __name__ == "__main__":

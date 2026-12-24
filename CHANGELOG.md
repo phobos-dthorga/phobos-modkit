@@ -2,6 +2,23 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.329.0] - 2026-12-24
+
+**Surfaces that repeat, drawn by a script and seamless because they are built that way** (slices pt-s1 and pt-s2.1 of
+phobos-rimworld's drawn patterns, PT1 to PT3 and PT7; the owner's idea of 19 Dec 2026, their card "The mix" of 20 Dec 2026 and their
+go of 24 Dec 2026). For every game's floors, decks and mats.
+
+### Added
+
+- **`patterns` draws a floor, deck plate or matting from a few lines**: ribs (`stripes`), boards (`planks`) or steel `tread` plate,
+  with its spacing, colours and a seed. Nothing is trimmed or blended afterwards: what crosses one edge comes in at the other, and
+  a spacing that does not fit is refused with the nearest that do. `patterns.py`; [docs/patterns.md](docs/patterns.md).
+- **A drawn pattern can take its colours and grain from a painted picture.** `from` names it; a colour given as a number is its tone so
+  far up from the darkest, 0 to 100, and `grain` lays patches of its boards or ribs along the drawn ones, chosen by the seed. The
+  spacing stays the description's, so the tile still meets itself.
+- **`patterns.draw` and `patterns.laid` are stable names** for a repository's own art scripts. [docs/library-api.md](docs/library-api.md).
+- **`patterns seams` says whether any picture meets itself at its edges**, whoever made it, and in which direction it does not.
+
 ## [1.327.0] - 2026-12-24
 
 **A recording says what each kind of machine costs** (slice ms-s6 of phobos-rimworld's one systems model, MS15). Every building machine runs

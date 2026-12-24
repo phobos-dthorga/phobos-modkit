@@ -40,6 +40,8 @@ _REST = {
     "decisions": (".decisions", "the questions waiting for the owner, with options and the agent's lean; records answers"),
     "design-progress": (".design_progress", "how far along each design project is, slice by slice, and what each slice waits on"),
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),
+    "patterns": (".patterns", "floors and other surfaces that repeat, drawn from a description so they meet themselves at every edge; "
+                 "and whether any picture does"),
     "workshop-cards": (".workshop_cards", "a mod's Workshop page pictures drawn from its card list, each with a record of its sources; "
                        "and which pictures no longer match their lists"),
     "power-cut": (".power_cut", "after a power cut, which files came back empty or full of zero bytes, and how each comes back"),

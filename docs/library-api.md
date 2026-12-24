@@ -6,7 +6,7 @@ phobos-ostranauts (`scripts/`). Which names are a promise is an **agent choice, 
 when a consumer's own work (an install, an art tool) depends on it and no command gives the same answer; it is internal when a
 command already does, or when only a consumer's test reaches in.
 
-**Answer first.** 79 names are a promise: the `main` of 32 command modules, and 47 library functions, classes and constants. 20 more names
+**Answer first.** 82 names are a promise: the `main` of 32 command modules, and 50 library functions, classes and constants. 20 more names
 are imported today but are internal: they may change in any release, and each has a way out below. **Changing or removing a stable
 name, or a keyword argument a consumer passes to it, raises the major version** (`AGENTS.md`: "An incompatible change raises the
 major version and says what consumers must change"). `tests/test_library_api.py` fails when a stable name disappears.
@@ -103,6 +103,8 @@ Every other command's `main` follows the same pattern, but is not listed until a
 | `artaudit.record_home` | `(path, mirrors=None)` | Where a new record for a repository-relative file is written: under the first mirror that matches, else beside it | rimworld `scripts/art/art_paths.py` |
 | `doc_tables.settings_reader` | `(game)` | The game adapter's `mod_settings(root, options)`, which reads one mod's settings from its code (key, label, description, default, page, section), or `None` when the game has no reader (1.114.0) | rimworld `scripts/mod-settings.py` (the labels in the settings history) |
 | `artaudit.mirrors_of` | `(root)` | The `records.mirrors` of the repository's `config/art-audit.json`; none without a config; a broken config raises | rimworld `scripts/art/art_paths.py` |
+| `patterns.draw` | `(pattern, pictures=None)` | A repeating tile drawn from its description, as an RGB Pillow picture; `pictures` is the folder a picture named under `from` is looked for in; raises `patterns.PatternError` in words | rimworld `scripts/art/draw_patterns.py` |
+| `patterns.laid` | `(tile, across=3, down=3)` | A tile laid side by side, as one picture | rimworld `scripts/art/draw_patterns.py` |
 | `picks.offer` | `(root, item, grounds=None)` | Adds one waiting pick to `config/picks.json`, or replaces the one with its id; refuses a pick of the other kind under the same id | rimworld `scripts/art/art_picks.py` |
 | `dotnet_metadata.read_assembly_types` | `(path)` | `{full name: {base, fields, members, custom, enum, abstract, aliases}}` (aliases: each LoadAlias name of a field, 1.163.0) read from an assembly's metadata in pure Python; `{}` for a file it cannot read | rimworld `scripts/check-vehicle-schemas.py`, through `TypeIndex` |
 | `dotnet_metadata.TypeIndex` | class, `(types, assemblies=())`; `from_assemblies(paths)`, `fields(name)`, `ours(class_name)`; subclasses set `KNOWN_BASES` and `OWN_PREFIXES` | Types from a set of assemblies, each type's fields with its bases', and which namespaces are the reader's own | rimworld `scripts/check-vehicle-schemas.py` |
