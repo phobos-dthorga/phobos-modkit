@@ -9,6 +9,9 @@ reads it unchanged.
 Each file in its own process also keeps one file's leftovers (a module-level cache, a changed working folder) from reaching the
 next. It finds test files at the top of the start folder only, as both repositories keep them; a test file in a package below
 it is refused by name rather than left out unseen.
+
+Each runs with git's file watcher off, and one past the time limit is ended with everything it started and fails by name, so a hang
+never holds the whole run (1.321.0, child_runs.py).
 """
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ import subprocess
 import sys
 import time
 
+from . import child_runs
 from .manifest import RUNS
 from .report import Bullets, Code, Report, envelope_text, home_redactor, render_markdown
 
@@ -31,6 +35,8 @@ BLOCK_START = re.compile(r"^={20,}\s*$", re.MULTILINE)
 BLOCK_END = re.compile(r"^-{20,}\s*\nRan \d+ tests? in", re.MULTILINE)
 DEFAULT_JOBS = max(1, min(8, os.cpu_count() or 1))
 TAIL_LINES = 30
+FILE_TIMEOUT = 600        # seconds: many times the slowest file of any repository so far, and under a gate step's own 1800
+STOPPED = 124             # the exit code given to a file ended at the limit, as the timeout program gives
 
 
 def build_parser():
@@ -40,6 +46,9 @@ def build_parser():
     parser.add_argument("--start", default="tests", help="the folder of test files, relative to the root (default tests)")
     parser.add_argument("--pattern", default="test*.py", help="which files are test files (default test*.py)")
     parser.add_argument("--jobs", type=int, help="test files run at once (default the processors, up to 8)")
+    parser.add_argument("--file-timeout", type=int, default=FILE_TIMEOUT, metavar="SECONDS",
+                        help="end a test file, and everything it started, after this long, and fail it by name "
+                             f"(default {FILE_TIMEOUT}; 0 for no limit)")
     parser.add_argument("-W", dest="warnings", action="append", default=[], metavar="ACTION",
                         help="a warnings filter for each test process, as Python's own -W (such as error); repeatable")
     parser.add_argument("--json", action="store_true", help="print JSON instead of unittest's summary")
@@ -58,13 +67,19 @@ def test_files(start, pattern):
     return sorted(found, key=lambda p: (-p.stat().st_size, p.name))
 
 
-def run_file(path, start, root, warnings, runner=subprocess.run):
+def run_file(path, start, root, warnings, runner=child_runs.run, timeout=None):
     """(file name, return code, output, seconds) for one test file run as unittest's discover would."""
     command = [sys.executable, *[f"-W{w}" for w in warnings], "-m", "unittest", "discover", "-s", str(start), "-p", path.name]
     began = time.monotonic()
-    done = runner(command, cwd=root, capture_output=True, check=False)
-    output = (done.stdout or b"").decode("utf-8", "replace") + (done.stderr or b"").decode("utf-8", "replace")
-    return path.name, done.returncode, output, time.monotonic() - began
+    note = ""
+    try:
+        done = runner(command, cwd=root, env=child_runs.without_watcher(os.environ), capture_output=True, timeout=timeout, check=False)
+        code = done.returncode
+    except subprocess.TimeoutExpired as expired:
+        done, code = expired, STOPPED
+        note = f"\nstopped after {timeout} s, with everything it had started"
+    output = (done.stdout or b"").decode("utf-8", "replace") + (done.stderr or b"").decode("utf-8", "replace") + note
+    return path.name, code, output, time.monotonic() - began
 
 
 def counts_of(output):
@@ -96,7 +111,7 @@ def summary(results, seconds):
         blocks = failure_blocks(output)
         if blocks:
             parts.append(blocks)
-        elif code != 0:      # it failed without a test failing: an import error or a crash before unittest's summary
+        if code == STOPPED or (code != 0 and not blocks):      # an import error, a crash before unittest's summary, or the limit
             totals["errors"] = totals.get("errors", 0) + 1
             tail = "\n".join(output.strip().splitlines()[-TAIL_LINES:])
             parts.append(f"{'=' * 70}\nERROR: {Path(name).stem} (the test file itself)\n{'-' * 70}\n{tail}\n")
@@ -108,7 +123,7 @@ def summary(results, seconds):
     return text, totals, bool(bad)
 
 
-def main(argv=None, out=None, runner=subprocess.run):
+def main(argv=None, out=None, runner=child_runs.run):
     out = out or sys.stdout
     parser = build_parser()
     try:
@@ -119,6 +134,8 @@ def main(argv=None, out=None, runner=subprocess.run):
     start = root / args.start
     redact = None if args.no_redact else home_redactor()
     try:
+        if args.file_timeout < 0:
+            raise ValueError("--file-timeout is a number of seconds, or 0 for no limit")
         if not start.is_dir():
             raise ValueError(f"no test folder at {args.start}")
         files = test_files(start, args.pattern)
@@ -131,7 +148,7 @@ def main(argv=None, out=None, runner=subprocess.run):
     jobs = max(1, args.jobs or DEFAULT_JOBS)
     began = time.monotonic()
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        results = list(pool.map(lambda path: run_file(path, start, root, args.warnings, runner), files))
+        results = list(pool.map(lambda path: run_file(path, start, root, args.warnings, runner, args.file_timeout or None), files))
     results.sort(key=lambda r: r[0])
     text, totals, failed = summary(results, time.monotonic() - began)
     if args.json:

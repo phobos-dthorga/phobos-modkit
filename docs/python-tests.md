@@ -11,6 +11,10 @@ files, each in a process of its own, several at once, and prints one summary in 
 - **Each test file runs on its own**, as `python -m unittest discover -s tests -p test_x.py` would. A file that only worked
   because an earlier file had set something up (imported a helper, changed a setting) now fails on its own: give it what it needs.
   This kit had nine such files, each missing `import support`.
+- **A test file that hangs fails by its name** (1.321.0): after `--file-timeout` seconds it is ended with everything it started,
+  and the other files' results stand.
+- **Git's file watcher is off in every test** (1.321.0), whatever the PC's git config says: a watcher that hangs holds up the git
+  command that asked it for ever.
 - **The run takes as long as its slowest file.** The JSON report names the five slowest; split or speed up the slowest first.
 - Test files are found at the top of the start folder only. A test file in a package below it is refused by name, never left out
   unseen.
@@ -36,6 +40,7 @@ Effect: runs other programs. Runs the repository's Python test files, several at
 | `--start VALUE` | the folder of test files, relative to the root (default tests) | `tests` |
 | `--pattern VALUE` | which files are test files (default test\*.py) | `test*.py` |
 | `--jobs N` | test files run at once (default the processors, up to 8) |  |
+| `--file-timeout SECONDS` | end a test file, and everything it started, after this long, and fail it by name (default 600; 0 for no limit) | `600` |
 | `-W ACTION` | a warnings filter for each test process, as Python's own -W (such as error); repeatable |  |
 
 - It also takes `--json` (print JSON instead of unittest's summary) and `--no-redact` (show the home folder instead of ~).

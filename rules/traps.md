@@ -34,6 +34,9 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   their uncommitted work too. Reverse only your own lines, and read `git diff` first.
 - **Never stop a running gate**: a killed gate leaves its build lock, and every later gate, yours and others', waits 15 minutes and
   fails. Start it chained to the commit the first time. After a power cut or a crash, look for a lock whose pid is gone.
+- **A gate or test with no CPU use, whose last child is `git add -A` in a Temp folder, is stuck on git's file watcher** (at least four
+  times, 23 and 24 Dec 2026): it will wait for ever. Run `git fsmonitor--daemon stop` in that Temp folder; if it stays stuck, end that
+  one daemon and nothing else, and only when the gate is yours. From kit 1.321.0 `gate` and `python-tests` switch the watcher off.
 - **Windows Python prints in the console's old code page**: a script printing arrows or other non-Latin text fails with
   `UnicodeEncodeError` at its first such line. Start it with `sys.stdout.reconfigure(encoding="utf-8")`.
 

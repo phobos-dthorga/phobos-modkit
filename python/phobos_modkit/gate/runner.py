@@ -31,6 +31,9 @@ staged, so a card the Companion's pages would refuse never reaches a commit. A s
 A repository with a config/designs folder gets "design progress" too (1.284.0, phobos-rimworld's slice dp-s2): `design-progress
 check`, which holds its design lists to its changelogs.
 
+Every step runs with git's file watcher off, and one past its "timeout" is ended with everything it started (1.321.0,
+child_runs.py).
+
 Placeholders in a step's name, run, cwd and env: {python} (this interpreter), {root}, {cargo_target} (where the kit's
 Rust tools build), {env:NAME}; and for an "each" step {path} (relative, forward slashes), {name}, {stem} and {dir}.
 A step whose "requires" program is not on the PATH is skipped and says so. A failed stage stops the stages after it,
@@ -50,7 +53,7 @@ import subprocess
 import sys
 import time
 
-from .. import build_lock, native
+from .. import build_lock, child_runs, native
 from . import inputs as inputs_module
 from .parsers import PARSERS, Parsed
 
@@ -207,7 +210,7 @@ def _log_name(step):
     return re.sub(r"[^A-Za-z0-9._-]+", "-", step.name).strip("-")[:80] + ".txt"
 
 
-def run_step(step, root, environ, logs=None, which=shutil.which, runner=subprocess.run, clock=time.monotonic, remembered=None,
+def run_step(step, root, environ, logs=None, which=shutil.which, runner=child_runs.run, clock=time.monotonic, remembered=None,
              git=subprocess.run):
     if step.requires and not which(step.requires):
         return Result(step, "skipped", reason=f"{step.requires} is not on the PATH")
@@ -229,8 +232,9 @@ def _run_step(step, root, environ, logs, runner, clock):
     env.setdefault("DOTNET_CLI_UI_LANGUAGE", "en")
     env.setdefault("DOTNET_NOLOGO", "1")
     env.update(step.env)
+    env = child_runs.without_watcher(env)
     cwd = Path(root) / step.cwd if step.cwd else Path(root)
-    started = clock()
+    started, stopped = clock(), False
     try:
         done = runner(step.run, cwd=cwd, env=env, capture_output=True, timeout=step.timeout, check=False)
         output = (done.stdout or b"").decode("utf-8", "replace") + (done.stderr or b"").decode("utf-8", "replace")
@@ -238,11 +242,13 @@ def _run_step(step, root, environ, logs, runner, clock):
     except FileNotFoundError:
         return Result(step, "failed", parsed=Parsed(summary="could not start", problems=[f"{step.run[0]} was not found"]))
     except subprocess.TimeoutExpired as expired:
-        output = (expired.stdout or b"").decode("utf-8", "replace") if isinstance(expired.stdout, bytes) else ""
-        ok = False
+        output = "".join(part.decode("utf-8", "replace") for part in (expired.stdout, expired.stderr) if isinstance(part, bytes))
+        ok, stopped = False, True
         output += f"\n(stopped after {step.timeout} s)"
     seconds = clock() - started
     parsed = PARSERS[step.parser](output, ok, root)
+    if stopped and not any("(stopped after" in p for p in parsed.problems):      # a parser may keep only its tool's own words
+        parsed.problems.append(f"stopped after {step.timeout} s, with everything it had started")
     if not ok and not parsed.problems:
         parsed.problems = ["exited with an error and printed nothing the gate recognises"]
     result = Result(step, "passed" if ok else "noted" if step.advisory else "failed", seconds, parsed)

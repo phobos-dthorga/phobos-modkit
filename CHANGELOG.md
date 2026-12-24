@@ -2,6 +2,26 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.321.0] - 2026-12-24
+
+**A hung git file watcher can no longer hold a gate** (found in a phobos-rimworld gate that stood still for 20 minutes on 24 Dec
+2026, after at least three test runs on 23 and 24 Dec that never ended).
+
+### Added
+
+- **`python-tests` ends a test file that hangs, and fails it by name**, after 600 seconds; `--file-timeout` changes the limit, and 0
+  means none. The other files' results stand. `python_tests.py`; [docs/python-tests.md](docs/python-tests.md).
+- **A line in the list of traps** for a gate that uses no processor time while it waits on `git add -A` in a Temp folder.
+  `rules/traps.md`.
+
+### Fixed
+
+- **Git's file watcher is off in every gate step and every test file.** With `core.fsmonitor` on for the whole PC, each repository a
+  test made started a watcher; now and then one hung, and the test's git waited on it for ever. It is switched off through git's own
+  environment variables, after any settings already there. `child_runs.py`, `gate/runner.py`, `python_tests.py`.
+- **A gate step's time limit ends everything the step started.** It ended only the step's own program, then waited for whatever that
+  had started: with a 2 second limit and a 12 second grandchild, it came back after 12 seconds. `child_runs.py`.
+
 ## [1.320.0] - 2026-12-24
 
 **The licence texts that must travel with a program** (the owner's screen note of 24 Dec 2026 on D'thorga Companion's About page:

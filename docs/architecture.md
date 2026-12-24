@@ -84,6 +84,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `cache.py` | Derived data: the cache folder, provenance stamps, staleness, `frozen_copy`, removing read-only files |
 | `remembered.py` | Answers kept in the cache with a digest of what each depends on (a commit, a file's size and time); `installs status` uses it |
 | `files.py`, `textfile.py` | Link refusal, whole-tree reads, hashes, atomic writes; reading a file a program may still be writing |
+| `child_runs.py` | A check run in a process of its own: git's file watcher off, and a time limit that ends everything it started |
 | `file_lock.py`, `build_lock.py` | A lock shared between runs of the kit; one build at a time per repository |
 | `filepieces.py` | What one file gave a reader, kept until that file changes, for tools that join pieces afresh (`connections`, `code guards`); many patterns matched in one walk (1.314.0) |
 | `game_folders.py`, `github.py` | Where games keep the player's files; GitHub read keyless, paced and cached |
