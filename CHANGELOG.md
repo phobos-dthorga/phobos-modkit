@@ -4,21 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [1.336.0] - 2026-12-24
 
-**Earlier copies of your saves can be packed to about a twenty-fifth of their size** (slice cg-s5 of phobos-rimworld;
-the owner's card of 23 Dec 2026, "Pack each alone"). The newest copy of every file stays plain, and nothing is packed until you ask
+**Earlier copies of your saves can be packed to about a twenty-fifth of their size** (slice cg-s5.1 and slice cg-s5.2 of
+phobos-rimworld; the owner's card of 23 Dec 2026, "Pack each alone"). The newest copy of every file stays plain, and nothing is packed until you ask
 once.
 
-**Install backups keep each file once** (slice cg-s5 of phobos-rimworld; the owner's card of 23 Dec 2026, "Store each file once",
+**Install backups keep each file once** (slice cg-s5.4 of phobos-rimworld; the owner's card of 23 Dec 2026, "Store each file once",
 which reverses "One zip per backup" of 23 Nov 2026). Most of each backup repeats the one before.
 
-**Performance recordings older than 14 days take less room** (slice cg-s5 of phobos-rimworld; the owner's card of 23 Dec 2026). They
+**Performance recordings older than 14 days take less room** (slice cg-s5.3 of phobos-rimworld; the owner's card of 23 Dec 2026). They
 still list, compare and answer as before.
 
-**Older Workshop upload copies keep each file once** (slice cg-s5 of phobos-rimworld; the owner's card of 23 Dec 2026, "Store each
+**Older Workshop upload copies keep each file once** (slice cg-s5.6 of phobos-rimworld; the owner's card of 23 Dec 2026, "Store each
 file once"). A mod's newest copy stays a plain folder for Steam.
 
-**Every mod's saved settings, what changed in them and when, and one file put back** (slice cg-s4 of phobos-rimworld;
-the owner's cards of 23 Dec 2026).
+**Every mod's saved settings, what changed in them and when, and one file put back** (slice cg-s4.2 and slice cg-s4.3 of
+phobos-rimworld; the owner's cards of 23 Dec 2026).
 
 ### Added
 
@@ -74,7 +74,7 @@ the owner's cards of 23 Dec 2026).
 
 ## [1.335.0] - 2026-12-24
 
-**The mod list shows every copy of a mod, and which one the game loads** (slice cg-s2 of phobos-rimworld; the owner's go of 23 Dec
+**The mod list shows every copy of a mod, and which one the game loads** (slice cg-s2.1 of phobos-rimworld; the owner's go of 23 Dec
 2026). Before, a second copy was dropped without a word.
 
 ### Added
