@@ -2,6 +2,17 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.322.0] - 2026-12-24
+
+**The gate says why a Rust test failed, not only which one** (a test in D'thorga Companion failed now and then on GitHub, where the
+full output is lost with the machine, so nobody could see at which line).
+
+### Added
+
+- **A failed Rust test's line in the gate's report carries where it panicked and what it said**, both sides of an assertion included,
+  or the error the test returned. The first panic is shown, as later ones mostly follow from it; past 600 characters it is cut.
+  `gate/parsers.py`; [docs/gate.md](docs/gate.md).
+
 ## [1.321.0] - 2026-12-24
 
 **A hung git file watcher can no longer hold a gate** (found in a phobos-rimworld gate that stood still for 20 minutes on 24 Dec

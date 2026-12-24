@@ -111,7 +111,7 @@ settings already there. A repository a test makes would otherwise start a watche
 | `msbuild` | `file:line: CODE message` for each error and warning, once (MSBuild prints each twice), paths relative to the root | "built", "built, 2 warnings", "3 errors" |
 | `dotnet-test` | Compile errors as above; each failed test with the first line of its message | "56 passed", "1 of 42 failed", "did not build: 2 errors" |
 | `unittest` | Each FAIL and ERROR as `Class.test: last line of the traceback` (Python 3.10 and later) | "236 passed", "2 of 236 failed" |
-| `cargo` | Errors and warnings with their `-->` location; failed tests; files `cargo fmt --check` would change | "12 passed", "1 of 3 failed", "2 files not formatted" |
+| `cargo` | Errors and warnings with their `-->` location; failed tests, each with where it panicked and what it said; files `cargo fmt --check` would change | "12 passed", "1 of 3 failed", "2 files not formatted" |
 | `text` | The last 15 lines when the step fails | "ok", "failed" |
 
 The formats are the tools' console output as their authors print it (Microsoft's MSBuild and VSTest, the Python

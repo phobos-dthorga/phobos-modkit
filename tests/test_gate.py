@@ -67,6 +67,41 @@ test reads ... ok
 test writes ... FAILED
 test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 """
+CARGO_PANICS = r"""running 3 tests
+test acp::tests::runs ... FAILED
+test acp::tests::waits ... FAILED
+test acp::tests::returns ... FAILED
+
+failures:
+
+---- acp::tests::runs stdout ----
+heard one
+
+thread 'acp::tests::runs' (4120) panicked at core\src\tests\acp.rs:516:5:
+assertion `left == right` failed: both ran
+  left: ["for-chat"]
+ right: ["for-chat", "for-chat"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- acp::tests::waits stdout ----
+
+thread '<unnamed>' panicked at core\src\tests\acp.rs:44:9:
+the first cause
+
+thread 'acp::tests::waits' panicked at core\src\tests\acp.rs:60:20:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+---- acp::tests::returns stdout ----
+Error: "no such folder"
+
+
+failures:
+    acp::tests::returns
+    acp::tests::runs
+    acp::tests::waits
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+"""
 
 
 class Parsers(unittest.TestCase):
@@ -102,6 +137,16 @@ class Parsers(unittest.TestCase):
         self.assertEqual(parsed.warnings, ["crates/xml-index/src/lib.rs:50:9: unused variable: `y`"])
         tests = parsers.cargo(CARGO_TESTS, ok=False)
         self.assertEqual((tests.summary, tests.problems), ("1 of 3 failed", ["test writes failed"]))
+        self.assertEqual(parsers.cargo(CARGO_PANICS, ok=False).problems, [
+            "test acp::tests::runs failed: core/src/tests/acp.rs:516: assertion `left == right` failed: both ran "
+            'left: ["for-chat"] right: ["for-chat", "for-chat"]',
+            "test acp::tests::waits failed: core/src/tests/acp.rs:44: the first cause",
+            'test acp::tests::returns failed: Error: "no such folder"'])
+        self.assertEqual(parsers.cargo(CARGO_PANICS.replace("\n", "\r\n"), ok=False).problems,
+                         parsers.cargo(CARGO_PANICS, ok=False).problems)
+        long = parsers.cargo(CARGO_PANICS.replace("the first cause", "x" * 5000), ok=False).problems[1]
+        self.assertLess(len(long), 700)
+        self.assertTrue(long.endswith("x..."))
         fmt = parsers.cargo("Diff in /repo/src/lib.rs at line 3:\n-a\n+b\n", ok=False, root="/repo")
         self.assertEqual(fmt.problems, ["src/lib.rs:3: not formatted (cargo fmt)"])
 

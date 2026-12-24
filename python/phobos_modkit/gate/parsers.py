@@ -176,10 +176,28 @@ CARGO_LOCATION = re.compile(r"^\s*--> (?P<where>.+)$")
 CARGO_TEST_FAILED = re.compile(r"^test (?P<name>\S+) \.\.\. FAILED", re.MULTILINE)
 CARGO_TOTALS = re.compile(r"^test result: (?:ok|FAILED)\. (?P<passed>\d+) passed; (?P<failed>\d+) failed", re.MULTILINE)
 CARGO_FMT = re.compile(r"^Diff in (?P<file>.+?) at line (?P<line>\d+):", re.MULTILINE)
+CARGO_TEST_SAID = re.compile(r"^---- (?P<name>\S+) stdout ----$\n(?P<said>.*?)(?=^---- \S+ stdout ----$|^failures:$|^test result: |\Z)",
+                             re.MULTILINE | re.DOTALL)
+CARGO_PANIC = re.compile(r"^thread '.*?'(?: \(\d+\))? panicked at (?P<where>.+?):\d+:\n(?P<msg>.*?)"
+                         r"(?=^note: |^stack backtrace:|^thread '|\Z)", re.MULTILINE | re.DOTALL)
+PANIC_LENGTH = 600      # of a failed test's own words: enough for both sides of an assertion, not for a whole dump
 CARGO_NOISE = ("could not compile", "aborting due to", "generated ", "build failed")
 
 
+def _why_failed(output, root):
+    """What each failed Rust test said, as one line: where its first panic was and its message, or the error it returned."""
+    why = {}
+    for section in CARGO_TEST_SAID.finditer(output):
+        panic = CARGO_PANIC.search(section["said"])
+        words = " ".join((panic["msg"] if panic else "\n".join(tail(section["said"], 3))).split())
+        if len(words) > PANIC_LENGTH:
+            words = words[:PANIC_LENGTH].rstrip() + "..."
+        why.setdefault(section["name"], (f"{_short(panic['where'], root)}: " if panic else "") + words)
+    return why
+
+
 def cargo(output, ok, root=None):
+    output = output.replace("\r\n", "\n")
     lines = output.splitlines()
     errors, warnings = [], []
     for index, line in enumerate(lines):
@@ -194,7 +212,9 @@ def cargo(output, ok, root=None):
                 break
         code = f"{found['code']} " if found["code"] else ""
         (errors if found["level"] == "error" else warnings).append(f"{where}{code}{found['msg']}")
-    failed_tests = [f"test {m['name']} failed" for m in CARGO_TEST_FAILED.finditer(output)]
+    why = _why_failed(output, root)
+    failed_tests = [f"test {m['name']} failed" + (f": {why[m['name']]}" if why.get(m["name"]) else "")
+                    for m in CARGO_TEST_FAILED.finditer(output)]
     formatting = [f"{_short(m['file'], root)}:{m['line']}: not formatted (cargo fmt)" for m in CARGO_FMT.finditer(output)]
     totals = list(CARGO_TOTALS.finditer(output))
     tests = sum(int(m["passed"]) + int(m["failed"]) for m in totals)
