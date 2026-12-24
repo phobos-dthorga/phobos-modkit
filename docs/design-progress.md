@@ -15,7 +15,7 @@ dp-s1").
   paragraph, never in an item**, and mark it built in the same commit. [The gate step](#the-gate-step-held-to-the-changelogs).
 - **"Answered" comes from the cards** (1.284.0): a firm slice is answered once no card in `config/decisions.json` names it or a
   piece of it in its `slices`. **"Seen in play" comes from the owner's test-list verdicts** (1.286.0, slice `dp-s4`, the owner's
-  card `dp-seen`): **name the test rows in the slice's `tests`**, and it is seen in play once every one has a passed verdict, with a
+  card `dp-seen`; rows accepted without them are counted beside it as `accepted`, 1.334.0): **name the test rows in the slice's `tests`**, and it is seen in play once every one has a passed verdict, with a
   count until then. A slice that names no rows stays empty, and its JSON gives `null` with the reason under `notYet`. **An empty
   step is never "untested"** (the shared rule, 7 Dec 2026). [Seen in play](#seen-in-play).
 - **An ID is never reused or removed.** A slice that goes stays in the list as `dropped` (with `why`) or `merged` (with `into`).
@@ -140,7 +140,7 @@ verdict; counts shown otherwise").
   it in. A row "seen working by the game, awaiting the owner's word" has not passed, nor has one the test list **accepted**, by proof or
   as seen often (the shared rule, `rules/every-session.md`). **The rows and verdicts are read by the
   test-pass code** (`testpass.parse_rows`, `testpass.read_verdicts`, `test-pass`'s own verdicts path), never a second copy (DP9).
-- **`list --json` gives the count** in each slice's `seen`: `{"named": 3, "passed": 2, "partial": 1, "failed": 0, "missing": [], "unread": []}`,
+- **`list --json` gives the count** in each slice's `seen`: `{"named": 3, "passed": 2, "partial": 1, "failed": 0, "accepted": 0, "missing": [], "unread": []}`,
   `missing` being the named rows their test list does not hold and `unread` those that could not be looked up (1.310.0); `null` when `seenInPlay` is `null`. The Markdown report shows "yes"
   once every row passed, and "2 of 3 passed" until then.
 - **`check` notes, never refuses, a named row the test list does not hold**, since it can never pass. A test list that cannot be

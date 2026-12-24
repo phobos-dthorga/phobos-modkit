@@ -53,9 +53,9 @@ _PARTS_MARK = re.compile(r"Seen working by the game[^*]*?: (\d+) of \d+ parts")
 # A part of a row passed is written in lower case ("Diagnose passed: the owner, 11 Nov 2026"), a whole row with a capital.
 _STATUS = [("partial", re.compile(r"Passed in part")), ("partial", re.compile(r"\bpassed[:,] the owner")),
            ("passed", re.compile(r"\bPassed\b")),
-           ("failed", re.compile(r"\*\*Failed\b")), ("seen", re.compile(re.escape(SEEN_TEXT)))]
+           ("failed", re.compile(r"\*\*Failed\b")), ("closed", re.compile(r"\*\*Closed[:,]")), ("seen", re.compile(re.escape(SEEN_TEXT)))]
 # A verdict or seen sentence in a row's cell: left out when reading which versions the row was written for.
-_STATUS_SENTENCE = re.compile(r"\*\*[^*]*(?:the owner|" + re.escape(SEEN_TEXT) + r")[^*]*\*\*|\*\*Accepted(?: by proof|, seen often)[^*]*\*\*")
+_STATUS_SENTENCE = re.compile(r"\*\*[^*]*(?:the owner|" + re.escape(SEEN_TEXT) + r")[^*]*\*\*|\*\*Accepted(?: by proof|, seen often)[^*]*\*\*|\*\*Closed[:,][^*]*\*\*")
 _HEADING = re.compile(r"^(#{2,6})\s+(.*\S)\s*$")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -92,7 +92,8 @@ class Row:
 
     @property
     def status(self):
-        """open, partial, passed, failed or seen: the last marker in the last cell decides."""
+        """open, partial, passed, failed, seen or closed: the last marker in the last cell decides. Closed (1.334.0) is a row nobody can
+        run now, its feature gone or another row asking the same: off every list, and never counted as passed or accepted."""
         text = self.cells[-1] if self.cells else ""
         best, where = "open", -1
         for name, pattern in _STATUS:
@@ -339,6 +340,7 @@ class Evidence:
     standing: dict = field(default_factory=dict)   # a row's line -> testpass_accept.Standing, for a row with no verdict
     errors: list = field(default_factory=list)     # testpass_accept.OwnError no row's code explains
     taken_back: dict = field(default_factory=dict) # row id -> the owner's Verdict taking it back
+    spot: object = None             # testpass_spot.Spot, the owner's spot check on accepted rows (1.334.0)
 
     def accepted(self, row):
         """How the row is accepted (testpass_accept.Standing), or None (1.315.0)."""
@@ -890,7 +892,7 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     fault against that row (1.315.0). <kept>, a testpass_tally.Kept for
     the first of <seen_paths>, lets only what was written there since the last look be read (1.313.0); the answer is the same.
     <methods>, a function giving {method: rows it notes}, is asked only when a mod has noted an error of its own (1.315.0)."""
-    from . import testpass_accept, testpass_tally
+    from . import testpass_accept, testpass_spot, testpass_tally
     config = config or load_config(root)
     doc = Path(root) / config["doc"]
     try:
@@ -927,7 +929,8 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     unmapped = sorted(k for k in seen if k not in mapped and k not in unrowed and k not in watch.values()
                       and not (k in decisions and decisions[k].decision == "no-row"))
     evidence = Evidence(rows, seen, verdicts, mapping, prefixes, found.unreadable + bad_verdicts + bad_decisions, unmapped, found.notes,
-                        checks, order, unchecked, decisions, unrowed, versions_of, parse_bar(config), claims, taken_back=taken_back)
+                        checks, order, unchecked, decisions, unrowed, versions_of, parse_bar(config), claims, taken_back=taken_back,
+                        spot=testpass_spot.Spot(testpass_spot.parse_spot(config), testpass_spot.read_answers(verdict_paths)))
     testpass_accept.stand(evidence, found, shown, methods, [n for n in extra_notes if n.get("row")])
     return evidence
 

@@ -137,7 +137,8 @@ def new_row_problems(config, rows):
 
 @dataclass(frozen=True)
 class Fault:
-    """Something that went wrong in a row's own evidence. kind: figure, failed, order, error, or check (a save check's finding)."""
+    """Something that went wrong in a row's own evidence. kind: figure, failed, order, error, check (a save check's finding), or spot
+    (the owner's no in the spot check, on another row accepted on the same note; 1.334.0)."""
     kind: str
     mod: str
     version: str
@@ -169,6 +170,7 @@ class Standing:
     faults would be, accepted; `by_owner` whether the owner took it back."""
     way: str = ""
     but_for: dict = field(default_factory=dict)
+    owner: dict = field(default_factory=dict)    # every claim only the owner can settle, however the row stands (1.334.0)
     claims: int = 0                 # claims a machine settles
     state: str = NONE               # its claims' state
     short: dict = field(default_factory=dict)
@@ -273,7 +275,7 @@ def _clean_short(sessions, mods, versions, faults, shown):
     return short if mods else ["no mod's sessions to watch"]
 
 
-def _judge(row, tally, versions, claims, faults, bar, shown, sessions):
+def _judge(row, tally, versions, claims, faults, bar, shown, sessions, stopped=""):
     """(way, what each way lacks, the RowCheck of the notes that still count, its Steadiness) with these faults standing."""
     keep = _after(faults, tally)
     check = testpass.check_row(tally, versions, keep)
@@ -296,6 +298,8 @@ def _judge(row, tally, versions, claims, faults, bar, shown, sessions):
             mods = {key[0] for key, group in tally.groups.items()
                     if _began(group) and keep(key, group) and not testpass.is_stale(key[0], key[1], versions)}
             proof += _clean_short(sessions, mods, versions, faults, shown)
+    if stopped and WAY_WORDS[OFTEN] not in (row.cells[-1] if row.cells else ""):
+        often.append(stopped)
     if state == CHANGED:
         often.append(CLAIM_WORDS[CHANGED])
     elif state == NONE:
@@ -307,12 +311,13 @@ def _judge(row, tally, versions, claims, faults, bar, shown, sessions):
     return (PROOF if not proof else OFTEN if not often else ""), {PROOF: proof, OFTEN: often}, check, steady
 
 
-def standing(row, tally, versions, claims, faults, bar, shown, sessions, taken_back=False):
-    """How one row with no verdict stands (Standing)."""
-    way, short, check, steady = _judge(row, tally, versions, claims, faults, bar, shown, sessions)
+def standing(row, tally, versions, claims, faults, bar, shown, sessions, taken_back=False, stopped=""):
+    """How one row with no verdict stands (Standing). <stopped> says why no more rows are accepted as seen often, when none are."""
+    way, short, check, steady = _judge(row, tally, versions, claims, faults, bar, shown, sessions, stopped)
     found = Standing(way, short=short, faults=faults, steady=steady, state=claims_state(row, claims), by_owner=taken_back)
     if claims is not None:
         found.claims = len(tally.parts) + len(claims.clean) + len(claims.needs)
+        found.owner = dict(claims.owner)
     if taken_back:
         found.way = ""
         return found
@@ -323,7 +328,7 @@ def standing(row, tally, versions, claims, faults, bar, shown, sessions, taken_b
     elif faults:
         cell = row.cells[-1] if row.cells else ""
         found.taken_back = bool(testpass.ACCEPTED_MARK.search(cell)
-                                or _judge(row, tally, versions, claims, [], bar, shown, sessions)[0])
+                                or _judge(row, tally, versions, claims, [], bar, shown, sessions, stopped)[0])
     return found
 
 
@@ -345,16 +350,31 @@ def _row_order(row):
     return (0, int(row), "") if row.isdigit() else (1, 0, row)
 
 
+def _spotted(row, evidence, noes):
+    """A fault for each row the owner said no to in the spot check that was accepted on a note this row is accepted on too. It names no
+    version, so a version first seen after the no answers it."""
+    from .testpass_spot import same_note
+    found = []
+    for no in noes:
+        key = same_note(evidence.mapping, row.id, no.row) if no.row != row.id else ""
+        if key:
+            found.append(Fault("spot", "", "", no.time, f"the owner said no to row {no.row} in the spot check, accepted on the same note ({key})"))
+    return found
+
+
 def stand(evidence, tallied, shown, methods=None, findings=()):
     """Works out every row's Standing into the evidence, and the errors no row's code explains."""
     errors = own_errors(tallied.watch.get("errors"), methods)
     sessions = tallied.watch["sessions"].groups if "sessions" in tallied.watch else {}
     evidence.errors = [e for e in errors if not e.rows]
+    noes = evidence.spot.noes(evidence.taken_back) if evidence.spot else []
+    stopped = evidence.spot.stopped_words() if evidence.spot and evidence.spot.stopped else ""
     for row in evidence.rows:
         tally = tallied.rows.get(row.id)
         if tally is None or row.id in evidence.verdicts or testpass.has_owners_word(row):
             continue                                 # the owner's word, in part or whole, always stands over this
         versions = evidence.versions[row.line]
-        faults = _faults(row, tally, versions, evidence.order, errors, findings)
+        faults = _faults(row, tally, versions, evidence.order, errors, findings) + _spotted(row, evidence, noes)
         back = row.id in evidence.taken_back or "**Taken back: the owner" in (row.cells[-1] if row.cells else "")
-        evidence.standing[row.line] = standing(row, tally, versions, evidence.claims.get(row.id), faults, evidence.bar, shown, sessions, back)
+        evidence.standing[row.line] = standing(row, tally, versions, evidence.claims.get(row.id), faults, evidence.bar, shown, sessions, back,
+                                               stopped)

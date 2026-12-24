@@ -27,7 +27,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import cache as derived, changes, checks as check_engine, checks_live, connections, testpass, testpass_accept, testpass_brief, \
+from . import cache as derived, changes, checks as check_engine, checks_live, connections, testpass, testpass_accept, testpass_brief, testpass_spot, \
     testpass_code, testpass_tally
 from .progress import Progress
 from .manifest import READS, WRITES
@@ -230,6 +230,7 @@ def _standing_data(standing):
     if standing is None:
         return None
     return {"way": standing.way or None, "text": standing.text().strip("*") if standing.way else None, "but_for": standing.but_for,
+            "owner": standing.owner,
             "claims": standing.claims, "claims_state": standing.state, "short": standing.short if not standing.way else {},
             "taken_back": standing.taken_back, "by_owner": standing.by_owner, "mod": standing.mod, "version": standing.version,
             "last": standing.last, "faults": [_fault_data(f) for f in standing.faults]}
@@ -352,7 +353,8 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
         title = f"Test pass: {len(changed):,} rows {'written' if applied else 'to write (preview)'}"
     report = Report(title)
     report.lines.append(f"{len(rows):,} rows in the test list; {sum(r.status == 'passed' for r in rows):,} passed, "
-                        f"{sum(r.status == 'partial' for r in rows):,} passed in part, {sum(r.status == 'failed' for r in rows):,} failed.")
+                        f"{sum(r.status == 'partial' for r in rows):,} passed in part, {sum(r.status == 'failed' for r in rows):,} failed, "
+                        f"{sum(r.status == 'closed' for r in rows):,} closed.")
     report.lines.append("A seen-working note says a feature ran without an error, never that it looked right; only the owner's "
                         "verdict passes a row.")
     bar = evidence.bar
@@ -362,6 +364,9 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
     report.lines.append(f"Accepted without your word (1.315.0), which is never tested or passed: {counts['proof']:,} by proof "
                         f"({counts['for_a_look']:,} of them but for their look), {counts['often']:,} as seen often; "
                         f"{counts['taken_back']:,} taken back by a fault, {counts['by_owner']:,} by you.")
+    if evidence.spot is not None and evidence.spot.stopped:
+        report.lines.append(f"**No more rows are accepted as seen often**: {evidence.spot.stopped_words()}. Ask them with a card, then "
+                            "write the day of their answer as \"since\" under \"spotCheck\" in the evidence map (1.334.0).")
     if changed is not None:
         if changed:
             report.section("Written" if applied else "Would write", Table(
@@ -530,7 +535,8 @@ def main(argv=None, environ=None, out=None, now=None):
         seen = seen_paths(config, args.seen, environ, args.settings)
         verdicts = verdicts_path(root, args.verdicts, environ, args.settings)
         decisions = decisions_path(root, args.decisions, environ, args.settings)
-        stamp = (now or datetime.now(timezone.utc)).isoformat()
+        moment = now or datetime.now(timezone.utc)
+        stamp = moment.isoformat()
         given = [testpass.parse_verdict(text, stamp) for text in args.verdict]
         from_saves, saves_read, saves_sentences = saved_notes(config, environ, args.settings, args.no_saves, root)
         evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], from_saves,
@@ -558,7 +564,7 @@ def main(argv=None, environ=None, out=None, now=None):
             "decisions_file": str(decisions), "rows": [_row_data(r, evidence) for r in evidence.rows],
             "order_problems": [_order_data(o) for o in evidence.order], "unchecked_order": evidence.unchecked_order,
             "unrowed": _unrowed_data(evidence), "map_problems": problems, "row_problems": row_problems,
-            "accepted": accepted_counts(evidence), "own_errors": [_error_data(e) for e in evidence.errors],
+            "accepted": accepted_counts(evidence), "spot_check": testpass_spot.data(evidence, moment), "own_errors": [_error_data(e) for e in evidence.errors],
             "saves_read": [{"save": name, "notes": count, "ledger": ledger} for name, count, ledger in saves_read]}
     out.write((envelope_text("test-pass", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_OK

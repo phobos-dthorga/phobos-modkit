@@ -2,6 +2,23 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.334.0] - 2026-12-24
+
+**The owner's spot check on accepted test rows: three a week, and what a no does** (phobos-rimworld's slice ta-s5, row TA7 of its
+`docs/development/accepting-tests.md`; the owner's go of 24 Dec 2026).
+
+### Added
+
+- **`test-pass report --json` gives this week's rows to look at** (`spot_check`), drawn at random from the rows accepted, seen often
+  first. The same rows come up all week, and nothing is kept. `testpass_spot.py`; [docs/test-pass.md](docs/test-pass.md#the-owners-spot-check).
+- **A no in the spot check takes back every row accepted on the same note**, until a version first seen after it shows them working.
+- **The weaker way stops when the spot check goes badly**: at 3 no among the last 12 answers on rows seen often, no more rows are accepted
+  that way until the owner was asked. The report says so, and `spotCheck` in the evidence map holds the numbers.
+- **Each row's `standing` names every claim only the owner can settle** (`owner`), accepted or not, so a program can gather the looks.
+- **`design-progress` counts accepted rows beside "seen in play"** (`seen.accepted`), never in it.
+- **A row can be closed**: `**Closed: ...**` in its last cell, for one whose feature is gone or that another row covers. It leaves the lists,
+  and is never counted as passed or accepted. `testpass.py`; [docs/test-pass.md](docs/test-pass.md).
+
 ## [1.333.0] - 2026-12-24
 
 **A power cut can no longer empty the claims board without a word** (24 Dec 2026: a cut left it its right size and full of random

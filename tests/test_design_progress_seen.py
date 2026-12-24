@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 import support  # noqa: F401  (the package on the import path)
-from phobos_modkit import design_progress as dp, testpass_cli
+from phobos_modkit import design_progress as dp, testpass, testpass_cli
 from test_design_progress import HAVE_GIT, git
 
 TEST_LIST = """# Test list
@@ -64,12 +64,39 @@ class SeenRepository(unittest.TestCase):
 
 
 class SeenInPlayTests(SeenRepository):
+    def test_accepted_rows_are_counted_beside_and_never_as_seen_in_play(self):
+        self.write_test_list()
+        doc = self.root / "docs" / "tests.md"
+        doc.write_text(doc.read_text(encoding="utf-8").replace(
+            "It runs.", "It runs. **Accepted, seen often, 18 Dec 2026 (Kettle 0.2.0): 12 notes, 4 days, no fault noted.**"), encoding="utf-8")
+        one = self.slices()["ab-s1"]
+        self.assertEqual((1, 1), (one["seen"]["passed"], one["seen"]["accepted"]))
+        self.assertFalse(one["steps"]["seenInPlay"])
+        self.assertIn("1 of 2 passed, 1 accepted", dp._seen(one))
+        self.give(("2", "failed"))
+        self.assertEqual((0, 1), (self.slices()["ab-s1"]["seen"]["accepted"], self.slices()["ab-s1"]["seen"]["failed"]))
+
+    def test_a_closed_row_is_not_counted_and_leaves_the_lists(self):
+        self.write_test_list()
+        doc = self.root / "docs" / "tests.md"
+        doc.write_text(doc.read_text(encoding="utf-8").replace("It runs.", "It runs. **Closed: the tap went in Kettle 0.3.0.**"), encoding="utf-8")
+        one = self.slices()["ab-s1"]
+        self.assertEqual((1, True), (one["seen"]["named"], one["steps"]["seenInPlay"]))
+        rows = {row.id: row for row in testpass.parse_rows(doc.read_text(encoding="utf-8"))}
+        self.assertEqual("closed", rows["2"].status)
+        out = io.StringIO()
+        testpass_cli.main(["report", "--root", str(self.root), "--seen", str(self.base / "none.jsonl")], environ=self.environ, out=out)
+        self.assertIn("1 closed", out.getvalue())
+        doc.write_text(doc.read_text(encoding="utf-8").replace("It boils. **Passed: the owner, 17 Dec 2026, in conversation.**",
+                                                               "**Closed: no kettle.**"), encoding="utf-8")
+        self.assertEqual(dp.SEEN_ALL_CLOSED, self.slices()["ab-s1"]["notYet"]["seenInPlay"])
+
     def test_every_named_row_passed_is_seen_in_play(self):
         self.write_test_list()
         self.give(("2", "passed"))
         by = self.slices()
         self.assertTrue(by["ab-s1"]["steps"]["seenInPlay"], "row 1 passed in its cell, row 2 by the Companion's verdict")
-        self.assertEqual({"named": 2, "passed": 2, "partial": 0, "failed": 0, "missing": [], "unread": []}, by["ab-s1"]["seen"])
+        self.assertEqual({"named": 2, "passed": 2, "partial": 0, "failed": 0, "accepted": 0, "missing": [], "unread": []}, by["ab-s1"]["seen"])
         self.assertNotIn("seenInPlay", by["ab-s1"]["notYet"])
 
     def test_a_count_until_then_and_pieces_rows_counted_once(self):
@@ -77,7 +104,7 @@ class SeenInPlayTests(SeenRepository):
         self.give(("3", "partial"))
         by = self.slices()
         self.assertFalse(by["ab-s2"]["steps"]["seenInPlay"])
-        self.assertEqual({"named": 2, "passed": 1, "partial": 1, "failed": 0, "missing": [], "unread": []}, by["ab-s2"]["seen"],
+        self.assertEqual({"named": 2, "passed": 1, "partial": 1, "failed": 0, "accepted": 0, "missing": [], "unread": []}, by["ab-s2"]["seen"],
                          "rows 1 and 3, row 1 once, and the dropped piece's row 4 left out")
 
     def test_seen_working_is_not_passed_and_an_unknown_row_is_missing(self):
@@ -165,7 +192,7 @@ class OtherRepositoryRowsTests(SeenRepository):
 
     def test_rows_elsewhere_count_with_that_repositorys_own_verdicts(self):
         self.write_tool()
-        self.assertEqual({"named": 2, "passed": 1, "partial": 0, "failed": 0, "missing": [], "unread": []}, self.slices()["ab-s1"]["seen"])
+        self.assertEqual({"named": 2, "passed": 1, "partial": 0, "failed": 0, "accepted": 0, "missing": [], "unread": []}, self.slices()["ab-s1"]["seen"])
         self.give(("2", "failed"))  # the path set for this repository's verdicts says nothing of the tool's row 2
         self.assertEqual(0, self.slices()["ab-s1"]["seen"]["failed"])
         self.tool_verdicts.parent.mkdir(parents=True, exist_ok=True)
@@ -175,7 +202,7 @@ class OtherRepositoryRowsTests(SeenRepository):
     def test_the_same_number_in_two_lists_is_two_rows(self):
         self.write_tool()
         self.write_test_list()
-        self.assertEqual({"named": 3, "passed": 2, "partial": 0, "failed": 0, "missing": ["a-tool 9"], "unread": []},
+        self.assertEqual({"named": 3, "passed": 2, "partial": 0, "failed": 0, "accepted": 0, "missing": ["a-tool 9"], "unread": []},
                          self.slices()["ab-s2"]["seen"])
         self.assertEqual(["ab-s2.1 names test row '9', which a-tool's test list does not hold, so it can never be seen in play"],
                          dp.unknown_tests(self.root, dp.load(self.root), self.environ))

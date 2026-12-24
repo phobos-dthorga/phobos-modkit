@@ -93,6 +93,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `seenOften` | Optional (1.293.0): the bar for [seen often](#seen-often), `{"notes": 10, "days": 3, "spread": 2}`, any of the three, whole numbers of at least 1. The kit's default stands for what is left out |
 | `claimShown` | Optional (1.315.0): how often each claim must be shown for proof, `{"notes": 3, "days": 2}` |
 | `claimsFrom` | Optional (1.315.0): the first row number that needs its claims from the start, for the repository's own check (`testpass_accept.new_row_problems`) |
+| `spotCheck` | Optional (1.334.0): [the owner's spot check](#the-owners-spot-check), `{"week": 3, "stop": 3, "of": 12}`, any of them, and `since`, the day the stopping rule counts from |
 | `watch` | Optional (1.315.0): the keys of notes a mod writes about itself: `{"errors": key, "sessions": key}`. See [what a mod notes about itself](#what-a-mod-notes-about-itself) |
 | `saved` | Optional (1.121.0): lists a mod keeps in its saves to read as notes too. See [Saved histories](#saved-histories). Live checks' figures (1.134.0) are read too, from the kit's cache (`live-notes/<game>.jsonl`), whenever that file exists |
 
@@ -118,7 +119,9 @@ number two rows share, and `map_problems` evidence written twice for one row, of
 `versions`, what was installed when it was given, where D'thorga Companion kept it.
 
 A row's status is read from its last cell: `Passed in part` or a lower-case "passed: the owner" (part of a row) is passed in
-part, `Passed` is passed, `**Failed` is failed, "Seen working by the game" is seen; the last of these in the cell decides.
+part, `Passed` is passed, `**Failed` is failed, "Seen working by the game" is seen; the last of these in the cell decides. A row nobody can run now, its feature gone or another row
+asking the same, is **closed** (1.334.0) by a person or a session writing `**Closed: why, naming the row or version.**` in that cell. It leaves
+every list, and is never counted as passed or accepted.
 
 ### The seen-in-play notes
 
@@ -288,9 +291,21 @@ fault, is **taken back**: it heads the report as a session's work, and `brief --
 **The owner takes a row back** with the verdict word `taken-back` (in their verdicts file, or `--verdict ROW:taken-back:NOTE`). It then waits for
 their own word, whatever the notes show.
 
-In the JSON each row has `standing`: `{way, text, but_for, claims, claims_state, short, taken_back, by_owner, mod, version, last, faults}`,
-`way` being `"proof"`, `"often"` or null and `short` what each way still lacks; or null for a row with the owner's word or no evidence.
+In the JSON each row has `standing`: `{way, text, but_for, owner, claims, claims_state, short, taken_back, by_owner, mod, version, last, faults}`,
+`way` being `"proof"`, `"often"` or null, `owner` every claim only the owner can settle (1.334.0) and `short` what each way still lacks; or null for a row with the owner's word or no evidence.
 `accepted` counts them, and `own_errors` lists the errors that fit no row.
+
+### The owner's spot check
+
+Since 1.334.0 (phobos-rimworld's slice ta-s5): an accepted row is a machine's word, so the owner looks at a few each week. The JSON's
+`spot_check` is `{week, a_week, rows, answered, recent, stopped}`, `rows` being those left to look at this week.
+
+- **The draw**: `week` rows (3) in an ISO week, seen often before proven, at random by the week and the row's number. The same rows come up all
+  week; one that waits for a look anyway, or was answered before, is not drawn.
+- **An answer** is a verdict line with `"spot": "often"` or `"proof"`, the way the row was accepted: `passed` for a yes, `taken-back` for a no.
+- **A no takes back every row accepted on the same note** (its key, case and detail) until a version first seen after it shows them again.
+- **The weaker way stops** at `stop` (3) no among the last `of` (12) answers on rows seen often: no more are accepted so, and those accepted in
+  the list stay. Ask the owner with a card, then write the day of their answer as `since`.
 
 ### What is kept between runs
 

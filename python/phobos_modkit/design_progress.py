@@ -83,8 +83,10 @@ NOT_YET = "not worked out yet"
 ANSWERED_NO_CARDS = f"{NOT_YET}: the repository's cards could not be read"
 # Why a firm slice's "seen in play" is null (1.286.0): it names no test rows, or the test list could not be read.
 SEEN_NO_ROWS = f"{NOT_YET}: the slice names no test rows (its `tests`)"
+SEEN_ALL_CLOSED = "every test row it names is closed"
 SEEN_UNREAD = f"{NOT_YET}: the repository's test list could not be read"
 PASSED = "passed"
+ACCEPTED = "accepted"        # by proof or as seen often, without the owner's word: counted beside seen in play, never in it
 
 
 class DesignError(ValueError):
@@ -822,6 +824,11 @@ def cards_and_picks(root, environ=None):
     return cards, found
 
 
+def _accepted_or(row, mark):
+    """A row's status, or ACCEPTED for one its test list says is accepted without the owner's word: never a pass (1.334.0)."""
+    return ACCEPTED if row.status in ("open", "seen") and row.cells and mark.search(row.cells[-1]) else row.status
+
+
 def test_rows(root, environ=None, verdicts_file=None):
     """(each test-list row's standing by its ID, None) or (None, the reason it could not be read), for "seen in play" (1.286.0,
     phobos-rimworld's slice dp-s4). Read by the test-pass code, never a second copy (DP9): the list `config/test-evidence.json`
@@ -835,7 +842,7 @@ def test_rows(root, environ=None, verdicts_file=None):
         verdicts, _ = testpass.read_verdicts([verdicts_file or testpass_cli.verdicts_path(root, None, environ)])
     except (testpass.TestPassError, OSError, UnicodeDecodeError) as refused:
         return None, f"{SEEN_UNREAD}: {refused}"
-    standing = {row.id: row.status for row in rows}
+    standing = {row.id: _accepted_or(row, testpass.ACCEPTED_MARK) for row in rows}
     standing.update({row: v.verdict for row, v in verdicts.items() if row in standing})
     return standing, None
 
@@ -877,7 +884,8 @@ def named_tests(one):
 def seen_step(one, standing, unread=None, others=None):
     """(seenInPlay, the count, the reason when null) for a slice (the owner's card dp-seen): true when every test row it names has a
     passed verdict, false while any has not, null for a slice that is not firm, names no rows, or none of whose rows' test lists
-    was read. The count gives how many of the named rows passed, partly passed and failed, which their test list does not hold
+    was read. A row its list closed (1.334.0) is not counted. The count gives how many of the named rows passed, partly passed and failed, how many
+    are accepted without the owner's word (`accepted`, 1.334.0: never a pass), which their test list does not hold
     (`missing`), and which could not be looked up (`unread`, 1.310.0: another repository's, not on this PC). <others> is
     other_test_rows' answer."""
     if one["state"] != FIRM:
@@ -886,21 +894,25 @@ def seen_step(one, standing, unread=None, others=None):
     if not named:
         return None, None, SEEN_NO_ROWS
     lists = {None: (standing, unread or SEEN_UNREAD), **(others or {})}
-    got, missing, unlooked, reasons = [], [], [], []
+    got, missing, unlooked, reasons, closed = [], [], [], [], 0
     for test in named:
         repository, row = _in_repository(test)
         rows, why = lists.get(repository, (None, f"{NOT_YET}: {repository}'s test list was not read"))
         if rows is None:
             unlooked.append(test_words(test))
             reasons.append(why)
+        elif rows.get(row) == "closed":
+            closed += 1
         elif row in rows:
             got.append(rows[row])
         else:
             missing.append(test_words(test))
     if len(unlooked) == len(named):
         return None, None, "; ".join(dict.fromkeys(reasons))
-    count = {"named": len(named), "passed": got.count(PASSED), "partial": got.count("partial"), "failed": got.count("failed"),
-             "missing": missing, "unread": unlooked}
+    if closed == len(named):
+        return None, None, SEEN_ALL_CLOSED
+    count = {"named": len(named) - closed, "passed": got.count(PASSED), "partial": got.count("partial"), "failed": got.count("failed"),
+             "accepted": got.count(ACCEPTED), "missing": missing, "unread": unlooked}
     return count["passed"] == count["named"], count, None
 
 
@@ -997,7 +1009,7 @@ def _seen(one):
     count = one.get("seen")
     if one["steps"]["seenInPlay"] or not count:
         return _step(one["steps"]["seenInPlay"])
-    return f"{count['passed']} of {count['named']} passed" + (f" ({len(count['unread'])} not looked up)" if count["unread"] else "")
+    return f"{count['passed']} of {count['named']} passed" + (f", {count['accepted']} accepted" if count.get("accepted") else "") + (f" ({len(count['unread'])} not looked up)" if count["unread"] else "")
 
 
 def _waits(one):
