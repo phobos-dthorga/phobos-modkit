@@ -2,6 +2,26 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.320.0] - 2026-12-24
+
+**The licence texts that must travel with a program** (the owner's screen note of 24 Dec 2026 on D'thorga Companion's About page:
+"Where did all the third-party tool mentions go? Isn't this a bit of a liability issue?"). For every repository that ships a program.
+
+### Added
+
+- **`licence-texts` gathers the licence text of everything a program carries**, from its lock files (Rust and npm), its restored
+  NuGet packages and its Python wheels, and writes one page for people and one file for a program. `check` is a gate step: it fails,
+  by name, for a package with no text. `licence_texts.py`; [docs/licence-texts.md](docs/licence-texts.md).
+
+### Fixed
+
+- **A game's package and the ready-built tools carry their licence texts.** RimWorld's package held third-party assemblies with a
+  list of names and licences and none of the texts. `programs bundle` now keeps each tool's texts beside it and refuses to finish
+  without them, and the package's `THIRD_PARTY_NOTICES.md` holds those of its own tools, so every Companion since 0.137.0 still
+  takes it. `programs.py`, `game_tools.py`.
+- **The Visual Studio add-on carries the texts of Microsoft's assemblies inside it**, as the VS Code add-on already did for its
+  packages; that one now refuses to build where a package has none. `lsp/runtime.py`, `editors/vscode/build.py`.
+
 ## [1.319.0] - 2026-12-24
 
 ### Added

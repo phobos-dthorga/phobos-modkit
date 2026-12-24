@@ -31,6 +31,8 @@
 
   <ItemGroup>
     <Content Include="..\..\LICENSE" Link="LICENSE.txt" TargetPath="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The licence texts of the assemblies it carries: written from the first build, then built in (lsp/runtime.py). -->
+    <Content Include="$(ThirdPartyNotices)" Condition="'$(ThirdPartyNotices)' != ''" Link="THIRD_PARTY_NOTICES.txt" TargetPath="THIRD_PARTY_NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

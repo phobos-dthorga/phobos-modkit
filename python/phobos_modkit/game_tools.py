@@ -22,7 +22,7 @@ import sys
 import tempfile
 import zipfile
 
-from . import game_packages
+from . import game_packages, licence_texts
 from .plugins import form, packing, public_list
 from .plugins.form import Refused
 
@@ -96,15 +96,22 @@ def make(package, bundle, game, kits):
     files = {name: path.read_bytes() for name, path in _goes(package, game).items()}
     if f"games/{game}/{game_packages.COMMANDS}" not in files:
         raise Refused(f"this kit came without {listed[game]['name']}'s tools, so no package can be made from it")
+    carried = []
     for tool in listed[game]["tools"]:
         held = {f"tools/{name}": path.read_bytes() for name, path in _walk(bundle) if name.split("/")[0].split(".")[0] == tool}
         if not held:
             raise Refused(f"{bundle} has no {tool}; `programs bundle` makes it")
         files |= held
+        carried += licence_texts.kept(bundle, tool)
+        if not (bundle / licence_texts.KEPT / f"{tool}.json").is_file():
+            raise Refused(f"{bundle} has no licence texts for {tool}; `programs bundle` makes them")
     for name in BESIDE:
         source = package.parents[1] / name
         if source.is_file():
             files[name] = source.read_bytes()
+    # In the notices, not a file of their own: every Companion since 0.137.0 takes this name, and refuses one it doesn't know.
+    texts = licence_texts.as_text(f"What {listed[game]['name']}'s compiled tools carry", licence_texts.once(carried))
+    files[BESIDE[1]] = files.get(BESIDE[1], b"") + f"\n## Licence texts\n\n```text\n{texts}```\n".encode("utf-8")
     version = version_of(package)
     pack = {"format": FORMAT, "id": ID + game, "game": game, "name": listed[game]["name"], "version": version,
             "kits": sorted({version, *kits}, key=form.version),
@@ -343,6 +350,8 @@ def installer(out, bundle=None, package=None, run=subprocess.run):
             shutil.rmtree(place) if place.is_dir() else place.unlink()
         elif place.name == "bundle.json":
             place.unlink()      # it lists the tools just taken out as well
+    for tool in apart:
+        (out / "tools" / licence_texts.KEPT / f"{tool}.json").unlink(missing_ok=True)
     said = {"version": 1, "kit": version, "packages": packages}
     (out / "packages" / "game-tools.json").write_text(json.dumps(said, indent=2) + "\n", encoding="utf-8", newline="\n")
     return said, gone

@@ -29,7 +29,7 @@ import subprocess
 import sys
 from typing import Callable
 
-from . import __version__, assemblies, code_names, game_packages, heap_reader, native
+from . import __version__, assemblies, code_names, game_packages, heap_reader, licence_texts, native
 from .dotnet_tools import ToolBuildError
 from .manifest import READS, WRITES
 from .report import Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -316,7 +316,7 @@ def fetch_rows(found):
             for p in found["programs"] if not p["here"] and p["fetch"]]
 
 
-def bundle(out, environ=None, run=subprocess.run, which=shutil.which):
+def bundle(out, environ=None, run=subprocess.run, which=shutil.which, licences=licence_texts.keep_for_tools):
     """Builds the kit's compiled tools and copies them into `out`: `xml-index[.exe]`, `assemblies/` and `heap/`. Needs cargo and the .NET
     SDK on the PC that builds. Writes `bundle.json` (the kit's version, and each file) last, so a half-made folder has none."""
     environ = os.environ if environ is None else environ
@@ -335,6 +335,11 @@ def bundle(out, environ=None, run=subprocess.run, which=shutil.which):
         folder = out / tool.folder
         shutil.rmtree(folder, ignore_errors=True)
         tool.publish(folder, environ, run, which)
+    # 1.320.0: the licence texts of what each tool carries go with it, or it is no bundle.
+    try:
+        licences(out, ["xml-index"] if indexer.is_file() else [], [tool.folder for tool in DOTNET_TOOLS], native.KIT_ROOT)
+    except licence_texts.Missing as problem:
+        raise native.ToolMissing(str(problem)) from None
     files = sorted(str(p.relative_to(out)).replace("\\", "/") for p in out.rglob("*") if p.is_file() and p.name != STAMP)
     (out / STAMP).write_text(json.dumps({"format": BUNDLE_FORMAT, "kit": __version__, "files": files}, indent=2) + "\n",
                              encoding="utf-8", newline="\n")

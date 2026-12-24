@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
+from .. import licence_texts
 from ..native import build_dir
 
 WHEELS_FILE = Path(__file__).with_name("wheels.json")
@@ -123,13 +124,29 @@ def build_vscode():
 def build_visual_studio():
     """The Visual Studio add-on's .vsix (the .NET SDK), into the same build folder its Directory.Build.props names."""
     env = {**os.environ, "PHOBOS_MODKIT_BUILD": str(build_dir())}
-    _run(["dotnet", "build", "-c", "Release", "--nologo"], cwd=VISUAL_STUDIO, env=env)
+    build = ["dotnet", "build", "-c", "Release", "--nologo"]
+    notices = build_dir() / "editors" / "visualstudio" / licence_texts.ADDON_NOTICES
+    notices.unlink(missing_ok=True)
+    _run(build, cwd=VISUAL_STUDIO, env=env)
     project = (VISUAL_STUDIO / "DThorgaEditorLink.csproj").read_text(encoding="utf-8")
     version = re.search(r"<Version>([^<]+)</Version>", project).group(1)
-    built = next(iter(sorted((build_dir() / "dotnet" / "bin" / "DThorgaEditorLink" / "Release").glob("*/DThorgaEditorLink.vsix"))),
-                 None)
+    bin_folder = build_dir() / "dotnet" / "bin" / "DThorgaEditorLink" / "Release"
+    built = next(iter(sorted(bin_folder.glob("*/DThorgaEditorLink.vsix"))), None)
     if built is None:
         raise RuntimeProblem("the Visual Studio add-on built, but no DThorgaEditorLink.vsix is in the build folder")
+    # 1.320.0: what the build put in the add-on is known only once it is built, so its licence texts go in with a second build.
+    try:
+        carried = licence_texts.whole(licence_texts.extension(built, build_dir() / "dotnet" / "obj" / "DThorgaEditorLink" /
+                                                              "project.assets.json"), "the Visual Studio add-on")
+    except licence_texts.Missing as problem:
+        raise RuntimeProblem(str(problem)) from None
+    notices.parent.mkdir(parents=True, exist_ok=True)
+    notices.write_text(licence_texts.as_text("What D'thorga Editor Link for Visual Studio carries", carried), encoding="utf-8",
+                       newline="\n")
+    _run([*build, f"-p:ThirdPartyNotices={notices}"], cwd=VISUAL_STUDIO, env=env)
+    with zipfile.ZipFile(built) as held:
+        if licence_texts.ADDON_NOTICES not in held.namelist():
+            raise RuntimeProblem("the Visual Studio add-on was built without its licence texts")
     return built, version
 
 

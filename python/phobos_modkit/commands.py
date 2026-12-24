@@ -73,6 +73,7 @@ _REST = {
     "art-audit": (".artaudit_cli", "every shipped image with its record and how it was made, and every borrowed picture"),
     "command-docs": (".command_docs", "each command's doc lists its reports and options, and the README its commands, from the manifest"),
     "bundle": (".bundle_cli", "a script and the kit modules it imports as one file that runs with Python alone, for people without the kit"),
+    "licence-texts": (".licence_texts", "the licence texts that must travel with a program, from what it was built with; fails when one is missing"),
     "doc-budget": (".doc_budget", "a word budget for each documentation page, so a tidied page stays tidy"),
     "doc-tables": (".doc_tables", "tables in a repository's own docs filled from its files: projects, Harmony patches, mod requirements, settings, and the fact columns and cells of hand-written tables"),
     "gate": (".gate.cli", "run a repository's checks before a commit and report only what failed"),

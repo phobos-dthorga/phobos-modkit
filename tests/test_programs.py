@@ -60,7 +60,9 @@ class ReadyBuiltTests(unittest.TestCase):
                 touch(folder / native.program_name(Path(command[2]).stem), b"reader")
             return subprocess.CompletedProcess(command, 0, "", "")
         out = Path(self.temp.name) / "out"
-        made = programs.bundle(out, self.environ, run=run, which=lambda name: name)
+        asked = []
+        made = programs.bundle(out, self.environ, run=run, which=lambda name: name, licences=lambda *said: asked.append(said[1:3]))
+        self.assertEqual(asked, [(["xml-index"], ["assemblies", "heap", "names"])], "the texts of what each tool carries")
         self.assertEqual([c[:2] for c in commands], [["cargo", "build"]] + [["dotnet", "publish"]] * 3)
         self.assertIn(native.program_name("xml-index"), made["files"])
         self.assertIn(f"assemblies/{native.program_name(assemblies.READER_NAME)}", made["files"])

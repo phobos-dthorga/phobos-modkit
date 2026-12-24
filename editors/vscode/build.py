@@ -16,6 +16,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 KIT = HERE.parent.parent
 sys.path.insert(0, str(KIT / "python"))
+from phobos_modkit.licence_texts import texts_in  # noqa: E402
 from phobos_modkit.native import build_dir  # noqa: E402
 
 FILES = ("package.json", "tsconfig.json", ".vscodeignore", "README.md")
@@ -37,8 +38,10 @@ def notices(stage):
     parts = ["Packages bundled into dist/extension.js, each with its own licence.\n"]
     for folder in sorted({Path(line) for line in listed if "node_modules" in line}, key=lambda p: p.name.lower()):
         package = json.loads((folder / "package.json").read_text(encoding="utf-8"))
-        texts = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING"))]
-        body = texts[0].read_text(encoding="utf-8", errors="replace").strip() if texts else f"License: {package.get('license')}"
+        licences, others = texts_in(folder)
+        if not licences:
+            raise SystemExit(f"{package['name']} {package['version']} carries no licence text: nothing was packed")
+        body = "\n\n".join(licences + others)
         parts.append(f"{'=' * 72}\n{package['name']} {package['version']}\n{'=' * 72}\n{body}\n")
     (stage / "THIRD_PARTY_NOTICES.txt").write_text("\n".join(parts), encoding="utf-8")
 

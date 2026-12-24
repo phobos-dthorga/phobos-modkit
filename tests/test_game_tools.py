@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 
 import support
-from phobos_modkit import __version__, game_packages, game_tools, game_tools_cli
+from phobos_modkit import __version__, game_packages, game_tools, game_tools_cli, licence_texts
 from phobos_modkit.github import RAW, GitHubError
 from phobos_modkit.paths import companion_data
 from phobos_modkit.plugins import form, public_list
@@ -30,6 +30,9 @@ def stand_in_tools(folder):
         place = Path(folder) / name
         place.parent.mkdir(parents=True, exist_ok=True)
         place.write_bytes(name.encode())
+    for tool in ("xml-index", "heap", "assemblies", "names"):
+        carried = [licence_texts.Component(f"what {tool} uses", "1.0", "MIT", texts=[f"{tool}'s own words"])]
+        licence_texts.write_json(Path(folder) / licence_texts.KEPT / f"{tool}.json", licence_texts.as_data(carried))
     return Path(folder)
 
 
@@ -67,7 +70,8 @@ class CutInTwo(unittest.TestCase):
         self.assertEqual((one["game"], one["name"], one["version"], self.said["kit"]), ("rimworld", "RimWorld", __version__, __version__))
         self.assertEqual((one["bytes"], one["sha256"]), (len(content), form.digest(content)))
         self.assertEqual(json.loads((self.out / "packages" / "game-tools.json").read_text(encoding="utf-8")), self.said)
-        self.assertEqual(sorted(place.name for place in (self.out / "tools").iterdir()), ["assemblies", "names"])
+        self.assertEqual(sorted(place.name for place in (self.out / "tools").iterdir()), ["assemblies", "licences", "names"])
+        self.assertEqual(sorted(place.name for place in (self.out / "tools" / "licences").iterdir()), ["assemblies.json", "names.json"])
         kept = {path.name for path in (self.kit / "phobos_modkit" / "games" / "rimworld").iterdir() if path.is_file()}
         self.assertEqual(kept, set(game_packages.apart()["rimworld"]["stays"]))
         self.assertIn("games/rimworld/save.py", self.gone)
@@ -77,6 +81,17 @@ class CutInTwo(unittest.TestCase):
                          "tools/heap/runtimes/win/one.dll", "LICENSE", "THIRD_PARTY_NOTICES.md"} <= set(self.made.files))
         self.assertFalse(any(path.startswith(("tools/names", "tools/assemblies")) for path in self.made.files))
         self.assertEqual(self.made.pack["kits"], [__version__])
+        notices = self.made.files["THIRD_PARTY_NOTICES.md"].decode("utf-8")
+        self.assertIn("heap's own words", notices)
+        self.assertIn("xml-index's own words", notices)
+        self.assertNotIn("assemblies's own words", notices)
+
+    def test_no_package_is_made_without_the_licence_texts_of_its_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = stand_in_tools(tmp)
+            (bundle / "licences" / "heap.json").unlink()
+            with self.assertRaisesRegex(Refused, "no licence texts for heap"):
+                game_tools.make(OWN, bundle, "rimworld", [])
 
     def test_nothing_the_plain_kit_keeps_names_a_module_that_left(self):
         left = {path[:-3].replace("/", ".") for path in self.gone if path.endswith(".py")}
