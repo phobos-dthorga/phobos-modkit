@@ -77,6 +77,7 @@ from ... import history
 from ... import heap_reader as hreader
 from ...nettrace import NettraceError
 from ... import savings
+from ... import section_costs
 from ... import place_costs
 from ...code import index as code_index
 from ... import checks as check_engine
@@ -88,7 +89,7 @@ from . import perf_snapshots as snap
 from . import perf_watch as pw
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
-REPORTS = ("report", "record", "index", "reindex", "mod", "callers", "flame", "savings", "compare", "trend", "costs", "list", "stack", "stack-report", "heap", "heap-report", "heap-compare",
+REPORTS = ("report", "record", "index", "reindex", "mod", "callers", "flame", "savings", "sections", "compare", "trend", "costs", "list", "stack", "stack-report", "heap", "heap-report", "heap-compare",
            "watch", "watch-report", "watch-status", "watch-stop", "watch-mark", "look", "look-kind", "look-why", "look-serve",
            "look-check", "look-thaw", "pack", "unpack")
 FREEZE_HELP = ("freeze the game and read it in place instead of a snapshot, when Windows has no room to copy it (error 1450); it "
@@ -166,6 +167,11 @@ def _parser():
     sv.add_argument("--root", action="append",
                     help="a repository holding the mods' source; may be given more than once (default: RimWorld's repositories on the "
                          "games list)")
+    se = sub.add_parser("sections", parents=[common],
+                        help="what each timed section of our mods cost: a line for each kind of machine and vehicle, a tick, a call "
+                             "and for one")
+    se.add_argument("recording", nargs="?", help="a recording's ID or label; the newest when left out")
+    se.add_argument("--budget", type=float, help="mark sections over this many ms a tick")
     k = sub.add_parser("compare", parents=[common], help="two recordings, as shares of the main thread and of ticking")
     k.add_argument("first", nargs="?", help="the earlier recording; the second newest when both are left out")
     k.add_argument("second", nargs="?", help="the later recording; the newest when both are left out")
@@ -1100,6 +1106,44 @@ def maps_section(rec, report, tick_ms):
                    Table(place_costs.work_headers(spec), place_costs.work_rows(found, spec)))
 
 
+SECTIONS_NOTE = ("Timed in the game by our mods while the recording listened, so a kind of machine has a line of its own where the "
+                 "sampler sees only the method they share. Each is real time with everything inside it: a section inside another "
+                 "counts in both. **Things** is how many it ran for; **for one** divides by them.")
+
+
+def sections_found(rec):
+    spec = section_costs.load(perf.SECTIONS_FILE)
+    return (*section_costs.sections(rec.counters_named, spec), spec)
+
+
+def sections_section(rec, report, tick_ms, main, top=None, budget=None):
+    """What our timed sections cost (1.327.0), from the Framework's section counters (0.898.0); nothing when the recording has none."""
+    found, own, _ = sections_found(rec)
+    if not found:
+        return False
+    rate = ticks_per_second(rec)
+    rows = section_costs.rows(found, rate, ms_per_tick(rec, tick_ms, main), budget)
+    note = SECTIONS_NOTE
+    if own is not None and rate:
+        note += (f" The timing itself cost about {own.ms_a_tick(rate):.4f} ms a tick, inside these figures and only while recording: "
+                 "a player never pays it.")
+    report.section("What our timed sections cost", note, Table(section_costs.HEADERS, rows[:top] if top else rows, len(rows)))
+    return True
+
+
+def sections_report(rec, folder, budget):
+    """sections (1.327.0): (report, data) of the timed sections alone, every one."""
+    phases, ticking = perf.phases()
+    main = perf.main_thread(rec)
+    share = rec.by_phase(rec.thread_samples(main), phases).get(ticking)
+    report = Report(f"rimworld-perf: timed sections in {folder.name}", [CAVEAT])
+    if not sections_section(rec, report, share.total if share else 0.0, main, budget=budget):
+        report.lines.append(f"This recording holds none: they need {section_costs.load(perf.SECTIONS_FILE).source} running while it "
+                            "is made. Nothing has to be switched on; the recording does that by listening.")
+    found, own, _ = sections_found(rec)
+    return report, {"recording": folder.name, **section_costs.data(found, own, ticks_per_second(rec))}
+
+
 LOG_ERRORS_FINDING = 10            # errors logged while recording are a finding from 10, ranked a point for each 10, to 30
 LOG_LEVELS = ("FATAL", "ERROR", "EXCEPTION")
 
@@ -1291,6 +1335,7 @@ def summary_report(rec, folder, top, patch_lookup=None, keep_summary=None):
     tick_ms = tick_share.total if tick_share else 0.0
     game_section(rec, report, main, tick_ms)
     maps_section(rec, report, tick_ms)
+    sections_section(rec, report, tick_ms, main, top)
     report.facts = report_facts(rec, main, tick_ms)
     wait_sections(rec, report, main, top, roles, found, packages)
     heaviest = allocation_sections(rec, report, main, top, packages)
@@ -2168,6 +2213,9 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
             report, data = savings_report(Recording(folder / INDEX_NAME), folder, args.mods, args.top,
                                           savings_roots(args.root, environ),
                                           derived.folder(code_index.CACHE_FOLDER, args.cache, environ, settings_file))
+        elif args.report == "sections":
+            folder = find(root, args.recording)
+            report, data = sections_report(Recording(folder / INDEX_NAME), folder, args.budget)
         elif args.report == "mod":
             folder = find(root, args.recording)
             report = mod_report(Recording(folder / INDEX_NAME), folder, args.name, args.top)
@@ -2227,6 +2275,7 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
     "flame": {"question": "Where does one thread's time go, call by call?", "surface": PERFORMANCE_SURFACE},
     "savings": {"question": "Where could our own mods cost less, and in which file?", "surface": PERFORMANCE_SURFACE,
                 "note": "Reads a kept recording, the mods' source and its git history; the source's index is made in the kit's cache."},
+    "sections": {"question": "What does each kind of our machines and vehicles cost a tick?", "surface": PERFORMANCE_SURFACE},
     "list": {"question": "Which recordings and snapshots are kept?", "surface": PERFORMANCE_SURFACE,
              "note": "Each recording with its summary file (its figures, findings and mods' shares), made in the kit's cache the "
                      "first time a recording is listed after 1.152.0."},

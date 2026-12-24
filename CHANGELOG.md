@@ -2,6 +2,21 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.327.0] - 2026-12-24
+
+**A recording says what each kind of machine costs** (slice ms-s6 of phobos-rimworld's one systems model, MS15). Every building machine runs
+the same method, so the sampler could never tell a chipper from a generator hall. D'thorga Framework 0.898.0 now times its own named
+sections while a recording listens, and this reads them.
+
+### Added
+
+- **`rimworld-perf sections` gives a cost line for each of our timed sections**: a tick, a call, how many things it ran for and a tick for
+  one, every section, with `--budget` marking what is over a limit. Nothing is switched on in the game first.
+  [docs/rimworld-perf.md](docs/rimworld-perf.md).
+- **A recording's report has the same table**, "What our timed sections cost".
+- **The timing's own cost is said on a line of its own**, never inside a mod's figures' names.
+- **The arithmetic names no game** (`section_costs.py`): a next game's meter publishes the three counters and names them in a data file.
+
 ## [1.322.0] - 2026-12-24
 
 **The gate says why a Rust test failed, not only which one** (a test in D'thorga Companion failed now and then on GitHub, where the

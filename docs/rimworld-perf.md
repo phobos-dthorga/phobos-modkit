@@ -74,6 +74,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `callers` | How the stacks running one method reach it, and the mods above it. | reads only |
 | `flame` | A thread's time as a flame graph: each call path from its start as a box as wide as its time. | reads only |
 | `savings` | Where some mods' own code could cost less: each piece of work once, with what it waits on, its file and line, and whether it changed after the version recorded. Reads a kept recording, the mods' source and its git history; the source's index is made in the kit's cache. | reads only |
+| `sections` | What each timed section of our mods cost: a line for each kind of machine and vehicle, a tick, a call and for one. | reads only |
 | `compare` | Two recordings, as shares of the main thread and of ticking. | reads only |
 | `trend` | Some mods' share of ticking in every recording kept, and where it rose. | reads only |
 | `costs` | Each mod's share in the newest recording against the earlier ones. Reads the recordings' summaries (made in the kit's cache the first time); the newest ten. | reads only |
@@ -114,7 +115,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `FILE` | `index` | a .speedscope.json file from dotnet-trace |  |
 | `--counters VALUE` | `index` | dotnet-counters' JSON file from the same time |  |
 | `--label VALUE` | `index` | a few words to find the recording by |  |
-| `RECORDING` | `reindex`, `mod`, `callers`, `flame`, `savings` | (optional) a recording's ID or label; the newest when left out |  |
+| `RECORDING` | `reindex`, `mod`, `callers`, `flame`, `savings`, `sections` | (optional) a recording's ID or label; the newest when left out |  |
 | `--all` | `reindex` | every recording kept |  |
 | `NAME` | `mod` | a mod's name; \* and ? are wildcards |  |
 | `METHOD` | `callers` | Namespace.Type.Method, or its end (GenTypes.IsSealedWithCache); \* and ? are wildcards |  |
@@ -122,6 +123,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--thread VALUE` | `flame` | a thread by its name in this report's list of threads; the main thread when left out |  |
 | `--mods VALUE` | `savings` | whose code, by mod name; \* and ? are wildcards (default "D'thorga\*": our own) | `D'thorga*` |
 | `--root VALUE` | `savings` | a repository holding the mods' source; may be given more than once (default: RimWorld's repositories on the games list). Repeatable. |  |
+| `--budget N` | `sections` | mark sections over this many ms a tick |  |
 | `FIRST` | `compare` | (optional) the earlier recording; the second newest when both are left out |  |
 | `SECOND` | `compare` | (optional) the later recording; the newest when both are left out |  |
 | `NAME` | `trend` | (optional) the mods to follow, by name; \* and ? are wildcards (default "D'thorga\*": our own) | `D'thorga*` |
@@ -304,6 +306,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
   map that went to rest or woke while recording has a row for each kind. The arithmetic is game-free (`place_costs.py`); what
   RimWorld's counter is called, its tags and what each kind is called are data (`games/rimworld/perf-maps.json`). A recording
   without the counter has no such section.
+- **What our timed sections cost** (1.327.0): D'thorga Framework 0.898.0 and newer time named sections of our mods' work while a
+  recording listens, so each kind of machine has a line where the sampler sees one shared method. The report shows the costliest;
+  **`sections [RECORDING] --budget MS`** shows every one and marks those over a limit. Each section includes what runs inside it. The
+  timing's own cost is said above the table, and only a recording pays it. The names are data (`games/rimworld/perf-sections.json`).
 - **`trend [NAME]`** (1.151.0): the share of ticking the mods matching a name caused in every recording kept, oldest first (by
   default `D'thorga*`, our own, the adapter's `OWN_MODS`), with their milliseconds a tick where the game's meter ran, the busiest
   of them, and a mark where the share moved 2 points or more from the earlier recordings' middle value; then each of them in the

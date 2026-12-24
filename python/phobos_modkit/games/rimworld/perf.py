@@ -35,6 +35,8 @@ THREADS_FILE = Path(__file__).with_name("perf-threads.json")
 # D'thorga Framework 0.725.0's rimworld.map.ms, each map's own milliseconds: what the kit's per-place report (place_costs.py, 1.273.0)
 # needs to read it, as data.
 MAPS_FILE = Path(__file__).with_name("perf-maps.json")
+# D'thorga Framework 0.898.0's timed sections (section_costs.py, 1.327.0), as data.
+SECTIONS_FILE = Path(__file__).with_name("perf-sections.json")
 
 
 def phases():
