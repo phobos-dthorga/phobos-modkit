@@ -2,6 +2,76 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.336.0] - 2026-12-24
+
+**Earlier copies of your saves can be packed to about a twenty-fifth of their size** (slice cg-s5 of phobos-rimworld;
+the owner's card of 23 Dec 2026, "Pack each alone"). The newest copy of every file stays plain, and nothing is packed until you ask
+once.
+
+**Install backups keep each file once** (slice cg-s5 of phobos-rimworld; the owner's card of 23 Dec 2026, "Store each file once",
+which reverses "One zip per backup" of 23 Nov 2026). Most of each backup repeats the one before.
+
+**Performance recordings older than 14 days take less room** (slice cg-s5 of phobos-rimworld; the owner's card of 23 Dec 2026). They
+still list, compare and answer as before.
+
+**Older Workshop upload copies keep each file once** (slice cg-s5 of phobos-rimworld; the owner's card of 23 Dec 2026, "Store each
+file once"). A mod's newest copy stays a plain folder for Steam.
+
+**Every mod's saved settings, what changed in them and when, and one file put back** (slice cg-s4 of phobos-rimworld;
+the owner's cards of 23 Dec 2026).
+
+### Added
+
+- **`safe-copies pack`** says what packing would free; `--apply` packs, and lets the daily run keep up from then on. Never while a
+  game runs, never on battery. `safe_copies_packing.py`; [docs/safe-copies.md](docs/safe-copies.md#packing-the-rules).
+- **`safe-copies restore --earlier TIME`** brings back a copy set aside earlier, packed or plain.
+- **`packEarlier`** in a list's set, on for every game's saves.
+- **`packed.repack`** packs a packed file again, harder, and keeps the smaller one. `packed.py`.
+- **`installs export`** gives a backup back as one zip.
+- **`installs pack --zips`** turns the zips made before into the new form, each checked file for file first. Until then they stay, and
+  go back as before.
+- **`status` gives each backup's `form`**, and `space.backupsShared` and `space.zips`.
+- **`cleanup` counts a packed backup as what removing it frees**, gives what it holds beside it (`plain`), and lets go of the files
+  only it held.
+- **The daily safe-copies run puts old recordings away**: the trace packed harder, the index packed too. Only once you have started
+  its packing, never while a game runs. `perf_away.py`, `cleanup.put_away`; [docs/rimworld-perf.md](docs/rimworld-perf.md).
+- **A tool's cache policy can say `putAway`**, for any game's tools. [docs/cleanup.md](docs/cleanup.md).
+- **`rimworld-settings one`, `history` and `between`**: one mod's values, what changed and when, and what differs between two dates, from
+  the safe copies. `settings_history.py`; [docs/rimworld-settings.md](docs/rimworld-settings.md).
+- **`rimworld-settings put-back`** says what putting a file back would change; `--apply`, the owner's alone, does it. Refused while
+  RimWorld runs. The file it replaces is kept and can be put back in turn. `safe_copies.put_back_file` serves any game's files.
+- **HugsLib's settings file is read**, each mod in it named, and its folder joins RimWorld's safe copies as a set of its own.
+- **A new setting, HugsLib's folder of mod settings** (`rimworldHugsLibPath`): beside the Config folder by default.
+- **`--defaults-of` reads the defaults and labels a repository's own command gives** for its mods (`settingsDefaults` in
+  `config/installs.json`). `install_checks.settings_defaults`.
+- **A file left by a mod uploaded again under a new number names its likely owner now**, and files in a shape of their own are named.
+
+### Changed
+
+- **Pruning, sizes, `let-go` and `verify` read plain and packed copies alike**, and `verify` holds each packed one to its SHA-256.
+- **A look after a power cut covers the safe copies too.** `power_cut.py`.
+- **A new backup is a list of files beside a store of them**, where it was one zip. Going back, comparing, the changelog and the
+  pictures read all three forms. `backup_archive.py`, `installs.py`; [docs/installs.md](docs/installs.md#backups-keep-each-file-once).
+- **A backup's size is what removing it would free**: files several share count once, in the total.
+- **`steam-publish prepare` puts a mod's older copies into a store** beside the staging folder, each read back and matched first. One it
+  cannot keep stays a folder, and preparing carries on. `steam/publish/older.py`;
+  [docs/workshop-publishing.md](docs/workshop-publishing.md).
+- **`upload --candidate` and `verify` build an older copy again** when given its old folder, and refuse one that no longer matches its
+  upload's receipt.
+- **`rimworld-settings` answers about four times sooner**: it no longer walks every mod's folders.
+- **A value that looks like a key or a password is hidden** until `--reveal` asks. `setting_secrets.py`.
+- **AI programs are no longer offered `rimworld-settings`**, since a mod may save a key in its settings. A command says so with
+  `offered` in its manifest. `mcp.py`.
+
+### Fixed
+
+- **Packing a file survives a power cut.** The packed file was not sent to the disk before the plain one was removed. It is now sent,
+  read back, and the plain file checked again before it goes. This covers performance recordings too. `packed.py`.
+- **Packing refuses in words** when the disk is missing or has too little room, and clears what a stopped run left half written.
+- **One damaged backup no longer stops `status`**: it is listed without a version, and going back to it says what is wrong.
+- **Listing recordings after a kit update no longer makes old ones look new to Clean up**: each summary made again had moved the
+  recording's date.
+
 ## [1.335.0] - 2026-12-24
 
 **The mod list shows every copy of a mod, and which one the game loads** (slice cg-s2 of phobos-rimworld; the owner's go of 23 Dec

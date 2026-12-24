@@ -38,7 +38,7 @@ import sys
 from ... import cache as derived
 from ...report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from .. import workshop
-from . import batch, editor, gallery, notes, presence, pull, senders, stage, upload, welcome_files, worksheets
+from . import batch, editor, gallery, notes, older, presence, pull, senders, stage, upload, welcome_files, worksheets
 from ..client import SteamError
 from .project import STAGING_CACHE, Project, PublishError
 from ...manifest import OWNER_PRESS, READS, RUNS, WRITES
@@ -578,11 +578,11 @@ def dispatch(project, args, say, post, run, build_run, environ, sender=None, std
         mod = project.resolve(args.mod)
         if args.build and not upload.build(project, mod, build_run):
             raise PublishError("--build needs a build command in the catalogue")
-        folder, manifest = stage.prepare(project, mod)
+        folder, manifest = stage.prepare(project, mod, say)
         return (manifest_report("Candidate prepared (offline)", folder, manifest), EXIT_OK,
                 {"candidate": str(folder), "manifest": manifest})
     if command == "verify":
-        manifest = stage.verify(Path(args.candidate))
+        manifest = stage.verify(older.rebuilt(project, args.candidate))
         return manifest_report("Candidate verified (offline)", args.candidate, manifest), EXIT_OK
     if command == "upload":
         request = upload.Request(args.mod, args.operation, args.visibility, args.candidate, args.steam_user,

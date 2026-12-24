@@ -26,6 +26,8 @@ morning (phobos-rimworld-19's and phobos-rimworld-c8's); the owner chose it by c
   command counts as that check, so the Companion does not look again after one.
 - **A Workshop folder that has gone is found too** (1.268.0): files that are no longer there cannot be opened, so the look also
   counts each game's Workshop mods. See [A Workshop folder that has gone](#a-workshop-folder-that-has-gone-12680).
+- **The safe copies are looked through too** (1.336.0): what brings other files back must itself be whole. `safe-copies verify`
+  hashes every one.
 - **`git fsck` reads every object of every repository and takes minutes**; `--no-fsck` leaves it out.
 - **Windows only, for finding the cut.** Elsewhere, or when the log has no cut, give `--since`; without it the last six hours are read.
 

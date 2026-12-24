@@ -20,6 +20,20 @@ MOD_LIST_GAMES = (
 )
 
 
+# What runs while a game does, for work that waits until none is (safe_copies_packing, 1.336.0): games whose adapter names no
+# processes. Both are the programs' usual names, unconfirmed here. A game with an adapter names its own (PROCESSES).
+OTHER_PROCESSES = ("kenshi_x64.exe", "Ostranauts.exe")
+
+
+def processes():
+    """The programs of every game this kit knows, RimWorld's and Project Zomboid's from their own adapters."""
+    from importlib import import_module
+    found = list(OTHER_PROCESSES)
+    for row in MOD_LIST_GAMES:
+        found += getattr(import_module(row[3], __name__), "PROCESSES", ())
+    return found
+
+
 def _plain(text):
     return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
 

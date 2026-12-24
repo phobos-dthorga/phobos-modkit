@@ -73,8 +73,9 @@ def _assemblies(folder):
     return tuple(sorted(found - SHARED_ASSEMBLIES))
 
 
-def read_mod(folder, source, workshop_id=""):
-    """The InstalledMod in folder, or None when it has no readable About.xml with a packageId."""
+def read_mod(folder, source, workshop_id="", assemblies=True):
+    """The InstalledMod in folder, or None when it has no readable About.xml with a packageId. Without `assemblies`, its folders are
+    not walked for them: most of the time of reading a long mod list."""
     folder = Path(folder)
     root = _about_root(folder)
     if root is None:
@@ -83,7 +84,7 @@ def read_mod(folder, source, workshop_id=""):
     if not package_id:
         return None
     return InstalledMod(package_id, _text(root, "name") or package_id, source, folder, workshop_id,
-                        _assemblies(folder))
+                        _assemblies(folder) if assemblies else ())
 
 
 def default_roots(game, workshop):
@@ -119,8 +120,8 @@ class ModIndex:
             self._by_package_tail.setdefault(mod.package_id.rsplit(".", 1)[-1], []).append(mod)
 
     @classmethod
-    def scan(cls, roots):
-        """Every mod with an About.xml directly inside each root folder."""
+    def scan(cls, roots, assemblies=True):
+        """Every mod with an About.xml directly inside each root folder; `assemblies` as read_mod's."""
         mods = []
         for source, root in roots:
             root = Path(root)
@@ -128,7 +129,7 @@ class ModIndex:
                 continue
             for folder in sorted(root.iterdir(), key=lambda p: p.name):
                 if folder.is_dir():
-                    mod = read_mod(folder, source, folder.name if source == "Workshop" else "")
+                    mod = read_mod(folder, source, folder.name if source == "Workshop" else "", assemblies)
                     if mod is not None:
                         mods.append(mod)
         return cls(mods)

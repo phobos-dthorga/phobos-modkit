@@ -74,7 +74,8 @@ def _key(name):
 
 
 def catalogue(online=False, manifest=None):
-    """Every report the server may run, as plain data: only `reads`, and `reads-online` when online is on."""
+    """Every report the server may run, as plain data: only `reads`, and `reads-online` when online is on, and never one
+    its command keeps back (`offered` False, 1.336.0): one that could show a player's keys or passwords."""
     if manifest is None:
         from .manifest import manifest as read_manifest
         manifest = read_manifest()
@@ -84,7 +85,7 @@ def catalogue(online=False, manifest=None):
         if command["name"] == SELF:
             continue
         for report in command["reports"]:
-            if report["effect"] not in allowed:
+            if report["effect"] not in allowed or not report.get("offered", True):
                 continue
             options = [o for o in report["options"] if _key(o["name"]) not in RESERVED]
             found.append({"command": command["name"], "report": report["name"], "game": command["game"],

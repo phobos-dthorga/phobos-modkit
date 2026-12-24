@@ -458,7 +458,7 @@ that uploaded.
 | --- | --- | --- |
 | `notes` | Generated change notes, only with `--write` | No |
 | `status`, `pending`, `verify` | Nothing | No |
-| `prepare` | A new candidate in the staging folder | No |
+| `prepare` | A new candidate in the staging folder; the mod's older ones go into the store beside it | No |
 | `upload`, `update` | Receipt, catalogue records, RimWorld's ID file | **Yes, through SteamCMD, owner only** |
 | `batch-plan` | Nothing | No |
 | `batch-run` | As `upload`, for each mod of the batch, and its release notes | **Yes, owner only** |
@@ -541,6 +541,11 @@ up, the next upload updates that item instead of making another. **The Steam cli
 structures** (`CreateItemResult_t`, `SubmitItemUpdateResult_t`, `AddUGCDependencyResult_t`) as Valve's headers lay them out; a
 test holds the layout, and RimWorld 1.7's own library was checked to export every function it uses (23 November 2026). It has
 not yet sent anything to Steam.
+
+**Older candidates keep each file once** (1.336.0, `older.py`). A mod's newest candidate stays a plain folder, as Steam must be handed
+one. `prepare` turns the others into lists beside a store, outside the staging folder, so none is taken for a candidate. Each is read
+back and matched before its folder goes. **To send an older one again, name its old folder** to `--candidate`: it is built again there,
+and refused if it no longer matches its receipt.
 
 In order, `upload`:
 

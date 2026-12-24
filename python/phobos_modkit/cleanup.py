@@ -31,7 +31,7 @@ import sys
 import tempfile
 import time
 
-from . import cache as derived
+from . import backup_archive, cache as derived
 from .native import build_dir
 from .paths import cache_root, resolve
 
@@ -55,6 +55,7 @@ class Item:
     path: Path
     size: int
     why: str
+    plain: int | None = None    # what a backup holds, when it is kept in fewer bytes than that (1.336.0)
 
 
 @dataclass
@@ -168,6 +169,34 @@ def cache_items(root, policies, older_than_days, now, environ=None, settings_fil
     return items, notes
 
 
+def put_away(environ=None, settings_file=None, now=None, blocked=None, progress=None):
+    """Has each cache folder whose policy says so (`putAway`: days, and what to call) keep its older entries smaller (1.336.0): an
+    old recording is seldom opened and cannot be made again. One that fails is left as it is. Stops when `blocked` gives a reason.
+    Returns [{folder, entry, freed}]."""
+    now, done = time.time() if now is None else now, []
+    policies = cache_policies()
+    root = cache_root(None, environ, settings_file)
+    for name, policy in policies.items():
+        if not policy.get("putAway"):
+            continue
+        days, away = policy["putAway"]
+        entries = sorted((root / name).iterdir()) if (root / name).is_dir() else []
+        for entry in entries:
+            if not entry.is_dir() or modified(entry) > now - days * DAY:
+                continue
+            if blocked is not None and blocked():
+                return done
+            if progress:
+                progress("Putting old recordings away", 0, 0, entry.name)
+            try:
+                freed = away(entry)
+            except (OSError, ValueError, RuntimeError):
+                continue
+            if freed:
+                done.append({"folder": name, "entry": entry.name, "freed": freed})
+    return done
+
+
 # ---------------------------------------------------------------- the kit's build folder
 
 def running_builders(listing=None):
@@ -256,6 +285,17 @@ def _matches(name, patterns):
     return any(fnmatch.fnmatch(name, p) for p in patterns)
 
 
+def _measured(entry):
+    """(bytes removing it frees, bytes it holds): a backup kept as a list of shared files frees only what no other backup names, and
+    one that does not read counts as its own file. The second is None for anything kept as it is."""
+    if not (backup_archive.is_list(entry) and backup_archive.store_folder(entry.parent).is_dir()):
+        return size_of(entry), None
+    try:
+        return backup_archive.size_of(entry), backup_archive.unpacked_size(entry)
+    except backup_archive.DAMAGED:
+        return size_of(entry), None
+
+
 def rule_items(rule, root, environ, now, settings_file=None):
     """(items, notes) for one rule: direct children of its folder that match, past keep-newest and the minimum age."""
     folder = expand(rule["folder"], root, environ, settings_file)
@@ -298,7 +338,8 @@ def rule_items(rule, root, environ, now, settings_file=None):
         for entry in entries[:max(0, len(entries) - kept)]:
             if now - modified(entry) < min_age:
                 continue
-            items.append(Item(rule["name"], entry, size_of(entry), why))
+            size, plain = _measured(entry)
+            items.append(Item(rule["name"], entry, size, why, plain))
     return sorted(items, key=lambda i: str(i.path)), []
 
 
@@ -354,11 +395,18 @@ def survey(root, older_than_days=14, config=None, environ=None, settings_file=No
 def apply(found, stop=stop_daemons):
     """Delete what the survey found and stop the daemons. Returns (deleted items, failures as text, daemons stopped)."""
     stopped = stop(found.daemons) if found.daemons else 0
-    deleted, failed = [], []
+    deleted, failed, lists = [], [], set()
     for item in found.items:
         try:
             remove(item.path)
             deleted.append(item)
+            if item.plain is not None:
+                lists.add(item.path.parent)
         except OSError as error:
             failed.append(f"{item.path} ({error.strerror or error})")
+    for folder in lists:        # the files only those backups held
+        try:
+            backup_archive.sweep(folder)
+        except OSError as error:
+            failed.append(f"{folder} ({error.strerror or error})")
     return deleted, failed, stopped

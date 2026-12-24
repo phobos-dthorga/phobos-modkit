@@ -46,7 +46,8 @@ def _parser():
              "install": "run the repository's own install command for one or more mods",
              "build": "run the repository's own build command; it writes only inside the repository",
              "dedupe": "remove every backup that repeats the one before it (the same, or only rebuilt), keeping the oldest of each run",
-             "pack": "turn every backup still kept as a folder into a zip, each checked file for file before its folder goes",
+             "pack": "keep each file of the backups still kept as folders once, each backup checked file for file before its folder goes",
+             "export": "give a backup back as one zip, to keep elsewhere; the backup stays",
              "settings": "every setting the repository's mods ever added, removed or gave a new default, with when, newest first",
              "committed": "what installing only what is committed, on GitHub and safe would bring, and why each other update waits",
              "install-committed": "build and install the committed plan from a clean copy of the last pushed commit"}
@@ -60,7 +61,11 @@ def _parser():
         elif name not in ("build", "settings", "committed"):
             s.add_argument("--mod", required=name not in ("status", "dedupe", "pack"),
                            help="the mod's folder name" + (" (default: every mod)" if name in ("status", "dedupe", "pack") else ""))
-        if name == "restore":
+        if name == "pack":
+            s.add_argument("--zips", action="store_true", help="the backups kept as zips (before 1.336.0) too, on the owner's word")
+        if name == "export":
+            s.add_argument("--to", required=True, help="the zip to write, or the folder to write it in; a full path")
+        if name in ("restore", "export"):
             s.add_argument("--backup", required=True, help="the backup's folder name, as status lists it")
         if name == "dedupe":
             s.add_argument("--identical-only", action="store_true",
@@ -108,7 +113,8 @@ def _delta(delta, *logs, commits=None):
 def _copy(copy, against=None):
     return {"kind": copy.kind, "name": copy.name, "version": copy.version, "folder": str(copy.folder),
             "record": copy.record, "backup": copy.backup or None,
-            "taken": copy.taken or None, "size": copy.size, "sameAs": copy.same_as or None, "sameKind": copy.same_kind or None,
+            "taken": copy.taken or None, "size": copy.size, "form": _form(copy) if copy.backup else None,
+            "sameAs": copy.same_as or None, "sameKind": copy.same_kind or None,
             "hasChangelog": copy.changelog is not None,
             "direction": installs.direction(against.version, copy.version) if against is not None else None}
 
@@ -194,6 +200,11 @@ _UNLISTED_WORDS = {
                           "may have been renumbered, not yet written up again, or set aside: the changelog cannot say which."}
 
 
+def _form(copy):
+    """How a backup is kept: a list whose files are kept once, a zip, or a plain folder."""
+    return "folder" if copy.archive is None else "list" if installs.archives.is_list(copy.archive) else "zip"
+
+
 def _size(size):
     return "" if size is None else f"{size / MB:,.0f} MB"
 
@@ -232,8 +243,9 @@ def status_report(where, states, running, top, progress=None):
             items.append(f"Words only: {len(update['reworded']):,} entries reworded, {len(update['trimmed']):,} lines trimmed from "
                          "older versions both copies hold.")
         report.section(f"{d['name']}: installing from the repository", Bullets(items))
+    alone, shared = sum(b["size"] or 0 for d in datas for b in d["backups"]), installs.archives.shared_size(where.backups)
     report.section("Space", Bullets([
-        f"Backups: {sum(b['size'] or 0 for d in datas for b in d['backups']) / MB:,.0f} MB in {where.backups}.",
+        f"Backups: {(alone + shared) / MB:,.0f} MB in {where.backups}, {shared / MB:,.0f} MB of it files several share.",
         f"Free on the backups' drive: {_size(installs.free_bytes(where.backups)) or 'unknown'}; "
         f"on the game's drive: {_size(installs.free_bytes(where.target)) or 'unknown'}.",
         "Old backups are listed by the cleanup tool; it deletes only when the owner runs it with --apply."]))
@@ -241,7 +253,8 @@ def status_report(where, states, running, top, progress=None):
             "gameRunning": running, "installCommand": " ".join(where.config.get("install") or []),
             "canBuild": bool((where.config.get("build") or {}).get("command")),
             "needsBuild": any(d["build"]["needsBuild"] for d in datas),
-            "space": {"backups": sum(b["size"] or 0 for d in datas for b in d["backups"]),
+            "space": {"backups": alone + shared, "backupsShared": shared,
+                      "zips": sum(1 for d in datas for b in d["backups"] if b["form"] == "zip"),
                       "duplicates": sum(1 for d in datas for b in d["backups"] if b["sameAs"]),
                       "duplicatesSize": sum(b["size"] or 0 for d in datas for b in d["backups"] if b["sameAs"]),
                       "backupsFree": installs.free_bytes(where.backups), "targetFree": installs.free_bytes(where.target),
@@ -336,19 +349,29 @@ def main(argv=None, environ=None, out=None, now=None, running=None, run=None):
             report, data = _done("Removed duplicate backups" if removed else "No duplicate backups", lines,
                                  {"ok": True, "removed": removed, "freed": freed})
         elif args.report == "pack":
-            packed, left = installs.pack(where, [args.mod] if args.mod else None, progress)
+            packed, left = installs.pack(where, [args.mod] if args.mod else None, progress, args.zips)
             before, after = sum(p["before"] for p in packed), sum(p["after"] for p in packed)
-            lines = ([f"{len(packed):,} backups packed as zips: {before / MB:,.0f} MB became {after / MB:,.0f} MB, each checked file "
-                      "for file before its folder went."] if packed else ["Every backup is already a zip, so nothing was packed."])
-            lines += [f"{item['backup']} stays a folder: {item['problem']}" for item in left]
-            report, data = _done("Packed backups as zips" if packed else "Nothing to pack", lines,
-                                 {"ok": not left, "packed": packed, "left": left, "before": before, "after": after})
+            lines = ([f"{len(packed):,} backups packed: {before / MB:,.0f} MB now takes {after / MB:,.0f} MB, each file kept once. Each "
+                      "was checked file for file before its old form went."] if packed else ["Nothing was waiting to be packed."])
+            lines += [f"{item['backup']} stays as it is: {item['problem']}" for item in left]
+            zipped = 0 if args.zips else sum(1 for m in installs.mods_of(where.root, where.config)
+                                             for n in installs.backups_of(where.backups, m) if installs.archives.archive_of(
+                                                 where.backups, n).is_file())
+            if zipped:
+                lines.append(f"{zipped:,} older backups are still zips; --zips keeps their files once too.")
+            report, data = _done("Packed backups" if packed else "Nothing to pack", lines,
+                                 {"ok": not left, "zips": zipped, "packed": packed, "left": left, "before": before, "after": after})
+        elif args.report == "export":
+            progress(f"Writing {args.backup} as a zip")
+            to, size = installs.export(where, args.mod, args.backup, args.to)
+            report, data = _done(f"Exported {args.backup}", [f"{to}, {size / MB:,.1f} MB. The backup itself stays."],
+                                 {"ok": True, "mod": args.mod, "backup": args.backup, "zip": str(to), "size": size})
         elif args.report == "restore":
             progress(f"Putting {args.backup} back; the install it replaces becomes a backup")
             replaced = installs.restore(where, args.mod, args.backup, now, running)
             progress(f"Removing repeated backups of {args.mod}")
             removed, problem = installs.tidy(where, [args.mod], progress)
-            # Packing (1.96.0) keeps a backup, as a zip: only what was removed is gone.
+            # Packing keeps a backup, in another form: only what was removed is gone.
             gone = {r["backup"] for r in removed if r["kind"] != installs.PACKED}
             lines = [f"{args.backup} is now the installed copy of {args.mod}" + ("." if args.backup in gone else "; the backup itself is kept.")]
             if not replaced:
@@ -405,11 +428,12 @@ def main(argv=None, environ=None, out=None, now=None, running=None, run=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"status": {"question": "What would updating or going back change in my installed mods?"},
-                        "backup": {"effect": WRITES, "note": "packs an installed mod into a zip in the repository's backups folder"},
+                        "backup": {"effect": WRITES, "note": "keeps an installed mod in the repository's backups folder, each file once"},
+                        "export": {"effect": WRITES, "note": "writes one backup as a zip where the owner names"},
                         "restore": {"effect": WRITES,
                                     "note": "replaces an installed mod with a backup; the replaced install is kept as a backup, "
                                             "then the mod's backups that repeat the one before them are removed and the rest "
-                                            "packed as zips"},
+                                            "packed, each file kept once"},
                         "install": {"effect": RUNS, "note": "runs the repository's own install command, which builds and copies"},
                         "build": {"effect": RUNS, "note": "runs the repository's own build command, which writes only inside it"},
                         "settings": {"note": "the history of the mods' settings; for a program to list"},
@@ -420,4 +444,5 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "dedupe": {"effect": WRITES,
                                    "note": "deletes backups that repeat the one before them file for file; the oldest of each run is kept"},
                         "pack": {"effect": WRITES,
-                                 "note": "turns backups kept as folders into zips, each checked file for file before its folder goes"}}}
+                                 "note": "keeps each file of the backups once, each checked file for file before its folder (or, with --zips, "
+                                         "its zip) goes"}}}

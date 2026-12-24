@@ -7,7 +7,9 @@
     safe-copies status  [--root REPO]                         each set's copies, what changed since, and anything never copied
     safe-copies verify  [--root REPO]                         hashes every copy again against its record
     safe-copies restore --set NAME [--unit NAME] --to FOLDER [--from local|repository] [--overwrite] [--overwrite-newer]
+                        [--earlier TIME]                      ... or an earlier copy, packed or not
     safe-copies restore-workshop --game GAME [--apply]        a game's Workshop mods back into its Workshop folder, Steam closed
+    safe-copies pack    [--root REPO --game GAME] [--apply]   packs earlier copies of saves; a preview without --apply
     safe-copies mark    --to FOLDER (--local | --private-local | --repository)
     safe-copies let-go  [--root REPO] (--file COPY ... | --all) [--apply]
                                                               removes copies the list no longer takes; a preview without --apply
@@ -40,7 +42,7 @@ import argparse
 from contextlib import contextmanager
 import fnmatch
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -49,7 +51,7 @@ import re
 import subprocess
 import sys
 
-from . import __version__, file_lock, history, kit_settings
+from . import __version__, file_lock, history, kit_settings, packed, safe_copies_packing as packing
 from .files import is_link
 from .manifest import READS, WRITES
 from .paths import resolve
@@ -161,6 +163,7 @@ class SetSpec:
     newest: int = None                # 1.68.0: only the newest N files it takes, by when each was last written (a save rotation);
     #                                   1.71.0: with units, the newest N units, each dated by its newest file (a save that is a folder)
     keep_earlier: int = None          # 1.68.0: earlier copies kept of each file; older ones go (the owner's word, 22 Nov 2026)
+    pack_earlier: bool = False        # 1.336.0: its earlier copies are packed (the owner's word, 23 Dec 2026)
     unit_exclude: list = field(default_factory=list)   # 1.71.0: units left out by name, such as a game's autosave folders
 
 
@@ -203,7 +206,9 @@ def load_config(root, game=None):
                        exclude=list(item.get("exclude", [])), local_only=list(item.get("localOnly", [])),
                        kind=item.get("kind", OWN), units=bool(item.get("units", False)), proof=item.get("proof"),
                        newest=item.get("newest"), keep_earlier=item.get("keepEarlier"),
-                       unit_exclude=list(item.get("unitExclude", [])))
+                       pack_earlier=item.get("packEarlier", False), unit_exclude=list(item.get("unitExclude", [])))
+        if not isinstance(spec.pack_earlier, bool):
+            raise SafeCopiesError(f"set {spec.name}: packEarlier must be true or false")
         for field_name, value in (("newest", spec.newest), ("keepEarlier", spec.keep_earlier)):
             if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 1 or value > 1000):
                 raise SafeCopiesError(f"set {spec.name}: {field_name} must be a whole number from 1 to 1000")
@@ -768,27 +773,22 @@ def run(root, environ=None, only=None, push=True, now=None, progress=None, runne
     return collection, results
 
 
-def prune_earlier(folder, key, keep):
+def prune_earlier(folder, key, keep, known=()):
     """Lets go of a file's oldest earlier copies in a destination, keeping the newest `keep` (1.68.0; the owner's word of 22 Nov
     2026, for a set that names keepEarlier, such as saves). Deletes only inside the destination's own earlier folder, never a copy
-    in use and never anything at a source. Returns what it let go, as paths under that folder."""
-    earlier_root = Path(folder) / BOOK / "earlier"
-    if not earlier_root.is_dir():
-        return []
-    found = []
-    for moment in earlier_root.iterdir():
-        candidate = moment / key
-        if moment.is_dir() and not is_link(moment) and candidate.is_file() and not is_link(candidate):
-            found.append((moment.name, candidate))
-    found.sort()
+    in use and never anything at a source. A packed copy counts as any other (1.336.0). Returns what it let go, as paths under
+    that folder."""
+    area = Path(folder) / BOOK
+    earlier_root = area / "earlier"
+    found = _earlier_moments(folder, key, known)
     gone = []
-    for moment, candidate in found[:max(0, len(found) - keep)]:
-        if not candidate.resolve().is_relative_to(earlier_root.resolve()):
+    for moment in found[:max(0, len(found) - keep)]:
+        packing.remove(area, moment, key, known)
+        if packing.form_of(moment, key, known) is not None:
             continue
-        candidate.unlink()
-        gone.append(f"{moment}/{key}")
+        gone.append(f"{moment.name}/{key}")
         # Folders the copy leaves empty go too, up to the moment's own folder.
-        parent = candidate.parent
+        parent = (moment / key).parent
         while parent != earlier_root and parent.is_dir() and not any(parent.iterdir()):
             parent.rmdir()
             parent = parent.parent
@@ -826,7 +826,7 @@ def _run_one(destination, collection, stamp, when, made, push, progress, runner,
             state[item.key] = _record(item, digest, when, collection.source)
             copied.append({"path": item.key, "bytes": item.size, "sha256": digest, "kind": item.kind})
             if item.keep_earlier and destination.name == "local":
-                let_go.extend(prune_earlier(destination.path, item.key, item.keep_earlier))
+                let_go.extend(prune_earlier(destination.path, item.key, item.keep_earlier, state))
         except (OSError, SafeCopiesError) as error:
             failed.append({"path": item.key, "error": str(error)})
     present = {i.key for i in collection.items}
@@ -891,13 +891,18 @@ def unsent(folder, runner=None):
         return None
 
 
-def _earlier_of(folder, key):
-    """A copy's earlier copies in a destination's earlier folder, oldest first."""
+def _earlier_moments(folder, key, known=()):
+    """The folders of a destination's earlier copies that hold one of this file, plain or packed, oldest first."""
     earlier_root = Path(folder) / BOOK / "earlier"
     if not earlier_root.is_dir():
         return []
-    found = [moment / key for moment in sorted(earlier_root.iterdir()) if moment.is_dir() and not is_link(moment)]
-    return [path for path in found if path.is_file() and not is_link(path)]
+    return [moment for moment in sorted(earlier_root.iterdir()) if moment.is_dir() and not is_link(moment)
+            and packing.form_of(moment, key, known) is not None]
+
+
+def _earlier_of(folder, key, known=()):
+    """A copy's earlier copies as they are held, plain or packed, oldest first."""
+    return [packing.form_of(moment, key, known) for moment in _earlier_moments(folder, key, known)]
 
 
 def kept_only(collection, destination):
@@ -906,8 +911,8 @@ def kept_only(collection, destination):
     if destination.problem or destination.name != "local":
         return []
     present = {item.key for item in collection.items}
-    found = {}
-    for key, record in sorted(read_state(destination.path).items()):
+    found, state = {}, read_state(destination.path)
+    for key, record in sorted(state.items()):
         parts = key.split("/")
         if not _owns(collection, key, record) or key in present:
             continue
@@ -924,7 +929,7 @@ def kept_only(collection, destination):
         name = "/".join(parts[:3]) if whole else key
         entry = found.setdefault(name, {"key": name, "set": parts[1], "why": why, "bytes": 0, "files": 0, "earlier": 0,
                                         "earlierBytes": 0, "keys": []})
-        earlier = _earlier_of(destination.path, key)
+        earlier = _earlier_of(destination.path, key, state)
         entry["bytes"] += int(record.get("size") or 0)
         entry["files"] += 1
         entry["earlier"] += len(earlier)
@@ -959,10 +964,14 @@ def let_go(root, keys, environ=None, apply=False, now=None, game=None):
         gone = []
         for entry in chosen:
             for key in entry["keys"]:
-                for path in [destination.path / key, *_earlier_of(destination.path, key)]:
-                    if path.is_file() and path.resolve().is_relative_to(Path(destination.path).resolve()):
-                        path.unlink()
-                        gone.append(str(path.relative_to(destination.path)).replace("\\", "/"))
+                area = destination.path / BOOK
+                for moment in _earlier_moments(destination.path, key, state):
+                    packing.remove(area, moment, key, state)
+                    gone.append(f"{BOOK}/earlier/{moment.name}/{key}")
+                path = destination.path / key
+                if path.is_file() and path.resolve().is_relative_to(Path(destination.path).resolve()):
+                    path.unlink()
+                    gone.append(key)
                 state.pop(key, None)
         _write_json(destination.path / BOOK / "state.json", {"format": FORMAT, "files": state})
         shown = [_shown(entry) for entry in chosen]
@@ -1024,16 +1033,19 @@ def verify(environ=None, settings_file=None, progress=None):
                 problems.append({"path": key, "problem": "wrong size"})
             elif sha256_file(target) != record.get("sha256"):
                 problems.append({"path": key, "problem": "damaged: its hash differs"})
-        found.append({"destination": d.name, "folder": str(d.path), "checked": len(state), "problems": problems})
+        earlier, worse = packing.check(d.path / BOOK, progress)       # packed earlier copies have a hash to be held to (1.336.0)
+        found.append({"destination": d.name, "folder": str(d.path), "checked": len(state) + earlier, "earlier": earlier,
+                      "problems": problems + worse})
     return found
 
 
 def restore(game, set_name, to, unit=None, source="local", overwrite=False, overwrite_newer=False, environ=None,
-            settings_file=None, keep_different=False, apply=True):
+            settings_file=None, keep_different=False, apply=True, earlier=None):
     """Copies a set (or one unit) back out of a destination into a folder the owner names. Refuses to write over a different
     file there unless overwrite, and over one newer than the copy unless overwrite_newer too. With keep_different (1.269.0, for
     the Workshop folder), a different file there is left as it is and counted, never refused or replaced; without apply nothing
-    is written, and the counts say what would be."""
+    is written, and the counts say what would be. `earlier` (1.336.0) names a time in the earlier folder: the copies set aside
+    then come back instead, packed or not."""
     destination = next(d for d in destinations(environ, settings_file) if d.name == source)
     if destination.problem:
         raise SafeCopiesError(f"the {source} copy {destination.problem}")
@@ -1046,6 +1058,8 @@ def restore(game, set_name, to, unit=None, source="local", overwrite=False, over
     state = read_state(destination.path)
     # 1.70.1: a unit may also name one file of a set, as status names an installed model; that file comes back on its own.
     chosen = {k: r for k, r in state.items() if k.startswith(prefix) or (unit and k == prefix[:-1])}
+    if earlier is not None:
+        chosen = _chosen_earlier(destination.path, prefix, unit, earlier, state)
     if not chosen:
         raise SafeCopiesError(f"nothing is copied under {prefix} in the {source} copy")
     work, conflicts, same = [], [], 0
@@ -1062,7 +1076,7 @@ def restore(game, set_name, to, unit=None, source="local", overwrite=False, over
             conflicts.append({"path": str(target), "newer": newer})
             if not overwrite or (newer and not overwrite_newer):
                 continue
-        work.append((destination.path / key, target, record))
+        work.append((record.get("held") or destination.path / key, target, record))
     blocked = [c for c in conflicts if not c.get("kept") and (not overwrite or (c["newer"] and not overwrite_newer))]
     if blocked:
         raise SafeCopiesError(f"{len(blocked)} files there differ from the copy ({blocked[0]['path']} first"
@@ -1070,10 +1084,195 @@ def restore(game, set_name, to, unit=None, source="local", overwrite=False, over
                               "--overwrite replaces older ones; --overwrite-newer newer ones too")
     if apply:
         for copy, target, record in work:
-            _copy(copy, target, record["sha256"], record.get("mtime_ns"))
+            (_unpack if record.get("isPacked") else _copy)(copy, target, record["sha256"], record.get("mtime_ns"))
     kept = sum(1 for c in conflicts if c.get("kept"))
     return {"from": source, "to": str(to), "restored": len(work), "same": same, "replaced": len(conflicts) - kept, "kept": kept,
             "applied": apply}
+
+
+def _unpack(copy, target, digest, mtime_ns=None):
+    """Writes a packed copy out plain, checked against its hash; the packed one stays."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fresh = target.with_name(f"{target.name}.{os.getpid()}.unpacked{PARTIAL}")
+    try:
+        packed.unpack(copy, fresh, keep=True)
+        if sha256_file(fresh) != digest:
+            raise SafeCopiesError(f"{Path(copy).name} is damaged: what came out is not what went in")
+        if mtime_ns is not None:
+            os.utime(fresh, ns=(mtime_ns, mtime_ns))
+        os.replace(fresh, target)
+    finally:
+        if fresh.exists():
+            fresh.unlink()
+
+
+def _chosen_earlier(folder, prefix, unit, earlier, state):
+    """{key: record} of the earlier copies set aside at one time under a prefix, each with the file that holds it (`held`)."""
+    area = Path(folder) / BOOK
+    root = area / "earlier"
+    moment = root / earlier
+    whole = [k for k in state if k.startswith(prefix) or (unit and k == prefix[:-1])]
+    if moment.parent != root or not moment.is_dir():
+        times = sorted({m.name for key in whole for m in _earlier_moments(folder, key, state)})
+        raise SafeCopiesError(f"no earlier copy of {prefix[:-1]} was set aside at {earlier!r}; there are "
+                              + (f"{len(times)}: {', '.join(times[-SHOWN:])}" if times else "none"))
+    book, chosen = packing.read_book(area)["files"], {}
+    for key in whole:
+        held = packing.form_of(moment, key, state)
+        if held is None:
+            continue
+        is_packed = held.name != Path(key).name
+        try:
+            known = book.get(f"{earlier}/{key}") or {}
+            digest = known.get("sha256") or (packed.packed_sha256(held) if is_packed else sha256_file(held))
+        except (OSError, EOFError, packed.zstd.ZstdError):
+            raise SafeCopiesError(f"{held.name} is damaged and cannot be read") from None
+        chosen[key] = {"sha256": digest, "mtime_ns": held.stat().st_mtime_ns, "held": held, "isPacked": is_packed}
+    return chosen
+
+# ---------------------------------------------------------------- one file put back
+
+NEWEST = "newest"
+
+
+def ready_local(environ=None, settings_file=None):
+    """The plain-folder destination, ready to read; SafeCopiesError in words when it is not."""
+    found = next(d for d in destinations(environ, settings_file) if d.name == "local")
+    if found.problem:
+        raise SafeCopiesError(f"the local copy {found.problem}")
+    return found
+
+
+def moments_of(folder, prefix, known=None):
+    """{key: [the times an earlier copy was set aside, oldest first]} of every file under a prefix (game/set/), plain or packed."""
+    earlier_root, found = Path(folder) / BOOK / "earlier", {}
+    known = read_state(folder) if known is None else known
+    if not earlier_root.is_dir():
+        return found
+    for moment in sorted(earlier_root.iterdir()):
+        base = moment / prefix
+        if is_link(moment) or not base.is_dir():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file() or is_link(path):
+                continue
+            key = path.relative_to(moment).as_posix()
+            if packed.is_packed(path) and key not in known:
+                key = key[:-len(packed.SUFFIX)]
+            if moment.name not in found.setdefault(key, []):
+                found[key].append(moment.name)
+    return found
+
+
+def earlier_file(folder, key, moment, known=None):
+    """The file that holds a copy set aside at one time, plain or packed; SafeCopiesError when there is none. `known` is read_state's
+    answer, for a caller that asks about many: it is a large file. The time NEWEST names the newest copy, not set aside yet."""
+    if moment == NEWEST:
+        if not (Path(folder) / key).is_file():
+            raise SafeCopiesError(f"there is no copy of {key}")
+        return Path(folder) / key
+    root = Path(folder) / BOOK / "earlier"
+    held = packing.form_of(root / moment, key, read_state(folder) if known is None else known) if (root / moment).parent == root else None
+    if held is None:
+        raise SafeCopiesError(f"no earlier copy of {key} was set aside at {moment!r}")
+    return held
+
+
+def put_back_file(key, moment, target, environ=None, settings_file=None, apply=False, expect=None, why_not=None, now=None):
+    """Puts one file back as it was before one time (1.336.0), the file it replaces kept as an earlier copy like any other, so it can
+    be put back in turn. Without apply it only says what would happen. `expect` is the SHA-256 the file had when the player was asked
+    ("none" for no file), and a file changed since is refused; `why_not` says in words why now is no time for it, such as a running game."""
+    destination, target = ready_local(environ, settings_file), Path(target)
+    held = earlier_file(destination.path, key, moment)
+    try:
+        data = packed.read_bytes(held)
+    except (OSError, EOFError, packed.zstd.ZstdError):
+        raise SafeCopiesError(f"{held.name} is damaged and cannot be read") from None
+    digest = hashlib.sha256(data).hexdigest()
+    record = (read_state(destination.path).get(key) if moment == NEWEST
+              else packing.read_book(destination.path / BOOK)["files"].get(f"{moment}/{key}"))
+    recorded = (record or {}).get("sha256", digest)
+    if recorded != digest:
+        raise SafeCopiesError(f"{held.name} is damaged: its hash differs from its record")
+
+    def current():
+        return sha256_file(target) if target.is_file() else None
+
+    before = current()
+    answer = {"file": target.name, "target": str(target), "key": key, "from": moment, "current": before or "none", "sha256": digest,
+              "same": before == digest, "whyNot": why_not() if why_not else None, "applied": False, "kept": None}
+    if not apply or answer["same"]:
+        return answer
+    if answer["whyNot"]:
+        raise SafeCopiesError(f"{answer['whyNot']}: nothing was changed")
+    with _locked(destination.path):
+        before = current()
+        if expect and (before or "none") != expect:
+            raise SafeCopiesError(f"{target.name} has changed since you were asked: nothing was changed. Look again first")
+        if before:
+            root, known, at = destination.path / BOOK / "earlier", read_state(destination.path), _now(now)
+            while packing.form_of(root / _stamp(at), key, known) is not None:
+                at += timedelta(seconds=1)          # two in one second: the later one is named a second on, and neither is lost
+            stamp = _stamp(at)
+            aside = root / stamp / key
+            _copy(target, aside, before, target.stat().st_mtime_ns)
+            answer["kept"] = stamp
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + PARTIAL)
+        try:
+            with open(partial, "wb") as writing:
+                writing.write(data)
+                writing.flush()
+                os.fsync(writing.fileno())
+            if sha256_file(partial) != digest:
+                raise SafeCopiesError(f"{target.name} did not read back right: nothing was changed")
+            os.replace(partial, target)
+        finally:
+            if partial.exists():
+                partial.unlink()
+    answer.update(applied=True, current=digest)
+    return answer
+
+
+def pack_earlier(root, environ=None, game=None, apply=False, now=None, progress=None, limit_s=None, daily=False,
+                 blocked=None):
+    """Packs the earlier copies of a list's sets that say so (packEarlier; 1.336.0), in the plain folder. Without apply it says what
+    it would do. With `daily` it does nothing until the owner has started it once. Returns None when the list packs nothing."""
+    blocked = blocked or packing.why_not_now
+    config = load_config(root, game)
+    sets = [spec.name for spec in config.sets if spec.pack_earlier]
+    destination = next(d for d in destinations(environ, _settings_file(root)) if d.name == "local")
+    if not sets or destination.problem:
+        return None
+    area = destination.path / BOOK
+    source = list_path(root, game).relative_to(Path(root)).as_posix()
+    found = {"game": config.game, "list": source, "sets": sets, "applied": False, "started": packing.read_book(area)["started"],
+             "refused": None}
+    if daily and not found["started"]:
+        return found
+    state = read_state(destination.path)
+    waiting = packing.waiting(area, config.game, sets, state)
+    found.update(waiting=len(waiting), waitingBytes=sum(one.size for one in waiting))
+    if not apply:
+        return dict(found, about=packing.estimate(waiting), held=packing.held(area, config.game, sets), wait=blocked())
+    found["refused"] = blocked()
+    if found["refused"]:
+        return found
+    packing.low_priority()
+    with _locked(destination.path):
+        packing.adopt(area, config.game, sets, state)
+        done = packing.pack(area, waiting, _iso(now), limit_s, progress, blocked)
+    return dict(found, applied=True, started=found["started"] or _iso(now), done=done,
+                held=packing.held(area, config.game, sets))
+
+
+def pack_run_records(root, environ=None):
+    """Packs the plain folder's older run records, once packing has been started; returns the bytes freed."""
+    destination = next(d for d in destinations(environ, _settings_file(root)) if d.name == "local")
+    if destination.problem or not packing.read_book(destination.path / BOOK)["started"]:
+        return 0
+    with _locked(destination.path):
+        return packing.pack_records(destination.path / BOOK)
 
 
 def mark(to, kind, now=None):
@@ -1111,10 +1310,15 @@ def _parser():
                                            "only with Steam closed and --apply; never over a different file"),
         "mark": sub.add_parser("mark", help="marks a folder as a destination, on the owner's word"),
         "let-go": sub.add_parser("let-go", help="removes copies the list no longer takes, on request; a preview without --apply"),
+        "pack": sub.add_parser("pack", help="packs the earlier copies of sets that say so, such as saves; a preview without --apply"),
         "run-all": sub.add_parser("run-all", help="runs every list of every repository on the games list (the daily run)"),
         "schedule": sub.add_parser("schedule", help="the daily run: how it stands, or set it with --at, or remove it with --off"),
     }
-    for name in ("run-all", "schedule", "restore-workshop"):
+    commands["pack"].add_argument("--root", help="only the lists of this repository (default: every repository on the games list)")
+    commands["pack"].add_argument("--game", help="only this game's lists")
+    commands["pack"].add_argument("--apply", action="store_true",
+                                  help="pack them, and let the daily run keep up from now on; without it, only say what it would do")
+    for name in ("run-all", "schedule", "restore-workshop", "pack"):
         commands[name].add_argument("--games", help="the games list (default: as D'thorga Companion finds it)")
     workshop_parser = commands["restore-workshop"]
     workshop_parser.add_argument("--game", required=True, help="the game whose Workshop mods to copy back, such as rimworld")
@@ -1145,6 +1349,8 @@ def _parser():
     restore_parser.add_argument("--to", required=True, help="the folder to copy into (a new or empty one is safest)")
     restore_parser.add_argument("--from", dest="source", choices=("local", "repository"), default="local",
                                 help="which copy to restore from")
+    restore_parser.add_argument("--earlier", metavar="TIME", help="the copy set aside at this time instead of the newest, named as "
+                                "in the earlier folder (a time that is not there lists those that are)")
     restore_parser.add_argument("--overwrite", action="store_true", help="replace files there that are older than the copy")
     restore_parser.add_argument("--overwrite-newer", action="store_true", help="with --overwrite, replace newer files too")
     let_go_parser = commands["let-go"]
@@ -1275,9 +1481,45 @@ def _status_report(collection, dests, rows):
     return report
 
 
+def _pack_report(done):
+    rows = done["lists"]
+    if done["refused"]:
+        return Report(f"Nothing was packed: {done['refused']}")
+    if done["applied"]:
+        files, plain, small = (sum(row["done"][name] for row in rows if row.get("done")) for name in ("files", "plain", "packed"))
+        report = Report(f"Packed {files} earlier copies: {_size(plain)} is now {_size(small)}" if files
+                        else "Nothing is waiting to be packed")
+        left = sum(row["done"]["left"] for row in rows if row.get("done"))
+        if left:
+            why = next((row["done"]["stopped"] for row in rows if row.get("done") and row["done"]["stopped"]), "")
+            report.lines.append(f"{left} are left for the next run: {why}.")
+    else:
+        size, about = (sum(row.get(name) or 0 for row in rows) for name in ("waitingBytes", "about"))
+        report = Report(f"Would pack {sum(row.get('waiting') or 0 for row in rows)} earlier copies: {_size(size)} to about "
+                        f"{_size(about)}, freeing about {_size(size - about)}; add --apply" if size
+                        else "Nothing is waiting to be packed")
+        waits = next((row["wait"] for row in rows if row.get("wait")), None)
+        if waits:
+            report.lines.append(f"It would wait now: {waits}.")
+        report.lines.append("The newest copy of every file stays plain. The size after is a guess from the largest one.")
+    report.section("Lists", Table(["List", "Sets", "Waiting", "Size", "Packed already", "Problem"],
+                                  [[f"{row['repository']}: {row['game']}", ", ".join(row.get("sets", [])), row.get("waiting", 0),
+                                    _size(row.get("waitingBytes", 0)),
+                                    f"{row['held']['files']} ({_size(row['held']['plain'])} in {_size(row['held']['packed'])})"
+                                    if row.get("held") else "", row.get("problem") or ""] for row in rows]))
+    failed = [f"{f['path']}: {f['error']}" for row in rows if row.get("done") for f in row["done"]["failed"]]
+    if failed:
+        report.section("Problems", Bullets(failed[:SHOWN]))
+    return report
+
+
 def _daily(args, environ, answer, run=subprocess.run):
     """run-all and schedule (1.71.0), in safe_copies_daily."""
     from . import safe_copies_daily as daily
+    if args.report == "pack":
+        done = daily.pack_all(environ, args.games, args.apply, args.root, args.game, progress=Progress(environ))
+        answer(_pack_report(done), {"ok": True, **done})
+        return EXIT_PROBLEMS if any(row.get("problem") or (row.get("done") or {}).get("failed") for row in done["lists"]) else EXIT_OK
     if args.report == "run-all":
         summary = daily.run_all(environ, args.games, args.settle, args.verify, not args.no_push, progress=Progress(environ),
                                 verify_daily=args.verify_daily)
@@ -1361,7 +1603,7 @@ def main(argv=None, out=None, environ=None):
             data = mark(args.to, kind)
             answer(Report(f"Marked {args.to} as a {kind} destination"), {"ok": True, "mark": data})
             return EXIT_OK
-        if args.report in ("run-all", "schedule"):
+        if args.report in ("run-all", "schedule", "pack"):
             return _daily(args, environ, answer)
         if args.report == "restore-workshop":
             return _restore_workshop(args, environ, answer)
@@ -1430,7 +1672,7 @@ def main(argv=None, out=None, environ=None):
         if args.report == "restore":
             game = args.game or load_config(root).game
             done = restore(game, args.set, args.to, args.unit, args.source, args.overwrite, args.overwrite_newer, environ,
-                           settings_file)
+                           settings_file, earlier=args.earlier)
             report = Report(f"Restored {done['restored']} files to {done['to']}")
             report.lines.append(f"{done['same']} were already there unchanged; {done['replaced']} replaced.")
             answer(report, {"ok": True, **done})
@@ -1455,6 +1697,9 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "mark": {"effect": WRITES, "note": "writes .safe-copies.json in the folder named, on the owner's word"},
                         "let-go": {"effect": WRITES, "when": "--apply", "note": "removes copies the list no longer takes, each "
                                    "named, from the plain folder; never a source and never a copy in use"},
+                        "pack": {"effect": WRITES, "when": "--apply", "question": None,
+                                 "note": "packs earlier copies of the sets that say so, each checked before its plain file goes; "
+                                 "never the newest copy, and never while a game runs"},
                         "run-all": {"effect": WRITES, "note": "runs every list of every repository on the games list, as run "
                                     "does, then checks every copy with --verify"},
                         "schedule": {"effect": WRITES, "when": "--at or --off", "note": "sets, moves or removes the daily run, "

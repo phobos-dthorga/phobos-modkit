@@ -362,8 +362,8 @@ class MovingTests(unittest.TestCase):
             f = Fixture(tmp)
             code, answer = f.run("backup", "--mod", "Thing")
             self.assertEqual((code, answer["data"]["backup"]), (0, "Thing-20261118-210000"))
-            # 1.96.0: a backup is one zip, read back like a folder.
-            self.assertTrue((f.repo / ".local" / "backups" / "Thing-20261118-210000.zip").is_file())
+            # 1.336.0: a backup is a list of files kept once, read back like a folder.
+            self.assertTrue((f.repo / ".local" / "backups" / "Thing-20261118-210000.list").is_file())
             copied = installs.read_backup(f.where, "Thing-20261118-210000")
             self.assertEqual((copied.record["version"], copied.version), ("0.2.0", "0.2.0"))
             self.assertEqual(installs.content_digest(copied.archive), installs.content_digest(f.game / "Mods" / "Thing"))
@@ -376,8 +376,8 @@ class MovingTests(unittest.TestCase):
             self.assertEqual((code, answer["data"]["replacedBy"]), (0, "Thing-20261118-210000"))
             self.assertEqual(f.where.game.identity(f.game / "Mods" / "Thing")[1], "0.1.0")
             backups = f.repo / ".local" / "backups"
-            # Both kept, packed as zips by the tidying that follows a go-back (1.96.0).
-            self.assertEqual(sorted(p.name for p in backups.iterdir()), ["Thing-20261101-120000.zip", "Thing-20261118-210000.zip"])
+            # Both kept, packed by the tidying that follows a go-back, beside the store of their files.
+            self.assertEqual(sorted(p.name for p in backups.iterdir()), ["Thing-20261101-120000.list", "Thing-20261118-210000.list", "store"])
             self.assertEqual(installs.read_backup(f.where, "Thing-20261118-210000").version, "0.2.0")
             self.assertEqual(sorted(p["backup"] for p in answer["data"]["packed"]), ["Thing-20261101-120000", "Thing-20261118-210000"])
             self.assertEqual(sorted(p.name for p in f.game.iterdir()), ["Mods"])
@@ -392,7 +392,7 @@ class MovingTests(unittest.TestCase):
             self.assertEqual([(r["backup"], r["sameAs"], r["kind"]) for r in answer["data"]["removedRepeats"]],
                              [("Thing-20261118-210000", "Thing-20261110-120000", "identical")])
             self.assertIsNone(answer["data"]["tidyProblem"])
-            self.assertEqual(sorted(p.name for p in backups.iterdir()), ["Thing-20261101-120000.zip", "Thing-20261110-120000.zip"])
+            self.assertEqual(sorted(p.name for p in backups.iterdir()), ["Thing-20261101-120000.list", "Thing-20261110-120000.list", "store"])
             self.assertEqual(f.where.game.identity(f.game / "Mods" / "Thing")[1], "0.1.0")
 
     def test_tidy_reports_a_problem_instead_of_raising(self):

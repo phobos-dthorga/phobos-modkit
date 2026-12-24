@@ -69,6 +69,12 @@ def _groups(items):
     return groups
 
 
+def _plain(items, group):
+    """What the group's packed items hold, beside the rest as they are; nothing when none of it is packed."""
+    mine = [item for item in items if item.group == group]
+    return {"plain": sum(i.size if i.plain is None else i.plain for i in mine)} if any(i.plain is not None for i in mine) else {}
+
+
 def build_report(found, applied=None, top=15):
     deleted, failed, stopped = applied or ([], [], 0)
     if applied is None:
@@ -117,8 +123,9 @@ def main(argv=None, environ=None, out=None):
     found = chosen(found, args.group)
     applied = apply(found) if args.apply else None
     report = build_report(found, applied, args.top)
-    data = {"items": [{"group": i.group, "path": str(i.path), "bytes": i.size, "why": i.why} for i in found.items],
-            "groups": [{"group": name, "items": count, "bytes": size, "why": why}
+    data = {"items": [{"group": i.group, "path": str(i.path), "bytes": i.size, "why": i.why,
+                       **({"plain": i.plain} if i.plain is not None else {})} for i in found.items],
+            "groups": [{"group": name, "items": count, "bytes": size, "why": why, **_plain(found.items, name)}
                        for name, (count, size, why) in sorted(_groups(found.items).items(), key=lambda g: -g[1][1])],
             "daemons": len(found.daemons), "applied": bool(args.apply)}
     out.write((envelope_text("cleanup", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")

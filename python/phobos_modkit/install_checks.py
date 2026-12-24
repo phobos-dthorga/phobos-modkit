@@ -430,6 +430,24 @@ def settings_history(root, config, run=subprocess.run):
     return found, None
 
 
+def settings_defaults(root, config, run=subprocess.run):
+    """{settings class: {key: {default, label...}}} the repository's own command gives for its mods as its code has them now (config
+    "settingsDefaults", 1.336.0); (None, why) when it has none or it fails. It only reads the repository."""
+    template = config.get("settingsDefaults")
+    if not template:
+        return None, "this repository does not say how to read its settings' defaults"
+    command = [sys.executable if part == "{python}" else part for part in template]
+    try:
+        result = run(command, cwd=str(root), capture_output=True, text=True, encoding="utf-8", check=False, timeout=300,
+                     env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"})
+        found = json.loads(result.stdout or "null")
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        return None, f"the settings' defaults could not be read ({error})"
+    if result.returncode != 0 or not isinstance(found, dict) or not isinstance(found.get("classes"), dict):
+        return None, (result.stderr or "the settings' defaults command failed").strip()[:300]
+    return found["classes"], None
+
+
 # ---------------------------------------------------------------- test rows
 
 def look_out(root, name, installed, repository):

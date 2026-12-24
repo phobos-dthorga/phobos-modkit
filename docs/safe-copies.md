@@ -45,6 +45,9 @@ etc.?"); the design and the owner's answers are in phobos-rimworld's `docs/devel
 - **The one thing that goes** (1.68.0, the owner's word of 22 Nov 2026): **a set that names `keepEarlier` keeps that many earlier
   copies of each file** in the plain folder, and lets the oldest beyond them go, each named in the run's record. Without
   `keepEarlier`, every earlier copy stays.
+- **Earlier copies of saves are packed, never the newest** (1.336.0; the owner's card of 23 Dec 2026). A set says so with
+  `packEarlier`. **Nothing is packed until you run `safe-copies pack --apply` once**; after that the daily run keeps up. See
+  [Packing: the rules](#packing-the-rules).
 - **`newest` takes only the newest few files** a set matches, by when each was last written (a save rotation: the owner keeps
   the two newest saves up to date). A file that falls out of them keeps its copies, and is never called gone.
 - **Copies of files the list no longer takes are kept until asked** (1.69.0). `status` lists them with their sizes: a file
@@ -73,6 +76,9 @@ python -m phobos_modkit safe-copies verify                     hash every copy a
 python -m phobos_modkit safe-copies restore --root REPO --set trainings --unit house-v1 --to D:\restored\house-v1
 python -m phobos_modkit safe-copies let-go --root REPO --file rimworld/saves/PG15.rws           what would go (a preview)
 python -m phobos_modkit safe-copies let-go --root REPO --all --apply                              remove every copy no longer taken
+python -m phobos_modkit safe-copies pack                       what packing earlier copies would free, of every list (a preview)
+python -m phobos_modkit safe-copies pack --apply               pack them, and let the daily run keep up from now on
+python -m phobos_modkit safe-copies restore --root KIT --game rimworld --set saves --earlier 20261222-040003 --to D:\restored
 python -m phobos_modkit safe-copies mark --to K:\phobos-modkit\safe-copies\local --private-local
 python -m phobos_modkit safe-copies mark --to K:\phobos-modkit\safe-copies\dthorga-safe-copies --repository
 ```
@@ -105,6 +111,32 @@ python -m phobos_modkit safe-copies schedule --off                  remove it (t
   once the Workshop sets are kept. `schedule` says `times` in its JSON, and `next` is the next of the day's runs.
 - **No graphics card**: it reads and writes disks and pushes to GitHub, so it may run mid-game, as the owner's runs do.
 
+## Packing: the rules
+
+A save is copied whole each time it changes, so its earlier copies fill a disk: 27.8 GB for RimWorld on 23 Dec 2026, of which zstd
+keeps about a twenty-fifth.
+
+- **What is packed**: earlier copies of the sets that say `packEarlier` (every game's saves, in the kit's lists), each alone, so
+  one bad file never spoils another; and the runs' own records past the newest 100.
+- **What stays plain**: the newest copy of every file, which `restore`, `restore-workshop` and the look after a power cut read in
+  place; `state.json`, which every run reads and writes; other authors' mods, mostly pictures and assemblies that hardly shrink.
+- **A plain copy goes only when its packed twin is on the disk and reads back the same.** Each one's size, time and SHA-256 go in
+  `_safe-copies/earlier.json`, and `verify` holds it to them.
+- **When**: in the daily run, after the copying, for 20 minutes at most; one file at a time, at low priority; never while a game
+  the kit knows runs, and never on battery. A run that stops early leaves the rest to the next.
+- **Then old performance recordings** (1.336.0), by the same rules on when ([rimworld-perf.md](rimworld-perf.md)).
+- **To open one by hand**: `restore --earlier TIME`, or any program that opens `.zst`; a note in the folder says how.
+- **To put one mod settings file of RimWorld back**: `rimworld-settings put-back` ([rimworld-settings](rimworld-settings.md)).
+- **No new codec.** Files kept for good are packed by `packed.py` alone: zstd, a window of at most 2^27 bytes so the plain `zstd`
+  program opens them, one file in place or its store of files kept once.
+
+Two earlier choices were reversed by the owner on 23 Dec 2026 (phobos-rimworld's `docs/development/companion-seven-things.md`):
+
+| Before | Now | Why |
+| --- | --- | --- |
+| 28 Nov 2026: saves' safe copies left plain | Earlier copies packed, the newest plain | 11 GB then, 36.5 GB now |
+| 23 Nov 2026: one zip per install backup ([installs.md](installs.md)) | Each file kept once, in the same store (1.336.0) | Most of each zip repeats the one before |
+
 ## Reports and options
 
 <!-- generated: options safe-copies -->
@@ -120,6 +152,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `restore-workshop` | Copies a game's Workshop mods back into its Workshop folder, only with Steam closed and `--apply`; never over a different file. Copies a game's Workshop mods from the safe copies into its Workshop folder, only with Steam closed; never over a different file, never deletes. | writes, with `--apply` |
 | `mark` | Marks a folder as a destination, on the owner's word. Writes .safe-copies.json in the folder named, on the owner's word. | writes |
 | `let-go` | Removes copies the list no longer takes, on request; a preview without `--apply`. Removes copies the list no longer takes, each named, from the plain folder; never a source and never a copy in use. | writes, with `--apply` |
+| `pack` | Packs the earlier copies of sets that say so, such as saves; a preview without `--apply`. Packs earlier copies of the sets that say so, each checked before its plain file goes; never the newest copy, and never while a game runs. | writes, with `--apply` |
 | `run-all` | Runs every list of every repository on the games list (the daily run). Runs every list of every repository on the games list, as run does, then checks every copy with `--verify`. | writes |
 | `schedule` | The daily run: how it stands, or set it with `--at`, or remove it with `--off`. Sets, moves or removes the daily run, a Windows scheduled task of the owner's own; without `--at` or `--off` it only says how it stands. | writes, with `--at` or `--off` |
 
@@ -134,9 +167,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--game VALUE` | `restore` | the game the set belongs to (default: the repository's) |  |
 | `--to VALUE` | `restore` | the folder to copy into (a new or empty one is safest). Required. |  |
 | `--from VALUE` | `restore` | which copy to restore from. One of `local`, `repository`. | `local` |
+| `--earlier TIME` | `restore` | the copy set aside at this time instead of the newest, named as in the earlier folder (a time that is not there lists those that are) |  |
 | `--overwrite` | `restore` | replace files there that are older than the copy |  |
 | `--overwrite-newer` | `restore` | with `--overwrite`, replace newer files too |  |
-| `--games VALUE` | `restore-workshop`, `run-all`, `schedule` | the games list (default: as D'thorga Companion finds it) |  |
+| `--games VALUE` | `restore-workshop`, `pack`, `run-all`, `schedule` | the games list (default: as D'thorga Companion finds it) |  |
 | `--game VALUE` | `restore-workshop` | the game whose Workshop mods to copy back, such as rimworld. Required. |  |
 | `--apply` | `restore-workshop` | copy them; without it, only say what would be copied |  |
 | `--to VALUE` | `mark` | the folder to mark. Required. |  |
@@ -146,6 +180,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--file VALUE` | `let-go` | a copy as status lists it, such as rimworld/saves/PG15.rws (repeatable) |  |
 | `--all` | `let-go` | every copy status lists as no longer taken |  |
 | `--apply` | `let-go` | remove them; without it, only say what would go |  |
+| `--root VALUE` | `pack` | only the lists of this repository (default: every repository on the games list) |  |
+| `--game VALUE` | `pack` | only this game's lists |  |
+| `--apply` | `pack` | pack them, and let the daily run keep up from now on; without it, only say what it would do |  |
 | `--settle` | `run-all` | leave files written in the last two minutes for next time |  |
 | `--verify` | `run-all` | then hash every copy again against its record |  |
 | `--verify-daily` | `run-all` | hash every copy again only when the last check is 20 hours old or more |  |
@@ -168,7 +205,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `safeCopiesPath` | `PHOBOS_SAFE_COPIES` | A plain folder. Marked `--local` it takes our own files; marked `--private-local` (refused when the folder looks synced) it takes game-derived files too |
 | `safeCopiesRepositoryPath` | `PHOBOS_SAFE_COPIES_REPOSITORY` | The top folder of a clone of a private git repository, marked `--repository`. Our own files only, and no file over 95 MB (GitHub's limit is 100 MB) |
 | `claudeHomePath` | `CLAUDE_CONFIG_DIR` | Not a destination: Claude Code's own folder, which this repository's list reads for the notes about the owner. Defaults to `~/.claude` (1.67.0) |
-| `rimsortPath`, `ostranautsDataPath`, `kenshiDataPath`, `zomboidDataPath` | `PHOBOS_RIMSORT`, `PHOBOS_OSTRANAUTS_DATA`, `PHOBOS_KENSHI_DATA`, `PHOBOS_ZOMBOID_DATA` | Not destinations: where each game (and RimSort) keeps the player's own files, read by the games' lists (1.71.0). Each defaults to where it is on Windows, so nothing needs setting |
+| `rimsortPath`, `rimworldHugsLibPath`, `ostranautsDataPath`, `kenshiDataPath`, `zomboidDataPath` | `PHOBOS_RIMSORT`, `RIMWORLD_HUGSLIB_PATH`, `PHOBOS_OSTRANAUTS_DATA`, `PHOBOS_KENSHI_DATA`, `PHOBOS_ZOMBOID_DATA` | Not destinations: where each game (and RimSort) keeps the player's own files, read by the games' lists (1.71.0). Each defaults to where it is on Windows, so nothing needs setting |
 
 Set them on the Companion's Settings page or with `settings set`. A destination not chosen, not reachable or not marked is skipped,
 and `status` says why. **Looks synced** means one of `.SynologyWorkingDirectory`, `.git`, `.dropbox`, `.sync` or `.stfolder` is in
@@ -202,6 +239,7 @@ iCloud Drive, Nextcloud, ownCloud).
 | `unitExclude` | 1.71.0, with `units`: units left out by name (globs, any case), such as `autosave*` |
 | `newest` | 1.68.0: only the newest this many files the set matches, by when each was last written; with `units` (1.71.0), the newest this many units, each dated by its newest file. Its copies of what falls out stay, and it never marks a file gone |
 | `keepEarlier` | 1.68.0: how many earlier copies of each file the plain folder keeps; the oldest beyond them are let go, each named in the run's record. Without it, every earlier copy stays |
+| `packEarlier` | 1.336.0: `true` packs the set's earlier copies; the newest stays plain |
 | `kind` | `own`, `game-derived`, `personal`, `proven`, or `{"unitOf": SET, "pattern": "...{unit}..."}` |
 | `proof` | For `proven`: the marker file, the manifest (a list of entries, or `{"files": [...]}`), the field holding each hash, and the globs it covers |
 | `localOnly` | Files kept in the plain folder only, never the repository: checkpoints and resume files |
@@ -218,7 +256,7 @@ destination, what it would copy and refuse.
 
 Each destination holds copies at `<game>/<set>/[<unit>/]<path>`, and its own record in `_safe-copies/`: `state.json` (every file's
 size, source time, SHA-256, kind, set, unit and when it was copied), `runs/<time>-<game>.json` (each run: what it copied, left,
-refused and why, what failed, what is gone, what rebuilds it, and git's answer), and `earlier/`. In the repository a run's record
+refused and why, what failed, what is gone, what rebuilds it, and git's answer), `earlier/`, and `earlier.json` for the packed ones. In the repository a run's record
 is kept only when the run changed something, so a quiet night makes no commit.
 
 ## Failures and exit codes
@@ -230,7 +268,7 @@ is kept only when the run changed something, so a quiet night makes no commit.
 - **A proof is only as good as its manifest.** It shows every picture is one we listed; the listing itself is the art tools'
   (`lora_experiment.py picks` writes it from the owner's picks on `art-masters`).
 - **It reads files as they stand.** A file changing while it is copied is refused and tried again next run.
-- **One copy per destination, plus earlier versions.** No pruning: K: grows with every changed file, and the cleanup tool does
-  not list earlier copies yet.
+- **One copy per destination, plus earlier versions.** Without `keepEarlier` nothing is let go, so K: grows with every changed
+  file, and the cleanup tool does not list earlier copies yet.
 - **It cannot take a file back out of the repository.** A training found unproven after its files were pushed is warned about
   in every run until the owner looks; removing it from git history is the owner's call.

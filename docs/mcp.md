@@ -8,7 +8,8 @@ words, through the Model Context Protocol: the first part (A1) of D'thorga Compa
 - **Not yet tried from any AI program.** It is checked by its tests and by one real run over standard input and output.
 - **Only reports that read are ever run.** The server offers a report only when its manifest effect is `reads` (and
   `reads-online` when started with `--online`), checked at every call. Never `writes`, `runs`, `owner-press` or `owner-only`, and
-  never itself.
+  never itself. **Nor a command that keeps itself back** (`offered` false in its manifest, 1.336.0): `rimworld-settings`, since a mod
+  may save a key or a password in its settings.
 - **A program never names a path.** A repository is chosen by its folder name from the games list (D'thorga Companion's
   `games.json`); `--root`, `--json` and `--no-redact` are the server's own. A text value with a slash, a drive, `~`, a leading
   `.` or `..` is refused, so a report uses its own default instead. **So a value that really holds a slash is refused too**, such

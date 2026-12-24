@@ -38,12 +38,13 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `status` | Every mod's installed copy, repository copy and backups, and what moving between them gains or loses. | reads only |
-| `backup` | Copy the installed mod into the backups folder. Packs an installed mod into a zip in the repository's backups folder. | writes |
-| `restore` | Put a backup back as the installed mod; the replaced install becomes a backup first. Replaces an installed mod with a backup; the replaced install is kept as a backup, then the mod's backups that repeat the one before them are removed and the rest packed as zips. | writes |
+| `backup` | Copy the installed mod into the backups folder. Keeps an installed mod in the repository's backups folder, each file once. | writes |
+| `restore` | Put a backup back as the installed mod; the replaced install becomes a backup first. Replaces an installed mod with a backup; the replaced install is kept as a backup, then the mod's backups that repeat the one before them are removed and the rest packed, each file kept once. | writes |
 | `install` | Run the repository's own install command for one or more mods. Runs the repository's own install command, which builds and copies. | runs other programs |
 | `build` | Run the repository's own build command; it writes only inside the repository. Runs the repository's own build command, which writes only inside it. | runs other programs |
 | `dedupe` | Remove every backup that repeats the one before it (the same, or only rebuilt), keeping the oldest of each run. Deletes backups that repeat the one before them file for file; the oldest of each run is kept. | writes |
-| `pack` | Turn every backup still kept as a folder into a zip, each checked file for file before its folder goes. Turns backups kept as folders into zips, each checked file for file before its folder goes. | writes |
+| `pack` | Keep each file of the backups still kept as folders once, each backup checked file for file before its folder goes. Keeps each file of the backups once, each checked file for file before its folder (or, with `--zips`, its zip) goes. | writes |
+| `export` | Give a backup back as one zip, to keep elsewhere; the backup stays. Writes one backup as a zip where the owner names. | writes |
 | `settings` | Every setting the repository's mods ever added, removed or gave a new default, with when, newest first. The history of the mods' settings; for a program to list. | reads only |
 | `committed` | What installing only what is committed, on GitHub and safe would bring, and why each other update waits. | reads only |
 | `install-committed` | Build and install the committed plan from a clean copy of the last pushed commit. Builds and installs the committed plan from a clean copy of the last pushed commit, in the kit's cache; its backups go to the repository's own folder. | runs other programs |
@@ -54,10 +55,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--mod VALUE` | `status`, `dedupe`, `pack` | the mod's folder name (default: every mod) |  |
 | `--settings VALUE` | all | a JSON settings file naming the game's folder (default: the one installs.json names) |  |
 | `--top N` | all | entries shown per list in the summary (default 12) | `12` |
-| `--mod VALUE` | `backup`, `restore` | the mod's folder name. Required. |  |
-| `--backup VALUE` | `restore` | the backup's folder name, as status lists it. Required. |  |
+| `--mod VALUE` | `backup`, `restore`, `export` | the mod's folder name. Required. |  |
+| `--backup VALUE` | `restore`, `export` | the backup's folder name, as status lists it. Required. |  |
 | `--mod VALUE` | `install` | a mod's folder name (repeatable). Required. |  |
 | `--identical-only` | `dedupe` | remove only backups that are the same file for file, not those only rebuilt |  |
+| `--zips` | `pack` | the backups kept as zips (before 1.336.0) too, on the owner's word |  |
+| `--to VALUE` | `export` | the zip to write, or the folder to write it in; a full path. Required. |  |
 | `--plan VALUE` | `install-committed` | the plan's fingerprint, as committed gives it. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -78,7 +81,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- |
 | `game` | The adapter: `games/<game>/installs.py` says where installed mods live, how to read a mod's name and version, and the game's process names |
 | `mods` | The folder holding the repository's mods, one folder each with its `CHANGELOG.md` |
-| `backups` | Where backups go, one zip each named `<Mod>-YYYYMMDD-HHMMSS.zip` (1.96.0; older ones stay folders of that name until packed) |
+| `backups` | Where backups go, each a list named `<Mod>-YYYYMMDD-HHMMSS.list`, with their files kept once in `store/` beside them (1.336.0; older ones are `.zip` files or folders of that name) |
 | `settings` | Optional: a settings file the adapter reads the game's folder from |
 | `sharedSources` | Optional: folders shared by every mod, whose uncommitted changes count against each mod |
 | `install` | The repository's own install command; `{python}` is the running Python, `{mod}` the mod's folder name (an element that is exactly `{mod}` becomes every mod named) |
@@ -87,6 +90,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `settingsChanges` | Optional: a command printing, as JSON, the settings added, removed or given a new default since `{commit}`: `mod`, `key`, `label`, `what`, `before`, `after` |
 | `settingsInputs` | Optional (1.314.0): the files the `settingsChanges` command reads, as patterns from the root (`src/**/*.cs`), its own script and the tools it calls included. Its answers are then kept until one of those changes, instead of until anything in the repository does. **Name every file it reads**: one left out is a change that is not seen. `obj` and `bin` folders are left out |
 | `settingsHistory` | Optional (1.40.0): a command printing, as JSON, every setting change in the repository's history, oldest first: `time`, `commit` (null for what is not committed yet), `subject`, and the fields above. `installs settings` gives it newest first, with each mod's product name; `history timeline` adds the committed ones as facts |
+| `settingsDefaults` | Optional (1.336.0): a command printing, as JSON, what each of its mods' settings is when nobody has changed it: `schemaVersion` 1 and `classes`, each settings class's keys with `default` and, where the window shows one, `label`. `rimworld-settings --defaults-of` reads it |
 
 ### The install record
 
@@ -160,34 +164,34 @@ answers to the shared and the per-mod questions, over eight commits from 1 to 1,
 
 | Move | Does | Refuses when |
 | --- | --- | --- |
-| backup | Packs the installed mod into a new zip backup (through a `.partial` file, renamed once it reads back whole with the same files) | Not installed; under 1 GB would be left free |
-| pack | Turns backups kept as folders into zips, each checked file for file before its folder goes | A check fails or under 1 GB would be left free: that backup stays a folder, named in `left` |
+| backup | Keeps the installed mod as a new backup, each file once, checked file for file | Not installed; under 1 GB would be left free |
+| pack | Keeps each file of the backups still kept as folders once (with `--zips`, the zips' too), each checked file for file before its old form goes | A check fails or under 1 GB would be left free: that backup stays as it is, named in `left` |
+| export | Writes one backup as a zip where you name; the backup stays | The zip is there already, or would go in the backups folder itself |
 | restore | Copies the backup beside the game's mods folder, renames the install aside, renames the copy in, then moves the replaced install to a new backup. The backup is kept | The game runs; the name is not one of that mod's backups; something holds the install open; under 1 GB would be left free |
 | install | Runs the repository's install command in the repository, and returns its last 40 lines | The game runs; it runs over an hour (it is then stopped, and says to check the install) |
 
 The 1 GB margin and the hour are agent defaults.
 
-### Backups kept as zips
+### Backups keep each file once
 
-**Each backup is one zip** (the owner's choice of 23 Nov 2026, "One zip per backup", over plain folders and a store keeping each
-file once). On the owner's 27 RimWorld backups: 4,254 MB as folders, about 855 MB as zips; the largest, 735 MB, became 95 MB in
-7 seconds. Zip was chosen over 7z because Python reads and writes it with nothing installed, Windows opens it, and one file inside
-is read without unpacking the rest; LZMA saved only 7% more.
+**Each backup is a list of its files, and each file is kept once** (1.336.0; the owner's choice of 23 Dec 2026, "Store each file
+once", reversing "One zip per backup" of 23 Nov 2026: 28 zips held 1,041 MB, most of each repeating the one before).
 
-- **`backup` writes a zip**, through a `.partial` file renamed once the zip reads back whole and holds the same files as the install.
-- **`pack` turns backups kept as folders into zips**, one at a time, each checked file for file (`content_digests`, the same for a
-  folder and its zip) before its folder goes. One that fails a check, or would leave under 1 GB free, stays a folder and is named.
-  **Every install and go-back packs too**, after removing repeats (`installs.tidy`), so older backups turn into zips at the next
-  install without anything to run.
-- **Reading a zipped backup**: its name, version, changelog and install record, and the changed pictures, textures and sounds
-  `status` finds between the install and the repository, are copied into the kit's cache (`installs/backup-peeks/<backup>`),
-  which is the folder `status` names for it, so a program can show a changed picture from it. A backup never changes, so they are
-  copied once. **Other changed files are not copied out** (1.149.0): nothing compares an assembly or XML side by side, and 200
-  peeks had held 150 MB of them; a peek lets go of any file it no longer wants the next time it is read. **The peeks of a mod's
-  backups that are gone are removed** whenever its backups are listed (1.149.1), unless the backups folder cannot be read.
-- **Going back to a zipped backup** unpacks it beside the game's mods folder, then swaps as before; the zip is kept. A zip naming
-  a path outside its folder is refused.
-- `content_digests` gives the full and lean digests in one reading. Their formula is unchanged, so digests kept for folders still hold.
+- **`<name>.list`** names each file with its size and SHA-256; the files are in `store/` beside the lists, compressed
+  (`packed.Store`). **Never delete `store/` by hand: every list needs it.** Deleting a list is safe; the next tidying lets go of the
+  files no list names, and of nothing while any list cannot be read.
+- **Zips made before stay, and read as before.** `installs pack --zips` turns them into lists, on your word only.
+- **Each is read back and compared with its old form, file for file** (`content_digests`), before that form goes. One that fails, or
+  would leave under 1 GB free, stays as it is and is named.
+- **Every install and go-back packs** the folder it made, after removing repeats (`installs.tidy`).
+- **`installs export`** gives a backup back as one zip, to keep elsewhere or open without the kit.
+- **A backup's size is what it alone holds**: what removing it would free. `status` says in `data.space.backupsShared` what several
+  share, and each backup's `form`: `list`, `zip` or `folder`.
+- **A kept file found damaged** (after a power cut) is refused on going back, with its name, and is kept afresh by the next backup
+  holding the same file, which mends every backup that names it.
+- **Reading one**: its name, version, changelog and install record, and the changed pictures, textures and sounds `status` finds, are
+  copied into the kit's cache (`installs/backup-peeks/<backup>`), which is the folder `status` names. Nothing else is copied out
+  (1.149.0), and the peeks of backups that are gone are removed when a mod's backups are listed (1.149.1).
 
 ### Repeated backups
 

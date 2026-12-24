@@ -49,6 +49,9 @@ A command module may declare `CACHE_POLICIES`, a list of dicts for its folders i
   save index uses this: an index whose save has been saved again would be rebuilt at the next question anyway.
 - `keep`: a reason the folder is never cleared.
 - `aged`: why an old entry goes, with `{days}` for its age, for what cannot be rebuilt.
+- `putAway`: `(days, function)`, for entries that are seldom opened and cannot be made again (1.336.0): the daily run gives the
+  function each folder unchanged for that many days, to keep it smaller. It returns the bytes freed, and leaves the folder's own time
+  alone, so the entry is still offered at the same age. An old recording's trace and index are kept so.
 - `setting`: the setting that may put the folder elsewhere, as `(key, variable)`. Only a folder of the policy's own name inside the
   chosen one is ever listed (1.311.0; the timings of D'thorga Companion's own pages, `companionSpeedPath`).
 
@@ -83,11 +86,12 @@ A folder with no policy follows the age rule alone.
 
 ## Outputs
 
-The Markdown summary groups what would go, with counts, sizes and reasons, then the largest items. `--json` prints the
-report envelope with every item's group, path, bytes and reason under `data.items`, each group's items, bytes and reason under
-`data.groups`, and how many git file-watcher daemons are running under `data.daemons`. `--group` (repeatable) keeps
-only the groups named, so a program can let its user keep some, such as install backups; the daemons are then a group of
-their own, "Git file-watcher daemons", stopped only when named.
+The Markdown summary groups what would go, with counts, sizes and reasons, then the largest items. `--json` prints the report
+envelope with every item's group, path, bytes and reason under `data.items`, each group's items, bytes and reason under
+`data.groups` (a group with packed backups adds `plain`, what they hold: `bytes` is only what removing them frees), and how many
+git file-watcher daemons are running under `data.daemons`. `--group` (repeatable) keeps only the groups named, so a program can
+let its user keep some, such as install backups; the daemons are then a group of their own, "Git file-watcher daemons", stopped
+only when named.
 
 ## Effects
 

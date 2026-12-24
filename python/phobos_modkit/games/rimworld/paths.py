@@ -81,6 +81,16 @@ def config_path(explicit=None, environ=None, settings_file=None):
     return resolve(*CONFIG, default_user_data() / "Config", explicit, environ, settings_file)
 
 
+# HugsLib keeps its own files, and the settings of every mod built on it, in a folder beside Config (seen December 2026).
+HUGSLIB = ("rimworldHugsLibPath", "RIMWORLD_HUGSLIB_PATH")
+
+
+def hugslib_path(explicit=None, environ=None, settings_file=None, config=None):
+    """HugsLib's folder: the one named, or the one beside the Config folder. It may not exist."""
+    beside = Path(config or config_path(None, environ, settings_file)).parent / "HugsLib"
+    return resolve(*HUGSLIB, beside, explicit, environ, settings_file)
+
+
 # A file of every Def with patches applied, written by a running game on request. phobos-rimworld's D'thorga Framework
 # writes it beside the Config folder; another mod may write the same shape anywhere and name it with these settings.
 PATCHED_DEFS = ("rimworldPatchedDefsPath", "RIMWORLD_PATCHED_DEFS")

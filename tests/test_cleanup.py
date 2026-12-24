@@ -10,7 +10,7 @@ import time
 import unittest
 
 import support  # noqa: F401  (the package on the import path)
-from phobos_modkit import cleanup
+from phobos_modkit import backup_archive, cleanup
 from phobos_modkit.cleanup_cli import EXIT_OK, EXIT_USAGE, build_report
 from phobos_modkit.report import render_markdown
 
@@ -89,6 +89,26 @@ class Rules(unittest.TestCase):
             touch(dumps / name, age)
         names, _ = self.items({"name": "Dumps", "folder": "dumps", "match": ["Game.*.dmp"], "keepNewest": 1, "why": "old dumps"})
         self.assertEqual(["Game.1.dmp", "Game.3.dmp"], names)
+
+    def test_a_packed_backup_counts_what_removing_it_frees_and_takes_its_own_files_with_it(self):
+        backups = Path(self.root) / "backups"
+        shared, first, second = b"s" * 5000, os.urandom(4000), os.urandom(3000)
+        for name, own in (("Mod-20260101-120000", first), ("Mod-20260102-120000", second)):
+            made = Path(self.root) / "made" / name
+            touch(made / "shared.bin", data=shared)
+            touch(made / "own.bin", data=own)
+            backup_archive.write_list(made, backups, name)
+        rule = {"name": "Backups", "folder": "backups", "match": ["*-????????-??????.list"], "why": "older", "keepNewest": 1,
+                "order": "name"}
+        write_rules(self.root, [rule])
+        items, _ = cleanup.rule_items(rule, self.root, {}, time.time() + DAY)
+        self.assertEqual([i.path.name for i in items], ["Mod-20260101-120000.list"])
+        self.assertEqual(items[0].plain, 9000)
+        self.assertLess(items[0].size, 5000)        # the shared file stays with the newer backup
+        deleted, failed, _ = cleanup.apply(cleanup.Found(items=items))
+        self.assertEqual((len(deleted), failed), (1, []))
+        left = backup_archive.read_list(backups / "Mod-20260102-120000.list")
+        self.assertEqual(set(backup_archive.store(backups).kept()), {entry["sha256"] for entry in left.values()})
 
     def test_an_unset_variable_skips_the_rule(self):
         names, notes = self.items({"name": "X", "folder": "{env:NOPE}/x", "match": ["a*"], "why": "w"})

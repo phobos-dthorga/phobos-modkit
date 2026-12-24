@@ -24,7 +24,7 @@ import sys
 
 from ...files import inside, sha256
 from ...progress import Progress
-from . import gallery, image_tags, notes, presence, record_commits, senders, stage
+from . import gallery, image_tags, notes, older, presence, record_commits, senders, stage
 from .project import ITEM_ID, PublishError
 
 PENDING, SUBMITTED, CREATED = "pending", "submitted-unverified", "created-unverified"
@@ -174,7 +174,7 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
                            "next upload makes a new item.")
 
     # 1. The candidate: verified, current and matching the requested operation.
-    candidate = Path(request.candidate).resolve() if request.candidate else newest_candidate(project, mod)
+    candidate = older.rebuilt(project, request.candidate) if request.candidate else newest_candidate(project, mod)
     manifest = stage.verify(candidate)
     if manifest["mod"] != mod:
         raise PublishError(f"The candidate is for {manifest['mod']}, not {mod}.")
@@ -453,7 +453,7 @@ def _update_one(project, row, built, records, say, no_build, acknowledge_hold, s
         build(project, row["mod"], build_run)
         built.add(command)
     notes.run(project, [row["mod"]], write=True)   # a new version's note is not written yet (1.180.1)
-    stage.prepare(project, row["mod"])
+    stage.prepare(project, row["mod"], say)
     upload(project, Request(row["mod"], "update", steam_user=steam_user, steamcmd=steamcmd,
                             acknowledge_hold=acknowledge_hold, via=via, steam_library=steam_library,
                             new_console=new_console), say, run, environ=environ, sender=sender, progress=progress,

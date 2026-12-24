@@ -1,9 +1,11 @@
 """backup_archive and the install helper's zipped backups (1.96.0): packing a folder backup, reading one back, comparing it with a
 folder, going back to one, and refusing an archive that would unpack outside its folder. Every file is written in temporary
 folders."""
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 import support  # noqa: F401  (puts the package on the path)
@@ -57,8 +59,107 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(archives.names(tmp), ["Thing-20261101-120000", "Thing-20261102-120000"])
 
 
+class ListTests(unittest.TestCase):
+    """1.336.0: each file kept once, however many backups hold it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.f = Fixture(self.tmp.name)
+        self.backups = self.f.repo / ".local" / "backups"
+        self.first = "Thing-20261101-120000"
+        _picture(self.backups / self.first)
+
+    def another(self, day, version="0.2.0"):
+        name = f"Thing-202611{day:02}-120000"
+        _picture(write_mod(self.backups / name, version, f"# Thing changelog {day}\n"))
+        return name
+
+    def test_two_backups_share_their_files_and_one_going_keeps_the_others(self):
+        second = self.another(2)
+        wanted = {name: installs.content_digests(self.backups / name) for name in (self.first, second)}
+        packed, left = installs.pack(self.f.where)
+        self.assertEqual(([p["backup"] for p in packed], left), ([self.first, second], []))
+        self.assertLess(packed[1]["after"], packed[0]["after"] + 400)
+        shared = archives.shared_size(self.backups)
+        self.assertGreater(shared, 0)
+        sizes = [archives.size_of(archives.list_of(self.backups, name)) for name in (self.first, second)]
+        on_disk = sum(p.stat().st_size for p in self.backups.rglob("*") if p.is_file() and p.name != "lock")
+        self.assertEqual(sum(sizes) + shared, on_disk)
+        archives.list_of(self.backups, self.first).unlink()
+        self.assertGreater(archives.sweep(self.backups)[0], 0)
+        self.assertEqual(installs.content_digests(archives.stored(self.backups, second)), wanted[second])
+        archives.unpack(archives.stored(self.backups, second), Path(self.tmp.name) / "out")
+        self.assertEqual(installs.content_digests(Path(self.tmp.name) / "out"), wanted[second])
+
+    def test_nothing_is_swept_while_a_list_cannot_be_read(self):
+        installs.pack(self.f.where)
+        archives.list_of(self.backups, "Thing-20261103-120000").write_text("{", encoding="utf-8")
+        archives.list_of(self.backups, self.first).unlink()
+        self.assertEqual(archives.sweep(self.backups), (0, 0))
+
+    def test_zips_wait_for_the_owners_word_and_then_each_is_checked(self):
+        folder = self.backups / self.first
+        wanted = installs.content_digests(folder)
+        archives.write(folder, archives.archive_of(self.backups, self.first))
+        installs.remove(folder)
+        code, answer = self.f.run("pack")
+        self.assertEqual((code, answer["data"]["packed"], answer["data"]["zips"]), (0, [], 1))
+        code, answer = self.f.run("pack", "--zips")
+        self.assertEqual((code, [p["backup"] for p in answer["data"]["packed"]]), (0, [self.first]))
+        self.assertEqual(sorted(p.name for p in self.backups.iterdir()), [f"{self.first}.list", "store"])
+        self.assertEqual(installs.content_digests(archives.list_of(self.backups, self.first)), wanted)
+
+    def test_a_backup_that_does_not_read_back_the_same_keeps_its_old_form(self):
+        with mock.patch.object(archives, "write_list", side_effect=lambda source, backups, name: archives.list_of(
+                backups, name).write_text(json.dumps({"format": 1, "files": {}}), encoding="utf-8")):
+            packed, left = installs.pack(self.f.where)
+        self.assertEqual((packed, [item["backup"] for item in left]), ([], [self.first]))
+        self.assertTrue((self.backups / self.first).is_dir())
+        self.assertFalse(archives.list_of(self.backups, self.first).exists())
+
+    def test_a_damaged_kept_file_is_refused_on_going_back_listed_still_and_mended_by_the_next_backup(self):
+        installs.pack(self.f.where)
+        kept = archives.store(self.backups)
+        picture = archives.read_list(archives.list_of(self.backups, self.first))["Textures/Boat.png"]["sha256"]
+        kept.path_of(picture).write_bytes(b"\0" * 40)
+        code, answer = self.f.run("restore", "--mod", "Thing", "--backup", self.first)
+        self.assertEqual((code, answer["data"]["ok"]), (1, False))
+        self.assertIn("damaged", answer["data"]["refusal"])
+        self.assertEqual(self.f.where.game.identity(self.f.game / "Mods" / "Thing")[1], "0.2.0")
+        self.assertEqual(self.f.run("status")[0], 0)
+        self.another(2)
+        self.assertEqual(installs.pack(self.f.where)[1], [])
+        self.assertTrue(kept.check(picture))
+
+    def test_a_backup_comes_back_as_one_zip_and_never_into_the_backups_folder(self):
+        wanted = installs.content_digests(self.backups / self.first)
+        installs.pack(self.f.where)
+        to = Path(self.tmp.name) / "elsewhere" / "Thing.zip"
+        code, answer = self.f.run("export", "--mod", "Thing", "--backup", self.first, "--to", str(to))
+        self.assertEqual((code, answer["data"]["zip"]), (0, str(to)))
+        self.assertEqual(installs.content_digests(to), wanted)
+        self.assertTrue(archives.list_of(self.backups, self.first).is_file())
+        for bad in (self.backups / "x.zip", "Thing.zip", to.with_suffix(".7z"), to):
+            with self.assertRaises(installs.InstallsError):
+                installs.export(self.f.where, "Thing", self.first, bad)
+
+    def test_a_list_that_leads_outside_its_folder_is_refused(self):
+        path = archives.list_of(self.backups, "Thing-20261103-120000")
+        path.write_text(json.dumps({"format": 1, "files": {"../x": {"sha256": "a" * 64, "bytes": 1}}}), encoding="utf-8")
+        with self.assertRaises(archives.ArchiveError):
+            archives.unpack(path, Path(self.tmp.name) / "into")
+
+    def test_status_says_how_each_backup_is_kept_and_what_they_share(self):
+        self.another(2)
+        installs.pack(self.f.where)
+        _, answer = self.f.run("status")
+        self.assertEqual([b["form"] for b in answer["data"]["mods"][0]["backups"]], ["list", "list"])
+        self.assertGreater(answer["data"]["space"]["backupsShared"], 0)
+
+
 class PackingTests(unittest.TestCase):
-    def test_pack_turns_a_folder_backup_into_a_zip_read_back_as_before(self):
+    def test_pack_turns_a_folder_backup_into_a_list_read_back_as_before(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = Fixture(tmp)
             backups = f.repo / ".local" / "backups"
@@ -67,10 +168,10 @@ class PackingTests(unittest.TestCase):
             digests = installs.content_digests(backups / name)
             packed, left = installs.pack(f.where)
             self.assertEqual(([p["backup"] for p in packed], left), ([name], []))
-            self.assertEqual(sorted(p.name for p in backups.iterdir()), [f"{name}.zip"])
+            self.assertEqual(sorted(p.name for p in backups.iterdir()), [f"{name}.list", "store"])
             after = installs.read_backup(f.where, name, measure=True)
             self.assertEqual((after.name, after.version, after.backup), (before.name, before.version, name))
-            self.assertEqual(after.size, (backups / f"{name}.zip").stat().st_size)
+            self.assertEqual(after.size, (backups / f"{name}.list").stat().st_size + sum(archives.store(backups).kept().values()))
             self.assertEqual(installs.content_digests(after.archive), digests)
             # Packed already: a second pass has nothing to do.
             self.assertEqual(installs.pack(f.where), ([], []))
@@ -139,26 +240,26 @@ class PackingTests(unittest.TestCase):
             self.assertTrue((peek / "Textures" / "Boat.png").is_file())
             self.assertFalse((peek / "Assemblies").exists())
 
-    def test_going_back_to_a_zipped_backup_unpacks_it_in_place(self):
+    def test_going_back_to_a_packed_backup_unpacks_it_in_place(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = Fixture(tmp)
             installs.pack(f.where)
             code, answer = f.run("restore", "--mod", "Thing", "--backup", "Thing-20261101-120000")
             self.assertEqual(code, 0)
             self.assertEqual(f.where.game.identity(f.game / "Mods" / "Thing")[1], "0.1.0")
-            self.assertTrue((f.repo / ".local" / "backups" / "Thing-20261101-120000.zip").is_file())
+            self.assertTrue((f.repo / ".local" / "backups" / "Thing-20261101-120000.list").is_file())
 
-    def test_a_repeated_zipped_backup_is_removed_like_a_folder(self):
+    def test_a_repeated_packed_backup_is_removed_like_a_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = Fixture(tmp)
             backups = f.repo / ".local" / "backups"
             for stamp in ("20261110-120000", "20261111-120000"):
                 code, _ = f.run("backup", "--mod", "Thing")
-                (backups / "Thing-20261118-210000.zip").rename(backups / f"Thing-{stamp}.zip")
+                (backups / "Thing-20261118-210000.list").rename(backups / f"Thing-{stamp}.list")
             removed = installs.dedupe(f.where, ["Thing"])
             self.assertEqual([(r["backup"], r["sameAs"]) for r in removed], [("Thing-20261111-120000", "Thing-20261110-120000")])
             self.assertEqual(sorted(p.name for p in backups.iterdir()),
-                             ["Thing-20261101-120000", "Thing-20261110-120000.zip"])
+                             ["Thing-20261101-120000", "Thing-20261110-120000.list", "store"])
 
     def test_tidy_says_what_packing_saved(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -166,7 +267,7 @@ class PackingTests(unittest.TestCase):
             done, problem = installs.tidy(f.where, ["Thing"])
             self.assertIsNone(problem)
             self.assertEqual([d["kind"] for d in done], [installs.PACKED])
-            self.assertIn("Packed 1 backup as zips", installs.tidy_lines(done, problem)[0])
+            self.assertIn("Packed 1 backup, checked file for file", installs.tidy_lines(done, problem)[0])
 
 
 if __name__ == "__main__":

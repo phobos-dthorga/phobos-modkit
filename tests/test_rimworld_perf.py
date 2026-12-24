@@ -7,18 +7,21 @@ in native code; 100-110 the frame update itself. A second thread waits for its w
 from contextlib import closing
 import io
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
+import support
 from support import FIXTURES
 from test_nettrace import made_up_trace
-from phobos_modkit import dotnet_diagnostics as dd
+from phobos_modkit import cleanup, dotnet_diagnostics as dd
 from phobos_modkit import packed
 from phobos_modkit import sampling
 from phobos_modkit.games.rimworld import perf, perf_cli
@@ -728,6 +731,41 @@ class CommandTests(unittest.TestCase):
         code, text = self.run_cli("report", *self.common)
         self.assertIn("run `rimworld-patches` once to name transpilers here", text)
         self.assertIn("| Verse.Pawn.Tick (patched) | 70 | 100.0% | Example Medical, Other Mod | - |", text)
+
+    def test_an_old_recording_is_put_away_smaller_and_still_answers(self):
+        # 1.336.0: the owner's card of 23 Dec 2026, old recordings packed harder at 14 days.
+        self.assertEqual(perf_cli.EXIT_OK, self.run_cli("index", str(TRACE), "--label", "old", *self.common)[0])
+        folder = self.tmp / "cache" / perf_cli.CACHE_FOLDER / "20261117-180000-old"
+        (folder / dd.TRACE_FILE).write_bytes(b"".join(b"%d," % (n * n % 9973) for n in range(60000)))
+        packed.pack(folder / dd.TRACE_FILE)
+        listed = self.run_cli("list", *self.common)[1]
+        long_ago = time.time() - 15 * cleanup.DAY
+        os.utime(folder, (long_ago, long_ago))
+        before = cleanup.size_of(folder)
+        environ = support.isolated_environ(self.tmp, PHOBOS_MODKIT_CACHE=str(self.tmp / "cache"))
+        self.assertEqual([], cleanup.put_away(environ, blocked=lambda: "a game is running"))
+        done = cleanup.put_away(environ)
+        self.assertEqual(["20261117-180000-old"], [one["entry"] for one in done])
+        self.assertAlmostEqual(before - done[0]["freed"], cleanup.size_of(folder), delta=2000)   # its index's meta is kept plain
+        self.assertFalse((folder / perf_cli.INDEX_NAME).exists())
+        self.assertAlmostEqual(long_ago, folder.stat().st_mtime, delta=2)
+        self.assertEqual([], cleanup.put_away(environ))
+        # The list reads its summary, by its label too, without writing the index out; a report that needs the index does.
+        self.assertEqual(listed, self.run_cli("list", *self.common)[1])
+        with mock.patch.object(perf_cli, "__version__", "99.0.0"):
+            self.assertIsNotNone(perf_cli.read_summary(folder))
+        self.assertEqual(folder, perf_cli.find(folder.parent, "ol"))
+        self.assertFalse((folder / perf_cli.INDEX_NAME).exists())
+        self.assertEqual(perf_cli.EXIT_OK, self.run_cli("mod", "Example Medical", *self.common)[0])
+        self.assertTrue((folder / perf_cli.INDEX_NAME).is_file())
+        self.assertAlmostEqual(long_ago, folder.stat().st_mtime, delta=2)
+        self.assertEqual(1, len(cleanup.put_away(environ)))
+        self.assertFalse((folder / perf_cli.INDEX_NAME).exists())
+
+    def test_a_recording_not_yet_old_is_left_alone(self):
+        self.run_cli("index", str(TRACE), "--label", "new", *self.common)
+        environ = support.isolated_environ(self.tmp, PHOBOS_MODKIT_CACHE=str(self.tmp / "cache"))
+        self.assertEqual([], cleanup.put_away(environ))
 
     def test_pack_and_unpack_what_was_kept_plain(self):
         # The owner's choice by card (28 Nov 2026): recordings and heaps alike, "Compress them too".

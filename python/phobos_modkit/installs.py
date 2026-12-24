@@ -27,7 +27,6 @@ import re
 import shutil
 import subprocess
 import sys
-import zipfile
 
 from . import backup_archive as archives
 from . import install_checks as checks
@@ -555,11 +554,11 @@ class Copy:
     size: int = None
     same_as: str = ""         # a backup's older twin: the oldest backup of the run it repeats (duplicates)
     same_kind: str = ""       # how it repeats it: identical, or rebuilt only
-    archive: Path = None      # a backup kept as a zip (1.96.0): the zip, while folder holds the files read from it
+    archive: Path = None      # a backup's list (1.336.0) or zip (1.96.0), while folder holds the files read from it
 
 
 def stored_path(copy):
-    """Where a copy is kept: a zipped backup's zip, else its folder."""
+    """Where a copy is kept: a backup's list or zip, else its folder."""
     return copy.archive or copy.folder
 
 
@@ -586,7 +585,7 @@ def mods_of(root, config):
 
 
 def backups_of(backups, mod):
-    """A mod's backup names, newest first: folders, and zips (1.96.0) without their suffix."""
+    """A mod's backup names, newest first: folders, and lists and zips without their suffix."""
     found = [n for n in archives.names(backups) if (m := BACKUP_NAME.match(n)) and m.group("mod") == mod]
     return sorted(found, key=lambda n: n[-15:], reverse=True)
 
@@ -615,17 +614,20 @@ def _identity_files(game):
 
 
 def read_backup(where, name, measure=False, also=()):
-    """One backup, kept as a folder or a zip. A zip's name, version, changelog and install record (and the files named in also,
-    such as a changed picture to compare) are read from a copy of just those files in the kit's cache, which its folder names."""
+    """One backup, kept as a list, a zip or a folder. An archive's name, version, changelog and install record (and the files
+    named in also, such as a changed picture to compare) are read from a copy of just those files in the kit's cache, which its folder names."""
     path = archives.stored(where.backups, name)
     if path is None or not archives.is_archive(path):
         return read_copy("backup", where.backups / name, where.game, measure, name)
     wanted, extra = _identity_files(where.game), {relative for relative in also if compared(relative)}
-    folder = archives.peek(path, lambda relative: relative.lower() in wanted or relative in extra, _peek_folder(where, name))
+    try:
+        folder = archives.peek(path, lambda relative: relative.lower() in wanted or relative in extra, _peek_folder(where, name))
+    except archives.DAMAGED:
+        folder = _peek_folder(where, name)      # a damaged backup is still listed, without a version; going back to it says why
     copy = read_copy("backup", folder, where.game, False, name)
     copy.archive = path
     if measure:
-        copy.size = path.stat().st_size
+        copy.size = archives.size_of(path)
     return copy
 
 
@@ -666,17 +668,12 @@ IDENTICAL, REBUILT = "identical", "rebuilt"
 
 
 def content_digests(path):
-    """(full, lean): hashes of every file in a folder or a backup's zip, by path and bytes, leaving out the install record, and
-    for lean the assemblies too. Two copies with the same full digest hold the same mod file for file, whenever and from whichever
-    commit each was installed, and a folder and its zip give the same digests. One reading makes both."""
+    """(full, lean): hashes of every file in a folder or a backup's list or zip, by path and bytes, leaving out the install record,
+    and for lean the assemblies too. Two copies with the same full digest hold the same mod file for file, whenever and from
+    whichever commit each was installed, and all three forms give the same digests. One reading makes both."""
     full, lean = hashlib.sha256(), hashlib.sha256()
-    opened = zipfile.ZipFile(path) if archives.is_archive(path) else None
-    if opened is not None:
-        entries = [(relative, lambda info=info: opened.open(info)) for relative, info in archives.members(path)]
-    else:
-        entries = [(relative, lambda found=found: open(found, "rb")) for relative, found in archives.files_of(path)]
-    try:
-        for relative, open_it in entries:
+    with archives.opened(path) as entries:
+        for relative, _, open_it in entries:
             if relative == RECORD:
                 continue
             both = [full] if relative.lower().endswith(ASSEMBLY) else [full, lean]
@@ -688,9 +685,6 @@ def content_digests(path):
                         digest.update(chunk)
             for digest in both:
                 digest.update(b"\0")
-    finally:
-        if opened is not None:
-            opened.close()
     return full.hexdigest(), lean.hexdigest()
 
 
@@ -717,7 +711,9 @@ def backup_digests(copies, environ=None, settings=None, progress=None):
     folders = kept.setdefault("folders", {})
     kept["format"] = DIGEST_FORMAT
     found, fresh = {}, False
-    sizes = {c.backup: c.size if c.size is not None else size_of(stored_path(c)) for c in copies}
+    # A list's own size changes as other backups come and go; the file itself never does, so that is what says it is the same.
+    sizes = {c.backup: c.archive.stat().st_size if c.archive else c.size if c.size is not None else size_of(stored_path(c))
+             for c in copies}
     unread = sum(1 for c in copies if folders.get(str(stored_path(c)), {}).get("size") != sizes[c.backup])
     for position, copy in enumerate(copies, 1):
         key = str(stored_path(copy))
@@ -725,7 +721,10 @@ def backup_digests(copies, environ=None, settings=None, progress=None):
         if not entry or entry.get("size") != sizes[copy.backup]:
             if progress:
                 progress(f"Comparing backups file for file ({unread:,} not read before)", position, len(copies), copy.backup)
-            full, lean = content_digests(stored_path(copy))
+            try:
+                full, lean = content_digests(stored_path(copy))
+            except archives.DAMAGED:
+                continue                        # damaged: it repeats nothing, and is never compared as if it did
             entry = folders[key] = {"size": sizes[copy.backup], "full": full, "lean": lean}
             fresh = True
         found[copy.backup] = entry
@@ -829,15 +828,19 @@ def dedupe(where, mods=None, kinds=(IDENTICAL, REBUILT), progress=None):
                 progress(f"Removing repeated backups of {mod}", position, len(doubles), copy.backup)
             keeper = archives.stored(where.backups, copy.same_as)
             lean = copy.same_kind == REBUILT
-            if (copy.same_as, lean) not in kept:
-                kept[(copy.same_as, lean)] = content_digest(keeper, lean) if keeper else None
-            if kept[(copy.same_as, lean)] is None or content_digest(stored_path(copy), lean) != kept[(copy.same_as, lean)]:
-                continue    # no longer a twin of something that is still there: leave it alone
+            try:
+                if (copy.same_as, lean) not in kept:
+                    kept[(copy.same_as, lean)] = content_digest(keeper, lean) if keeper else None
+                if kept[(copy.same_as, lean)] is None or content_digest(stored_path(copy), lean) != kept[(copy.same_as, lean)]:
+                    continue    # no longer a twin of something that is still there: leave it alone
+            except archives.DAMAGED:
+                continue
             remove(stored_path(copy))
             _forget_peek(where, copy.backup)
             removed.append({"mod": mod, "backup": copy.backup, "sameAs": copy.same_as, "kind": copy.same_kind,
                             "size": copy.size or 0})
     if removed:
+        archives.sweep(where.backups)
         note(where, "duplicates-removed", count=len(removed), size=sum(r["size"] for r in removed),
              mods=sorted({r["mod"] for r in removed}))
     return removed
@@ -846,31 +849,32 @@ def dedupe(where, mods=None, kinds=(IDENTICAL, REBUILT), progress=None):
 PACKED = "packed"
 
 
-def pack(where, mods=None, progress=None):
-    """Turns every backup still kept as a folder into a zip (1.96.0; the owner's choice of 23 Nov 2026), each checked file for
-    file against its folder before the folder goes; one that fails a check, or would leave the drive short, stays a folder.
-    Returns (packed, left): [{mod, backup, kind: "packed", before, after}], and [{backup, problem}] for those left as they were."""
+def pack(where, mods=None, progress=None, zips=False):
+    """Turns every backup still kept as a folder into a list whose files are kept once (1.336.0; the owner's choice of 23 Dec
+    2026), and with `zips`, on the owner's press, the zips made before it too. Each is read back and compared file for file before
+    its folder or zip goes; one that fails a check, or would leave the drive short, stays as it is. Returns (packed, left): [{mod,
+    backup, kind: "packed", before, after}], where after is what it added to the folder, and [{backup, problem}]."""
     packed, left = [], []
     names = list(mods or mods_of(where.root, where.config))
-    folders = [(mod, name) for mod in names for name in backups_of(where.backups, mod)
-               if (where.backups / name).is_dir() and not archives.archive_of(where.backups, name).exists()]
-    for position, (mod, name) in enumerate(folders, 1):
-        folder, archive = where.backups / name, archives.archive_of(where.backups, name)
-        before = size_of(folder)
+    # The oldest first: each later one then finds what it repeats kept already.
+    waiting = [(mod, name, path) for mod in names for name in reversed(backups_of(where.backups, mod))
+               if not archives.is_list(path := archives.stored(where.backups, name)) and (zips or path.is_dir())]
+    for position, (mod, name, path) in enumerate(waiting, 1):
+        before, archive = size_of(path), archives.list_of(where.backups, name)
         if progress:
-            progress(f"Packing backups as zips ({before / 1024 ** 2:,.0f} MB)", position, len(folders), name)
+            progress(f"Keeping each file of the backups once ({before / 1024 ** 2:,.0f} MB)", position, len(waiting), name)
         try:
             _need_space(where.backups, before, f"Packing {name}")
-            wanted = content_digests(folder)
-            after = archives.write(folder, archive)
+            wanted = content_digests(path)
+            after = archives.write_list(path, where.backups, name)
             if content_digests(archive) != wanted:
                 remove(archive)
-                raise InstallsError("the zip did not hold the same files as the folder")
-        except (InstallsError, archives.ArchiveError, OSError) as error:
+                raise InstallsError("what was kept did not hold the same files as the backup")
+        except (InstallsError, *archives.DAMAGED) as error:
             left.append({"backup": name, "problem": str(error)})
             continue
-        _remember_digests(where, archive, after, wanted)
-        remove(folder)
+        _remember_digests(where, archive, archive.stat().st_size, wanted)
+        remove(path)
         packed.append({"mod": mod, "backup": name, "kind": PACKED, "before": before, "after": after})
     if packed:
         note(where, "backups-packed", count=len(packed), before=sum(p["before"] for p in packed),
@@ -878,10 +882,35 @@ def pack(where, mods=None, progress=None):
     return packed, left
 
 
+def export(where, mod, name, to):
+    """Gives a backup back as one zip at a path the caller names (1.336.0): to keep elsewhere, or open without the kit. The backup
+    itself stays. Returns the zip's path and size."""
+    _known_mod(where, mod)
+    if name not in backups_of(where.backups, mod):
+        raise InstallsError(f"{name!r} is not a backup of {mod}.")
+    to = Path(to)
+    if not to.is_absolute():
+        raise InstallsError("export needs a full path to write the zip to.")
+    if to.is_dir():
+        to = to / f"{name}{archives.SUFFIX}"
+    if to.suffix.lower() != archives.SUFFIX:
+        raise InstallsError(f"{to.name} does not end in {archives.SUFFIX}.")
+    if to.resolve().is_relative_to(Path(where.backups).resolve()):
+        raise InstallsError("The zip cannot go in the backups folder itself: it would be taken for a backup there.")
+    source = archives.stored(where.backups, name)
+    _need_space(to.parent, archives.unpacked_size(source) if archives.is_archive(source) else size_of(source), "The zip")
+    try:
+        to.parent.mkdir(parents=True, exist_ok=True)
+        size = archives.write(source, to)
+    except (archives.ArchiveError, OSError) as error:
+        raise InstallsError(f"{error}. The backup itself was not changed.") from None
+    return to, size
+
+
 def tidy(where, mods, progress=None):
     """The last step of an install or a go-back (owner, 20 Nov 2026: removing repeated backups "should be part of the normal
     process"): removes the repeated backups of the mods just moved, both kinds, as dedupe does, then packs those mods' backups
-    still kept as folders (1.96.0). The move itself has already succeeded, so this never raises. Returns (done, problem): what was
+    still kept as folders, never a zip (1.336.0). The move itself has already succeeded, so this never raises. Returns (done, problem): what was
     removed, then what was packed (each marked kind "packed"), and why it could not finish, or None."""
     try:
         removed = dedupe(where, mods, progress=progress)
@@ -900,8 +929,8 @@ def tidy_lines(done, problem):
              + ", which is kept." for r in removed]
     if packed:
         before, after = sum(p["before"] for p in packed), sum(p["after"] for p in packed)
-        lines.append(f"Packed {len(packed):,} backup{'s' if len(packed) != 1 else ''} as zips: {before / 1024 ** 2:,.0f} MB "
-                     f"became {after / 1024 ** 2:,.0f} MB, each checked file for file first.")
+        lines.append(f"Packed {len(packed):,} backup{'s' if len(packed) != 1 else ''}, checked file for file: {before / 1024 ** 2:,.0f} "
+                     f"MB of files added {after / 1024 ** 2:,.1f} MB, as a file kept already is not kept twice.")
     if problem:
         lines.append(f"The backups were not all tidied ({problem}); Remove repeated backups can do it later, and the next install "
                      "packs what is left.")
@@ -986,7 +1015,7 @@ def survey(where, mods=None, measure=True, run=subprocess.run, progress=None):
         installed_folder = where.installed(mod)
         installed = read_copy("installed", installed_folder, where.game) if installed_folder.is_dir() else None
         files = checks.compare_files(installed.folder, repository.folder, install_only) if installed is not None else None
-        # A zipped backup's changed pictures and sounds are copied out beside its name and version, so they can be compared.
+        # A packed backup's changed pictures and sounds are copied out beside its name and version, so they can be compared.
         changed_paths = [p["path"] for p in (files or {}).get("paths", [])]
         present = backups_of(where.backups, mod)
         forget_gone_peeks(where, mod, set(present))
@@ -1080,14 +1109,14 @@ def _known_mod(where, mod):
 def _free_name(folder, mod, now):
     stamp = _stamp(now)
     name = f"{mod}-{stamp}"
-    if (Path(folder) / name).exists() or archives.archive_of(folder, name).exists():
+    if (Path(folder) / name).exists() or archives.stored(folder, name) is not None:
         raise InstallsError(f"A backup named {name} already exists; wait a second and try again. Nothing was changed.")
     return name
 
 
 def backup(where, mod, now=None):
-    """Packs the installed mod into a zip in the backups folder (a plain folder until 1.96.0), checked file for file. Returns the
-    new backup's name. Safe while the game runs: it only reads."""
+    """Keeps the installed mod as a new backup, each file once (1.336.0; a zip until then), checked file for file. Returns the new
+    backup's name. Safe while the game runs: it only reads."""
     _known_mod(where, mod)
     installed = where.installed(mod)
     if not installed.is_dir():
@@ -1095,16 +1124,16 @@ def backup(where, mod, now=None):
     _need_space(where.backups, size_of(installed), "The backup")
     name = _free_name(where.backups, mod, now)
     where.backups.mkdir(parents=True, exist_ok=True)
-    archive = archives.archive_of(where.backups, name)
+    archive = archives.list_of(where.backups, name)
     try:
         wanted = content_digests(installed)
-        after = archives.write(installed, archive)
+        archives.write_list(installed, where.backups, name)
         if content_digests(archive) != wanted:
             remove(archive)
             raise archives.ArchiveError("it did not hold the same files as the install")
     except (archives.ArchiveError, OSError) as error:
         raise InstallsError(f"The backup could not be made ({error}). Nothing was changed.") from None
-    _remember_digests(where, archive, after, wanted)
+    _remember_digests(where, archive, archive.stat().st_size, wanted)
     copy = read_backup(where, name)
     note(where, "backed-up", mod=mod, product=copy.name or mod, version=copy.version, backup=name)
     return name
@@ -1121,8 +1150,8 @@ def restore(where, mod, name, now=None, running=game_running):
         raise InstallsError(f"{name!r} is not a backup of {mod}.")
     _refuse_while_running(where, running)
     source, target = archives.stored(where.backups, name), where.installed(mod)
-    zipped = archives.is_archive(source)
-    _need_space(where.target, archives.unpacked_size(source) if zipped else size_of(source), "Going back to the backup")
+    kept_packed = archives.is_archive(source)
+    _need_space(where.target, archives.unpacked_size(source) if kept_packed else size_of(source), "Going back to the backup")
     if target.is_dir():
         _need_space(where.backups, size_of(target), "Keeping the replaced install as a backup")
     replaced = _free_name(where.backups, mod, now) if target.is_dir() else None
@@ -1130,7 +1159,7 @@ def restore(where, mod, name, now=None, running=game_running):
     staging = where.target.parent / f"{mod}-restoring-{stamp}"
     aside = where.target.parent / f"{mod}-replaced-{stamp}"
     try:
-        if zipped:
+        if kept_packed:
             archives.unpack(source, staging)
         else:
             shutil.copytree(source, staging)

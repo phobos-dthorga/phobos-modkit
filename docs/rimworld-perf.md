@@ -18,6 +18,9 @@ figures beside them. It records the game from outside with Microsoft's own .NET 
   `trace.nettrace` once indexed, a heap's `.gcdump` and its text once read, each checked before its plain file goes. A trace came
   out 11 times smaller, a `.gcdump` about 1.7 times. **To open one in PerfView or Visual Studio, run `unpack` first**; `pack --apply`
   packs those kept before 1.149.0.
+- **Recordings older than 14 days are put away smaller** (1.336.0; the owner's card of 23 Dec 2026), by the daily safe-copies run
+  once you have started [its packing](safe-copies.md#packing-the-rules): the trace packed harder, the index packed too. The list and
+  `costs` read as before; a report that needs the index writes it out by itself. Clean up offers them at the same age as before.
 
 ## Examples
 

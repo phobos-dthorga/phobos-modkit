@@ -13,6 +13,7 @@
       ],
       "newest": 2,
       "keepEarlier": 5,
+      "packEarlier": true,
       "kind": "personal"
     },
     {

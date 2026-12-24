@@ -25,9 +25,10 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from xml.etree import ElementTree
 
-from . import __version__, games_list, safe_copies as sc
+from . import __version__, games_list, safe_copies as sc, safe_copies_packing as packing
 from .games_list import GAMES, games_file  # noqa: F401  (kept here for the callers that import them from this module)
 from .paths import companion_data
 from .progress import silent
@@ -106,11 +107,60 @@ def run_all(environ=None, games=None, settle=False, verify=False, push=True, now
                            failed=sum(len(r["failed"]) + len(r["warnings"]) for r in results))
                 row["ok"] = not row["failed"]
             rows.append(row)
+    packed = pack_all(environ, games, apply=True, now=now, progress=progress, limit_s=packing.DAILY_LIMIT_S, daily=True)
+    old = put_away_old(environ, packed, now)
     checked = sc.verify(environ, None, progress) if verify else None
     summary = {"time": sc._iso(now), "kit": __version__, "games": str(path), "lists": rows, "settled": settle,
-               "checked": checked, "verified": sc._iso(now) if verify else verified, "ok": all(r["ok"] for r in rows) and not any(c["problems"] for c in checked or [])}
+               "packed": packed, "putAway": old, "checked": checked, "verified": sc._iso(now) if verify else verified,
+               "ok": all(r["ok"] for r in rows) and not any(c["problems"] for c in checked or [])}
     sc._write_json(daily_record(environ), summary)
     return summary
+
+
+def _game_of(root):
+    """The game a repository's own list names, or None when the list does not read (pack_earlier then says why)."""
+    try:
+        return sc.load_config(root).game
+    except sc.SafeCopiesError:
+        return None
+
+
+def pack_all(environ=None, games=None, apply=False, root=None, game=None, now=None, progress=None, limit_s=None, daily=False,
+             blocked=None):
+    """Packs earlier copies for every list whose sets say so (1.336.0), or one repository's, or one game's. `limit_s` is for all of
+    them together. Returns {applied, refused, freedRecords, lists}; a list packing nothing is left out."""
+    rows, start, refused, last = [], time.monotonic(), None, None
+    for repository in [Path(root)] if root else repositories(games_file(games, environ)):
+        for at, name in lists_in(repository) if Path(repository).is_dir() else ():
+            if refused:
+                break
+            if game and name != game and (name or _game_of(at)) != game:
+                continue
+            left = None if limit_s is None else max(0, limit_s - (time.monotonic() - start))
+            try:
+                found = sc.pack_earlier(at, environ, name, apply, now, progress, left, daily, blocked)
+            except sc.SafeCopiesError as error:
+                rows.append({"repository": Path(at).resolve().name, "game": name, "problem": str(error)})
+                continue
+            if found is not None:
+                rows.append({"repository": Path(at).resolve().name, **found})
+                refused = found["refused"]
+                last = at
+    freed = sc.pack_run_records(last, environ) if apply and last and not refused else 0
+    return {"applied": apply and not refused, "refused": refused, "freedRecords": freed, "lists": rows}
+
+
+def put_away_old(environ, packed, now=None, blocked=packing.why_not_now):
+    """Keeps old recordings smaller (cleanup.put_away, 1.336.0) after the copies are packed: only once the owner has started packing,
+    and by the same rules on when. Never fails the run."""
+    from . import cleanup
+    started = any(row.get("started") for row in packed["lists"])
+    if not started or packed["refused"] or blocked():
+        return []
+    try:
+        return cleanup.put_away(environ, now=now.timestamp() if now else None, blocked=blocked)
+    except (OSError, ValueError, RuntimeError):
+        return []
 
 
 def last_run_all(environ=None):

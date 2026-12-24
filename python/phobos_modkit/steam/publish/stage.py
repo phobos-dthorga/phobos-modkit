@@ -15,7 +15,7 @@ import uuid
 from ...files import is_link, read_tree, sha256
 from ...release.changelog import parse, version_key
 from .. import vdf
-from . import image_tags, notes, welcome_files
+from . import image_tags, notes, older, welcome_files
 from .project import ITEM_ID, VERSION, PublishError
 
 MANIFEST_FORMAT = 4  # 4 (1.97.0): the tags the item is given
@@ -147,8 +147,8 @@ def draft_values(manifest, target, title, description, note, visibility="private
             "changenote": note}
 
 
-def prepare(project, mod):
-    """Stage a fresh candidate; returns (folder, manifest). Older candidates are kept."""
+def prepare(project, mod, say=None):
+    """Stage a fresh candidate; returns (folder, manifest). Older candidates are kept, in less room (older.py)."""
     manifest, payload, page, note = plan(project, mod)
     target = project.staging() / mod / f"{manifest['version']}-{uuid.uuid4().hex[:12]}"
     target.mkdir(parents=True, exist_ok=False)
@@ -164,6 +164,7 @@ def prepare(project, mod):
                     sourceCommit=project.commit(), workingTreeDirty=project.dirty())
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     verify(target)
+    older.put_away(project, mod, say)
     return target, manifest
 
 

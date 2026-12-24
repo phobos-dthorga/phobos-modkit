@@ -52,7 +52,7 @@ NUL_RUN = b"\0" * 512   # a run this long in a text file is damage (phobos-rimwo
 SKIP_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", "EBWebView"}
 TEXT = {".md", ".cs", ".py", ".json", ".jsonl", ".xml", ".txt", ".ts", ".js", ".svelte", ".rs", ".toml", ".yml", ".yaml", ".csproj",
         ".props", ".targets", ".sln", ".bbcode", ".ps1", ".sh", ".css", ".html", ".rws", ".ini", ".cfg", ".lua", ".mmd", ".svg"}
-CONTENT = TEXT | {".png", ".jpg", ".jpeg", ".dds", ".dll", ".pdb", ".exe", ".ogg", ".wav", ".zip", ".pack", ".idx", ".db",
+CONTENT = TEXT | {".png", ".jpg", ".jpeg", ".dds", ".dll", ".pdb", ".exe", ".ogg", ".wav", ".zip", ".zst", ".pack", ".idx", ".db",
                   ".sqlite", ".safetensors", ".pt", ".vsix"}
 XML_LIKE = {".xml", ".csproj", ".props", ".targets", ".rws"}
 # Files that are empty by design: build stamps, lock files, package markers (phobos-rimworld-19, 6 Dec 2026).
@@ -280,7 +280,15 @@ def other_places(environ=None, home=None):
     found += [Place("notes", f"notes: {folder.parent.name}", folder) for folder in sorted((notes / "projects").glob("*/memory"))]
     if (notes / "plans").is_dir():
         found.append(Place("notes", "notes: plans", notes / "plans"))
+    found += copies_places(environ)
     return [p for p in found if p.folder.is_dir()]
+
+
+def copies_places(environ=None):
+    """The safe copies' own folder (1.336.0): what brings other files back must itself be whole."""
+    from . import safe_copies
+    return [Place("copies", "the safe copies", d.path) for d in safe_copies.destinations(environ)
+            if d.name == "local" and not d.problem]
 
 
 def root_places(roots):
@@ -404,6 +412,8 @@ PLACE_KINDS = {
     "companion": (COMPANION, "D'thorga Companion's own data: close the Companion, then bring it back from its records copy "
                              "(`records`), or delete it so the Companion starts it afresh"),
     "cache": (CACHE, "the kit's derived data: delete it; the tool that made it makes it again"),
+    "copies": (OTHER, "a safe copy: the next run of `safe-copies` makes the newest one again from its source; `safe-copies verify` "
+                      "finds every damaged one, and an earlier copy does not come back"),
     "notes": (NOTES, "an agent's notes: a safe copy has them (the notes list of `safe-copies`); else written again"),
 }
 

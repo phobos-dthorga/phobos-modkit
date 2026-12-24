@@ -85,6 +85,7 @@ from ... import checks_live
 from . import installs
 from . import look
 from . import perf
+from . import perf_away as away
 from . import perf_snapshots as snap
 from . import perf_watch as pw
 
@@ -100,7 +101,7 @@ SUMMARY_NAME = "summary.json"       # beside each recording's index: its figures
 SUMMARY_FORMAT = 2                  # 2 (1.153.0): methods, versions, settings prints, errors logged
 SUMMARY_METHODS = 100               # the busiest methods a summary keeps, for a code map's badges
 CACHE_FOLDER = "rimworld-perf"
-INDEX_NAME = "index.sqlite"
+INDEX_NAME = away.INDEX_NAME
 DEFAULT_SECONDS = 30
 MIN_SECONDS, MAX_SECONDS = 5, 600
 PAUSED_SHARE = 0.01                 # ticking under 1 % of the main thread: the game was paused or not in play
@@ -291,7 +292,7 @@ def recordings(root):
     root = Path(root)
     if not root.is_dir():
         return []
-    return sorted(p for p in root.iterdir() if (p / INDEX_NAME).is_file())
+    return sorted(p for p in root.iterdir() if away.kept(p))
 
 
 def find(root, text):
@@ -303,7 +304,7 @@ def find(root, text):
     wanted = text.lower()
     matches = [p for p in found if p.name.lower().startswith(wanted)]
     if not matches:
-        matches = [p for p in found if wanted in (derived.read_meta(p / INDEX_NAME).get("label") or "").lower()]
+        matches = [p for p in found if wanted in (away.index_meta(p).get("label") or "").lower()]
     if len(matches) != 1:
         raise PerfError(f'"{text}" matches {len(matches)} recordings. Recordings: ' + ", ".join(p.name for p in found) + ".")
     return matches[0]
@@ -651,7 +652,7 @@ def savings_report(rec, folder, pattern, top, roots, code_cache):
 def reindex_one(folder, tool, run):
     """Rebuilds one recording's index from its kept trace, keeping its owners (the mod list of its day), counters and meta.
     Returns what happened, in words."""
-    index = Path(folder) / INDEX_NAME
+    index = away.index_of(folder)
     plain = Path(folder) / dd.TRACE_FILE
     unpacked = False
     if not plain.is_file():
@@ -679,6 +680,7 @@ def reindex_one(folder, tool, run):
             write_counters(fresh, set_aside_before(read_counters(Path(folder) / dd.COUNTERS_FILE)))
         add_events(fresh, plain)
         fresh.replace(index)           # one step: a failure leaves the old index, never none (1.156.0)
+        away.forget(folder)
     finally:
         derived.remove(fresh)
         if speedscope is not None and not kept:
@@ -1430,11 +1432,12 @@ def summary_data(rec, folder, main, whole, tick_ms, mod_shares, packages, facts,
 
 def write_summary(folder, summary):
     """Writes the summary file beside the index, whole, stamped with the index it was made from."""
-    index = Path(folder) / INDEX_NAME
-    stamped = dict(summary, index_mtime=index.stat().st_mtime_ns if index.is_file() else 0)
+    stamped = dict(summary, index_mtime=away.index_time(folder))
     fresh = Path(folder) / (SUMMARY_NAME + ".new")
-    fresh.write_text(json.dumps(stamped, indent=1, ensure_ascii=False), encoding="utf-8")
-    fresh.replace(Path(folder) / SUMMARY_NAME)
+    # A summary made again for a newer kit is no change to the recording: Clean up still counts its age from the day it was made.
+    with away.keeping_time(folder):
+        fresh.write_text(json.dumps(stamped, indent=1, ensure_ascii=False), encoding="utf-8")
+        fresh.replace(Path(folder) / SUMMARY_NAME)
     return stamped
 
 
@@ -1442,12 +1445,13 @@ def read_summary(folder):
     """The summary file when it is current (same format and index), else None."""
     try:
         found = json.loads((Path(folder) / SUMMARY_NAME).read_text(encoding="utf-8"))
-        index = Path(folder) / INDEX_NAME
     except (OSError, ValueError):
         return None
-    if not isinstance(found, dict) or found.get("format") != SUMMARY_FORMAT or found.get("kit_version") != __version__:
-        return None                    # another kit may rank, word or attribute differently (1.156.0)
-    if not index.is_file() or found.get("index_mtime") != index.stat().st_mtime_ns:
+    if not isinstance(found, dict) or found.get("format") != SUMMARY_FORMAT:
+        return None
+    if found.get("kit_version") != __version__ and (Path(folder) / INDEX_NAME).is_file():
+        return None                    # another kit may rank, word or attribute differently (1.156.0); one put away keeps its own
+    if not away.kept(folder) or found.get("index_mtime") != away.index_time(folder):
         return None
     return found
 
@@ -1458,7 +1462,7 @@ def summary_of(folder, top=15, patch_lookup=None):
     if found is not None:
         return found
     kept = {}
-    summary_report(Recording(Path(folder) / INDEX_NAME), Path(folder), top, patch_lookup, kept)
+    summary_report(Recording(away.index_of(folder)), Path(folder), top, patch_lookup, kept)
     return write_summary(folder, kept)
 
 
@@ -1611,7 +1615,7 @@ def trend_report(root, pattern, top):
     phases, ticking = perf.phases()
     rows, refs, shares, charted, per_mod, earlier_shares, packages = [], [], [], [], {}, [], {}
     for position, folder in enumerate(found):
-        rec = Recording(folder / INDEX_NAME)
+        rec = Recording(away.index_of(folder))
         main = perf.main_thread(rec)
         samples = rec.in_phase(rec.thread_samples(main), phases, ticking)
         tick_total = sum(v for _, _, v in samples)
@@ -1797,7 +1801,7 @@ def list_report(root, patch_lookup=None):
         try:
             summary = summary_of(folder, patch_lookup=patch_lookup)
         except (SamplingError, sqlite3.Error, OSError, ValueError) as error:
-            meta = derived.read_meta(folder / INDEX_NAME)
+            meta = away.index_meta(folder)
             summary = {"recording": folder.name, "label": meta.get("label", ""), "recorded_at": meta.get("recorded_at", ""),
                        "seconds": meta.get("seconds", ""), "error": str(error), "findings": [], "game": {}}
         summaries.append(summary)
@@ -2195,7 +2199,7 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
                 raise PerfError("Fewer than two recordings are kept, so there is nothing to compare.")
             first = find(root, args.first) if args.first else found[-2]
             second = find(root, args.second) if args.second else found[-1]
-            report = compare_report(Recording(first / INDEX_NAME), Recording(second / INDEX_NAME), (first.name, second.name), args.top)
+            report = compare_report(Recording(away.index_of(first)), Recording(away.index_of(second)), (first.name, second.name), args.top)
         elif args.report == "trend":
             report = trend_report(root, args.name, args.top)
         elif args.report == "costs":
@@ -2204,13 +2208,13 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
             report, data = reindex_report(args, root, environ, run)
         elif args.report == "flame":
             folder = find(root, args.recording)
-            report = flame_report(Recording(folder / INDEX_NAME), folder, args.thread, args.top)
+            report = flame_report(Recording(away.index_of(folder)), folder, args.thread, args.top)
         elif args.report == "callers":
             folder = find(root, args.recording)
-            report = callers_report(Recording(folder / INDEX_NAME), folder, args.method, args.top, args.all_threads)
+            report = callers_report(Recording(away.index_of(folder)), folder, args.method, args.top, args.all_threads)
         elif args.report == "savings":
             folder = find(root, args.recording)
-            report, data = savings_report(Recording(folder / INDEX_NAME), folder, args.mods, args.top,
+            report, data = savings_report(Recording(away.index_of(folder)), folder, args.mods, args.top,
                                           savings_roots(args.root, environ),
                                           derived.folder(code_index.CACHE_FOLDER, args.cache, environ, settings_file))
         elif args.report == "sections":
@@ -2218,7 +2222,7 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
             report, data = sections_report(Recording(folder / INDEX_NAME), folder, args.budget)
         elif args.report == "mod":
             folder = find(root, args.recording)
-            report = mod_report(Recording(folder / INDEX_NAME), folder, args.name, args.top)
+            report = mod_report(Recording(away.index_of(folder)), folder, args.name, args.top)
         else:
             notes = []
             if args.report == "record":
@@ -2228,7 +2232,7 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
             else:
                 folder = find(root, args.recording)
             kept = {}
-            report = summary_report(Recording(folder / INDEX_NAME), folder, args.top, patch_lookup_for(args, environ, settings_file),
+            report = summary_report(Recording(away.index_of(folder)), folder, args.top, patch_lookup_for(args, environ, settings_file),
                                     kept)
             data = {"recording": folder.name, "summary": write_summary(folder, kept)}
             if args.report == "record":
@@ -2246,7 +2250,7 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
     return code
 
 
-CACHE_POLICIES = [{"folder": CACHE_FOLDER,
+CACHE_POLICIES = [{"folder": CACHE_FOLDER, "putAway": (away.AFTER_DAYS, away.put_away),
                    "aged": "a recording of the game, unchanged for {days} days; it cannot be made again, so compare against it first if it matters"},
                   {"folder": snap.STACKS_FOLDER,
                    "aged": "stack snapshots of the game, {days} days old; they cannot be taken again"},

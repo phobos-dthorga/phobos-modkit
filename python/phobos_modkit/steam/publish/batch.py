@@ -451,7 +451,7 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
             step("Writing its release notes…")
             notes.run(project, [name], write=True)
             step("Preparing the upload…")
-            stage.prepare(project, name)
+            stage.prepare(project, name, say)
             step("Waiting for Steam…")
             upload.upload(project, upload.Request(
                 name, row["operation"], row["sendAs"], steam_user=sending.steam_user, steamcmd=sending.steamcmd,
