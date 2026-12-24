@@ -15,6 +15,8 @@ The checks, each a problem, a warning or a note:
   or one mod is listed twice.
 - **Early warnings**: a mod on this PC that the Workshop no longer has, or that Steam no longer keeps up to date for you.
 - **Game version**: a mod that does not say it works with this version of the game.
+- **Two copies** (1.335.0): a mod on the list with more than one copy on this PC: a line where the list says which it means, a
+  warning where it does not.
 - **Known problems** (1.93.0): mods that go wrong together, from the known-problems feeds the kit last read (`--known`).
 
 Changes are made only by `apply_fix` and `undo`, each after a backup of the list as it stood, and both refuse while the game or a
@@ -79,6 +81,7 @@ class Mod:
     version_min: str = ""
     version_max: str = ""
     preview: str = ""            # its own picture, as the game's mod menu or the Workshop shows it; "" when it has none (1.82.0)
+    url: str = ""                # the web address its own files give, as written (1.335.0); `links_of` says what may be opened
 
 
 @dataclass(frozen=True)
@@ -109,7 +112,7 @@ class Fix:
 
 @dataclass
 class Problem:
-    kind: str                    # missing, needs, order, clash, twice, removed, unsubscribed, version, known
+    kind: str                    # missing, needs, order, clash, twice, copies, removed, unsubscribed, version, known
     severity: str
     list_key: str
     id: str
@@ -120,6 +123,29 @@ class Problem:
     needed_by: list = field(default_factory=list)
     fixes: list = field(default_factory=list)          # Fix
     workshop_id: str = ""
+
+
+# ---------------------------------------------------------------- a mod's copies and links (1.335.0)
+
+WORKSHOP_LINK, OWN_LINK = "workshop", "own"
+WEB_ADDRESS = re.compile(r"https?://[^\s/@:]+(:\d+)?(/\S*)?$", re.I)      # a plain web address: no spaces, no name or password in it
+
+
+def links_of(mod):
+    """[{"kind", "url"}]: the mod's Workshop page, and the web address its own files give, where that is another page."""
+    from .steam.workshop import ITEM_URL
+    links = [{"kind": WORKSHOP_LINK, "url": ITEM_URL.format(item=mod.workshop_id)}] if mod.workshop_id else []
+    url = mod.url.strip()
+    same = mod.workshop_id and re.search(rf"[?&]id={re.escape(mod.workshop_id)}(?!\d)", url)
+    if WEB_ADDRESS.match(url) and not same:
+        links.append({"kind": OWN_LINK, "url": url})
+    return links
+
+
+def copy_words(mod):
+    """One copy of a mod in words: where it came from and its folder."""
+    where = {"game": "the game's own", "local": "your own copy", "workshop": "the Workshop's copy"}.get(mod.source, mod.source)
+    return f"{where} in {mod.folder}"
 
 
 # ---------------------------------------------------------------- where its own files live
@@ -213,6 +239,9 @@ def remember(path, adapter, mods, now=None):
     """Adds or refreshes every mod on this PC in the memory, keyed as the adapter compares ids. Never forgets one: the point is
     to know a mod after its files have gone. Never raises; a memory that cannot be written costs only a later explanation."""
     known = load_remembered(path)
+    copies = {}
+    for mod in mods:
+        copies.setdefault(adapter.key(mod.id), []).append({"source": mod.source, "workshop_id": mod.workshop_id, "folder": mod.folder})
     stamp = (now or datetime.now(timezone.utc)).date().isoformat()
     for mod in mods:
         key = adapter.key(mod.id)
@@ -220,7 +249,9 @@ def remember(path, adapter, mods, now=None):
         entry.update({"id": mod.id, "name": mod.name, "source": mod.source, "workshop_id": mod.workshop_id or
                       entry.get("workshop_id", ""), "authors": mod.authors, "last_seen": stamp,
                       "needs": [{"ids": list(n.ids), "name": n.name, "workshop_id": n.workshop_id} for n in mod.needs],
-                      "load_after": list(mod.load_after)})
+                      "load_after": list(mod.load_after),
+                      # Every copy the last check saw (1.335.0); the fields above are the last one's, as before.
+                      "copies": copies[key]})
         known[key] = entry
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -247,7 +278,11 @@ class Installed:
 
     def find(self, listed):
         """The mod a list entry loads, or None."""
-        return self.adapter.pick(self.by_key.get(self.adapter.key(listed), []), listed)
+        return self.adapter.pick(self.copies(listed), listed)
+
+    def copies(self, listed):
+        """Every copy on this PC of the mod a list entry names, in the order they were read."""
+        return self.by_key.get(self.adapter.key(listed), [])
 
     def has(self, ids):
         return any(self.adapter.key(i) in self.by_key for i in ids)
@@ -410,6 +445,7 @@ def check(adapter, mod_list, installed, memory, steam=None, subscribed=None, cod
         problems.append(Problem("unchecked", NOTE, mod_list.key, "", "",
                                 f"{len(unchecked)} mods on {mod_list.label} could not be looked for.",
                                 adapter.why_unchecked()))
+    problems += _copies(adapter, mod_list, entries, installed)
     problems += _needs(adapter, mod_list, entries, installed, active)
     problems += _order(adapter, mod_list, entries, active, position_of)
     problems += _code_order(adapter, mod_list, entries, active, position_of, code_rules or {})
@@ -420,6 +456,37 @@ def check(adapter, mod_list, installed, memory, steam=None, subscribed=None, cod
     problems += known_problems(adapter, mod_list, active, known, adapter.game_version())
     order = {s: i for i, s in enumerate(SEVERITIES)}
     return sorted(problems, key=lambda p: (order[p.severity], p.kind, p.name.lower()))
+
+
+def _copies(adapter, mod_list, entries, installed):
+    """Mods on the list with more than one copy on this PC (1.335.0). Where the entry says which copy it means, one note for them
+    all: a copy of your own beside the Workshop's is usual for a mod's author. Where it does not, a warning each."""
+    problems, named, seen = [], [], set()
+    for _, listed, mod in entries:
+        key = adapter.key(listed)
+        copies = installed.copies(listed)
+        if mod is None or key in seen or len(copies) < 2:
+            continue
+        seen.add(key)
+        others = [m for m in copies if m is not mod]
+        words = f"It loads {copy_words(mod)}, not {' or '.join(copy_words(m) for m in others)}."
+        if hasattr(adapter, "names_copy") and adapter.names_copy(listed, copies):
+            named.append((mod, words))
+            continue
+        problems.append(Problem("copies", WARNING, mod_list.key, listed, _named(mod),
+                                f"{_named(mod)} is on this PC {len(copies)} times, and the list does not say which one it means.",
+                                f"{words} That is the first one the tools found, so the game may choose another. Keep one of them.",
+                                workshop_id=mod.workshop_id))
+    if len(named) == 1:
+        mod, words = named[0]
+        problems.append(Problem("copies", NOTE, mod_list.key, mod.id, _named(mod), f"{_named(mod)} has two copies on this PC."
+                                if len(installed.copies(mod.id)) == 2 else f"{_named(mod)} has several copies on this PC.",
+                                f"{words} The list says which, so nothing is wrong.", workshop_id=mod.workshop_id))
+    elif named:
+        problems.append(Problem("copies", NOTE, mod_list.key, "", "", f"{len(named)} mods have more than one copy on this PC.",
+                                "The list says which one it means, so nothing is wrong. "
+                                + " ".join(f"{_named(mod)}: {words}" for mod, words in named)))
+    return problems
 
 
 def _needs(adapter, mod_list, entries, installed, active):

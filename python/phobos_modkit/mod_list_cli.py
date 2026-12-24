@@ -269,13 +269,19 @@ def mods_data(adapter, environ=None, settings=None, now=None, progress=None):
     mods = adapter.installed()
     memory = core.remember(core.remembered_file(adapter.game, environ, settings), adapter, mods, now)
     _keep_at_start(adapter, core.Installed(adapter, mods), environ, settings)
-    seen = set()
-    rows = []
+    installed = core.Installed(adapter, mods)
+    game_lists = adapter.lists()
+    # The entry that says which copy of a mod the game loads: the list it reads, the first one.
+    listed = {adapter.key(i): i for i in reversed(game_lists[0].ids)} if game_lists else {}
+    in_item = {}
     for mod in mods:
-        key = adapter.key(mod.id)
-        if key in seen:
-            continue
-        seen.add(key)
+        if mod.source == "workshop" and mod.workshop_id:
+            in_item.setdefault(mod.workshop_id, []).append(mod)
+    rows = []
+    for key, copies in installed.by_key.items():
+        # The row is the copy the game loads, or would if it were switched on (1.335.0; until then the first one read, and the
+        # others were dropped without a word). `copies` holds every one.
+        mod = installed.find(listed.get(key, copies[0].id)) or copies[0]
         rows.append({"key": key, "id": mod.id, "name": mod.name, "source": mod.source, "workshop_id": mod.workshop_id,
                      "authors": mod.authors, "versions": list(mod.versions), "needs": [n.name or n.ids[0] for n in mod.needs],
                      "preview": mod.preview or None,
@@ -283,12 +289,21 @@ def mods_data(adapter, environ=None, settings=None, now=None, progress=None):
                      "folder": str(mod.folder or ""), "load_after": list(mod.load_after), "load_before": list(mod.load_before),
                      "incompatible": list(mod.incompatible),
                      # Each need's ids, any one of which meets it, so a list being edited can say a need is off.
-                     "need_ids": [list(n.ids) for n in mod.needs]})
+                     "need_ids": [list(n.ids) for n in mod.needs],
+                     "links": core.links_of(mod),
+                     "copies": [{"source": c.source, "folder": str(c.folder or ""), "workshop_id": c.workshop_id, "loads": c is mod,
+                                 "listed": adapter.listed_copy(c, copies) if hasattr(adapter, "listed_copy") else c.id}
+                                for c in copies],
+                     # The other mods of its Workshop item, which come and go with it.
+                     "item_mods": [m.name for m in in_item.get(mod.workshop_id, ()) if m is not mod] if mod.source == "workshop"
+                                  else []})
     lists = []
-    for mod_list in adapter.lists():
+    for mod_list in game_lists:
         lists.append({"key": mod_list.key, "label": mod_list.label, "writable": mod_list.writable, "count": len(mod_list.ids),
                       "entries": [{"id": i, "key": adapter.key(i),
-                                   "remembered": (memory.get(adapter.key(i)) or {}).get("name", "")} for i in mod_list.ids]})
+                                   "remembered": (memory.get(adapter.key(i)) or {}).get("name", ""),
+                                   "workshop_id": (memory.get(adapter.key(i)) or {}).get("workshop_id", "")}
+                                  for i in mod_list.ids]})
     progress("Done", 2, 2)
     return {"game": adapter.game, "name": adapter.name, "supported": True, "version": adapter.game_version(), "mods": rows,
             "lists": lists, "running": game_running(list(adapter.processes) + list(adapter.managers)),
@@ -599,11 +614,10 @@ def updates_report(adapter, args, environ=None, running=game_running, library=No
     """Workshop items Steam has not brought up to date (1.147.0), from Steam's own record of them; with --item and --apply, Steam asked
     to download them again now, through the running client as the game, refused while the game runs."""
     record = adapter.workshop_record() if hasattr(adapter, "workshop_record") else None
-    here = _by_number(adapter)
+    here = _by_number(adapter.installed())
     items = workshop_updates.item_states(record or {})
     for item in items:
-        mod = here.get(item["workshop_id"])
-        item.update(id=mod.id if mod else "", name=mod.name if mod else "", words=workshop_updates.STATE_WORDS[item["state"]])
+        item.update(_item_words(here.get(item["workshop_id"], [])), words=workshop_updates.STATE_WORDS[item["state"]])
     needs_update, needs_download = workshop_updates.flags(record or {})
     is_running = bool(running(list(getattr(adapter, "processes", ()))))
     data = {"record": record is not None, "items": items, "needsUpdate": needs_update, "needsDownload": needs_download,
@@ -849,12 +863,19 @@ def _session(adapter, environ, library):
     return steam_client.Session((library or steam_client.Library)(path), adapter.app_id, environ)
 
 
-def _by_number(adapter):
+def _by_number(mods):
+    """{Workshop number: its mods}: one item may hold several (Project Zomboid)."""
     found = {}
-    for mod in adapter.installed():
+    for mod in mods:
         if mod.source == "workshop" and mod.workshop_id:
-            found.setdefault(mod.workshop_id, mod)
+            found.setdefault(mod.workshop_id, []).append(mod)
     return found
+
+
+def _item_words(mods):
+    """An item's mods as a result gives them: the first one's id, every name, and each mod."""
+    return {"id": mods[0].id if mods else "", "name": ", ".join(m.name for m in mods),
+            "mods": [{"id": m.id, "name": m.name} for m in mods]}
 
 
 def subscribe_report(adapter, args, environ=None, library=None, progress=None, clock=None, sleep=None):
@@ -882,11 +903,11 @@ def subscribe_report(adapter, args, environ=None, library=None, progress=None, c
                 progress(f"Steam is downloading: {installed} of {len(subscribed)} done", done // 1024, max(total // 1024, 1))
                 session.sleep(1.0)
             states = {item: session.state(item) for item in items}
-        here = _by_number(adapter)
+        here = _by_number(adapter.installed())
         data.update(applied=True, results=[
             {"workshop_id": item, "subscribed": bool(states[item] & steam_client.SUBSCRIBED),
              "installed": item in here, "state": steam_client.state_words(states[item]),
-             "id": here[item].id if item in here else "", "name": here[item].name if item in here else ""}
+             **_item_words(here.get(item, []))}
             for item in items])
         history.record(adapter.game, "mod-list-subscribe", environ, args.settings, None, items=items)
     done = [r for r in data["results"] if r["subscribed"]]
@@ -901,8 +922,11 @@ def subscribe_report(adapter, args, environ=None, library=None, progress=None, c
 def unsubscribe_report(adapter, args, environ=None, running=game_running, library=None, now=None):
     mod_list = _the_list(adapter, args.list_key)
     items = _items(args)
-    here = _by_number(adapter)
-    on = [here[i].id for i in items if i in here and any(adapter.key(x) == adapter.key(here[i].id) for x in mod_list.ids)]
+    installed = core.Installed(adapter, adapter.installed())
+    here = _by_number(installed.mods)
+    # Only what the list loads from these items: a mod whose own copy is the one that loads stays on (1.335.0).
+    going = [m for i in items for m in here.get(i, [])]
+    on = list(dict.fromkeys(mod.id for mod in map(installed.find, mod_list.ids) if mod is not None and any(mod is m for m in going)))
     data = {"items": items, "applied": False, "switched_off": on, "backup": "", "results": []}
     if args.apply:
         core._refuse_while_running(adapter, running)
@@ -912,7 +936,7 @@ def unsubscribe_report(adapter, args, environ=None, running=game_running, librar
             data.update(backup=backup.name, ids=ids, keys=[adapter.key(i) for i in ids], change=words)
         with _session(adapter, environ, library) as session:
             data["results"] = [{"workshop_id": item, "unsubscribed": session.unsubscribe(item),
-                                "name": here[item].name if item in here else ""} for item in items]
+                                **_item_words(here.get(item, []))} for item in items]
         data["applied"] = True
         history.record(adapter.game, "mod-list-unsubscribe", environ, args.settings, now, items=items,
                        backup=data["backup"])

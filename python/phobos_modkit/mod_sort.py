@@ -235,12 +235,13 @@ def _name(mods, key):
     return (mod.name or mod.id) if mod else key
 
 
-def gather(adapter, keys, installed, rule_sets):
-    """(rules, placings) among the mods on the list (as keys), from their own files and every rule set handed in."""
+def gather(adapter, keys, installed, rule_sets, listed=None):
+    """(rules, placings) among the mods on the list (as keys), from their own files and every rule set handed in.
+    `listed` gives each key as the list writes it, so a mod with several copies is read from the one that loads."""
     on = set(keys)
     mods = {}
     for key in keys:
-        mod = installed.first([key]) if installed is not None else None
+        mod = installed.find((listed or {}).get(key, key)) if installed is not None else None
         if mod is not None:
             mods[key] = mod
     rules, placings = [], []
@@ -414,7 +415,7 @@ def arrange(adapter, mod_list, installed, rule_sets, how=FEWEST):
         raise FixError(f"{', '.join(twice)} {'is' if len(twice) == 1 else 'are'} on the list twice: take the extra off first "
                        "(What's wrong offers it).")
     listed = dict(zip(keys, ids))
-    rules, placings, mods = gather(adapter, keys, installed, rule_sets)
+    rules, placings, mods = gather(adapter, keys, installed, rule_sets, listed)
     game_keys = {k for k, m in mods.items() if m.source == "game"}
     tier = {k: NORMAL for k in keys}
     placed_by = {}
@@ -603,7 +604,8 @@ def _explain(key, old_place, new_place, edges, placed_by, mods, kept, how=FEWEST
         reasons.append("No rule places it: it keeps its order among the mods around it, some of which moved.")
     if not reasons:
         reasons.append("Moved to make room for the mods around it.")
-    return {"key": key, "name": _name(mods, key), "from": old_place[key] + 1, "to": new_place[key] + 1,
+    return {"key": key, "name": _name(mods, key), "workshop_id": mods[key].workshop_id if key in mods else "",
+            "from": old_place[key] + 1, "to": new_place[key] + 1,
             "why": reasons, "sources": sorted(set(sources), key=lambda s: -STRENGTH[s]), "kind": kind}
 
 

@@ -266,11 +266,12 @@ class ExactTests(unittest.TestCase):
     def setUpClass(cls):
         out = native.build_dir() / "dotnet" / "fixtures" / "ConnectionsFixture"
         # The gate runs these tests under two Pythons at once, and both build this fixture into the same folders: the second build
-        # can find the first's DLL still open (CS2012, "used by another process"). It waits and builds again.
+        # can find the first's DLL still open (CS2012, "used by another process"), or both write a package file ("already exists").
+        # It waits and builds again.
         for attempt in range(BUILD_ATTEMPTS):
             result = subprocess.run(["dotnet", "build", str(FIXTURE / "ConnectionsFixture.csproj"), "-c", "Release", "-o",
                                      str(out), "--nologo", "-v", "q"], capture_output=True, text=True, check=False)
-            if result.returncode == 0 or "used by another process" not in result.stdout:
+            if result.returncode == 0 or not any(w in result.stdout for w in ("used by another process", "already exists")):
                 break
             time.sleep(BUILD_PAUSE_SECONDS * (attempt + 1))
         if result.returncode != 0:

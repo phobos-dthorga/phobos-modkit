@@ -97,7 +97,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
   (`--list KEY` picks another, as `mod-list lists` names them), and Steam's own record of the game's Workshop items for each item's
   update time, where the adapter reads one (RimWorld today).
 - The mod-list memory (`modListPath`): when each mod was first seen. Every review refreshes it, as `mod-list check` does.
-- The baseline: `mod-review/<game>.json` in the kit's cache folder (`modkitCachePath`).
+- The baseline: `mod-review/<game>.json` in the kit's cache folder (`modkitCachePath`). It keeps every copy of a mod, and an
+  update counts only for the Workshop copy the game loads.
 
 ## Outputs
 

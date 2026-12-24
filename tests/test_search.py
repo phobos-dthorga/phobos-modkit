@@ -23,7 +23,7 @@ def made_up(stamp="1", rows=None):
         search.Entry("Steel", "steel", "A strong metal, made from iron ore.", "Core", ("Better Metals",), "core.game",
                      "ThingDef", "ThingDef", {"kind": "def", "name": "Steel"}),
         search.Entry("SteelWall", "steel wall", "A wall of steel plates.", "Walls Galore", kind="ThingDef", def_type="ThingDef",
-                     package="someone.walls"),
+                     package="someone.walls", workshop="1000000001"),
         search.Entry("Steelhead", "steelhead trout", "A fish.", "Fish Mod", kind="PawnKindDef", def_type="PawnKindDef"),
         search.Entry("Radio", "radio", "Talks with steel towers far away.", "D'thorga Radio", kind="ThingDef",
                      def_type="ThingDef", package="dthorga.radio"),
@@ -115,6 +115,10 @@ class Indexes(unittest.TestCase):
         self.assertEqual(names("steel def:PawnKind"), [])
         self.assertEqual(names("kind:PawnKindDef"), ["Steelhead"])
         self.assertEqual(names("id:someone"), ["SteelWall"])
+        self.assertEqual(names("id:1000000001"), ["SteelWall"], "a Workshop number finds its mod's things")
+        self.assertEqual(names("id:100000000"), [], "but only the whole number")
+        self.assertEqual(names("id:1000000001"), ["SteelWall"], "a Workshop number finds its mod's things")
+        self.assertEqual(names("id:100000000"), [], "but only the whole number")
         self.assertEqual(names("steel in:save"), [])
 
     def test_quotes_and_syntax_in_words_are_only_words(self):

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "description": "Rules the kit keeps in one place (docs/code-guards.md; from 1.335.0).",
+  "guards": [
+    {
+      "id": "rimworld-workshop-copy",
+      "rule": "Which copy of a RimWorld mod a list means (the suffix _steam) is told in one place.",
+      "use": "copy_loaded, names_workshop_copy, workshop_copy_id or bare_id (python/phobos_modkit/games/rimworld/loading.py)",
+      "pattern": "[\"']_steam[\"']",
+      "files": ["python/phobos_modkit/**/*.py"],
+      "strings": true,
+      "except": [
+        {"path": "python/phobos_modkit/games/rimworld/loading.py", "why": "the shared place itself"}
+      ]
+    }
+  ]
+}

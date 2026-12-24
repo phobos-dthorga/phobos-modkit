@@ -30,7 +30,8 @@ from ... import mod_databases
 from ...mod_databases import Database
 from ...mod_sort import CODE, COMMUNITY, MANAGER_SOURCE, WORKSHOP, YOURS, RuleSet, imported_unchanged, rules_file
 from .installs import PROCESSES
-from .loading import STEAM_SUFFIX, _version_key, bare_id, conditional_folders, load_folders, read_mods_config
+from .loading import (_version_key, bare_id, conditional_folders, copy_loaded, load_folders, names_workshop_copy,
+                      read_mods_config, workshop_copy_id)
 from .mods import _about_root, _child, _text
 from .paths import LOG_NAME, PREVIOUS_LOG_NAME, config_path, game_path, logs_path, saves_path, workshop_path
 
@@ -381,7 +382,7 @@ def read_about(folder, source, workshop_id, version):
                _items(_versioned(root, "loadAfter", version)) + _items(_child(root, "forceLoadAfter")),
                _items(_versioned(root, "loadBefore", version)) + _items(_child(root, "forceLoadBefore")),
                _items(_versioned(root, "incompatibleWith", version)),
-               _items(_child(root, "supportedVersions")), preview=_preview(folder))
+               _items(_child(root, "supportedVersions")), preview=_preview(folder), url=_text(root, "url"))
 
 
 def mod_requirements(folder):
@@ -457,14 +458,21 @@ class RimWorld:
         return bare_id(package_id)
 
     def pick(self, candidates, listed):
-        if not candidates:
-            return None
-        if listed.strip().lower().endswith(STEAM_SUFFIX):
-            return next((m for m in candidates if m.source == "workshop"), None)
-        return next((m for m in candidates if m.source != "workshop"), candidates[0])
+        return copy_loaded(listed, candidates, lambda m: m.source == "workshop")
 
     def listed_id(self, mod):
         return mod.id
+
+    def listed_copy(self, mod, copies):
+        """How a list names this one of a mod's copies: the Workshop's has the suffix where another kind of copy is here too."""
+        if mod.source == "workshop" and any(m.source != "workshop" for m in copies):
+            return workshop_copy_id(mod.id)
+        return mod.id
+
+    def names_copy(self, listed, copies):
+        """Whether the entry says which copy it means: the Workshop's or not, so only one of that kind may be here."""
+        workshop = names_workshop_copy(listed)
+        return sum(1 for m in copies if (m.source == "workshop") == workshop) <= 1
 
     def can_check_missing(self):
         return self.game_folder.is_dir() and self.workshop.is_dir()

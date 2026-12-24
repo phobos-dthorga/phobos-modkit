@@ -2,6 +2,34 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.335.0] - 2026-12-24
+
+**The mod list shows every copy of a mod, and which one the game loads** (slice cg-s2 of phobos-rimworld; the owner's go of 23 Dec
+2026). Before, a second copy was dropped without a word.
+
+### Added
+
+- **`mod-list mods` gives each mod its `copies`, its `links` and the other mods of its Workshop item.** The row is the copy the game
+  loads. `mod_list_cli.py`; [docs/mod-list.md](docs/mod-list.md).
+- **`mod-list check` names mods with more than one copy** (`copies`): a note where the list says which it means, else a warning.
+  `mod_list.py`.
+- **Workshop numbers beside names**: in a sort's moves, in what loading a saved list would change, and in search, where `id:` takes a
+  whole number.
+- **The kit's own gate runs code guards**, with one: which copy of a RimWorld mod a list means is told in one place, where two were.
+  `config/code-guards.json`, `games/rimworld/loading.py`.
+
+### Changed
+
+- **The memory of mods seen and the review's baseline keep each copy**, in fields added to the same format, so nothing kept is lost.
+
+### Fixed
+
+- **Unsubscribing no longer switches a mod off when your own copy is the one that loads.** `mod_list_cli.py`.
+- **A mod review no longer reads two copies as an update**, nor a Workshop update as one to your own copy. `mod_review.py`.
+- **A Project Zomboid item with several mods names them all**, where it named the first.
+- **The gate no longer fails when both of its Pythons build the same test project at once**: it waits and builds again for the second of
+  .NET's two messages too. `tests/test_connections.py`.
+
 ## [1.334.0] - 2026-12-24
 
 **The owner's spot check on accepted test rows: three a week, and what a no does** (phobos-rimworld's slice ta-s5, row TA7 of its

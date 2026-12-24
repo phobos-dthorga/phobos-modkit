@@ -179,6 +179,7 @@ Not confirmed, and said so: RimSort's history times are read from its files' tim
 | `missing` | problem | A list names a mod that is not on this PC | Take it off |
 | `twice` | problem | A mod is on a list more than once | Keep the first |
 | `needs` | problem | A mod needs one that is switched off, or not on this PC | Switch it on (when here) |
+| `copies` | warning, or a note | A mod on the list has more than one copy on this PC: a warning where the list does not say which it means (two folders of your own, two Workshop items, any two in Project Zomboid), else one note for them all | None: it names each folder and which one loads |
 | `clash` | problem | Two mods are on that one of them says do not work together | Switch either off |
 | `order` | warning | A mod loads before one it must load after, or the reverse | None here: `sort` puts it right |
 | `removed` | warning | A mod on this PC that the Workshop no longer has (with `--online`) | None |
@@ -194,6 +195,15 @@ Not confirmed, and said so: RimSort's history times are read from its files' tim
 subscribed (not in Steam's `appworkshop_<app>.acf`), a download not finished (subscribed, files missing), a local folder gone, or
 never seen here. The reason rests on the **memory**: every check records each mod on this PC (name, source, Workshop number, needs,
 load-after), so a mod is still known after its files go. A mod no check ever saw has no Workshop number to ask Steam about.
+
+### A mod, its copies and its links (1.335.0)
+
+`mods` gives **one row a mod, for the copy the game loads** (or would, switched on), with every copy in `copies`: `source`,
+`folder`, `workshop_id`, `loads`, and `listed`, how a list names that copy. In RimWorld `x_steam` is the Workshop's copy of `x`
+where another copy is here too; plain `x` is the other. `games/rimworld/loading.py`'s `copy_loaded` is the one place for that rule,
+and a code guard holds it. A row also has `links` (its Workshop page, and the web address its own files give when that is another
+page) and `item_mods` (the other mods of its Workshop item, which come and go with it). **Unsubscribing switches a mod off only
+when the copy that loads is the one Steam will delete.**
 
 ### Sorting
 

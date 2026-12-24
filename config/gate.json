@@ -25,6 +25,8 @@
                  "-W", "error"]},
         {"name": "command docs", "cwd": "python",
          "run": ["{python}", "-m", "phobos_modkit", "command-docs", "--root", "{root}"]},
+        {"name": "code guards", "cwd": "python",
+         "run": ["{python}", "-m", "phobos_modkit", "code", "guards", "--root", "{root}"]},
         {"name": "doc budget", "cwd": "python",
          "run": ["{python}", "-m", "phobos_modkit", "doc-budget", "check", "--root", "{root}"]}
       ]

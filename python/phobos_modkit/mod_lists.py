@@ -245,11 +245,14 @@ def compare(adapter, mod_list, chosen, installed, subscribed=None, environ=None,
 
     def named(key):
         mod = installed.first([key])
-        return mod.name if mod is not None else (chosen.names.get(key) or (memory.get(key) or {}).get("name") or key)
+        return {"key": key, "name": mod.name if mod is not None else (chosen.names.get(key)
+                                                                      or (memory.get(key) or {}).get("name") or key),
+                "workshop_id": (mod.workshop_id if mod is not None else "") or chosen.workshop.get(key)
+                or (memory.get(key) or {}).get("workshop_id", "")}
 
     return {"source": chosen.source, "ref": chosen.ref, "label": chosen.label, "when": chosen.when, "version": chosen.version,
             "ids": keep, "keys": new_keys, "same": new_keys == now_keys,
-            "on": [{"key": k, "name": named(k)} for k in on], "off": [{"key": k, "name": named(k)} for k in off],
+            "on": [named(k) for k in on], "off": [named(k) for k in off],
             "moved": moved, "missing": missing, "count": len(keep), "now": len(now_keys)}
 
 

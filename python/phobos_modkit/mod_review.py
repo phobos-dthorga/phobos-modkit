@@ -119,15 +119,20 @@ def update_times(adapter):
 
 
 def snapshot(adapter, mods, active_ids, times, now=None):
-    """The baseline as it would be written now: one entry per mod key."""
-    on = {adapter.key(i) for i in active_ids}
+    """The baseline as it would be written now: one entry per mod key, for the copy the game loads, with every copy beside it."""
+    on = {adapter.key(i): i for i in reversed(active_ids)}
+    installed = core.Installed(adapter, mods)
+
+    def updated(mod):
+        # Steam's time is the Workshop copy's. A copy of your own may name the same item, and Steam never touches it.
+        return times.get(mod.workshop_id, 0) if mod.source == "workshop" else 0
+
     entries = {}
-    for mod in mods:
-        key = adapter.key(mod.id)
-        if key in entries:
-            continue
+    for key, copies in installed.by_key.items():
+        mod = installed.find(on.get(key, copies[0].id)) or copies[0]
         entries[key] = {"id": mod.id, "name": mod.name, "source": mod.source, "workshop_id": mod.workshop_id,
-                        "on": key in on, "updated": times.get(mod.workshop_id, 0)}
+                        "on": key in on, "updated": updated(mod),
+                        "copies": [{"source": c.source, "workshop_id": c.workshop_id, "updated": updated(c)} for c in copies]}
     stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
     return {"format": BASELINE_FORMAT, "game": adapter.game, "at": stamp, "mods": entries}
 
@@ -143,6 +148,15 @@ def seeded(memory, since):
 
 # ---------------------------------------------------------------- the diff
 
+def _was_updated(before, now):
+    """When the copy the game loads now was updated as the last review saw that same copy; 0 when it did not see it. A baseline
+    from before 1.335.0 keeps one copy, which counts only when it is this one."""
+    if before.get("copies") is None:
+        return (before.get("updated") or 0) if before.get("workshop_id", "") == now.get("workshop_id", "") else 0
+    return next((c.get("updated") or 0 for c in before["copies"]
+                 if c.get("source") == now.get("source") and c.get("workshop_id") == now.get("workshop_id")), 0)
+
+
 def diff(baseline, current, memory=None):
     """[Change] between two baselines' mods: new, switched, updated, gone. `memory` adds when each mod was first seen."""
     memory = memory or {}
@@ -157,8 +171,8 @@ def diff(baseline, current, memory=None):
             changes.append(Change(NEW_ON if now["on"] else NEW_OFF, **common))
         elif before.get("on") is not None and before["on"] != now["on"]:
             changes.append(Change(SWITCHED_ON if now["on"] else SWITCHED_OFF, **common))
-        elif before.get("updated") and now.get("updated") and now["updated"] != before["updated"]:
-            changes.append(Change(UPDATED, was_updated=before["updated"], **common))
+        elif now.get("updated") and _was_updated(before, now) not in (0, now["updated"]):
+            changes.append(Change(UPDATED, was_updated=_was_updated(before, now), **common))
     for key, before in was.items():
         if key not in current["mods"]:
             changes.append(Change(REMOVED, key, before.get("id", key), before.get("name", ""), before.get("workshop_id", ""),

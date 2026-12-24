@@ -87,6 +87,8 @@ def _defs_source(install, cache, environ, settings_file):
                     "SELECT DISTINCT p.def_type, p.def_name, COALESCE(m.name, m.listed_id) FROM patch_def p "
                     "JOIN mod m ON m.position = p.mod_position"):
                 changed_by.setdefault((def_type, def_name), []).append(mod)
+            numbers = {package: number for package, number in conn.execute(
+                "SELECT package_id, workshop_id FROM mod WHERE workshop_id IS NOT NULL")}
             seen = set()
             for def_type, def_name, label, mod, package, implied in conn.execute(
                     "SELECT def_type, def_name, label, COALESCE(mod_name, ''), COALESCE(package_id, ''), implied FROM def_view "
@@ -95,7 +97,8 @@ def _defs_source(install, cache, environ, settings_file):
                 seen.add(key)
                 shown_label, description = patched.get(key, (label or "", ""))
                 yield Entry(name=def_name, label=shown_label or label or "", description=description, group=mod,
-                            mods=tuple(m for m in changed_by.get(key, ()) if m != mod), package=package, kind=def_type,
+                            mods=tuple(m for m in changed_by.get(key, ()) if m != mod), package=package,
+                            workshop=numbers.get(package, ""), kind=def_type,
                             def_type=def_type, target={"kind": "def", "name": def_name, "type": def_type,
                                                        "patched": dump is not None})
         for (def_type, def_name), (label, description) in patched.items():

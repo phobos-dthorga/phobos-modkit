@@ -36,7 +36,7 @@ reader's `types` request, through rimworld-perf's `look-serve` `search` request)
 - **Matches come back as words with marks** (`[start, end]` spans in the name, label and a piece of the description), never
   markup: a program shows the words in place.
 - **Filters**, borrowed from the RimWorld mod Needle (ZIPender) where they fit: `mod:` (the mod, or one that changes it), `kind:`,
-  `in:` (a source), `id:` (a package ID), `def:` (a Def type). A value with spaces goes in double quotes.
+  `in:` (a source), `id:` (a package ID, or a whole Workshop number), `def:` (a Def type). A value with spaces goes in double quotes.
 
 Measured on the owner's PC (about 360 RimWorld mods, 7 Dec 2026): a first build of every source took about two minutes (the Def
 index's own build included); answers to `overview` took 30 to 45 ms.

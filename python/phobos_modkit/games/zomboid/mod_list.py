@@ -96,7 +96,8 @@ def read_mod(mod_folder, source, workshop_id, version):
     return Mod(mod_id, first("name") or mod_id, source, str(mod_folder), workshop_id or (url_id.group(1) if url_id else ""),
                first("authors") or first("author"), [Need((i,)) for i in _ids(first("require"))],
                _ids(first("loadmodafter")), _ids(first("loadmodbefore")), _ids(first("incompatible")), [],
-               first("versionmin"), first("versionmax"), preview=_poster(path.parent, first("poster")))
+               first("versionmin"), first("versionmax"), preview=_poster(path.parent, first("poster")),
+               url=first("url"))
 
 
 def _poster(info_folder, poster):

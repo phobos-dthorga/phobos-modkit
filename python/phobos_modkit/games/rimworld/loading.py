@@ -48,6 +48,24 @@ def bare_id(package_id):
     return package_id[:-len(STEAM_SUFFIX)] if package_id.endswith(STEAM_SUFFIX) else package_id
 
 
+def names_workshop_copy(listed):
+    """Whether a list names the Workshop's copy of a mod: with the suffix, written only where another copy is on this PC."""
+    return listed.strip().lower().endswith(STEAM_SUFFIX)
+
+
+def workshop_copy_id(package_id):
+    """How a list names the Workshop's copy of a mod that has another copy too."""
+    return bare_id(package_id) + STEAM_SUFFIX
+
+
+def copy_loaded(listed, copies, from_workshop):
+    """Which of a mod's copies on this PC a list's entry loads, or None (1.335.0: the one place for this rule). "x_steam" is the
+    Workshop's copy of x; plain "x" is the game's own or a local copy before a Workshop one. `from_workshop` tells a copy's kind."""
+    if names_workshop_copy(listed):
+        return next((c for c in copies if from_workshop(c)), None)
+    return next((c for c in copies if not from_workshop(c)), copies[0] if copies else None)
+
+
 def read_mods_config(path):
     """(game version like "1.7", the full version text, active package IDs in load order, lower case)."""
     root = ET.parse(path).getroot()
@@ -59,19 +77,12 @@ def read_mods_config(path):
 
 
 def resolve_active(installed, active_ids):
-    """ActiveMod for each listed ID, in load order. "x_steam" is the Workshop copy of x; plain "x" prefers a local or
-    game copy over a Workshop one."""
+    """ActiveMod for each listed ID, in load order, each with the copy the game loads (`copy_loaded`)."""
     by_id = {}
     for mod in installed:
-        by_id.setdefault((mod.package_id, mod.source == "Workshop"), mod)
-    found = []
-    for position, listed in enumerate(active_ids):
-        if listed.endswith(STEAM_SUFFIX):
-            mod = by_id.get((bare_id(listed), True))
-        else:
-            mod = by_id.get((listed, False)) or by_id.get((listed, True))
-        found.append(ActiveMod(position, listed, mod))
-    return found
+        by_id.setdefault(mod.package_id, []).append(mod)
+    return [ActiveMod(position, listed, copy_loaded(listed, by_id.get(bare_id(listed), []), lambda m: m.source == "Workshop"))
+            for position, listed in enumerate(active_ids)]
 
 
 def _child_file(folder, name):

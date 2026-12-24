@@ -15,7 +15,7 @@ builds and never reads a raw file: it reads the indexes as they stand, and each 
 ahead of the typing (D'thorga Companion asks it when Search opens).
 
 A person's words may carry filters, borrowed from the RimWorld mod Needle (ZIPender) where they fit: `mod:` (the mod, or one
-that changes it), `kind:`, `in:` (a source), `id:` (a package ID) and `def:` (a data type, such as a Def type). A value with
+that changes it), `kind:`, `in:` (a source), `id:` (a package ID or Workshop number) and `def:` (a data type, such as a Def type). A value with
 spaces goes in double quotes. What a match opens is a `target`, a small dict saying what it is (`def`, `save`, `log`, `file`), never
 a page: the program that shows it decides where it goes.
 """
@@ -36,7 +36,7 @@ from . import cache as derived
 from .query import like
 
 CACHE_FOLDER = "search"
-INDEX_FORMAT = "1"
+INDEX_FORMAT = "2"          # 2 (1.335.0): each entry has its mod's Workshop number
 # Sources, in the order an overview lists them; each a `Source` id. A game adapter gives the ones it can read.
 DATA, SAVE, LOG, SETTINGS, RECORDINGS = "data", "save", "log", "settings", "recordings"
 SOURCE_IDS = (DATA, SAVE, LOG, SETTINGS, RECORDINGS)
@@ -54,7 +54,8 @@ BATCH = 2000
 NO_GROUP = ""                   # a row no mod or repository is known for
 
 SCHEMA = """
-CREATE TABLE entry (id INTEGER PRIMARY KEY, grp TEXT NOT NULL, mods TEXT NOT NULL, package TEXT NOT NULL, kind TEXT NOT NULL,
+CREATE TABLE entry (id INTEGER PRIMARY KEY, grp TEXT NOT NULL, mods TEXT NOT NULL, package TEXT NOT NULL,
+                    workshop TEXT NOT NULL, kind TEXT NOT NULL,
                     def_type TEXT NOT NULL, name TEXT NOT NULL, parts TEXT NOT NULL, label TEXT NOT NULL,
                     description TEXT NOT NULL, target TEXT NOT NULL);
 CREATE INDEX entry__grp ON entry (grp);
@@ -85,6 +86,7 @@ class Entry:
     kind: str = ""                  # what sort of thing it is, in the source's words
     def_type: str = ""              # its data type, for `def:`
     target: dict = field(default_factory=dict)
+    workshop: str = ""              # the group's Workshop number, for `id:` too (1.335.0)
 
 
 @dataclass
@@ -268,14 +270,14 @@ def build(source, target, expected, progress=None, now=None):
 
 
 def _row(entry):
-    return (entry.group or NO_GROUP, "; ".join(m for m in entry.mods if m), entry.package or "", entry.kind or "",
-            entry.def_type or "", entry.name or "", name_parts(entry.name), entry.label or "", entry.description or "",
+    return (entry.group or NO_GROUP, "; ".join(m for m in entry.mods if m), entry.package or "", entry.workshop or "",
+            entry.kind or "", entry.def_type or "", entry.name or "", name_parts(entry.name), entry.label or "", entry.description or "",
             json.dumps(entry.target or {}, ensure_ascii=False, sort_keys=True))
 
 
 def _insert(conn, batch):
-    conn.executemany("INSERT INTO entry (grp, mods, package, kind, def_type, name, parts, label, description, target) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", batch)
+    conn.executemany("INSERT INTO entry (grp, mods, package, workshop, kind, def_type, name, parts, label, description, "
+                     "target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", batch)
     return len(batch)
 
 
@@ -325,10 +327,13 @@ class Asked:
         self.table = LETTERS if query.mode == LETTERS else WORDS
         self.expression = _fts(query.terms) if query.terms else None
         self.filters, self.filter_params = [], []
-        for key, column in (("kind", "e.kind"), ("def", "e.def_type"), ("id", "e.package")):
+        for key, column in (("kind", "e.kind"), ("def", "e.def_type")):
             if key in query.filters:
                 self.filters.append(f"{column} LIKE ? ESCAPE '\\'")
                 self.filter_params.append(like(f"*{query.filters[key]}*"))
+        if "id" in query.filters:
+            self.filters.append("(e.package LIKE ? ESCAPE '\\' OR e.workshop = ?)")
+            self.filter_params += [like(f"*{query.filters['id']}*"), query.filters["id"]]
         if "mod" in query.filters:
             self.filters.append("(e.grp LIKE ? ESCAPE '\\' OR e.mods LIKE ? ESCAPE '\\')")
             self.filter_params += [like(f"*{query.filters['mod']}*")] * 2
@@ -412,7 +417,8 @@ def _item(row, source, query):
     terms = query.terms
     text, text_marks = snippet(data["description"], terms, query.mode)
     return {"source": source.id, "name": data["name"], "label": data["label"], "text": text, "group": data["grp"],
-            "mods": [m for m in data["mods"].split("; ") if m], "package": data["package"], "kind": data["kind"],
+            "mods": [m for m in data["mods"].split("; ") if m], "package": data["package"],
+            "workshop": data["workshop"], "kind": data["kind"],
             "defType": data["def_type"], "target": json.loads(data["target"] or "{}"), "whole": not data["part"],
             "score": round(float(data["score"] or 0), 4),
             "marks": {"name": marks(data["name"], terms, query.mode), "label": marks(data["label"], terms, query.mode),
