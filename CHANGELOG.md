@@ -2,6 +2,16 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.319.0] - 2026-12-24
+
+### Added
+
+- **A shared rule: gates, checks, builds and tests run without asking, even while the owner is in a game** (owner, 24 Dec 2026: "I
+  would prefer them to be back to being automatic"; "Yes, add it to the shared rules"). One heavy run at a time, under the claim
+  "PC heavy run", at normal speed; generating pictures or sound still waits for a "go". Sessions had begun to ask before each
+  gate, reading a note about long jobs during play as covering it. The wording is the agent's, for the owner to revise. In
+  `rules/every-session.md`.
+
 ## [1.318.0] - 2026-12-23
 
 **A run of the kit begun before it is asked, for programs that ask it often** (the owner's go, 23 Dec 2026; slice sp-s5.1 of

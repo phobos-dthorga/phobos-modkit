@@ -92,6 +92,11 @@ theirs by the agent that moved them, for the owner to revise.
   and Steam Workshop uploads stay the owner's.
 - **Run the repository's gate before every commit and chain the commit on its exit code** (`gate && git commit ...`), never on
   reading its output, and never pass `--no-verify`. Each repository's `AGENTS.md` names its gate.
+- **Gates, checks, builds and tests run without asking, even while the owner is in a game** (owner, 24 Dec 2026: "I would prefer
+  them to be back to being automatic"). Never wait for a "go" or for the game to close, unless the owner says to hold off. **One
+  heavy run at a time on the owner's PC**: take the claim "PC heavy run" first, queue with the other sessions when it is held, and
+  release it after. Run at normal speed: a gate slowed for a game ran out of time. Generating pictures or sound still waits for
+  the owner's "go" while they play.
 - **Never commit** credentials, personal paths, saves, logs, game files or assemblies, decompiled code, or other authors' mod
   files.
 
