@@ -4,7 +4,7 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [1.329.0] - 2026-12-24
 
-**Surfaces that repeat, drawn by a script and seamless because they are built that way** (slices pt-s1 and pt-s2.1 of
+**Surfaces that repeat, drawn by a script and seamless because they are built that way** (slice pt-s1 and slice pt-s2.1 of
 phobos-rimworld's drawn patterns, PT1 to PT3 and PT7; the owner's idea of 19 Dec 2026, their card "The mix" of 20 Dec 2026 and their
 go of 24 Dec 2026). For every game's floors, decks and mats.
 
