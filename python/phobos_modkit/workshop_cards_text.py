@@ -1,4 +1,5 @@
-"""workshop-cards text: the words of each grid and facts picture, written as text under it on the mod's Workshop page (1.252.0).
+"""workshop-cards text: the words of each grid and facts picture, and the points of a section or shot card, written as text
+under it on the mod's Workshop page (1.252.0; points 1.339.0).
 
 Words drawn into a picture cannot be searched, translated or read aloud, so the page carries each grid's and facts card's words a
 second time, as text, just under its picture: its text twin. Before this they were typed by hand beside the card list, and drifted
@@ -13,9 +14,20 @@ A twin, made from the card alone:
     [*][b]<figure>[/b] <label>.         a facts figure (a counted one shows the count as it is now)
     [/list]
 
+A section or shot card may carry `points` (1.339.0), so a page can give every feature a painted picture with a few bullets
+under it, all from the card list: its twin is its headline and one bullet a point. A point is words alone (detail), or a `label`
+and a `line` (a bold lead, which a welcome kit reads as a feature). Points are not drawn, so changing them leaves the picture as
+it is:
+
+    [h3]<headline>[/h3]
+    [list]
+    [*]<words>.                         a point of words alone
+    [*][b]<label>:[/b] <line>.          a point with a label
+    [/list]
+
 The page is the list's `page` (default `page.bbcode`, beside the list). A card's twin is the first [h3] to [/list] after the
-line that shows its picture; free lines between the picture and the [h3] (a caption) are the author's and are kept. Header,
-section and shot cards have no twin: the words under those are prose, written by hand.
+line that shows its picture; free lines between the picture and the [h3] (a caption) are the author's and are kept. A header
+card, and a section or shot card with no points, has no twin: the words under those are prose, written by hand.
 
 The twins' bullets are also what a welcome kit reads as a mod's setup features (`welcome/features.py`), with each bold lead its
 label, so a lead longer than `longestLead` (default 48 characters, the RimWorld setup card's: phobos-rimworld's
@@ -28,7 +40,7 @@ from pathlib import Path
 from . import workshop_cards as cards_module
 from .files import atomic_write
 
-TWINNED = ("grid", "facts")  # The layouts whose words are written again as text on the page.
+TWINNED = ("grid", "facts")  # The layouts whose words are always written again as text on the page.
 PAGE = "page.bbcode"
 LONGEST_LEAD = 48  # Characters a bold lead may run to: the RimWorld setup card's (phobos-rimworld, 14 Dec 2026).
 ENDS = (".", "!", "?", "…")
@@ -39,21 +51,35 @@ def _sentence(text):
     return text if not text or text.endswith(ENDS) else text + "."
 
 
+def twinned(card):
+    """Whether the card has a text twin: every grid and facts card, and a section or shot card with points (1.339.0)."""
+    return card["layout"] in TWINNED or (card["layout"] in cards_module.POINTED and bool(card.get("points")))
+
+
 def leads(card, root=None):
-    """Each bold lead the card's twin would carry, as the setup card shows it (a grid label; a facts figure)."""
+    """Each bold lead the card's twin would carry, as the setup card shows it (a grid label; a facts figure; a point's label)."""
     if card["layout"] == "grid":
         return [" ".join(str(tile.get("label", "")).split()) for tile in card["tiles"]]
     if card["layout"] == "facts":
         return [cards_module.figure_of(root, fact) for fact in card["facts"]]
+    if twinned(card):
+        return [" ".join(str(point["label"]).split()) for point in card["points"] if isinstance(point, dict)]
     return []
 
 
 def twin(card, root=None):
-    """The card's text twin as the page's lines, or None for a layout with no twin."""
-    if card["layout"] not in TWINNED:
+    """The card's text twin as the page's lines, or None for a card with no twin."""
+    if not twinned(card):
         return None
     lines = [f"[h3]{' '.join(str(card['headline']).split())}[/h3]", "[list]"]
-    if card["layout"] == "grid":
+    if card["layout"] in cards_module.POINTED:
+        for point in card["points"]:
+            if isinstance(point, dict):
+                label = " ".join(str(point["label"]).split())
+                lines.append(f"[*][b]{label}:[/b] {_sentence(point['line'])}")
+            else:
+                lines.append(f"[*]{_sentence(point)}")
+    elif card["layout"] == "grid":
         for tile in card["tiles"]:
             label = " ".join(str(tile.get("label", "")).split())
             line = _sentence(tile.get("line", ""))
@@ -153,14 +179,15 @@ def write(root, listing, only=None):
     unknown = [name for name in (only or []) if name not in by_name]
     if unknown:
         raise cards_module.CardError(f"no card in {cards.name} is named {', '.join(unknown)}")
-    untwinned = [name for name in (only or []) if by_name[name]["layout"] not in TWINNED]
+    untwinned = [name for name in (only or []) if not twinned(by_name[name])]
     if untwinned:
-        raise cards_module.CardError(f"{', '.join(untwinned)} has no text twin: only grid and facts cards do")
+        raise cards_module.CardError(f"{', '.join(untwinned)} has no text twin: only grid and facts cards, and section and shot "
+                                     "cards with points, do")
     page = page_path(cards)
     if not page.is_file():
         raise cards_module.CardError(f"{page.relative_to(cards.root).as_posix()} is not there to write on")
     limit = longest_lead(cards)
-    chosen = [card for card in cards.spec["cards"] if card["layout"] in TWINNED and (not only or card["name"] in only)]
+    chosen = [card for card in cards.spec["cards"] if twinned(card) and (not only or card["name"] in only)]
     too_long = [f"{card['name']}: {lead!r}" for card in chosen for lead in leads(card, cards.root) if len(lead) > limit]
     if too_long:
         raise cards_module.CardError(f"a bold lead is longer than {limit} characters ({'; '.join(too_long)}), so it would wrap on "

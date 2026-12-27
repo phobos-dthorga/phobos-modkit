@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.339.0] - 2026-12-27
+
+**A Workshop page can give every feature a painted picture with bullets under it, all from the card list** (for phobos-rimworld;
+the owner, 27 Dec 2026, wanting pages as broad as another author's, "while still retaining their automatic generation style").
+
+### Added
+
+- **`workshop-cards`: a section or shot card takes `points`**, written as the bullets under its picture by `text`, `write-text`
+  and `accept`, and held to the page by `check`. A point is words alone, or a label and a line. Points are not drawn, so changing
+  them leaves the picture current. `workshop_cards_text.py`; [docs/workshop-cards.md](docs/workshop-cards.md#the-layouts).
+
 ## [1.338.0] - 2026-12-27
 
 **Wording alone no longer keeps a test row from being accepted as seen often: it is kept as what is left for the owner** (slice

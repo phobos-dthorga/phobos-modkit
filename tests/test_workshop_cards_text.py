@@ -144,6 +144,46 @@ class TextTests(unittest.TestCase):
         self.assertIn("[*][b]B:[/b] The second!", self.page())
         self.assertNotIn("Numbers", self.page())  # Only the accepted card's text.
 
+    def section(self, **more):
+        return {"name": "scene", "layout": "section", "source": "art/a.png", "headline": "On the road", **more}
+
+    def test_a_section_cards_points_are_its_twin(self):
+        card = self.section(points=["Tow a trailer", {"label": "Air brakes", "line": "Idle a while first!"}])
+        self.assertEqual(workshop_cards_text.twin(card), [
+            "[h3]On the road[/h3]", "[list]", "[*]Tow a trailer.", "[*][b]Air brakes:[/b] Idle a while first!", "[/list]"])
+        self.assertEqual(workshop_cards_text.leads(card), ["Air brakes"])
+        self.assertIsNone(workshop_cards_text.twin(self.section()))  # With no points its words stay prose, by hand.
+
+    def test_points_are_written_under_a_section_picture_and_leave_it_current(self):
+        self.cards.append(self.section(points=["Tow a trailer"]))
+        self.write_list()
+        (self.root / "page" / "page.bbcode").write_text(
+            PAGE.replace("[h2]Credits[/h2]", f"[img]{BASE}/scene.jpg[/img]\n\n[h2]Credits[/h2]"), encoding="utf-8", newline="")
+        self.run_cards("draw", "--list", "page/cards.json")
+        code, data = self.run_cards("write-text", "--list", "page/cards.json", "--card", "scene")
+        self.assertEqual((code, data["written"]), (workshop_cards.EXIT_OK, ["scene"]), data)
+        self.assertIn(f"[img]{BASE}/scene.jpg[/img]\n[h3]On the road[/h3]\n[list]\n[*]Tow a trailer.\n[/list]\n", self.page())
+        self.cards[-1]["points"].append({"label": "Hills", "line": "Slow the laden"})
+        self.write_list()
+        code, checked = self.run_cards("check", "--list", "page/cards.json")
+        scene = {c["card"]: c for c in checked["lists"][0]["cards"]}["scene"]
+        kinds = [f["kind"] for f in scene["findings"]]
+        self.assertIn("text-differs", kinds)
+        self.assertNotIn("words-changed", kinds)  # Points are not drawn, so the picture is still the card's.
+        self.assertFalse(scene["stale"])
+
+    def test_points_are_refused_where_they_cannot_go_or_are_not_whole(self):
+        for card, said in ((dict(self.cards[0], points=["x"]), "only section and shot cards take points"),
+                           ({"name": "s", "layout": "shot", "source": "art/a.png", "points": ["x"]}, "needs a headline"),
+                           (self.section(points=[]), "at least one point"),
+                           (self.section(points=[{"label": "L"}]), "each point is words, or a label and a line"),
+                           (self.section(points=["  "]), "each point is words, or a label and a line")):
+            self.cards = [card]
+            self.write_list()
+            code, data = self.run_cards("text", "--list", "page/cards.json")
+            self.assertEqual(code, workshop_cards.EXIT_REFUSED, card)
+            self.assertIn(said, data["refusal"])
+
     def test_a_page_outside_the_repository_is_refused(self):
         spec = {"folder": "images", "page": "../../elsewhere.bbcode", "cards": self.cards}
         (self.root / "page" / "cards.json").write_text(json.dumps(spec), encoding="utf-8")

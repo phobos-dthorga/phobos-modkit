@@ -16,7 +16,7 @@ What it finds, card by card:
 - count-differs: a facts figure that names a count, whose count is now another number;
 - versions-since: the list names its mod's `changelog`, and versions are dated after the picture was drawn (a hint, not proof);
 - no-card: a picture in the list's folder that no card names;
-- text-differs, text-missing: a grid's or facts card's text twin on its page (`workshop_cards_text`, 1.252.0) is not its card's
+- text-differs, text-missing: a card's text twin on its page (`workshop_cards_text`, 1.252.0) is not its card's
   words, or is not under its picture; not-on-page: the page does not show the picture; lead-too-long: a bold lead the twin
   carries is longer than a setup card shows unwrapped. These are about the page's text, not the picture.
 
@@ -197,7 +197,7 @@ def accept_list(root, listing, only=None):
     """Put a list's previewed pictures in place (1.249.0), with their records: every chosen one is checked first, and nothing is
     copied unless all of them still match their card's words and sources and are the pictures their records name.
 
-    The text twin of each grid and facts card put in place is written under its picture on the page too (1.252.0), so the
+    The text twin of each card put in place that has one is written under its picture on the page too (1.252.0), so the
     picture and its words change together.
 
     Returns {accepted: one entry per picture put in place, text: what was written on the page, or None with no page}. Raises
@@ -233,7 +233,7 @@ def accept_list(root, listing, only=None):
         raise cards_module.CardError("; ".join(problems) + ". Nothing was put in place: draw the preview again")
     if not chosen:
         raise cards_module.CardError(f"nothing is previewed for {cards.name}: draw it with --preview first")
-    twinned = [name for name, _, _ in chosen if by_name[name]["layout"] in text_module.TWINNED]
+    twinned = [name for name, _, _ in chosen if text_module.twinned(by_name[name])]
     page = text_module.page_path(cards)
     limit = text_module.longest_lead(cards)
     too_long = [f"{name}: {lead!r}" for name in twinned for lead in text_module.leads(by_name[name], cards.root)

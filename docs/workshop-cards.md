@@ -29,7 +29,8 @@ D'thorga Companion's Publish page calls them from its Pictures tab.
   records are counted as untracked until drawn again.
 - **A paint tile's mask works as RimWorld's do**: red takes the first colour, green the second, and the rest of the picture keeps its
   own. A game whose masks work another way needs a mask kind added here.
-- **Words inside a picture cannot be searched or translated**, so a page carries each grid's and facts card's words as text too.
+- **Words inside a picture cannot be searched or translated**, so a page carries each grid's and facts card's words as text too,
+  and a section or shot card's `points`.
   This command draws the pictures only; the page's text is the page's own.
 - **Fonts are Windows' Arial, then DejaVu Sans**, then Pillow's own font. A machine without the first two draws the same layout in a
   different face, so its pictures differ from the owner's.
@@ -76,8 +77,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `accept` | Puts a list's previewed pictures in place, each only while it still matches its card. Copies previewed pictures and their records into the list's folder, and writes each one's words as text under it on the page. | writes |
 | `save` | Writes a card list read from standard input, only when it is whole and sound. Writes the card list from standard input, only when it is sound. | writes |
 | `pictures` | The pictures a list's tiles may take: the mod's own, or its `pictures` folders. | reads only |
-| `text` | Each grid and facts card's words, as the text under its picture on the page should read. | reads only |
-| `write-text` | Writes each card's words as text under its picture on the page. Writes the text under each grid and facts picture in the list's page. | writes |
+| `text` | Each card's words or points, as the text under its picture on the page should read. | reads only |
+| `write-text` | Writes each card's words as text under its picture on the page. Writes the text under each picture in the list's page. | writes |
 | `gaps` | The grid tiles with no picture, each gap, waiting, tried or arrived from a night run. | reads only |
 | `request` | Writes a night request for tiles with no picture, read from standard input; never runs it. Adds entries to a night request file in the game's requests folder, as its config/workshop-night.json says; never starts a run. | writes |
 | `fill` | Names each tile's arrived night pick as its icon, in the card list. Names each shipped pick as its tile's icon in the card list. | writes |
@@ -96,7 +97,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--card VALUE` | `accept` | accept only this card's picture (repeatable; default: every picture previewed) |  |
 | `--list VALUE` | `save` | the card list to write, relative to the repository. Required. |  |
 | `--stdin` | `save` | read the card list's JSON from standard input. Required. |  |
-| `--card VALUE` | `write-text` | write only this card's text (repeatable; default: every grid and facts card) |  |
+| `--card VALUE` | `write-text` | write only this card's text (repeatable; default: every card that has text) |  |
 | `--stdin` | `request` | read {"night": N or null, "tiles": [{"card", "label", "subject"}]} from standard input. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -126,12 +127,16 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Layout | Needs | Also takes | Drawn as |
 | --- | --- | --- | --- |
 | `header` | `source`, `title` | `line` | 1270 x 430 JPEG: the scene, the crest, "D'thorga", the title and line on a shade at the left |
-| `section` | `source`, `headline` | `line` | 1270 x 400 JPEG: the scene with the headline and line at the bottom left |
-| `shot` | `source` | `box` (left, top, right, bottom), `headline`, `line` | PNG 1270 wide: a screenshot, cropped, with a band above for the headline |
+| `section` | `source`, `headline` | `line`, `points` | 1270 x 400 JPEG: the scene with the headline and line at the bottom left |
+| `shot` | `source` | `box` (left, top, right, bottom), `headline`, `line`, `points` | PNG 1270 wide: a screenshot, cropped, with a band above for the headline |
 | `grid` | `headline`, `tiles` | `line`, `columns` (3) | PNG 1270 wide: tiles of a picture, a label and a line, 250 high each |
 | `facts` | `headline`, `facts` | `line`, `columns` (4) | PNG 1270 wide: big brass figures with a label under each |
 
 1270 is twice the width Steam draws a description's picture at (about 635), so pictures stay sharp on dense screens.
+
+**`points` (1.339.0) are the bullets under a section or shot picture on the page**, so a page can give each feature a painted
+picture and a few bullets, all from the list. A point is words alone, or a `label` and a `line` (a bold lead, which a welcome kit
+reads as a feature). A card with points needs a `headline`. Points are not drawn: changing them leaves the picture current.
 
 ### A grid tile
 
@@ -209,8 +214,9 @@ be searched, translated or read aloud. The card list is the one place they are w
 ```
 
 A card's text is the first `[h3]` to `[/list]` after the line that shows its picture, before the next picture or `[h2]`. Lines
-between the picture and the `[h3]` (a caption) are the author's, and are kept. Header, section and shot cards have none: the words
-under those are prose. `text` gives each card's `state`: `same`, `differs`, `missing` (the picture with nothing after it),
+between the picture and the `[h3]` (a caption) are the author's, and are kept. A section or shot card with `points` has text
+too: its headline, then `[*]<words>.` or `[*][b]<label>:[/b] <line>.` for each point. A header card, and a section or shot card
+with no points, has none: the words under those are prose. `text` gives each card's `state`: `same`, `differs`, `missing` (the picture with nothing after it),
 `no-picture` (the page does not show it) or `no-page`. Its JSON `data`: `ok`, `list`, `page` and `cards` ({name: `wanted`,
 `onPage`, `state`, `longLeads`}). `write-text` replaces text that differs, puts missing text straight after its picture and any
 caption, leaves a picture the page does not show for its author to place (`notShown`), and keeps the page's line endings. Its

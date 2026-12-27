@@ -25,7 +25,8 @@ A grid tile's picture is an `icon` (one file) or a `paint`: layers drawn one ove
 the first colour, green the second, as RimWorld's masks do), then parts placed by their centre and size as fractions of the
 picture. A game whose masks work another way needs a mask kind added here.
 
-Words drawn into a picture cannot be searched or translated, so a page also carries each grid's and facts card's words as text.
+Words drawn into a picture cannot be searched or translated, so a page also carries each grid's and facts card's words as text,
+and a section or shot card's `points` (1.339.0) as the bullets under its picture.
 Paintings are written as JPEG and everything with lettering or icons as PNG. Every picture gets a record beside it naming its
 sources by SHA-256. Paths in a card list are the repository's own (relative to --root).
 
@@ -89,6 +90,7 @@ PLAIN = ("arial.ttf", "DejaVuSans.ttf")
 
 LAYOUTS = ("header", "section", "shot", "grid", "facts")
 SHARP = ("shot", "grid", "facts")  # Lettering and icons stay sharp as PNG; paintings are JPEG.
+POINTED = ("section", "shot")  # The layouts that may carry `points`: bullets for the page's text, never drawn (1.339.0).
 NEEDS = {"header": ("source", "title"), "section": ("source", "headline"), "shot": ("source",),
          "grid": ("headline", "tiles"), "facts": ("headline", "facts")}
 
@@ -173,8 +175,10 @@ def preview_folder(root, listing) -> Path:
 
 
 def card_hash(card) -> str:
-    """The SHA-256 of a card's entry in its list, keys sorted, so a record can tell whether the card's words changed."""
-    return hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    """The SHA-256 of a card's entry in its list, keys sorted, so a record can tell whether the card's words changed. Its
+    `points` are left out (1.339.0): they are the page's text and are not drawn, so changing them leaves the picture current."""
+    drawn = {key: value for key, value in card.items() if key != "points"}
+    return hashlib.sha256(json.dumps(drawn, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def count_files(root, count) -> int:
@@ -294,6 +298,20 @@ class Cards:
             missing = [field for field in NEEDS[card["layout"]] if not card.get(field)]
             if missing:
                 raise CardError(f"{where} ({card['layout']}) needs {', '.join(missing)}")
+            if "points" in card:
+                if card["layout"] not in POINTED:
+                    raise CardError(f"{where}: only {' and '.join(POINTED)} cards take points; a {card['layout']} card's own "
+                                    "words are its text")
+                if not card.get("headline"):
+                    raise CardError(f"{where}: a card with points needs a headline, the heading its points go under")
+                if not isinstance(card["points"], list) or not card["points"]:
+                    raise CardError(f"{where}: points is a list of at least one point")
+                for point in card["points"]:
+                    plain = isinstance(point, str) and point.strip()
+                    led = (isinstance(point, dict) and set(point) == {"label", "line"}
+                           and all(isinstance(point[key], str) and point[key].strip() for key in ("label", "line")))
+                    if not (plain or led):
+                        raise CardError(f"{where}: each point is words, or a label and a line")
             if card["layout"] == "facts":
                 for fact in card["facts"]:
                     if not isinstance(fact, dict) or not fact.get("label") or not (fact.get("figure") or fact.get("count")):
@@ -579,14 +597,14 @@ def _parser():
     o = sub.add_parser("pictures", help="the pictures a list's tiles may take: the mod's own, or its `pictures` folders")
     o.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
     o.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
-    t = sub.add_parser("text", help="each grid and facts card's words, as the text under its picture on the page should read")
+    t = sub.add_parser("text", help="each card's words or points, as the text under its picture on the page should read")
     t.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
     t.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
     w = sub.add_parser("write-text", help="writes each card's words as text under its picture on the page")
     w.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
     w.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
     w.add_argument("--card", action="append", dest="cards", default=[],
-                   help="write only this card's text (repeatable; default: every grid and facts card)")
+                   help="write only this card's text (repeatable; default: every card that has text)")
     g = sub.add_parser("gaps", help="the grid tiles with no picture, each gap, waiting, tried or arrived from a night run")
     g.add_argument("--root", default=".", help="the repository the card list is in (default: this folder)")
     g.add_argument("--list", required=True, dest="listing", help="the card list, relative to the repository")
@@ -875,7 +893,7 @@ MANIFEST = {"game": None, "parser": _parser, "effect": WRITES,
                         "text": {"effect": READS,
                                  "question": "What should the text under each Workshop picture say, and does the page say it?"},
                         "write-text": {"effect": WRITES, "question": "Write each Workshop card's words under its picture on the page?",
-                                       "note": "writes the text under each grid and facts picture in the list's page"},
+                                       "note": "writes the text under each picture in the list's page"},
                         "accept": {"effect": WRITES,
                                    "question": "Put a list's previewed Workshop pictures in place, each only while it still matches?",
                                    "note": "copies previewed pictures and their records into the list's folder, and writes "
