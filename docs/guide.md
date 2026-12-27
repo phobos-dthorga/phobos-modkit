@@ -49,7 +49,7 @@ D'thorga Framework's, from 0.718.0. Its design is phobos-rimworld's `docs/develo
 | `##` and deeper | Sections, each with GitHub's anchor (a repeated heading gets `-1`, `-2`); an `<a id="...">` before a heading gives it that anchor too |
 | Paragraphs | Text, wrapped lines joined |
 | `-` and `1.` lists | Bullets and numbered steps, nested up to three deep |
-| Tables | A table, empty cells kept in place |
+| Tables | A table, empty cells kept in place. A column of pictures alone is left out (1.343.0): the game's tables show words |
 | `![words](path)`, `<img src>` | A picture, shipped with the page |
 | `**bold**` | Bold; every other mark (italics, code spans, HTML) is taken away |
 | Links, inline and by reference | Buttons under the block |

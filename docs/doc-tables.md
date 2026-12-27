@@ -50,7 +50,7 @@ Without `--root` it reads the current folder. A consumer calls it through a thin
 <!-- generated: options doc-tables -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a tied mod is not in the source register, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
+Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a catalogue's thing is in no group, a tied mod is not in the source register, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -235,6 +235,7 @@ table whose `types` names `UpgradeNode` (1.184.0). The facts:
 | `power` | A power comp's `basePowerConsumption`, in W |
 | `mass` | `statBases/Mass`, in kg |
 | `size` | `size`, as `3 x 7` (1.184.0) |
+| `icon` | The picture file its `iconPath`, `icon`, `graphicData` or `overlay` names, from these mods' own `Textures` (1.343.0) |
 | `field:PATH` | The text at PATH inside the Def: an ElementTree path, so `.//Range` and `li[def='X']/value` work |
 | `field:PATH\|UNIT` | The number at PATH, in UNIT (`kg`, `W`, or nothing); `km/1000` divides by 1,000 first (1.184.0) |
 | `refs:PATH` | The names at PATH (each `li` under it, or its own text), shown as their labels (1.184.0) |
@@ -245,6 +246,40 @@ the files do not say it rather than guess. A patch inside a conditional is read 
 **What a next game needs**: a `def_facts(root, options)` in `games/<game>/def_facts.py` returning the core's `FactsRead`: each thing's
 type, label and file, and a function from (thing, fact) to `Amounts`, `Refs`, `Number` or `Text` (`fact_cells.py`). Project Zomboid's
 item and recipe scripts would be read there; until an adapter exists, the table says so and fills nothing.
+
+#### `catalogue` (through the game's adapter; 1.343.0)
+
+Every thing of the types named, as rows of picture, name and one plain line, in groups with a heading each. Made for a player guide's
+list of everything a mod offers (the owner, 27 Dec 2026: "the full catalogue in the guide would be better"). **Nothing in a row is
+typed**: the name and picture are the thing's own, and the line is a sentence picked from its own description, so it changes when the
+description does.
+
+```json
+{"doc": "docs/player-guide/fittings.md", "kind": "catalogue", "name": "fittings",
+ "options": {"game": "rimworld", "folders": ["mods/ExampleMod"], "with": ["*"], "types": ["KettleFittingDef"],
+             "heading": "Fitting", "sentence": 2, "lines": {"Fit_Whistle": "1 to :"}, "notes": {"Fit_Lid": "with Other Mod"},
+             "groups": [{"title": "Pouring", "things": ["Fit_Spout"]}, {"title": "The rest", "things": ["Fit_Lid", "Fit_W*"]}]}}
+```
+
+| Option | What it does |
+| --- | --- |
+| `game`, `folders`, `with`, `types` | As for `fact-cells`; `types` is needed |
+| `groups` | In order, each with a `title`, its `things` (names, or patterns with `*`), and optionally `words` under the title and a `heading` of its own for the name column |
+| `sentence` | Which sentence of a description is usually the line (default 1). A shorter description gives its last |
+| `lines` | Thing -> its own pick: a sentence's number, `"2 to :"` for the part before that sentence's first colon, or `"2 from ;"` for the part after its first semicolon (`:`, `;` or `,`) |
+| `notes` | Thing -> words in brackets after its name |
+| `leave` | Thing -> why it is not shown |
+| `heading`, `lineHeading`, `pictureHeading` | The columns' headings (default Name, What it does, Picture) |
+| `pictureWidth`, `level` | Pixels (default 48), and how deep a group's heading is (default 2, `##`) |
+
+- **A thing in no group fails the check**, so a new one cannot be missed; so do one in two groups, a name the files do not have, and a
+  pick its description has no sentence for. The page is left as it was until each is put right.
+- **A thing with no picture of its own shows an empty cell**, and the report names it.
+- **The pictures are the files the mods ship**, linked from the page, so there is nothing to draw again.
+
+**RimWorld** reads the picture from the fact `icon`: the file in these mods' own `Textures` that the Def's `iconPath`, `icon`, `graphicData` or
+`overlay` names, or its `_south` or `_north` side. **What a next game needs**: the facts `label`, `icon` (a file's path in the repository) and
+`field:description` from its `def_facts`.
 
 #### `third-party-sources` (through the game's adapter; 1.305.0)
 

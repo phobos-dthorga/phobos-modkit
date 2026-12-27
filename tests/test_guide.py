@@ -153,6 +153,15 @@ class Reading(Fixture):
         self.assertEqual(again.blocks[0].links[0].as_data(), {"label": "the kettle", "page": "kettles",
                                                              "section": "read-this-first-gotchas"})
 
+    def test_a_column_of_pictures_alone_is_left_out_of_a_table(self):
+        self.write("docs/guide/beds.md", "# Beds\n\n## All\n\n| Picture | Bed | Use |\n| --- | --- | --- |\n"
+                   '| <img src="../../a.png" width="48" alt=""> | **Low** | Herbs |\n| | High | |\n\n'
+                   "| Bed | Look |\n| --- | --- |\n| Low | ![Rows of herbs](../../a.png) |\n")
+        first, second = self.read()["beds"].sections[-1].blocks
+        self.assertEqual(first.header, ["Bed", "Use"])
+        self.assertEqual(first.rows, [[pages.BOLD_OPEN + "Low" + pages.BOLD_CLOSE, "Herbs"], ["High", ""]])
+        self.assertEqual(second.rows, [["Low", "Rows of herbs"]])    # a picture with words keeps its column
+
     def test_covers_open_at_their_section_or_the_first_look(self):
         kettles = self.read()["kettles"]
         self.assertEqual([(c.names, c.section) for c in kettles.covers],

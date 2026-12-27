@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.343.0] - 2026-12-27
+
+**A guide can show everything a mod offers, with its picture, from the mod's own files** (the owner, 27 Dec 2026: "the full catalogue in the
+guide would be better"). For phobos-rimworld's catalogue of fittings, tunes and upgrades (slice fg-s1 there).
+
+### Added
+
+- **`doc-tables` has a `catalogue` kind**: every thing of the types named, in groups, each with its picture, its name and one plain line. The
+  line is a sentence picked from the thing's own description, so nothing is typed twice. A new thing in no group fails the check, so
+  none is ever missing. [docs/doc-tables.md](docs/doc-tables.md).
+- **RimWorld's Def facts give a thing's picture** (`icon`): the file in the mods' own Textures that the Def names.
+
+### Changed
+
+- **The in-game guide leaves out a table's column of pictures alone**, which would have been an empty strip in the game.
+
 ## [1.342.3] - 2026-12-27
 
 ### Fixed

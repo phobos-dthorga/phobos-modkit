@@ -338,10 +338,12 @@ class _Reader:
 
     def table(self, rows):
         header, body, links = [], [], []
+        pictured = set()    # columns with a picture in a cell
         for number, line in enumerate(rows):
             if TABLE_RULE.match(line.strip()):
                 continue
             cells = []
+            pictured |= {at for at, cell in enumerate(split_row(line)) if IMG_TAG.search(cell) or INLINE_PICTURE.search(cell)}
             for cell in split_row(line):
                 text, found = self.inline(cell)
                 cells.append(text)
@@ -350,6 +352,11 @@ class _Reader:
                 header = cells
             else:
                 body.append(cells)
+        # A column of pictures alone is left out (1.343.0): the game's tables show words, so it would be an empty strip.
+        for at in sorted(pictured, reverse=True):
+            if not any(at < len(cells) and cells[at] for cells in body):
+                for cells in [header, *body]:
+                    del cells[at:at + 1]
         return Block("table", header=header, rows=body, links=links)
 
     def listing(self, i, current):

@@ -34,6 +34,7 @@ NAMED = re.compile(r'defName\s*=\s*["\']([^"\']+)')
 ADD_OPS = ("PatchOperationAdd", "PatchOperationAddModExtension")
 REPLACE_OPS = ("PatchOperationReplace",)
 POWER = ("basePowerConsumption",)
+ICON_PATHS = ("iconPath", "icon", "graphicData/texPath", "overlay/texPath")
 THING, RESEARCH = "ThingDef", "ResearchProjectDef"     # the type a list of names means, where several types share a name
 
 FACTS = {
@@ -51,6 +52,7 @@ FACTS = {
     "power": "a power comp's basePowerConsumption, in W",
     "mass": "statBases/Mass, in kg",
     "size": "size, as \"3 x 7\"",
+    "icon": "the picture file, in these mods' own Textures, that its iconPath, icon, graphicData or overlay names",
     "field:PATH": "the text at PATH inside the Def (an ElementTree path: `comps/li[fuelCapacity]/fuelCapacity` works)",
     "field:PATH|UNIT": "the number at PATH, in UNIT (\"kg\", \"W\"; \"\" for none; \"km/1000\" divides by 1,000 first)",
     "refs:PATH": "the names at PATH (each `li` under it, or its own text), as their labels",
@@ -65,6 +67,8 @@ class Read:
     parents: dict = field(default_factory=dict)    # Name attribute -> element
     ops: dict = field(default_factory=dict)        # name -> [(type, path below the Def, operation, value)], in load order
     unresolved: list = field(default_factory=list)
+    textures: list = field(default_factory=list)   # each load folder's Textures folder, relative to the repository (1.343.0)
+    root: Path = None
     active: set = None                             # bare package IDs counted as active; None: every MayRequire is met
 
 
@@ -193,8 +197,11 @@ def read_defs(root, folders, with_mods=()):
     mods = _mod_folders(root, folders)
     active = None if "*" in with_mods else {bare_id(m) for m in with_mods} | {p for p in map(_package_id, mods) if p}
     read.active = active
+    read.root = Path(root)
     for mod in mods:
         for load in _load_folders(mod, active):
+            if (load / "Textures").is_dir():
+                read.textures.append((load / "Textures").relative_to(Path(root)).as_posix())
             for sub, taker in (("Defs", "defs"), ("Patches", "patches")):
                 base = load / sub
                 if not base.is_dir():
@@ -360,6 +367,19 @@ def _power(d):
     return None
 
 
+def _icon(read, d):
+    """The picture file a Def names, as a path in the repository: the last mod loaded wins, as in the game. A building's picture may
+    be drawn once for each facing. None when it names none, or one that is another mod's or the game's own."""
+    for path in ICON_PATHS:
+        named = (d.findtext(path) or "").strip().strip("/")
+        for folder in reversed(read.textures) if named else ():
+            for facing in ("", "_south", "_north"):
+                file = f"{folder}/{named}{facing}.png"
+                if (read.root / file).is_file():
+                    return Text(file)
+    return None
+
+
 def fact(read, name, wanted):
     """One fact of one Def, or None when its files do not say it."""
     def_type, d = merged(read, name)
@@ -397,6 +417,8 @@ def fact(read, name, wanted):
     if wanted == "size":
         found = re.findall(r"-?\d+", d.findtext("size") or "")
         return Text(" x ".join(found[:2])) if len(found) >= 2 else None
+    if wanted == "icon":
+        return _icon(read, d)
     if wanted.startswith("field:"):
         path, bar, unit = wanted[len("field:"):].partition("|")
         value = (d.findtext(path) or "").strip()

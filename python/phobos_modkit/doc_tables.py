@@ -1,4 +1,4 @@
-"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0; 1.181.0; 1.183.0; 1.189.0; 1.305.0).
+"""doc-tables: tables in a repository's own docs, filled from its own files, so they cannot drift from them (1.107.0; 1.108.0; 1.181.0; 1.183.0; 1.189.0; 1.305.0; 1.343.0).
 
     doc-tables --root REPO              check: name each table that is missing or out of date (fails when one is, unless advisory)
     doc-tables --root REPO --write      write every table that is missing or out of date
@@ -15,6 +15,8 @@ the doc is its own and never touched, as with command-docs. Kinds:
                      listedIn, the hand-written pages that must name every setting the window shows (fails when one does not)
   fact-cells         chosen columns of a hand-written table, each row matched to the things it describes: facts from the
                      game's data files through its adapter, or settings' defaults (1.183.0; fact_cells.py)
+  catalogue          every thing of the types named, as rows of picture, name and one line picked from its own description, in
+                     groups (1.343.0; catalogue_table.py); fails for a thing in no group
   third-party-sources  the other authors' mods ours tie into, the most used first: where each one's source, licence and fault
                      reports are, from the repository's source register (1.305.0; third_party_table.py); fails for one not in it
   game-version       the version of the game installed on this PC and its own content (its expansions), through the game's
@@ -35,6 +37,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 
+from . import catalogue_table
 from . import dotnet_projects as projects_module
 from . import fact_cells
 from . import third_party_table
@@ -49,11 +52,12 @@ CONFIG = "config/doc-tables.json"
 CONFIG_FORMAT = 1
 CELL = 10_000  # a doc's cells are never cut
 DEFAULT_RUN = "python -m phobos_modkit doc-tables --write"
-KINDS = ("dotnet-projects", "harmony-patches", "mod-requirements", "mod-settings", "fact-cells", "third-party-sources",
-         "game-version")
+KINDS = ("dotnet-projects", "harmony-patches", "mod-requirements", "mod-settings", "fact-cells", "catalogue",
+         "third-party-sources", "game-version")
 HEADINGS = {"dotnet-projects": "## Projects", "harmony-patches": "## Harmony patches",
             "mod-requirements": "## What each mod needs", "mod-settings": "## Settings",
-            "third-party-sources": "## Other authors' mods and their sources", "game-version": "## The game installed"}
+            "third-party-sources": "## Other authors' mods and their sources", "game-version": "## The game installed",
+            "catalogue": "## Catalogue"}
 RULES = {"any": " or ", "all": " and "}
 
 
@@ -432,6 +436,15 @@ def cells_table(root, options, config, body, cache=None, settings_cache=None):
     return fact_cells.fill(root, dict(options, names=names), config, body, source, config.get("run") or DEFAULT_RUN)
 
 
+# ---- catalogue ----
+
+def catalogue(root, options, config, doc, cache=None):
+    """Every thing of the types named, with its picture, its name and a line of its own description (catalogue_table)."""
+    reader = facts_reader(options.get("game"))
+    source = reader(Path(root), dict(options, _cache=cache if cache is not None else {})) if reader else None
+    return catalogue_table.build(options, doc, source, config.get("run") or DEFAULT_RUN)
+
+
 # ---- game-version ----
 
 def game_reader(game, environ=None):
@@ -468,7 +481,8 @@ def version_table(root, options, config, adapter=None):
 
 
 BUILDERS = {"dotnet-projects": projects_table, "harmony-patches": patches_table, "mod-requirements": requirements_table,
-            "mod-settings": settings_table, "fact-cells": cells_table, "third-party-sources": sources_table,
+            "mod-settings": settings_table, "fact-cells": cells_table, "catalogue": catalogue,
+            "third-party-sources": sources_table,
             "game-version": version_table}
 
 
@@ -554,7 +568,12 @@ def plan(root, config=None):
                 if text != was:
                     doc.stale.append(key_of(entry))
                 continue
-            if entry["kind"] == "mod-settings":
+            if entry["kind"] == "catalogue":
+                body, found = catalogue(root, entry.get("options") or {}, config, doc.path, cache)
+                problems += [f"{doc.path}, {key_of(entry)[len('table '):]}: {p}" for p in found["problems"]]
+                if body is None:    # something is wrong, and said: the table stays as written
+                    continue
+            elif entry["kind"] == "mod-settings":
                 body, found = settings_table(root, entry.get("options") or {}, config, settings_cache)
             else:
                 body, found = BUILDERS[entry["kind"]](root, entry.get("options") or {}, config)
@@ -638,6 +657,10 @@ def report_of(docs, problems, data, written, wrote):
              for doc, u in unlisted]))
         report.lines.append("A page in a settings table's `listedIn` must name every setting the window shows, by its label: add a "
                             "row for each one listed, worded as the window words it.")
+    plain = [f"{t['doc']}: " + ", ".join(t["found"]["noPicture"]) for t in data
+             if t["kind"] == "catalogue" and t["found"].get("noPicture")]
+    if plain:
+        report.section("In a catalogue with no picture of their own", Bullets(plain))
     if problems:
         report.section("Cannot generate", Bullets(problems))
     failed = bool(problems) or bool(unlisted) or (bool(out_of_date) and not wrote)
@@ -679,7 +702,7 @@ def main(argv=None, out=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {None: {"effect": WRITES, "when": "--write"}},
             "question": "Do the tables in my docs, and the filled columns of hand-written ones, still match the repository's files?",
-            "note": "fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a tied mod is not in the source register, "
+            "note": "fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a catalogue's thing is in no group, a tied mod is not in the source register, "
                     "or a page a settings table lists in listedIn misses a setting; "
                     "with --write, writes only the generated tables in the docs config/doc-tables.json names"}
 
