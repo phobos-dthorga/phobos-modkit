@@ -52,7 +52,8 @@ FACTS = {
     "power": "a power comp's basePowerConsumption, in W",
     "mass": "statBases/Mass, in kg",
     "size": "size, as \"3 x 7\"",
-    "icon": "the picture file, in these mods' own Textures, that its iconPath, icon, graphicData or overlay names",
+    "icon": "the picture file, in these mods' own Textures, that its iconPath, icon, graphicData or overlay names; for an "
+            "upgrade with none, the picture a building shows while it is fitted",
     "field:PATH": "the text at PATH inside the Def (an ElementTree path: `comps/li[fuelCapacity]/fuelCapacity` works)",
     "field:PATH|UNIT": "the number at PATH, in UNIT (\"kg\", \"W\"; \"\" for none; \"km/1000\" divides by 1,000 first)",
     "refs:PATH": "the names at PATH (each `li` under it, or its own text), as their labels",
@@ -70,6 +71,7 @@ class Read:
     unresolved: list = field(default_factory=list)
     textures: list = field(default_factory=list)   # each load folder's Textures folder, relative to the repository (1.343.0)
     root: Path = None
+    looks: dict = None                             # what a building shows with each upgrade fitted, read when first asked (1.346.0)
     active: set = None                             # bare package IDs counted as active; None: every MayRequire is met
 
 
@@ -372,13 +374,45 @@ def _icon(read, d):
     """The picture file a Def names, as a path in the repository: the last mod loaded wins, as in the game. A building's picture may
     be drawn once for each facing. None when it names none, or one that is another mod's or the game's own."""
     for path in ICON_PATHS:
-        named = (d.findtext(path) or "").strip().strip("/")
-        for folder in reversed(read.textures) if named else ():
-            for facing in ("", "_south", "_north"):
-                file = f"{folder}/{named}{facing}.png"
-                if (read.root / file).is_file():
-                    return Text(file)
+        file = _texture(read, d.findtext(path))
+        if file:
+            return Text(file)
     return None
+
+
+def _texture(read, named):
+    named = (named or "").strip().strip("/")
+    for folder in reversed(read.textures) if named else ():
+        for facing in ("", "_south", "_north"):
+            file = f"{folder}/{named}{facing}.png"
+            if (read.root / file).is_file():
+                return file
+    return None
+
+
+def _looks(read):
+    """thing -> [(how many upgrades the picture needs, whether it lies under the building, the building, its file)]. A building's own
+    data may give a picture (`texPath`) to show `with` the upgrades it lists: Framework's upgrade looks and the parts of a turning
+    head are both written so."""
+    found = {}
+    for def_type, building in [k for k in read.defs if k[0] == THING]:
+        _, d = merged(read, f"{def_type}/{building}")
+        for element in d.iter():
+            needs = _items(element.find("with")) if element.find("with") is not None else []
+            file = _texture(read, element.findtext("texPath")) if needs else None
+            for name in needs if file else ():
+                found.setdefault(name, []).append((len(needs), (_num(element.findtext("altitude")) or 0) < 0, building, file))
+    return found
+
+
+def _worn(read, name, d):
+    """The picture a building shows while an upgrade is fitted: one that needs no other upgrade before one that does, one over the
+    building before one under it, and the building the upgrade lists first."""
+    if read.looks is None:
+        read.looks = _looks(read)
+    fits = _items(d.find("buildings"))
+    found = sorted(read.looks.get(name.split("/")[-1], []), key=lambda f: (f[0], f[1], fits.index(f[2]) if f[2] in fits else len(fits)))
+    return Text(found[0][3]) if found else None
 
 
 def fact(read, name, wanted):
@@ -419,7 +453,7 @@ def fact(read, name, wanted):
         found = re.findall(r"-?\d+", d.findtext("size") or "")
         return Text(" x ".join(found[:2])) if len(found) >= 2 else None
     if wanted == "icon":
-        return _icon(read, d)
+        return _icon(read, d) or _worn(read, name, d)
     if wanted.startswith("field:"):
         path, bar, unit = wanted[len("field:"):].partition("|")
         value = (d.findtext(path) or "").strip()

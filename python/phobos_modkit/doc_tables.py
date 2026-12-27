@@ -25,7 +25,8 @@ the doc is its own and never touched, as with command-docs. Kinds:
 A table marked `"advisory": true` never fails the check: it changes when something outside the repository does (a game update),
 so the check lists it as a note, and `--advisory` reports only those tables, for a gate step marked advisory (1.189.0).
 
-It reads only the repository's files; it writes only the docs' generated blocks, and only with --write.
+It reads only the repository's files; it writes only the docs' generated blocks and the pictures cut for a catalogue, and only with
+--write.
 """
 from __future__ import annotations
 
@@ -37,6 +38,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 
+from . import catalogue_pictures
 from . import catalogue_table
 from . import dotnet_projects as projects_module
 from . import fact_cells
@@ -442,7 +444,7 @@ def catalogue(root, options, config, doc, cache=None):
     """Every thing of the types named, with its picture, its name and a line of its own description (catalogue_table)."""
     reader = facts_reader(options.get("game"))
     source = reader(Path(root), dict(options, _cache=cache if cache is not None else {})) if reader else None
-    return catalogue_table.build(options, doc, source, config.get("run") or DEFAULT_RUN)
+    return catalogue_table.build(options, doc, source, config.get("run") or DEFAULT_RUN, root)
 
 
 # ---- game-version ----
@@ -661,9 +663,12 @@ def report_of(docs, problems, data, written, wrote):
              if t["kind"] == "catalogue" and t["found"].get("noPicture")]
     if plain:
         report.section("In a catalogue with no picture of their own", Bullets(plain))
+    cuts = [f"{c['file']}, cut from {c['source']}" for t in data if t["kind"] == "catalogue" for c in t["found"].get("cuts", [])]
+    if cuts:
+        report.section("Pictures cut for a catalogue" if wrote else "Pictures a catalogue needs cut (`--write` cuts them)", Bullets(cuts))
     if problems:
         report.section("Cannot generate", Bullets(problems))
-    failed = bool(problems) or bool(unlisted) or (bool(out_of_date) and not wrote)
+    failed = bool(problems) or bool(unlisted) or (bool(out_of_date or cuts) and not wrote)
     return report, {"written": written, "problems": problems, "tables": data,
                     "docs": [{"path": d.path, "state": d.state, "missing": d.missing, "stale": d.stale} for d in docs]}, failed
 
@@ -694,6 +699,8 @@ def main(argv=None, out=None):
         out.write("".join(redact(line) + "\n" for line in lines))
         return EXIT_FAILED if lines else EXIT_OK
     written = blocks.write_changed(root, docs) if args.write else []
+    for cut in [c for t in data if args.write and t["kind"] == "catalogue" for c in t["found"].get("cuts", [])]:
+        catalogue_pictures.write_cut(root / cut["source"], root / cut["file"])
     report, extra, failed = report_of(docs, problems, data, written, args.write)
     out.write((envelope_text("doc-tables", report, redact, extra) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_FAILED if failed else EXIT_OK
@@ -704,7 +711,7 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "question": "Do the tables in my docs, and the filled columns of hand-written ones, still match the repository's files?",
             "note": "fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a catalogue's thing is in no group, a tied mod is not in the source register, "
                     "or a page a settings table lists in listedIn misses a setting; "
-                    "with --write, writes only the generated tables in the docs config/doc-tables.json names"}
+                    "with --write, writes only the generated tables in the docs config/doc-tables.json names, and the pictures a catalogue there asks to have cut"}
 
 
 if __name__ == "__main__":

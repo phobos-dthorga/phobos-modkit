@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.346.0] - 2026-12-28
+
+**A catalogue shows a building upgrade as the building wears it** (slice fg-s3 of phobos-rimworld, FG6): most have no icon of their own.
+
+### Added
+
+- **RimWorld: the `icon` fact finds what a building shows while an upgrade is fitted**, where the upgrade names no picture itself.
+- **`doc-tables`' `catalogue`: `pictures`** names a mod's picture for a thing that only its code ties together, and fails if the file goes.
+- **`cuts`** cuts a small part out of a large see-through picture, so an antenna drawn on a mast's canvas is no speck at 48 pixels. `--write`
+  makes it, with Pillow; the check fails when its source changes, and needs no Pillow.
+
+### Changed
+
+- **A group where nothing has a picture has no empty picture column**, and a tall picture is held to twice the column's width.
+
 ## [1.345.0] - 2026-12-28
 
 **One upgrade that several vehicles offer is one row of a catalogue, naming them all** (slice fg-s2 of phobos-rimworld).

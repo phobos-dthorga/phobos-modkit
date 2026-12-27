@@ -50,7 +50,7 @@ Without `--root` it reads the current folder. A consumer calls it through a thin
 <!-- generated: options doc-tables -->
 Generated from the command's own parser by `python -m phobos_modkit command-docs --write`: change a help text in the parser, not here.
 
-Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a catalogue's thing is in no group, a tied mod is not in the source register, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names.
+Effect: writes, with `--write`. Fails when a table or a filled cell is missing or out of date (a table marked advisory only noted), a filled table's row names nothing in the files, a catalogue's thing is in no group, a tied mod is not in the source register, or a page a settings table lists in listedIn misses a setting; with `--write`, writes only the generated tables in the docs config/doc-tables.json names, and the pictures a catalogue there asks to have cut.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -235,7 +235,7 @@ table whose `types` names `UpgradeNode` (1.184.0). The facts:
 | `power` | A power comp's `basePowerConsumption`, in W |
 | `mass` | `statBases/Mass`, in kg |
 | `size` | `size`, as `3 x 7` (1.184.0) |
-| `icon` | The picture file its `iconPath`, `icon`, `graphicData` or `overlay` names, from these mods' own `Textures` (1.343.0) |
+| `icon` | The picture file its `iconPath`, `icon`, `graphicData` or `overlay` names, from these mods' own `Textures` (1.343.0); for an upgrade with none, what its building shows with it fitted (1.346.0) |
 | `field:PATH` | The text at PATH inside the Def: an ElementTree path, so `.//Range` and `li[def='X']/value` work |
 | `field:PATH\|UNIT` | The number at PATH, in UNIT (`kg`, `W`, or nothing); `km/1000` divides by 1,000 first (1.184.0) |
 | `refs:PATH` | The names at PATH (each `li` under it, or its own text), shown as their labels (1.184.0) |
@@ -269,6 +269,8 @@ description does.
 | `lines` | Thing -> its own pick: a sentence's number, `"2 to :"` for the part before that sentence's first colon, or `"2 from ;"` for the part after its first semicolon (`:`, `;` or `,`) |
 | `notes` | Thing -> words in brackets after its name |
 | `leave` | Thing -> why it is not shown |
+| `pictures` | Thing -> a picture file in the repository, where only a mod's code ties one to it (1.346.0) |
+| `cuts` | `{"folder": "docs/images/kettles", "things": [...]}`: things whose picture is a small part on a large see-through canvas. It is cut to what is drawn, kept there and shown instead (1.346.0) |
 | `from` | Shows only things whose file is under these folders, when `folders` names another mod only for its pictures (1.345.0) |
 | `holders` | What each thing goes on, for a group with `fits`: thing -> the thing whose name is shown, or one fact to read from each (`"refs:buildings"`) (1.345.0) |
 | `heading`, `lineHeading`, `pictureHeading` | The columns' headings (default Name, What it does, Picture) |
@@ -276,16 +278,22 @@ description does.
 
 - **A thing in no group fails the check**, so a new one cannot be missed; so do one in two groups, a name the files do not have, and a
   pick its description has no sentence for. The page is left as it was until each is put right.
-- **A thing with no picture of its own shows an empty cell**, and the report names it.
+- **A thing with no picture of its own shows an empty cell**, and the report names it. A group where nothing has one has no picture column
+  (1.346.0).
 - **One upgrade that many things offer is one row** in a group with `fits` (1.345.0): those with the same name, picture, line and note are
   joined, and the last column names what they go on, in the order `holders` lists them. One whose line
   differs keeps a row of its own, so pick the sentence they share.
 - **`lines`, `notes`, `leave` and `holders` take patterns too** (`"Tree_*.Cab"`; 1.345.0). A thing's exact name wins, then the first pattern
   listed; one that matches nothing fails the check.
-- **The pictures are the files the mods ship**, linked from the page, so there is nothing to draw again.
+- **The pictures are the files the mods ship**, linked from the page, so there is nothing to draw again. One more than twice as tall as
+  it is wide is held to twice the width.
+- **A cut is made only by `--write`, and needs Pillow** (1.346.0). It is never redrawn or resized. It carries its source's SHA-256, so the
+  check needs no Pillow and fails once the source changes. A file in the folder that no thing uses fails too: delete it.
 
 **RimWorld** reads an upgrade tree's nodes with `"types": ["UpgradeNode"]`, each named `<tree>.<key>`, and the picture from the
-fact `icon`: the file in these mods' own `Textures` that the Def's `iconPath`, `icon`, `graphicData` or `overlay` names, or its `_south` or `_north` side. **What a next game needs**: the facts `label`, `icon` (a file's path in the repository) and
+fact `icon`: the file in these mods' own `Textures` that the Def's `iconPath`, `icon`, `graphicData` or `overlay` names, or its `_south` or `_north` side.
+For an upgrade with none, it is what a building shows while that is fitted (1.346.0): a `texPath` in any building's Def beside a `with` list that
+names the upgrade. One that needs no other upgrade wins, then the building the upgrade's own `buildings` lists first. **What a next game needs**: the facts `label`, `icon` (a file's path in the repository) and
 `field:description` from its `def_facts`.
 
 #### `third-party-sources` (through the game's adapter; 1.305.0)

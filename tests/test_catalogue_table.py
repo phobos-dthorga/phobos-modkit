@@ -6,7 +6,12 @@ import tempfile
 import unittest
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import catalogue_table, doc_tables
+from phobos_modkit import catalogue_pictures, catalogue_table, doc_tables
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 ABOUT = """<?xml version="1.0" encoding="utf-8"?>
 <ModMetaData><name>Example</name><packageId>Example.Mod</packageId><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>
@@ -36,7 +41,9 @@ def write(path, text):
     path.write_bytes(text.encode("utf-8"))
 
 
-class CatalogueTests(unittest.TestCase):
+class Made(unittest.TestCase):
+    """A made-up mod with a page, and doc-tables run on it."""
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
@@ -62,6 +69,8 @@ class CatalogueTests(unittest.TestCase):
     def page(self):
         return (self.root / "docs/guide/kettles.md").read_text(encoding="utf-8")
 
+
+class CatalogueTests(Made):
     def test_check_fails_until_written_and_rows_come_from_the_files(self):
         self.options["groups"][1]["things"] = ["Fit_Whistle", "Fit_Lid"]
         self.assertEqual(self.run_it()[0], doc_tables.EXIT_FAILED)
@@ -153,7 +162,7 @@ class CatalogueTests(unittest.TestCase):
                       "Bullets stop at the cab | Tanker truck, Tipper truck |\n", text)     # in the order of `holders`
         # A line of their own keeps them apart; the exact name's pick is taken before a pattern's would be.
         self.assertIn("| | **Skirts** | Plates along the Tipper | Tipper truck |\n| | **Skirts** | They show | Tanker truck |", text)
-        self.assertIn("## The tanker\n\n| Picture | Name | What it does |\n| --- | --- | --- |\n| | **Tank** | It holds water |", text)
+        self.assertIn("## The tanker\n\n| Name | What it does |\n| --- | --- |\n| **Tank** | It holds water |", text)
         self.assertEqual({k: data["tables"][0]["found"][k] for k in ("things", "rows", "noPicture")},
                          {"things": 5, "rows": 4, "noPicture": ["skirts", "tank"]})
 
@@ -163,7 +172,7 @@ class CatalogueTests(unittest.TestCase):
         self.options["groups"] = [{"title": "All", "fits": "Goes on", "things": ["Tanker_Tree.*"]}]
         code, data = self.run_it("--write")
         self.assertEqual(code, doc_tables.EXIT_OK, data["problems"])
-        self.assertIn("| | **Tank** | It holds water | Tanker truck, Tipper truck |", self.page())
+        self.assertIn("| **Tank** | It holds water | Tanker truck, Tipper truck |", self.page())
         self.options["leave"].pop("*.Skirts")
         self.options["groups"][0]["things"] = ["*.Skirts", "Tanker_Tree.*"]
         self.assertIn("its files say nothing at `refs:goesOn`", self.run_it()[1]["problems"][0])
@@ -187,6 +196,99 @@ class CatalogueTests(unittest.TestCase):
         code, data = self.run_it("--write")
         self.assertEqual(code, doc_tables.EXIT_FAILED)
         self.assertIn("no game adapter reads nogame's data files yet", data["problems"][0])
+
+
+UPGRADES = """<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <Example.StoveUpgradeDef>
+    <defName>Up_Hood</defName><label>hood</label><description>A hood.</description>
+    <buildings><li>Stove_Large</li><li>Stove_Small</li></buildings>
+  </Example.StoveUpgradeDef>
+  <Example.StoveUpgradeDef>
+    <defName>Up_Fan</defName><label>fan</label><description>A fan.</description><buildings><li>Stove_Small</li></buildings>
+  </Example.StoveUpgradeDef>
+  <Example.StoveUpgradeDef>
+    <defName>Up_Damper</defName><label>damper</label><description>A damper.</description><buildings><li>Stove_Small</li></buildings>
+  </Example.StoveUpgradeDef>
+  <ThingDef>
+    <defName>Stove_Small</defName><label>small stove</label>
+    <modExtensions><li Class="Example.Looks"><looks>
+      <li><with><li>Up_Hood</li><li>Up_Fan</li></with><texPath>Example/Both</texPath></li>
+      <li><with><li>Up_Fan</li></with><texPath>Example/FanUnder</texPath><altitude>-0.1</altitude></li>
+      <li><with><li>Up_Fan</li></with><texPath>Example/Fan</texPath></li>
+      <li><with><li>Up_Hood</li></with><texPath>Example/HoodSmall</texPath></li>
+    </looks></li></modExtensions>
+  </ThingDef>
+  <ThingDef>
+    <defName>Stove_Large</defName><label>large stove</label>
+    <comps><li><parts><li><with><li>Up_Hood</li></with><texPath>Example/HoodLarge</texPath></li></parts></li></comps>
+  </ThingDef>
+</Defs>
+"""
+TEXTURES = "mods/Example/Textures/Example/"
+
+
+class PictureTests(Made):
+    """The pictures: what a building shows while an upgrade is fitted, one named in the config, cuts, and tall ones (1.346.0)."""
+
+    def setUp(self):
+        super().setUp()
+        write(self.root / "mods/Example/Defs/Upgrades.xml", UPGRADES)
+        for name in ("Both", "FanUnder", "Fan", "HoodSmall", "HoodLarge"):
+            write(self.root / f"{TEXTURES}{name}.png", "not really")
+        self.options = {"game": "rimworld", "types": ["StoveUpgradeDef"], "groups": [{"title": "Stoves", "things": ["Up_*"]}]}
+
+    def test_an_upgrade_shows_what_its_building_wears(self):
+        self.assertEqual(self.run_it("--write")[0], doc_tables.EXIT_OK)
+        text = self.page()
+        self.assertIn('Example/HoodLarge.png" width="48" alt=""> | **Hood**', text)    # the building it lists first
+        self.assertIn('Example/Fan.png" width="48" alt=""> | **Fan**', text)           # alone before with another, over before under
+        self.assertIn("| | **Damper** |", text)
+
+    def test_a_group_with_no_picture_has_no_column_for_one(self):
+        self.options["groups"] = [{"title": "Plain", "things": ["Up_Damper"]}, {"title": "Shown", "things": ["Up_*"], "heading": "Part"}]
+        self.options["groups"][1]["things"] = ["Up_Hood", "Up_Fan"]
+        self.assertEqual(self.run_it("--write")[0], doc_tables.EXIT_OK)
+        self.assertIn("## Plain\n\n| Name | What it does |\n| --- | --- |\n| **Damper** | A damper |\n", self.page())
+        self.assertIn("| Picture | Part | What it does |", self.page())
+
+    def test_a_named_picture_wins_and_must_be_there(self):
+        self.options["pictures"] = {"Up_Damper": TEXTURES + "Fan.png"}
+        self.assertEqual(self.run_it("--write")[0], doc_tables.EXIT_OK)
+        self.assertIn('Fan.png" width="48" alt=""> | **Damper**', self.page())
+        self.options["pictures"] = {"Up_Damper": TEXTURES + "Gone.png"}
+        self.assertIn(f"`pictures` gives `Up_Damper` a file that is not there: {TEXTURES}Gone.png", " ".join(self.run_it()[1]["problems"]))
+
+    @unittest.skipIf(Image is None, "needs Pillow")
+    def test_a_small_part_is_cut_out_and_kept_current(self):
+        source, cut = self.root / f"{TEXTURES}Fan.png", self.root / "docs/guide/images/Up_Fan.png"
+        def draw(box):
+            picture = Image.new("RGBA", (200, 200))
+            picture.paste((200, 10, 10, 255), box)
+            picture.save(source)
+        draw((100, 50, 110, 90))
+        self.options["cuts"] = {"folder": "docs/guide/images", "things": ["Up_Fan"]}
+        self.assertEqual(self.run_it("--write")[0], doc_tables.EXIT_OK)
+        self.assertEqual(catalogue_pictures.size(cut), (14, 44))                         # 10 by 40, with 2 clear pixels round it
+        self.assertIn('<img src="images/Up_Fan.png" height="96" alt="">', self.page())   # tall: held to twice the width
+        self.assertEqual(self.run_it()[0], doc_tables.EXIT_OK)
+        before = cut.read_bytes()
+        draw((100, 50, 110, 91))
+        code, data = self.run_it()
+        self.assertEqual((code, data["tables"][0]["found"]["cuts"][0]["file"]), (doc_tables.EXIT_FAILED, "docs/guide/images/Up_Fan.png"))
+        self.assertEqual(cut.read_bytes(), before)                                       # a check writes nothing
+        self.assertEqual(self.run_it("--write")[0], doc_tables.EXIT_OK)
+        self.assertEqual(self.run_it()[0], doc_tables.EXIT_OK)
+        write(self.root / "docs/guide/images/Up_Old.png", "left behind")
+        self.assertIn("docs/guide/images/Up_Old.png is no cut this page uses; delete it", " ".join(self.run_it()[1]["problems"]))
+
+    @unittest.skipIf(Image is None, "needs Pillow")
+    def test_what_cannot_be_cut_is_said(self):
+        Image.new("RGBA", (20, 20)).save(self.root / f"{TEXTURES}Fan.png")
+        self.options["cuts"] = {"folder": "docs/guide/images", "things": ["Up_Fan", "Up_Damper"]}
+        said = " ".join(self.run_it("--write")[1]["problems"])
+        self.assertIn("Fan.png cannot be cut: nothing is drawn in it", said)
+        self.assertIn("`cuts` names `Up_Damper`, which has no picture to cut", said)
 
 
 if __name__ == "__main__":

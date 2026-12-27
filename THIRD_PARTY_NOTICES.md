@@ -20,7 +20,7 @@ Allowed kit-wide for pictures by the owner's choice by card (14 December 2026), 
 
 | Package | Licence | Why it is used |
 | --- | --- | --- |
-| [Pillow](https://pypi.org/project/pillow/) 12.3.0 ([python-pillow/Pillow](https://github.com/python-pillow/Pillow)) | MIT-CMU | Opens, tints, scales and composes pictures, lays words on them in a font, and writes PNG and JPEG (`workshop-cards`); draws surfaces that repeat (`patterns`) |
+| [Pillow](https://pypi.org/project/pillow/) 12.3.0 ([python-pillow/Pillow](https://github.com/python-pillow/Pillow)) | MIT-CMU | Opens, tints, scales and composes pictures, lays words on them in a font, and writes PNG and JPEG (`workshop-cards`); draws surfaces that repeat (`patterns`); cuts small parts out of pictures (`doc-tables`) |
 
 ## The heap reader's package (dotnet/PhobosModKit.Heap)
 

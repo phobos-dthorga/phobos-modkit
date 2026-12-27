@@ -9,14 +9,19 @@ Many things may offer one upgrade: a group with `fits` shows those with the same
 goes on (1.345.0). What a thing goes on is another thing in the files (`holders`: a fact of its own that names it, or a list by
 pattern), so its name is never typed either.
 
+A picture may be named in the config where only a mod's code ties it to a thing (`pictures`), and a small part on a large see-through
+picture is cut out to be seen (`cuts`; catalogue_pictures.py). A group where nothing has a picture has no column for one (1.346.0).
+
 Core: no game is named here.
 """
 from __future__ import annotations
 
 from fnmatch import fnmatchcase
 import html
+from pathlib import Path
 import re
 
+from . import catalogue_pictures
 from .fact_cells import FactsRead, Refs, Text
 from .generated_blocks import relative
 
@@ -131,6 +136,43 @@ def _grouped(options, things, problems):
     return out
 
 
+def _pictures(options, things, source, root, problems, found):
+    """thing -> (its picture's file, that picture's size or None): the config's own choice before the files', and a cut of it where the
+    config asks for one. A cut that is missing or older than its source goes to found["cuts"], to be written."""
+    named, out = _chosen(options, "pictures", things, problems), {}
+    cuts = options.get("cuts") or {}
+    cut = _chosen({"cuts": dict.fromkeys(cuts.get("things") or [], True)}, "cuts", things, problems)
+    if root is None:
+        return {name: (named.get(name) or _text(source, name, "icon"), None) for name in things}
+    root, folder = Path(root), cuts.get("folder", "").rstrip("/")
+    if cut and not folder:
+        problems.append("`cuts` needs a `folder` to keep the pictures in")
+        cut = {}
+    for name in things:
+        file = named.get(name) or _text(source, name, "icon")
+        if name in named and not (root / file).is_file():
+            problems.append(f"`pictures` gives `{name}` a file that is not there: {file}")
+            file = ""
+        if name in cut and file:
+            kept = f"{folder}/{name}.png"
+            try:
+                size = catalogue_pictures.cut_size(root / file, root / kept)
+            except (OSError, catalogue_pictures.CutError) as wrong:
+                problems.append(f"`{name}`: {file} cannot be cut: {wrong}")
+                continue
+            if not catalogue_pictures.current(root / file, root / kept):
+                found["cuts"].append({"source": file, "file": kept})
+            out[name] = (kept, size)
+        elif name in cut:
+            problems.append(f"`cuts` names `{name}`, which has no picture to cut")
+        else:
+            out[name] = (file, catalogue_pictures.size(root / file) if file else None)
+    if cut and (root / folder).is_dir():
+        kept = {f"{name}.png" for name in cut}
+        problems += [f"{folder}/{p.name} is no cut this page uses; delete it" for p in sorted((root / folder).glob("*.png")) if p.name not in kept]
+    return out
+
+
 def _rows(group, held, options, source, chosen, found):
     """[{picture, label, note, line, fits}] of one group; with `fits`, things alike in all but what they go on are one row."""
     rows, order = {}, []
@@ -144,7 +186,7 @@ def _rows(group, held, options, source, chosen, found):
         except PickError as wrong:
             found["problems"].append(f"{label} (`{name}`): {wrong}")
             continue
-        picture = _text(source, name, "icon")
+        picture = chosen["pictures"].get(name) or ("", None)
         fits, wrong = _fits(name, chosen["holders"], source) if group.get("fits") else ([], None)
         if wrong:
             found["problems"].append(f"{label} (`{name}`): {wrong}")
@@ -158,9 +200,9 @@ def _rows(group, held, options, source, chosen, found):
     return list(rows.values())
 
 
-def build(options, doc, source: FactsRead | None, run):
-    """(the block's lines, or None while anything is wrong; what was found)."""
-    found = {"problems": [], "things": 0, "rows": 0, "noPicture": []}
+def build(options, doc, source: FactsRead | None, run, root=None):
+    """(the block's lines, or None while anything is wrong; what was found, with the cut pictures to write)."""
+    found = {"problems": [], "things": 0, "rows": 0, "noPicture": [], "cuts": []}
     problems = found["problems"]
     if source is None:
         problems.append(f"no game adapter reads {options.get('game') or 'this game'}'s data files yet (a next game needs a "
@@ -177,6 +219,7 @@ def build(options, doc, source: FactsRead | None, run):
     chosen = {o: _chosen(options, o, things, problems) for o in ("lines", "notes") + (() if by_fact else ("holders",))}
     if by_fact:
         chosen["holders"] = options["holders"]
+    chosen["pictures"] = _pictures(options, things, source, root, problems, found)
     width = int(options.get("pictureWidth", WIDTH))
     level = "#" * int(options.get("level", 2))
     body = [NOTE.format(run=run)]
@@ -184,15 +227,18 @@ def build(options, doc, source: FactsRead | None, run):
         body += ["", f"{level} {group.get('title', '')}", ""]
         if group.get("words"):
             body += [group["words"], ""]
-        headings = [options.get("pictureHeading", "Picture"), group.get("heading") or options.get("heading", "Name"),
+        rows = _rows(group, held, options, source, chosen, found)
+        pictured = any(row["picture"][0] for row in rows)
+        headings = ([options.get("pictureHeading", "Picture")] if pictured else []) + [group.get("heading") or options.get("heading", "Name"),
                     options.get("lineHeading", "What it does")] + ([group["fits"]] if group.get("fits") else [])
         body += ["| " + " | ".join(headings) + " |", "| " + " | ".join(["---"] * len(headings)) + " |"]
-        for row in _rows(group, held, options, source, chosen, found):
-            if not row["picture"] and row["label"] not in found["noPicture"]:
+        for row in rows:
+            picture, size = row["picture"]
+            if not picture and row["label"] not in found["noPicture"]:
                 found["noPicture"].append(row["label"])
-            shown = f'<img src="{html.escape(relative(row["picture"], doc))}" width="{width}" alt="">' if row["picture"] else ""
+            shown = f'<img src="{html.escape(relative(picture, doc))}" {catalogue_pictures.shown_at(size, width)} alt="">' if picture else ""
             note = f" ({row['note']})" if row["note"] else ""
-            cells = [shown, f"**{_cell(_capital(row['label']))}**{_cell(note)}", _cell(row["line"])]
+            cells = ([shown] if pictured else []) + [f"**{_cell(_capital(row['label']))}**{_cell(note)}", _cell(row["line"])]
             if group.get("fits"):
                 cells.append(_cell(", ".join(_capital(f) for f in row["fits"])))
             body.append(("| " + " | ".join(cells) + " |").replace("|  |", "| |"))
