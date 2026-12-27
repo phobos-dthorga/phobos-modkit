@@ -39,6 +39,17 @@ waiting for a session** in the command palette):
 
 The list follows the queue by itself; **Look for handoffs again** is at its top. The last ten taken are folded under **Taken**.
 
+## Screen notes for a session
+
+**Screen notes**, under "Handoffs", lists what you flagged or asked in Companion (**Something's off**, **Ask a session**) that no
+session has dealt with. Click one to read what a session is given. A note you marked **may change** shows a pencil, and its files.
+
+| Button | What it does |
+| --- | --- |
+| **Copy** | The note as words for a session |
+| **Start in Claude Code** | A new Claude Code panel with the note filled in. **Nothing is sent until you press Enter** |
+| **Look at its picture** | The page as it was |
+
 ## What it knows
 
 | Where | What you get |

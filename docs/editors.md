@@ -108,6 +108,7 @@ Started by an editor, never by a person; it reads stdin and writes stdout (LSP's
 | Request `dthorga/handoffs` (from the add-on, 1.306.0) | Anywhere | The handoff queue as `design-progress queue-list --all --json` gives it, newest first: `folder`, `open`, `handoffs`, `unread`. Each handoff also has `give`, its prompt under the first line that tells a session to take it |
 | Request `dthorga/takeHandoff` `{id, by}` (1.306.0) | Anywhere | Marks one taken, as `queue-take`: `{ok, handoff}`, or `{ok: false, refusal}` |
 | Request `dthorga/handoffRecord` `{id}` (1.306.0) | Anywhere | Where the slice's rows are in its records, read from its list now: `places`, each `{row, file, uri, line, character, endCharacter, text}`; `records`; `missing`. Or `{ok: false, refusal}` |
+| Request `dthorga/notes` (from the add-on, 1.340.0) | Anywhere | The open [screen notes](screen-notes.md), newest first: `folder`, `open`, `notes`, each as `screen-notes list --json` gives it, with `give`, the words for a session |
 | Notification `dthorga/state` (to the add-on, 1.190.0) | Each open folder | `reading`, `ready` or `failed`, with the words the log says, for the add-on's status bar and panel. An editor that does not know it ignores it |
 
 ### The files Companion reads (the contract)
@@ -297,6 +298,14 @@ Checked on 22 Dec 2026 in VS Code 1.151.1, in a separate profile with a stand-in
 does: the longest prompt queued (11,453 characters) and a made-up one of 64,253 arrived whole; the prompt's page, the record at its
 row, Mark taken, and a handoff saved while the editor was open. Claude Code's own panel was not part of that. The Visual Studio add-on builds with no warnings, and its clipboard part gave back
 64,000 characters unchanged; its window was not opened.
+
+## Screen notes (1.340.0)
+
+phobos-rimworld's slice cg-s6 (CG36; the owner's card of 23 Dec 2026, "Claude Code's panel first"). **Screen notes**, under
+"Handoffs" in VS Code's side bar, lists the open ones, a note marked May change with its files. Buttons: **Copy**, **Start in Claude
+Code** (the note filled in, never sent, by the same link as a handoff) and **Look at its picture**. In Visual Studio they follow the
+handoffs in that window, with Copy and Read; they reach people with that add-on's next version. An add-on never marks a note dealt
+with: the session does. What a session is given leaves out the page's own text, since another author's words can stand in it.
 
 ## Ready to install (1.198.0)
 

@@ -73,8 +73,11 @@ theirs by the agent that moved them, for the owner to revise.
 - **Every session hears of the owner's open screen notes as it starts** (owner, 15 Dec 2026, by card: "Yes, make it a shared
   rule", after their note on Companion's Mods page reached no session). On the owner's PC one start-up hook in their own Claude
   settings runs `screen-notes brief --session-start` for every repository in their GitHub folder (their choice the same day: "One
-  hook in my own settings"), so no repository carries its own. **Raise each note it lists with the owner before other work**, and
-  once it is dealt with, `screen-notes resolve ID --how` says what was done and in which version; never delete a note.
+  hook in my own settings"), so no repository carries its own. **Raise each note it lists with the owner before other work, unless it
+  carries the owner's "may change" mark** (their card of 23 Dec 2026; the wording is the agent's, for them to revise): then take the
+  claim `screen note ID`, change the files it names without asking first, and only those, and say in its answer what you changed and in
+  which version; anything beyond them is raised as before. Once a note is dealt with, `screen-notes resolve ID --how` says what was
+  done and in which version; never delete a note.
 - **Write plainly**: answer first, short sentences, **bold** for must-dos, tables for comparisons. Diagrams are Mermaid in the
   Markdown; never use Figma.
 

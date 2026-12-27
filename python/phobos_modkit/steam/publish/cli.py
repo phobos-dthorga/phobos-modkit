@@ -126,6 +126,8 @@ def build_parser():
     source = s.add_mutually_exclusive_group()
     source.add_argument("--stdin", action="store_true", help="the text, as UTF-8 on standard input")
     source.add_argument("--from", dest="source", help="the text, from a file")
+    s.add_argument("--expect", metavar="FINGERPRINT", help="with --write: save only when the page file still has this fingerprint, "
+                   "as page gave it when the editing began")
     s = sub.add_parser("show", parents=[common], help="one mod's card: next change note, tags, Required items, receipts")
     s.add_argument("mod", help="the mod, in full or by a unique ending (Framework for PhobosFramework)")
     s = sub.add_parser("uploads", parents=[common], help="each mod's upload history, the in-game news is built from")
@@ -401,7 +403,9 @@ def page_report(project, args, stdin):
         text = Path(args.source).read_text(encoding="utf-8-sig")
     if (args.check or args.write) and text is None:
         raise PublishError("Give the text with --stdin or --from FILE")
-    found = editor.page_write(project, mod, text) if args.write else editor.page_info(project, mod, text)
+    if args.expect is not None and not args.write:
+        raise PublishError("--expect belongs to --write")
+    found = editor.page_write(project, mod, text, args.expect) if args.write else editor.page_info(project, mod, text)
     report = Report(f"Workshop page: {mod}" + (" (saved)" if args.write else ""))
     report.lines.append(f"{found['path']}: {found['bytes']:,} of {found['budget']:,} bytes"
                         + ("" if found["exists"] else "; not written yet, a starter is shown") + ".")

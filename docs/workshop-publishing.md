@@ -221,6 +221,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--write` | `page` | save the text given, only when it has no problems |  |
 | `--stdin` | `page` | the text, as UTF-8 on standard input |  |
 | `--from VALUE` | `page` | the text, from a file |  |
+| `--expect FINGERPRINT` | `page` | with `--write`: save only when the page file still has this fingerprint, as page gave it when the editing began |  |
 | `--backfill` | `uploads` | rebuild it from the upload receipts, each marked archive |  |
 | `--apply` | `uploads` | with `--backfill`: save it in the catalogue (else a preview) |  |
 | `--out VALUE` | `welcome` | write them into this folder, such as the installed copy (else only a summary) |  |
@@ -430,7 +431,9 @@ holds everything it shows, and `status` and `pending` carry their rows there too
   required lines, never written), its size against the budget, and **every problem at once**: unknown or unbalanced tags,
   ASCII quotes or backslashes, size, and the title, version and status lines. **`--check`** checks a text given on standard
   input (`--stdin`) or in a file (`--from`) and fails when it has problems; **`--write`** saves it, only when it has none, with
-  LF line endings. Release notes are not rewritten by saving a page.
+  LF line endings. Release notes are not rewritten by saving a page. The answer's `fingerprint` stands for the file as it is now;
+  **`--write --expect FINGERPRINT`** (1.340.0) refuses when the file changed after the text was begun, so no save writes over
+  another's.
 - **`show MOD`** gives one mod's card: title, version, tags, what the next upload would be, blockers, sizes, the Required
   items it would set, **the change note exactly as Steam would get it**, the item and what was last sent, whether an update is
   due, the game's reminders, and every receipt, newest first. A mod that is not ready says why in `error` and shows the rest.

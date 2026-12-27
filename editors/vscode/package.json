@@ -2,7 +2,7 @@
   "name": "dthorga-editor-link",
   "displayName": "D'thorga Editor Link",
   "description": "D'thorga (dthorga) tool kit knowledge in the editor: game data and code linked both ways, history above each method, the kit's findings as you write, and D'thorga Companion following along. Every action has a button, and the keys come in a usual and an easier set.",
-  "version": "1.339.0",
+  "version": "1.340.0",
   "publisher": "phobosdthorga",
   "author": "Phobos A. D'thorga",
   "license": "MIT",
@@ -147,6 +147,42 @@
         "title": "Mark a handoff taken",
         "category": "D'thorga",
         "icon": "$(check)"
+      },
+      {
+        "command": "dthorgaEditorLink.notesPick",
+        "title": "Screen notes for a session",
+        "category": "D'thorga",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "dthorgaEditorLink.notesRefresh",
+        "title": "Look for screen notes again",
+        "category": "D'thorga",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dthorgaEditorLink.noteRead",
+        "title": "Read a screen note",
+        "category": "D'thorga",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "dthorgaEditorLink.noteCopy",
+        "title": "Copy a screen note for a session",
+        "category": "D'thorga",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "dthorgaEditorLink.noteStart",
+        "title": "Start a screen note in Claude Code",
+        "category": "D'thorga",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "dthorgaEditorLink.notePicture",
+        "title": "Look at a screen note's picture",
+        "category": "D'thorga",
+        "icon": "$(file-media)"
       }
     ],
     "viewsContainers": {
@@ -168,6 +204,11 @@
         {
           "id": "dthorgaEditorLink.handoffs",
           "name": "Handoffs",
+          "contextualTitle": "D'thorga"
+        },
+        {
+          "id": "dthorgaEditorLink.notes",
+          "name": "Screen notes",
           "contextualTitle": "D'thorga"
         }
       ]
@@ -220,6 +261,16 @@
           "command": "dthorgaEditorLink.handoffsRefresh",
           "group": "navigation@2",
           "when": "view == dthorgaEditorLink.handoffs"
+        },
+        {
+          "command": "dthorgaEditorLink.notesPick",
+          "group": "navigation@1",
+          "when": "view == dthorgaEditorLink.notes"
+        },
+        {
+          "command": "dthorgaEditorLink.notesRefresh",
+          "group": "navigation@2",
+          "when": "view == dthorgaEditorLink.notes"
         }
       ],
       "commandPalette": [
@@ -229,6 +280,10 @@
         },
         {
           "command": "dthorgaEditorLink.handoffStart",
+          "when": "dthorgaEditorLink:claudeCode"
+        },
+        {
+          "command": "dthorgaEditorLink.noteStart",
           "when": "dthorgaEditorLink:claudeCode"
         }
       ],

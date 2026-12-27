@@ -2,7 +2,8 @@
 
 - `page`: a mod's Workshop page as text, with every problem the checks find, its size and budget, and each picture with the
   repository file it is served from (1.233.0); `--check` checks a text
-  without writing; `--write` saves it, only when it has no problems.
+  without writing; `--write` saves it, only when it has no problems, and with `--expect` only when the page file still holds what
+  it held when the editor began (1.340.0).
 - `show`: everything one mod's card shows: the change note Steam would get next, the tags and Required items it would set,
   blockers, sizes, the item and what was last sent, and each upload's receipt, newest first.
 
@@ -10,6 +11,7 @@ Reading changes nothing; `--write` writes only the page file.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 
 from ...files import atomic_write
@@ -28,6 +30,17 @@ def starter(info):
             "[b]Publication status:[/b] Not published yet\n\nWhat it does, in plain words.\n")
 
 
+NO_PAGE = "none"  # The fingerprint of a page not written yet.
+
+
+def fingerprint(path):
+    """Sixteen letters and digits that stand for a page file's text, whatever its line endings, or NO_PAGE (1.340.0)."""
+    if not path.is_file():
+        return NO_PAGE
+    text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
 def page_info(project, mod, text=None):
     """The page (or text, when given) with its problems. A missing page is offered as a starter, not written."""
     info = project.info(mod)
@@ -37,7 +50,9 @@ def page_info(project, mod, text=None):
         text = path.read_text(encoding="utf-8-sig") if exists else starter(info)
     text = text.replace("\r\n", "\n")
     return {"mod": mod, "path": project.rel(path), "exists": exists, "text": text, "title": info.title,
-            "version": info.version, "bytes": len(text.encode("utf-8")), "budget": project.layout["pageMaxBytes"],
+            "version": info.version,
+            "fingerprint": fingerprint(path),   # 1.340.0: of the file, whatever text is being checked; `--expect` takes it back.
+            "bytes": len(text.encode("utf-8")), "budget": project.layout["pageMaxBytes"],
             # 1.243.1: the bytes Steam gets, pictures at their tag; the budget is held to these.
             "sentBytes": len(notes.sent_text(project, mod, info.version, text)[0].encode("utf-8")),
             "problems": notes.page_problems(project, mod, info.title, info.version, text),
@@ -46,15 +61,20 @@ def page_info(project, mod, text=None):
             "cards": project.rel(path.parent / CARDS_FILE) if (path.parent / CARDS_FILE).is_file() else None}
 
 
-def page_write(project, mod, text):
-    """Save the page when it has no problems; returns its info. The release notes it feeds are not rewritten here."""
+def page_write(project, mod, text, expect=None):
+    """Save the page when it has no problems; returns its info. The release notes it feeds are not rewritten here. `expect` is the
+    fingerprint the page had when the editor began: a file changed since is never written over."""
     found = page_info(project, mod, text)
+    if expect is not None and expect != found["fingerprint"]:
+        raise PublishError(f"{mod}: not saved: {found['path']} changed after this text was begun, so saving would write over that "
+                           "change. Keep a copy of your text, read the page again and put your change in")
     if found["problems"]:
         raise PublishError(f"{mod}: not saved: " + "; ".join(found["problems"]))
     path = project.path("page", mod)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, found["text"].encode("utf-8"))
     found["exists"] = True
+    found["fingerprint"] = fingerprint(path)
     return found
 
 

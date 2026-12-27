@@ -53,6 +53,36 @@ class Editing(unittest.TestCase):
         self.assertIn("not saved", answer["report"]["lines"][0])
         self.assertEqual((self.root / "workshop/Base/page.bbcode").read_bytes(), good.replace("\r\n", "\n").encode())
 
+    def test_a_page_changed_since_is_never_written_over(self):
+        """1.340.0 (phobos-rimworld's CG32): the fingerprint a reading gave goes back with the save."""
+        page = self.root / "workshop/Base/page.bbcode"
+        began = self.run_cli("page", "Base")[1]["data"]["fingerprint"]
+        self.assertRegex(began, "^[0-9a-f]{16}$")
+        mine = base.PAGE.format(mod="Base", version="0.3.0") + "\nMine.\n"
+        checked = self.run_cli("page", "Base", "--check", "--stdin", stdin=Stdin(mine))[1]["data"]
+        self.assertEqual(checked["fingerprint"], began, "a check names the file's, not the text's")
+        page.write_bytes(page.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertEqual(self.run_cli("page", "Base")[1]["data"]["fingerprint"], began, "line endings alone are no change")
+        theirs = page.read_text(encoding="utf-8") + "\nTheirs.\n"
+        page.write_text(theirs, encoding="utf-8")
+        code, answer = self.run_cli("page", "Base", "--write", "--stdin", "--expect", began, stdin=Stdin(mine))
+        self.assertEqual(code, 1)
+        self.assertIn("changed after this text was begun", answer["report"]["lines"][0])
+        self.assertEqual(page.read_text(encoding="utf-8"), theirs)
+        now = self.run_cli("page", "Base")[1]["data"]["fingerprint"]
+        code, answer = self.run_cli("page", "Base", "--write", "--stdin", "--expect", now, stdin=Stdin(mine))
+        self.assertEqual((code, page.read_text(encoding="utf-8")), (0, mine))
+        self.assertEqual(answer["data"]["fingerprint"], self.run_cli("page", "Base")[1]["data"]["fingerprint"], "for the next save")
+
+    def test_expect_guards_a_page_not_written_yet_and_belongs_to_write(self):
+        page = self.root / "workshop/Base/page.bbcode"
+        text = page.read_text(encoding="utf-8")
+        page.unlink()
+        self.assertEqual(self.run_cli("page", "Base")[1]["data"]["fingerprint"], editor.NO_PAGE)
+        self.assertEqual(self.run_cli("page", "Base", "--write", "--stdin", "--expect", "none", stdin=Stdin(text))[0], 0)
+        self.assertEqual(self.run_cli("page", "Base", "--write", "--stdin", "--expect", "none", stdin=Stdin(text))[0], 1)
+        self.assertEqual(self.run_cli("page", "Base", "--check", "--stdin", "--expect", "none", stdin=Stdin(text))[0], 1)
+
     def test_a_missing_page_is_offered_as_a_starter(self):
         (self.root / "workshop/Base/page.bbcode").unlink()
         found = editor.page_info(self.project, "Base")

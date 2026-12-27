@@ -46,7 +46,7 @@ internal sealed record Handoff(
 /// <summary>
 /// What the D'thorga: Handoffs window shows (docs/editors.md, "Handoffs"): the handoffs D'thorga Companion's Designs page saved
 /// for a session, each with its buttons. The language server reads the queue and marks one taken; this only watches its folder.
-/// Nothing here sends a prompt or types one.
+/// Nothing here sends a prompt or types one. Since kit 1.340.0 the open screen notes follow the handoffs, each with Copy and Read.
 /// </summary>
 [DataContract]
 internal sealed class HandoffsData : NotifyPropertyChangedObject, IDisposable
@@ -111,8 +111,9 @@ internal sealed class HandoffsData : NotifyPropertyChangedObject, IDisposable
 
         if (answer?["result"] is JsonObject queue)
         {
+            List<HereSection> notes = await this.NotesAsync();
             this.Watch(queue["folder"]?.GetValue<string>());
-            this.Lay(mine, string.Empty, this.Read(queue));
+            this.Lay(mine, string.Empty, [.. this.Read(queue), .. notes]);
         }
         else if (answer?["error"] is JsonObject error)
         {
@@ -153,6 +154,42 @@ internal sealed class HandoffsData : NotifyPropertyChangedObject, IDisposable
             : since.TotalHours < 1 ? $"{(int)since.TotalMinutes} min ago"
             : since.TotalHours < 48 ? $"{(int)since.TotalHours} h ago"
             : $"{(int)since.TotalDays} days ago";
+    }
+
+    /// <summary>The open screen notes, each with its buttons; none from a kit older than 1.340.0, or when they can't be read.</summary>
+    private async Task<List<HereSection>> NotesAsync()
+    {
+        JsonObject? answer;
+        try
+        {
+            answer = await this.link.RequestAsync("dthorga/notes", new JsonObject(), Answer);
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            return [];
+        }
+
+        var sections = new List<HereSection>();
+        foreach (JsonNode note in (answer?["result"]?["notes"] as JsonArray ?? []).OfType<JsonNode>())
+        {
+            string id = note["id"]?.GetValue<string>() ?? string.Empty;
+            string give = note["give"]?.GetValue<string>() ?? string.Empty;
+            string words = string.Join(' ', (note["words"]?.GetValue<string>() ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            string page = note["page"]?.GetValue<string>() ?? string.Empty;
+            string detail = $"{page} · {Ago(note["time"]?.GetValue<string>())}";
+            if (note["mayChange"] is JsonObject mark)
+            {
+                detail += $"\nMay change, in {mark["repository"]}: " + string.Join(", ", (mark["files"] as JsonArray ?? []).Select(file => file?.GetValue<string>()));
+            }
+
+            sections.Add(new HereSection($"Screen note: {(words.Length > 0 ? words : page)}", detail,
+            [
+                new("Copy", "The note as words for a session, to paste into one", ct => this.CopyTextAsync("the note", "paste it into a session.", give, ct)),
+                new("Read the note", "What a session is given, as a Markdown file", ct => this.ReadTextAsync("note-" + id, give, ct)),
+            ]));
+        }
+
+        return sections;
     }
 
     private List<HereSection> Read(JsonObject queue)
@@ -203,23 +240,29 @@ internal sealed class HandoffsData : NotifyPropertyChangedObject, IDisposable
         return sections;
     }
 
-    private async Task CopyAsync(Handoff handoff, CancellationToken cancellationToken)
+    private Task CopyAsync(Handoff handoff, CancellationToken cancellationToken)
+        => this.CopyTextAsync($"{handoff.Slice}'s prompt", "paste it into a session, which marks it taken.", handoff.Give, cancellationToken);
+
+    private async Task CopyTextAsync(string what, string then, string text, CancellationToken cancellationToken)
     {
         try
         {
-            await Clipboard.SetTextAsync(handoff.Give, cancellationToken);
-            this.Status = $"Copied {handoff.Slice}'s prompt: paste it into a session, which marks it taken.";
+            await Clipboard.SetTextAsync(text, cancellationToken);
+            this.Status = $"Copied {what}: {then}";
         }
         catch (Win32Exception e)
         {
-            this.Status = $"Not copied, as another program is using the clipboard ({e.Message}). Try again, or use Read the prompt.";
+            this.Status = $"Not copied, as another program is using the clipboard ({e.Message}). Try again, or use Read.";
         }
     }
 
     /// <summary>Opens the prompt as a read-only Markdown file in the temporary folder: Visual Studio's editor needs a file.</summary>
-    private async Task ReadPromptAsync(Handoff handoff, CancellationToken cancellationToken)
+    private Task ReadPromptAsync(Handoff handoff, CancellationToken cancellationToken)
+        => this.ReadTextAsync(handoff.Id, handoff.Give, cancellationToken);
+
+    private async Task ReadTextAsync(string name, string text, CancellationToken cancellationToken)
     {
-        string file = Path.Combine(Path.GetTempPath(), "dthorga-handoffs", handoff.Id + ".md");
+        string file = Path.Combine(Path.GetTempPath(), "dthorga-handoffs", name + ".md");
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -228,12 +271,12 @@ internal sealed class HandoffsData : NotifyPropertyChangedObject, IDisposable
                 File.SetAttributes(file, FileAttributes.Normal);
             }
 
-            await File.WriteAllTextAsync(file, handoff.Give, cancellationToken);
+            await File.WriteAllTextAsync(file, text, cancellationToken);
             File.SetAttributes(file, FileAttributes.ReadOnly);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            this.Status = "The prompt could not be opened: " + e.Message;
+            this.Status = "It could not be opened: " + e.Message;
             return;
         }
 

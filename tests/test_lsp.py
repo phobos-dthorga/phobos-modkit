@@ -277,6 +277,12 @@ class AddOnTests(unittest.TestCase):
             self.assertIn(f'const {name} = "{ours}"', handoffs)
         for command in re.findall(r'"(dthorgaEditorLink\.\w+)"', handoffs):
             self.assertIn(command, commands, "every handoff button's command is declared")
+        notes = (KIT / "editors" / "vscode" / "src" / "notes.ts").read_text(encoding="utf-8")
+        ours = re.search(r'^NOTES = "([^"]+)"', server, re.M).group(1)
+        self.assertIn(f'const NOTES = "{ours}"', notes)
+        for command in re.findall(r'"(dthorgaEditorLink\.\w+)"', notes):
+            self.assertIn(command, commands, "every note button's command is declared")
+        self.assertIn("dthorgaEditorLink.notes", [v["id"] for v in package["contributes"]["views"]["dthorga"]])
         self.assertIn("dthorgaEditorLink.handoffs", [v["id"] for v in package["contributes"]["views"]["dthorga"]])
         for menu, items in package["contributes"]["menus"].items():
             for item in items:
@@ -330,7 +336,7 @@ class AddOnTests(unittest.TestCase):
         folder = KIT / "editors" / "visualstudio"
         code = "\n".join(p.read_text(encoding="utf-8") for p in folder.glob("*.cs"))
         server = self.server_text()
-        for name in ("FOLLOWING", "OPEN_COMMAND", "HANDOFFS", "TAKE_HANDOFF", "HANDOFF_RECORD"):
+        for name in ("FOLLOWING", "OPEN_COMMAND", "HANDOFFS", "TAKE_HANDOFF", "HANDOFF_RECORD", "NOTES"):
             ours = re.search(rf'^{name} = "([^"]+)"', server, re.M).group(1)
             self.assertIn(f'"{ours}"', code)
         self.assertIn('"-m phobos_modkit lsp serve"', code, "it starts the same server")
@@ -420,7 +426,7 @@ class ServerTests(unittest.TestCase):
         features = set(built.protocol.fm.features)
         for wanted in ("textDocument/documentSymbol", "textDocument/definition", "textDocument/references", "textDocument/hover",
                        "textDocument/codeLens", "codeLens/resolve", "workspace/symbol", server.FOLLOWING, server.HERE,
-                       server.HANDOFFS, server.TAKE_HANDOFF, server.HANDOFF_RECORD):
+                       server.HANDOFFS, server.TAKE_HANDOFF, server.HANDOFF_RECORD, server.NOTES):
             self.assertIn(wanted, features)
         self.assertIn(server.OPEN_COMMAND, built.protocol.fm.commands)
 
@@ -459,6 +465,20 @@ class ServerTests(unittest.TestCase):
             self.assertIn("taken already, by the owner, in VS Code", again["refusal"])
             self.assertEqual(0, server.handoffs(environ)["open"])
             self.assertIn("no queued handoff", server.handoff_record("nothing", environ)["refusal"])
+
+    def test_the_notes_request(self):
+        """1.340.0, slice cg-s6: the open notes, each with what a session is given."""
+        from phobos_modkit import screen_notes
+        from phobos_modkit.lsp import server
+        with tempfile.TemporaryDirectory() as tmp:
+            environ = {**support.isolated_environ(tmp), screen_notes.VARIABLE: str(Path(tmp) / "notes")}
+            self.assertEqual((0, []), (server.notes(environ)["open"], server.notes(environ)["notes"]))
+            where = Path(tmp) / "notes" / "20261119-090000"
+            where.mkdir(parents=True)
+            (where / "note.json").write_text(json.dumps({"words": "Shorten it", "page": "Publish"}), encoding="utf-8")
+            said = server.notes(environ)
+            self.assertEqual((1, str(Path(tmp) / "notes")), (said["open"], said["folder"]))
+            self.assertIn("Shorten it", said["notes"][0]["give"])
 
     def test_file_uris_become_paths(self):
         from phobos_modkit.lsp import server

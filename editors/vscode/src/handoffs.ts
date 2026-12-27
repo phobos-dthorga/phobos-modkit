@@ -68,7 +68,7 @@ interface RecordAnswer {
   missing?: string[];
 }
 
-/** What the view needs from the rest of the add-on: a way to ask the server (undefined while it isn't running), its log, and the
+/** What a view of saved work needs from the rest of the add-on: a way to ask the server (undefined while it isn't running), its log, and the
  * commands that show the log and start it again. */
 export interface HandoffsHost {
   starting(): boolean;
@@ -79,7 +79,7 @@ export interface HandoffsHost {
 }
 
 /** How long ago a time was, in words. */
-function ago(time: string): string {
+export function ago(time: string): string {
   const minutes = Math.floor((Date.now() - Date.parse(time)) / 60000);
   if (!Number.isFinite(minutes)) {
     return time;
@@ -98,7 +98,7 @@ function kind(h: Handoff): string {
   return h.stops.length ? `${h.mode}, with a warning` : h.mode;
 }
 
-class Row extends vscode.TreeItem {
+export class Row extends vscode.TreeItem {
   children: Row[] = [];
   handoff: Handoff | undefined;
 
@@ -117,8 +117,77 @@ class Row extends vscode.TreeItem {
   }
 }
 
-function claudeInstalled(): boolean {
+export function claudeInstalled(): boolean {
   return vscode.extensions.getExtension(CLAUDE_CODE) !== undefined;
+}
+
+/** Opens a new Claude Code panel with a prompt in its box, never sent. False when it did not open. */
+export async function openInClaude(prompt: string, log: (line: string) => void): Promise<boolean> {
+  if (!claudeInstalled()) {
+    return false;
+  }
+  try {
+    return await vscode.env.openExternal(vscode.Uri.parse(claudeCodeLink(vscode.env.uriScheme, prompt), true));
+  } catch (error) {
+    log(`Claude Code's link did not open: ${error}`);
+    return false;
+  }
+}
+
+/** Watches a folder, or the one it will be made in, and calls back once it has been still for a moment. `names` says which files
+ * count. One folder at a time: watching another lets the first go. */
+export class FolderWatch implements vscode.Disposable {
+  private watcher: fs.FSWatcher | undefined;
+  private watching = "";
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly names: (name: string) => boolean,
+    private readonly changed: () => void,
+    private readonly log: (line: string) => void,
+  ) {}
+
+  watch(folder: string): void {
+    const target = fs.existsSync(folder) ? folder : path.dirname(folder);
+    if (this.watcher && this.watching === target) {
+      return;
+    }
+    this.watcher?.close();
+    this.watcher = undefined;
+    this.watching = target;
+    try {
+      const watcher = fs.watch(target, { persistent: false }, (_event, name) => {
+        if (target === folder ? !name || this.names(name) : name === path.basename(folder)) {
+          this.soon();
+        }
+      });
+      watcher.on("error", () => {
+        watcher.close();
+        if (this.watcher === watcher) {
+          this.watcher = undefined;
+          this.soon();
+        }
+      });
+      this.watcher = watcher;
+    } catch (error) {
+      this.log(`${target} can't be watched, so press Look again for what is new: ${error}`);
+    }
+  }
+
+  dispose(): void {
+    this.watcher?.close();
+    this.watcher = undefined;
+    if (this.timer) {
+      clearTimeout(this.timer);
+    }
+  }
+
+  private soon(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+    }
+    this.timer = setTimeout(this.changed, SETTLE_MS);
+  }
 }
 
 /** What can be done with a handoff not taken, for its rows and the pick. */
@@ -149,11 +218,15 @@ export class HandoffsView implements vscode.TreeDataProvider<Row>, vscode.TextDo
   private queue: Queue | undefined;
   private problem = "";
   private asked = 0;
-  private watcher: fs.FSWatcher | undefined;
-  private watching = "";
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly folder: FolderWatch;
 
-  constructor(private readonly host: HandoffsHost) {}
+  constructor(private readonly host: HandoffsHost) {
+    this.folder = new FolderWatch(
+      (name) => name.endsWith(".json"),
+      () => void this.refresh(),
+      (line) => host.log(line),
+    );
+  }
 
   /** Registers the view, its pages and its commands. */
   register(id: string): vscode.Disposable[] {
@@ -187,11 +260,7 @@ export class HandoffsView implements vscode.TreeDataProvider<Row>, vscode.TextDo
   }
 
   dispose(): void {
-    this.watcher?.close();
-    this.watcher = undefined;
-    if (this.timer) {
-      clearTimeout(this.timer);
-    }
+    this.folder.dispose();
   }
 
   getTreeItem(row: Row): vscode.TreeItem {
@@ -228,7 +297,7 @@ export class HandoffsView implements vscode.TreeDataProvider<Row>, vscode.TextDo
       }
       this.queue = said;
       this.problem = "";
-      this.watch(said.folder);
+      this.folder.watch(said.folder);
       for (const h of said.handoffs) {
         this.pageChanged.fire(this.page(h));
       }
@@ -244,41 +313,6 @@ export class HandoffsView implements vscode.TreeDataProvider<Row>, vscode.TextDo
       this.host.log(`The handoffs were not read: ${error}`);
     }
     this.changed.fire();
-  }
-
-  /** Watches the queue's folder, or the folder it will be made in, and asks again when a handoff's file is added or changed. */
-  private watch(folder: string): void {
-    const target = fs.existsSync(folder) ? folder : path.dirname(folder);
-    if (this.watcher && this.watching === target) {
-      return;
-    }
-    this.watcher?.close();
-    this.watcher = undefined;
-    this.watching = target;
-    try {
-      const watcher = fs.watch(target, { persistent: false }, (_event, name) => {
-        if (target === folder ? !name || name.endsWith(".json") : name === path.basename(folder)) {
-          this.soon();
-        }
-      });
-      watcher.on("error", () => {
-        watcher.close();
-        if (this.watcher === watcher) {
-          this.watcher = undefined;
-          this.soon();
-        }
-      });
-      this.watcher = watcher;
-    } catch (error) {
-      this.host.log(`${target} can't be watched, so press Look again for new handoffs: ${error}`);
-    }
-  }
-
-  private soon(): void {
-    if (this.timer) {
-      clearTimeout(this.timer);
-    }
-    this.timer = setTimeout(() => void this.refresh(), SETTLE_MS);
   }
 
   private rows(): Row[] {
@@ -406,15 +440,7 @@ export class HandoffsView implements vscode.TreeDataProvider<Row>, vscode.TextDo
 
   /** Opens a new Claude Code panel with the prompt in its box. Never sends it, and falls back only to Copy. */
   private async start(h: Handoff): Promise<void> {
-    let opened = false;
-    if (claudeInstalled()) {
-      try {
-        opened = await vscode.env.openExternal(vscode.Uri.parse(claudeCodeLink(vscode.env.uriScheme, h.give), true));
-      } catch (error) {
-        this.host.log(`Claude Code's link did not open: ${error}`);
-      }
-    }
-    if (!opened) {
+    if (!(await openInClaude(h.give, (line) => this.host.log(line)))) {
       const picked = await vscode.window.showWarningMessage(
         `Claude Code did not open for ${h.slice}. Copy the prompt and paste it into a session instead.`,
         "Copy",

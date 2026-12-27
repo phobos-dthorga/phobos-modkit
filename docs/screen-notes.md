@@ -23,6 +23,11 @@ read and resolve them.
   text of the part it is about, so nothing has to be read off the picture.
 - **A note may be a question** (`kind` `question`, 1.166.0): answer the owner, and give the answer to `resolve --how` too, so the
   Companion shows it beside the question.
+- **A note marked May change lets a session change the files it names without asking first** (1.340.0; the owner's card of 23 Dec
+  2026, "The note says 'may change'"). `list`, `show` and `brief` say which files, in which repository. The session takes the claim
+  `screen note ID` first, changes only those files, and says in its answer what it changed and in which version; anything else it
+  raises as before. The rule is in `rules/every-session.md`. **One thing wrong with a mark and there is none**: a file outside the
+  repository, an empty list, a name that is no repository's.
 - **Resolving never deletes.** `resolve` writes `resolved.json` beside the note, saying how it was dealt with; `reopen` removes that
   file again. The owner can look back at every note.
 - **The folder is not a setting.** Notes live in the Companion's own folder (`screen-notes`), where the Companion writes them;
@@ -83,11 +88,11 @@ second):
 | File | Written by | Holds |
 | --- | --- | --- |
 | `picture.png` | the Companion | the whole page, or the part asked about, scrolled parts included, as it was when the key was pressed |
-| `note.json` | the Companion | `format`, `time`, `game`, `page`, `address`, `words`, `version`, `window`; since 1.166.0 `kind` (`off` or `question`) and `shown` (the text of the part it is about, or empty) |
+| `note.json` | the Companion | `format`, `time`, `game`, `page`, `address`, `words`, `version`, `window`; since 1.166.0 `kind` (`off` or `question`) and `shown` (the text of the part it is about, or empty); since 1.340.0 `mayChange`, only where the owner ticked it: `repository`, its name, and `files`, 1 to 50 paths inside it; and `editing`, only where the page has a text editor: `name`, `source`, `unsaved`, `cut` |
 | `resolved.json` | `screen-notes resolve` | `format`, `time`, `how` |
 
 ## Outputs
 
 Add `--json` for the envelope: `data.notes` holds, for each note, `id`, `time` (UTC), `game`, `page`, `address` (the Companion's
-`dthorga://` address of the page), `words` (may be empty), `kind` (`off` unless the note says `question`), `shown` (may be empty), `version` (the Companion's), `window` (`width`, `height`), `picture`
-(its path, or null), `folder` and `resolved` (`time`, `how`, or null); `data.open` counts the open ones.
+`dthorga://` address of the page), `words` (may be empty), `kind` (`off` unless the note says `question`), `shown` (may be empty), `mayChange` (`repository`, `files`, or null), `editing` (`name`, `source`, `unsaved`, `cut`, or null), `version` (the Companion's), `window` (`width`, `height`), `picture`
+(its path, or null), `folder` and `resolved` (`time`, `how`, or null); `data.open` counts the open ones. `show` adds `data.give`, a session's prompt.

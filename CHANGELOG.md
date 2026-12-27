@@ -4,6 +4,28 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.340.0] - 2026-12-27
+
+**A screen note can say "may change", the editors list your notes with Start in Claude Code, and saving a Workshop page never writes
+over another's change** (slice cg-s6.1 and slice cg-s6.4 of phobos-rimworld; the owner's cards of 23 Dec 2026, for D'thorga Companion's
+Ask a session).
+
+### Added
+
+- **`screen-notes`: a note may carry a may-change mark**, naming a repository and the files it covers; `list`, `show` and `brief` say
+  so, and `brief` also tells the repository the mark names. A mark with anything wrong in it counts as none.
+  [docs/screen-notes.md](docs/screen-notes.md).
+- **`screen-notes show` prints the text you were editing**, and says whether it was saved, where the page has an editor.
+- **The editor add-ons list the open screen notes**: VS Code's **Screen notes** view, with Copy, Start in Claude Code and the picture;
+  Visual Studio's Handoffs window, with Copy and Read, from that add-on's next version. The server's request is `dthorga/notes`.
+  [docs/editors.md](docs/editors.md#screen-notes-13400).
+- **`steam-publish page` gives the page file's `fingerprint`, and `page --write --expect FINGERPRINT` refuses a file changed since**.
+
+### Changed
+
+- **A shared rule**: a session may act on a note marked may change without raising it first, for the files it names only, under the
+  claim `screen note ID` ([rules/every-session.md](rules/every-session.md)). The wording is the agent's, for the owner to revise.
+
 ## [1.339.0] - 2026-12-27
 
 **A Workshop page can give every feature a painted picture with bullets under it, all from the card list** (for phobos-rimworld;

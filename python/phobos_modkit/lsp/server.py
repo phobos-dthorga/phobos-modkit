@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlparse
 from lsprotocol import types as t
 from pygls.lsp.server import LanguageServer
 
-from .. import __version__, design_queue
+from .. import __version__, design_queue, screen_notes
 from . import companion
 from .knowledge import Workspace, from_utf16, to_utf16
 
@@ -26,6 +26,7 @@ HERE = "dthorga/here"           # request: what the side panel shows for a place
 HANDOFFS = "dthorga/handoffs"               # request: the handoff queue, newest first
 TAKE_HANDOFF = "dthorga/takeHandoff"        # request: marks one taken
 HANDOFF_RECORD = "dthorga/handoffRecord"    # request: where a handoff's rows are in its design record
+NOTES = "dthorga/notes"                      # request: the open screen notes, newest first
 STATE = "dthorga/state"         # notification to the editor: a folder is being read, is ready, or could not be read
 LOOK_EVERY = 1.0            # seconds between the background thread's looks for saves to act on
 
@@ -265,6 +266,14 @@ def handoff_record(wanted, environ=None):
             "records": [{"file": r, "uri": (root / r).as_uri()} for r in said["records"]]}
 
 
+def notes(environ=None):
+    """The answer to `dthorga/notes` (1.340.0): the open screen notes as `screen-notes list --json` gives them, each with `give`, the
+    words an editor hands to a session (`screen_notes.to_give`)."""
+    where = screen_notes.folder(environ)
+    found = screen_notes.notes(where)
+    return {"folder": str(where), "open": len(found), "notes": [{**n, "give": screen_notes.to_give(n)} for n in found]}
+
+
 def build(workspace_factory=Workspace, environ=None):
     """The server, every feature registered."""
     server = Link(workspace_factory, environ)
@@ -392,6 +401,11 @@ def build(workspace_factory=Workspace, environ=None):
     @server.thread()
     def queued(ls, _params):
         return handoffs(ls.environ)
+
+    @server.feature(NOTES)
+    @server.thread()
+    def noted(ls, _params):
+        return notes(ls.environ)
 
     @server.feature(TAKE_HANDOFF)
     @server.thread()

@@ -8,8 +8,9 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, Middleware, ServerOptions } from "vscode-languageclient/node";
-import { HANDOFF_COMMANDS, HandoffsView } from "./handoffs";
+import { HANDOFF_COMMANDS, HandoffsHost, HandoffsView } from "./handoffs";
 import { COMMANDS, Here, HerePanel, PanelState, Spot } from "./here";
+import { NOTE_COMMANDS, NotesView } from "./notes";
 
 const SECTION = "dthorgaEditorLink";
 const FOLLOWING = "dthorga/following";
@@ -19,6 +20,7 @@ const OPEN_COMMAND = "dthorga.openInCompanion";
 const MENU = `${SECTION}.menu`;
 const PANEL = `${SECTION}.here`;
 const HANDOFFS_VIEW = `${SECTION}.handoffs`;
+const NOTES_VIEW = `${SECTION}.notes`;
 const CURSOR_DELAY_MS = 500;
 
 /** The keys of each set, as shown on buttons and in the menu. The easier set is bound in package.json (`keybindings`, under
@@ -51,6 +53,7 @@ let cursorTimer: ReturnType<typeof setTimeout> | undefined;
 let status: vscode.StatusBarItem;
 let panel: HerePanel;
 let handoffs: HandoffsView;
+let notes: NotesView;
 const state: { running: boolean; state: string; words: string; here: Here | undefined; asked: number } = {
   running: false,
   state: "starting",
@@ -222,12 +225,18 @@ const middleware: Middleware = {
   },
 };
 
+/** What Companion saved for a session, read again: the handoffs and the screen notes. */
+function readQueues(): void {
+  void handoffs.refresh();
+  void notes.refresh();
+}
+
 async function start(context: vscode.ExtensionContext): Promise<void> {
   state.running = false;
   state.state = "starting";
   state.words = "";
   showStatus();
-  void handoffs.refresh();
+  readQueues();
   const chosen = chooseServer(
     settings().get<string>("python", ""),
     findKit(folders(), settings().get<string>("kitFolder", "")),
@@ -239,7 +248,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   if (!kit) {
     state.state = "stopped";
     state.words = "The tool kit was not found.";
-    void handoffs.refresh();
+    readQueues();
     log.appendLine(
       "The tool kit was not found: no external/phobos-modkit/python in the open folder, no phobos-modkit beside it, and no " +
         "D'thorga Companion on this computer. Install D'thorga Companion, which carries everything the server needs, or set " +
@@ -296,7 +305,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     state.state = "stopped";
     state.words = "The language server did not start: its log says why.";
     showStatus();
-    void handoffs.refresh();
+    readQueues();
     return;
   }
   state.running = true;
@@ -306,7 +315,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   context.subscriptions.push(started);
   showStatus();
   void askHere();
-  void handoffs.refresh();
+  readQueues();
 }
 
 /** Asks the server what is at the cursor, for the panel; an older answer arriving after a newer question is dropped. */
@@ -447,6 +456,7 @@ async function menu(): Promise<void> {
     item("$(search) Find a Def or method by name", COMMANDS.find, keyFor("find")),
     item("$(eye) Show the D'thorga panel", `${PANEL}.focus`, ""),
     item("$(inbox) Handoffs waiting for a session", HANDOFF_COMMANDS.pick, ""),
+    item("$(note) Screen notes for a session", NOTE_COMMANDS.pick, ""),
     following()
       ? item("$(eye-closed) Turn Follow along off", COMMANDS.followOff, "", "Companion stops following where you are")
       : item("$(eye) Turn Follow along on", COMMANDS.followOn, "", "Companion's Code map follows where you are"),
@@ -473,7 +483,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   status.command = MENU;
   panel = new HerePanel(panelState);
-  handoffs = new HandoffsView({
+  const host: HandoffsHost = {
     starting: () => !state.running && state.state === "starting",
     ask: () => {
       const running = client;
@@ -482,12 +492,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     log: (line) => log.appendLine(line),
     showLog: COMMANDS.log,
     restart: COMMANDS.restart,
-  });
+  };
+  handoffs = new HandoffsView(host);
+  notes = new NotesView(host);
   context.subscriptions.push(
     log,
     status,
     vscode.window.registerTreeDataProvider(PANEL, panel),
     ...handoffs.register(HANDOFFS_VIEW),
+    ...notes.register(NOTES_VIEW),
     vscode.commands.registerCommand(MENU, menu),
     vscode.commands.registerCommand(COMMANDS.openInCompanion, openInCompanion),
     vscode.commands.registerCommand(COMMANDS.goTo, goTo),
