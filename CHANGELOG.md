@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.342.2] - 2026-12-27
+
+### Fixed
+
+- **`screen-preview` builds from inside a game's repository**, where the kit is pinned. That repository's own build targets reached the kit's C#
+  (`dotnet/`) and the stand-ins failed to build; an empty `dotnet/Directory.Build.targets` now keeps them out, for every C# tool of the kit.
+
 ## [1.342.1] - 2026-12-27
 
 ### Fixed

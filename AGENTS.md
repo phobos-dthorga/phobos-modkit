@@ -156,7 +156,8 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   Microsoft ClrMD (owner's yes, 20 November 2026), and the names reader's Microsoft Roslyn (`Microsoft.CodeAnalysis.CSharp`; the
   owner's choice by card, 24 November 2026: "Roslyn for C#"), which parses source and never runs an analyser or a source
   generator. `dotnet/Directory.Build.props`
-  sends `obj/` and `bin/` to the build folder outside the repository; a C# fixture under `fixtures/dotnet/` imports it.
+  sends `obj/` and `bin/` to the build folder outside the repository, and the empty `Directory.Build.targets` beside it keeps out those of a
+  repository that holds the kit; a C# fixture under `fixtures/dotnet/` imports it.
 - A third-party dependency needs a stated reason and an entry in `THIRD_PARTY_NOTICES.md`.
 
 ## Tests and fixtures

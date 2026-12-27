@@ -159,7 +159,10 @@ class CommandTests(unittest.TestCase):
 
 @unittest.skipUnless(CAN_DRAW or REQUIRE, "needs Windows and the .NET SDK")
 class DrawingTests(unittest.TestCase):
-    """One drawing of the fixture, looked at from every side: building it takes a while, so all the tests share it."""
+    """
+    One drawing of the fixture, looked at from every side: building it takes a while, so all the tests share it. The kit's C# is built where a
+    game repository holds it, under that repository's own build targets, which must not reach it (they did, 27 Dec 2026).
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -180,8 +183,14 @@ class DrawingTests(unittest.TestCase):
             shutil.copy2(built / name, shapes / name)
         real = sp.references
         found = mock.patch.object(sp, "references", lambda package, environ=None, inside="ref": real(package, {"NUGET_PACKAGES": str(root / "nuget")}, inside))
+        holder = root / "game-repository"
+        shutil.copytree(sp.native.KIT_ROOT / "dotnet", holder / "external" / "kit" / "dotnet", ignore=shutil.ignore_patterns("bin", "obj"))
+        (holder / "Directory.Build.targets").write_text(
+            '<Project><Target Name="NotTheKits" BeforeTargets="CoreCompile"><Error Text="the repository\'s targets reached the kit" /></Target></Project>',
+            encoding="utf-8")
+        held = mock.patch.object(sp.native, "KIT_ROOT", holder / "external" / "kit")
         cached = mock.patch.object(sp.cache, "folder", lambda name: root / "cache" / name)
-        for patch in (found, cached):
+        for patch in (found, cached, held):
             patch.start()
             cls.addClassCleanup(patch.stop)
         cls.out = root / "pictures"

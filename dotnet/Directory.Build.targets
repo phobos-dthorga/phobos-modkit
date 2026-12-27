@@ -1,0 +1,3 @@
+<!-- Empty on purpose. MSBuild takes the nearest file of this name above a project, so without it a game repository that holds the kit as
+     external/phobos-modkit would put its own build targets (a game's references, its output folder) into the kit's projects. -->
+<Project />
