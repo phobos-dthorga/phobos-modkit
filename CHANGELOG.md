@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.346.1] - 2026-12-28
+
+### Fixed
+
+- **`mod-list check` says apart what it could not read.** Its JSON has `limits`, as `sort` and `rules` do: which mods' code could not be read
+  and why, or that none could, and empty when all was read. Until now those sentences were only among `notes`, where a program keeping the
+  answer could not tell them from ordinary ones; they stay there too. [docs/mod-list.md](docs/mod-list.md).
+
 ## [1.346.0] - 2026-12-28
 
 **A catalogue shows a building upgrade as the building wears it** (slice fg-s3 of phobos-rimworld, FG6): most have no icon of their own.

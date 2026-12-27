@@ -191,6 +191,9 @@ Not confirmed, and said so: RimSort's history times are read from its files' tim
 | `version` | note | A mod that does not say it works with this game version | None |
 | `unchecked` | note | Mods a list names that could not be looked for (the game not installed) | None |
 
+**What the check could not read** of the mods' code is in `limits` (1.346.1), in words and empty when all was read, as a sort's is: `order`
+and `library` may then lack a finding. The same sentences stay in `notes`; show one or the other. Steam not answering is a note only.
+
 **Why a mod is missing**, likeliest first: taken off the Workshop or made private (Steam answers "no such item"), no longer
 subscribed (not in Steam's `appworkshop_<app>.acf`), a download not finished (subscribed, files missing), a local folder gone, or
 never seen here. The reason rests on the **memory**: every check records each mod on this PC (name, source, Workshop number, needs,

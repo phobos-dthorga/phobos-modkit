@@ -201,7 +201,8 @@ def _steam_results(ids, post=None):
 
 
 def survey(adapter, environ=None, settings=None, online=False, list_key=None, post=None, progress=None, now=None, known=False):
-    """Everything a check finds, as plain data. `known` adds the known problems the kit's feeds last gave (1.93.0)."""
+    """Everything a check finds, as plain data. `known` adds the known problems the kit's feeds last gave (1.93.0). `limits` says
+    what of the mods' code could not be read, and so what the check may have missed, as a sort's does (1.346.1)."""
     progress = progress or (lambda *a, **k: None)
     progress("Reading your mods", 1, 4)
     mods = adapter.installed()
@@ -229,14 +230,14 @@ def survey(adapter, environ=None, settings=None, online=False, list_key=None, po
     progress("Checking each list", 3, 4)
     problems = []
     code_rules = library_copies = None
+    limits = []
     if hasattr(adapter, "code_rules"):
-        limits = []
         try:
             code_rules = adapter.code_rules(limits=limits)
             library_copies = adapter.library_copies(limits=limits) if hasattr(adapter, "library_copies") else None
         except Exception as error:   # the check stands without them: the reader may be missing (.NET not installed)
-            notes.append(f"What each mod's code builds on could not be read ({error}).")
-        notes += limits
+            limits.append(f"What each mod's code builds on could not be read ({str(error).rstrip('.')}).")
+        notes += limits   # there too, for a reader from before `limits`
     known_lists = None
     if known:
         known_lists = feeds.kept_contents(derived.folder(feeds.CACHE_FOLDER, None, environ, settings), "known-problems")
@@ -248,7 +249,7 @@ def survey(adapter, environ=None, settings=None, online=False, list_key=None, po
     progress("Done", 4, 4)
     counts = {s: sum(1 for p in problems if p.severity == s) for s in core.SEVERITIES}
     return {"game": adapter.game, "name": adapter.name, "supported": True, "version": adapter.game_version(),
-            "online": steam is not None, "notes": notes, "installed": len(mods),
+            "online": steam is not None, "notes": notes, "limits": limits, "installed": len(mods),
             "running": game_running(list(adapter.processes) + list(adapter.managers)),
             "lists": [{"key": m.key, "label": m.label, "path": str(m.path), "count": len(m.ids), "writable": m.writable}
                       for m in lists],
@@ -363,7 +364,7 @@ def unsupported(name, app_id):
     return {"game": name or "", "name": label, "supported": False, "version": "", "online": False, "installed": 0,
             "notes": [f"The tools cannot read {label}'s list of active mods yet. The games they can read: "
                       + ", ".join(row[1] for row in MOD_LIST_GAMES) + "."],
-            "running": [], "lists": [], "problems": [], "counts": {s: 0 for s in core.SEVERITIES}, "backups": []}
+            "limits": [], "running": [], "lists": [], "problems": [], "counts": {s: 0 for s in core.SEVERITIES}, "backups": []}
 
 
 # ---------------------------------------------------------------- changing

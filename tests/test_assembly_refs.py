@@ -160,17 +160,28 @@ class RimWorldRules(unittest.TestCase):
                 self.assertIn("1 of the active mods' 3 assemblies could not be read", text, report)
                 self.assertIn(f"Market's MarketCompat.dll ({HELD.rstrip('.')})", text, report)
             self.assertEqual(len(self.ask("sort", "--list", "active")["data"]["limits"]), 1)
+            check = self.ask("check")["data"]
+            self.assertEqual(len(check["limits"]), 1)
+            self.assertEqual(check["notes"].count(check["limits"][0]), 1, "an older reader still finds it in the notes")
             self.assertEqual(self.ask("sort", "--list", "active")["data"]["rules"]["code"], 0)
             self.run.held = set()
             found = self.ask("sort", "--list", "active")["data"]
             self.assertEqual((found["limits"], found["rules"]["code"]), ([], 1))
-            self.assertNotIn("could not be read", json.dumps(self.ask("check")["report"]))
+            check = self.ask("check")
+            self.assertEqual(check["data"]["limits"], [])
+            self.assertNotIn("could not be read", json.dumps(check))
 
     def test_a_sort_with_no_reader_at_all_says_so(self):
         with mock.patch.object(assemblies, "ensure_reader", side_effect=assemblies.ReaderError("The .NET SDK is not installed.")):
             limits = self.ask("sort", "--list", "active")["data"]["limits"]
         self.assertEqual(limits, ["What each mod's code builds on could not be read (The .NET SDK is not installed), so no mod is "
                                   "placed by it."])
+
+    def test_a_check_with_no_reader_at_all_says_so(self):
+        with mock.patch.object(assemblies, "ensure_reader", side_effect=assemblies.ReaderError("The .NET SDK is not installed.")):
+            data = self.ask("check")["data"]
+        self.assertEqual(data["limits"], ["What each mod's code builds on could not be read (The .NET SDK is not installed)."])
+        self.assertEqual(data["notes"].count(data["limits"][0]), 1)
 
     def test_a_class_built_on_another_mods_class_makes_a_rule_and_a_call_inside_a_method_does_not(self):
         rules = self.rules()
