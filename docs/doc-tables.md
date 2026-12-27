@@ -264,21 +264,28 @@ description does.
 | Option | What it does |
 | --- | --- |
 | `game`, `folders`, `with`, `types` | As for `fact-cells`; `types` is needed |
-| `groups` | In order, each with a `title`, its `things` (names, or patterns with `*`), and optionally `words` under the title and a `heading` of its own for the name column |
+| `groups` | In order, each with a `title`, its `things` (names, or patterns with `*`), and optionally `words` under the title, a `heading` of its own for the name column, and `fits`, the heading of a last column naming what each goes on (1.345.0) |
 | `sentence` | Which sentence of a description is usually the line (default 1). A shorter description gives its last |
 | `lines` | Thing -> its own pick: a sentence's number, `"2 to :"` for the part before that sentence's first colon, or `"2 from ;"` for the part after its first semicolon (`:`, `;` or `,`) |
 | `notes` | Thing -> words in brackets after its name |
 | `leave` | Thing -> why it is not shown |
+| `from` | Shows only things whose file is under these folders, when `folders` names another mod only for its pictures (1.345.0) |
+| `holders` | What each thing goes on, for a group with `fits`: thing -> the thing whose name is shown, or one fact to read from each (`"refs:buildings"`) (1.345.0) |
 | `heading`, `lineHeading`, `pictureHeading` | The columns' headings (default Name, What it does, Picture) |
 | `pictureWidth`, `level` | Pixels (default 48), and how deep a group's heading is (default 2, `##`) |
 
 - **A thing in no group fails the check**, so a new one cannot be missed; so do one in two groups, a name the files do not have, and a
   pick its description has no sentence for. The page is left as it was until each is put right.
 - **A thing with no picture of its own shows an empty cell**, and the report names it.
+- **One upgrade that many things offer is one row** in a group with `fits` (1.345.0): those with the same name, picture, line and note are
+  joined, and the last column names what they go on, in the order `holders` lists them. One whose line
+  differs keeps a row of its own, so pick the sentence they share.
+- **`lines`, `notes`, `leave` and `holders` take patterns too** (`"Tree_*.Cab"`; 1.345.0). A thing's exact name wins, then the first pattern
+  listed; one that matches nothing fails the check.
 - **The pictures are the files the mods ship**, linked from the page, so there is nothing to draw again.
 
-**RimWorld** reads the picture from the fact `icon`: the file in these mods' own `Textures` that the Def's `iconPath`, `icon`, `graphicData` or
-`overlay` names, or its `_south` or `_north` side. **What a next game needs**: the facts `label`, `icon` (a file's path in the repository) and
+**RimWorld** reads an upgrade tree's nodes with `"types": ["UpgradeNode"]`, each named `<tree>.<key>`, and the picture from the
+fact `icon`: the file in these mods' own `Textures` that the Def's `iconPath`, `icon`, `graphicData` or `overlay` names, or its `_south` or `_north` side. **What a next game needs**: the facts `label`, `icon` (a file's path in the repository) and
 `field:description` from its `def_facts`.
 
 #### `third-party-sources` (through the game's adapter; 1.305.0)

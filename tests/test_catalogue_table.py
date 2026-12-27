@@ -120,6 +120,68 @@ class CatalogueTests(unittest.TestCase):
         with self.assertRaises(catalogue_table.PickError):
             catalogue_table.pick("", 1)
 
+    def trees(self):
+        """Two trucks with a tree each, a parts bill with keyed `nodes` that are no upgrades, and a second mod whose picture they use."""
+        def tree(truck, extra=""):
+            return f"""<Example.TruckDef><defName>{truck}</defName><label>{truck.lower()} truck</label></Example.TruckDef>
+  <Example.UpgradeTreeDef><defName>{truck}_Tree</defName><nodes>
+    <li><key>Cab</key><label>armoured cab</label><icon>Example/Plate</icon><description>Plates. Bullets stop at the cab.</description></li>
+    <li><key>Skirts</key><label>skirts</label><description>Plates along the {truck}. They show.</description></li>{extra}
+  </nodes></Example.UpgradeTreeDef>
+  <Example.BillDef><defName>Bill_{truck}</defName><label>parts</label><nodes><li><key>Cab</key></li></nodes></Example.BillDef>"""
+        write(self.root / "mods/Example/Defs/Trucks.xml", '<?xml version="1.0" encoding="utf-8"?>\n<Defs>' + tree("Tipper") + tree(
+            "Tanker", "<li><key>Tank</key><label>tank</label><description>It holds water.</description><goesOn><li>Tanker</li>"
+                      "<li>Tipper</li></goesOn></li>") + "</Defs>")
+        write(self.root / "mods/Library/About/About.xml", ABOUT.replace("Example.Mod", "Example.Library"))
+        write(self.root / "mods/Library/Textures/Example/Plate.png", "not really")
+        write(self.root / "mods/Library/Defs/Tree.xml", '<?xml version="1.0" encoding="utf-8"?>\n<Defs><UpgradeTreeDef><defName>Lib_Tree'
+              "</defName><nodes><li><key>Own</key><label>own</label></li></nodes></UpgradeTreeDef></Defs>")
+        self.options = {"game": "rimworld", "types": ["UpgradeNode"], "folders": ["mods/Library", "mods/Example"], "from": ["mods/Example"],
+                        "holders": {"Tanker_Tree.*": "Tanker", "Tipper_Tree.*": "Tipper"}, "lines": {"*.Cab": 2, "Tanker_Tree.Skirts": 2},
+                        "notes": {"*.Cab": "with Other Mod"},
+                        "groups": [{"title": "Shared", "fits": "Goes on", "things": ["*.Cab", "*.Skirts"]},
+                                   {"title": "The tanker", "things": ["Tanker_Tree.*"]}]}
+        self.options["groups"][1]["things"] = ["Tanker_Tree.Tank"]
+
+    def test_one_upgrade_many_things_offer_is_one_row_naming_them(self):
+        self.trees()
+        code, data = self.run_it("--write")
+        self.assertEqual(code, doc_tables.EXIT_OK, data["problems"])     # and so neither the bills' nodes nor the library's were read
+        text = self.page()
+        self.assertIn("| Picture | Name | What it does | Goes on |\n| --- | --- | --- | --- |\n"
+                      '| <img src="../../mods/Library/Textures/Example/Plate.png" width="48" alt=""> | **Armoured cab** (with Other Mod) | '
+                      "Bullets stop at the cab | Tanker truck, Tipper truck |\n", text)     # in the order of `holders`
+        # A line of their own keeps them apart; the exact name's pick is taken before a pattern's would be.
+        self.assertIn("| | **Skirts** | Plates along the Tipper | Tipper truck |\n| | **Skirts** | They show | Tanker truck |", text)
+        self.assertIn("## The tanker\n\n| Picture | Name | What it does |\n| --- | --- | --- |\n| | **Tank** | It holds water |", text)
+        self.assertEqual({k: data["tables"][0]["found"][k] for k in ("things", "rows", "noPicture")},
+                         {"things": 5, "rows": 4, "noPicture": ["skirts", "tank"]})
+
+    def test_what_it_goes_on_may_be_a_fact_of_its_own(self):
+        self.trees()
+        self.options.update(holders="refs:goesOn", leave={"*.Cab": "another page", "*.Skirts": "another page"}, lines={}, notes={})
+        self.options["groups"] = [{"title": "All", "fits": "Goes on", "things": ["Tanker_Tree.*"]}]
+        code, data = self.run_it("--write")
+        self.assertEqual(code, doc_tables.EXIT_OK, data["problems"])
+        self.assertIn("| | **Tank** | It holds water | Tanker truck, Tipper truck |", self.page())
+        self.options["leave"].pop("*.Skirts")
+        self.options["groups"][0]["things"] = ["*.Skirts", "Tanker_Tree.*"]
+        self.assertIn("its files say nothing at `refs:goesOn`", self.run_it()[1]["problems"][0])
+
+    def test_a_shared_row_must_say_what_it_goes_on(self):
+        self.trees()
+        self.options["holders"] = {"Tipper_Tree.*": "Gone", "Old_*": "Tipper"}
+        said = " ".join(self.run_it("--write")[1]["problems"])
+        for words in ("armoured cab (`Tipper_Tree.Cab`): it goes on `Gone`, which has no name", "`holders` names `Old_*`",
+                      "armoured cab (`Tanker_Tree.Cab`): its group says what each goes on, and `holders` has no match for it"):
+            self.assertIn(words, said)
+        self.assertEqual(self.page(), PAGE)
+
+    def test_from_names_a_folder_with_nothing_in_it(self):
+        self.trees()
+        self.options["from"] = ["mods/Exam"]          # a folder, never the start of another's name
+        self.assertIn("(from mods/Exam)", self.run_it()[1]["problems"][0])
+
     def test_a_game_with_no_reader_says_so(self):
         self.options["game"] = "nogame"
         code, data = self.run_it("--write")

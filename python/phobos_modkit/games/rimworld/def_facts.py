@@ -58,6 +58,7 @@ FACTS = {
     "refs:PATH": "the names at PATH (each `li` under it, or its own text), as their labels",
 }
 NODE = "UpgradeNode"    # an upgrade tree's node, read as an item of its own: "<tree defName>.<key>" (1.184.0)
+TREE = "UpgradeTreeDef"    # the only type whose `nodes` are upgrades: a mod's own Defs may hold keyed `nodes` of other kinds (1.345.0)
 
 
 @dataclass
@@ -222,9 +223,9 @@ def read_defs(root, folders, with_mods=()):
 
 
 def _take_nodes(read):
-    """Each node of an upgrade tree (a Def whose `nodes` hold `li` with a `key`), as the tree stands after its parents and
+    """Each node of an upgrade tree (an UpgradeTreeDef, whose `nodes` hold `li` with a `key`), as the tree stands after its parents and
     our patches, as an item of type NODE named "<tree>.<key>"."""
-    for def_type, name in [k for k in read.defs if k[0] != NODE]:
+    for def_type, name in [k for k in read.defs if k[0].split(".")[-1] == TREE]:
         element, file = read.defs[(def_type, name)]
         if element.find("nodes/li/key") is None and not any((path or "").startswith("nodes") for t, path, _, _ in read.ops.get(name, [])
                                                             if t == def_type):

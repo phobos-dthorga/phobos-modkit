@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.345.0] - 2026-12-28
+
+**One upgrade that several vehicles offer is one row of a catalogue, naming them all** (slice fg-s2 of phobos-rimworld).
+
+### Added
+
+- **`doc-tables`' `catalogue`: a group with `fits`** gets a last column naming what each thing goes on, and joins those with the same name,
+  picture and line into one row. `holders` says where the names come from: a list by pattern, or a fact each thing's own files hold.
+- **`from`** shows only the things under some of the folders read, so a page can use a shared library's pictures without listing its things.
+- **`lines`, `notes` and `leave` take patterns**, so one entry serves the same upgrade on every vehicle.
+
+### Fixed
+
+- **RimWorld: only an upgrade tree's nodes are read as upgrades.** Any Def with keyed `nodes` was, so a vehicle's parts bill and its systems'
+  layout would have shown as upgrades with no name. A `fact-cells` table that asks for `UpgradeNode` no longer sees them either.
+
 ## [1.344.2] - 2026-12-28
 
 ### Fixed

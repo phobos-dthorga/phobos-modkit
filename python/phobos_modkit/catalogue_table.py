@@ -5,6 +5,10 @@ the facts `label`, `icon` and `field:description`), and the line is a sentence p
 so a reworded description rewords the page. The config says only which group a thing sits in, and which sentence where the usual one
 does not serve. A thing in no group, or in two, stops the table being written, so a new thing can never be missing unnoticed.
 
+Many things may offer one upgrade: a group with `fits` shows those with the same name, picture and line as one row, naming what each
+goes on (1.345.0). What a thing goes on is another thing in the files (`holders`: a fact of its own that names it, or a list by
+pattern), so its name is never typed either.
+
 Core: no game is named here.
 """
 from __future__ import annotations
@@ -13,7 +17,7 @@ from fnmatch import fnmatchcase
 import html
 import re
 
-from .fact_cells import FactsRead, Text
+from .fact_cells import FactsRead, Refs, Text
 from .generated_blocks import relative
 
 NOTE = "<!-- Made from the files by `{run}`: change the thing's own files, or its group and sentence in config/doc-tables.json. -->"
@@ -63,13 +67,46 @@ def _cell(text):
     return text.replace("|", "\\|")
 
 
+def _capital(text):
+    return text[:1].upper() + text[1:]
+
+
+def _chosen(options, option, things, problems):
+    """thing -> what `option` gives it: by its own name, or else by the first pattern (with `*`) in the config that matches it."""
+    given, chosen = options.get(option) or {}, {}
+    for wanted in sorted(given, key=lambda w: w not in things):     # exact names first; the sort keeps the config's order otherwise
+        matched = [wanted] if wanted in things else [n for n in things if fnmatchcase(n, wanted)]
+        if not matched:
+            problems.append(f"`{option}` names `{wanted}`, which is not among the things read")
+        for name in matched:
+            chosen.setdefault(name, given[wanted])
+    return chosen
+
+
+def _fits(name, holders, source):
+    """(the names of what one thing goes on, what is wrong or None)."""
+    if isinstance(holders, str):
+        value = source.fact(name, holders)
+        on = list(value.items) if isinstance(value, Refs) else []
+        if not on:
+            return [], f"its files say nothing at `{holders}`, which `holders` reads for what it goes on"
+    elif name not in holders:
+        return [], "its group says what each goes on, and `holders` has no match for it"
+    else:
+        on = [holders[name]]
+    labels = [_text(source, o, "label") for o in on]
+    unnamed = [o for o, label in zip(on, labels) if not label]
+    return labels, f"it goes on `{unnamed[0]}`, which has no name in the files read" if unnamed else None
+
+
+def _under(file, folders):
+    return any(file == folder or file.startswith(folder.rstrip("/") + "/") for folder in folders)
+
+
 def _grouped(options, things, problems):
     """[(group, its things in order)], each thing once; what is wrong goes to problems."""
-    leave = options.get("leave") or {}
+    leave = _chosen(options, "leave", things, problems)
     where, out = {}, []
-    for name in leave:
-        if name not in things:
-            problems.append(f"`leave` names `{name}`, which is not among the things read")
     for group in options.get("groups") or []:
         title, held = group.get("title", ""), []
         for wanted in group.get("things") or []:
@@ -94,22 +131,52 @@ def _grouped(options, things, problems):
     return out
 
 
+def _rows(group, held, options, source, chosen, found):
+    """[{picture, label, note, line, fits}] of one group; with `fits`, things alike in all but what they go on are one row."""
+    rows, order = {}, []
+    if isinstance(options.get("holders"), dict):      # named in the order `holders` lists them, not the order the files were read
+        order = list(dict.fromkeys(_text(source, h, "label") for h in options["holders"].values()))
+    for name in held:
+        label = _text(source, name, "label") or name
+        own = name in chosen["lines"]
+        try:
+            line = pick(_text(source, name, "field:description"), chosen["lines"][name] if own else options.get("sentence", 1), usual=not own)
+        except PickError as wrong:
+            found["problems"].append(f"{label} (`{name}`): {wrong}")
+            continue
+        picture = _text(source, name, "icon")
+        fits, wrong = _fits(name, chosen["holders"], source) if group.get("fits") else ([], None)
+        if wrong:
+            found["problems"].append(f"{label} (`{name}`): {wrong}")
+            continue
+        note = chosen["notes"].get(name, "")
+        found["things"] += 1
+        key = (label, picture, line, note) if fits else name
+        row = rows.setdefault(key, {"picture": picture, "label": label, "note": note, "line": line, "fits": []})
+        row["fits"] += [f for f in fits if f not in row["fits"]]
+        row["fits"].sort(key=lambda f: order.index(f) if f in order else len(order))
+    return list(rows.values())
+
+
 def build(options, doc, source: FactsRead | None, run):
     """(the block's lines, or None while anything is wrong; what was found)."""
-    found = {"problems": [], "things": 0, "noPicture": []}
+    found = {"problems": [], "things": 0, "rows": 0, "noPicture": []}
     problems = found["problems"]
     if source is None:
         problems.append(f"no game adapter reads {options.get('game') or 'this game'}'s data files yet (a next game needs a "
                         "def_facts(root, options) in games/<game>/def_facts.py, with the facts label, icon and field:description)")
         return None, found
-    types = options.get("types") or []
-    things = {n: v for n, v in source.items.items() if v[0] in types or v[0].split(".")[-1] in types}
+    types, only = options.get("types") or [], options.get("from") or []
+    things = {n: v for n, v in source.items.items()
+              if (v[0] in types or v[0].split(".")[-1] in types) and (not only or _under(v[2], only))}
     if not things:
-        problems.append("no thing of the types named was read: " + (", ".join(types) or "give `types`"))
+        problems.append("no thing of the types named was read: " + (", ".join(types) or "give `types`")
+                        + (" (from " + ", ".join(only) + ")" if only else ""))
         return None, found
-    usual, picks, notes = options.get("sentence", 1), options.get("lines") or {}, options.get("notes") or {}
-    for option, given in (("lines", picks), ("notes", notes)):
-        problems += [f"`{option}` names `{n}`, which is not among the things read" for n in given if n not in things]
+    by_fact = isinstance(options.get("holders"), str)
+    chosen = {o: _chosen(options, o, things, problems) for o in ("lines", "notes") + (() if by_fact else ("holders",))}
+    if by_fact:
+        chosen["holders"] = options["holders"]
     width = int(options.get("pictureWidth", WIDTH))
     level = "#" * int(options.get("level", 2))
     body = [NOTE.format(run=run)]
@@ -117,20 +184,17 @@ def build(options, doc, source: FactsRead | None, run):
         body += ["", f"{level} {group.get('title', '')}", ""]
         if group.get("words"):
             body += [group["words"], ""]
-        body += [f"| {options.get('pictureHeading', 'Picture')} | {group.get('heading') or options.get('heading', 'Name')} | {options.get('lineHeading', 'What it does')} |",
-                 "| --- | --- | --- |"]
-        for name in held:
-            label = _text(source, name, "label") or name
-            try:
-                line = pick(_text(source, name, "field:description"), picks.get(name, usual), usual=name not in picks)
-            except PickError as wrong:
-                problems.append(f"{label} (`{name}`): {wrong}")
-                continue
-            picture = _text(source, name, "icon")
-            if not picture:
-                found["noPicture"].append(label)
-            shown = f'<img src="{html.escape(relative(picture, doc))}" width="{width}" alt="">' if picture else ""
-            note = f" ({notes[name]})" if notes.get(name) else ""
-            body.append(f"| {shown} | **{_cell(label[:1].upper() + label[1:])}**{_cell(note)} | {_cell(line)} |".replace("|  |", "| |"))
-            found["things"] += 1
+        headings = [options.get("pictureHeading", "Picture"), group.get("heading") or options.get("heading", "Name"),
+                    options.get("lineHeading", "What it does")] + ([group["fits"]] if group.get("fits") else [])
+        body += ["| " + " | ".join(headings) + " |", "| " + " | ".join(["---"] * len(headings)) + " |"]
+        for row in _rows(group, held, options, source, chosen, found):
+            if not row["picture"] and row["label"] not in found["noPicture"]:
+                found["noPicture"].append(row["label"])
+            shown = f'<img src="{html.escape(relative(row["picture"], doc))}" width="{width}" alt="">' if row["picture"] else ""
+            note = f" ({row['note']})" if row["note"] else ""
+            cells = [shown, f"**{_cell(_capital(row['label']))}**{_cell(note)}", _cell(row["line"])]
+            if group.get("fits"):
+                cells.append(_cell(", ".join(_capital(f) for f in row["fits"])))
+            body.append(("| " + " | ".join(cells) + " |").replace("|  |", "| |"))
+            found["rows"] += 1
     return (None if problems else body + [""]), found
