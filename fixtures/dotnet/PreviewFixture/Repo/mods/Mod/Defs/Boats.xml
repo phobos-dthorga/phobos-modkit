@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <FixtureMod.BoatDef Name="Fixture_BoatBase" Abstract="True"><masts>1</masts><crew><li>Ada</li></crew><tide>High</tide></FixtureMod.BoatDef>
+  <FixtureMod.BoatDef ParentName="Fixture_BoatBase"><defName>Fixture_Sloop</defName><label>sloop</label><crew><li>Bo</li></crew><sister>Fixture_Ketch</sister></FixtureMod.BoatDef>
+  <FixtureMod.BoatDef ParentName="Fixture_BoatBase"><defName>Fixture_Ketch</defName><label>ketch</label><masts>2</masts></FixtureMod.BoatDef>
+</Defs>

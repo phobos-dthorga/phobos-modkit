@@ -88,6 +88,10 @@ library (left out of the connections).
 constant, a property and a method with a comment above it; `Mod` refers to `Core` and names them, with a parameter, a local and a
 property of .NET's own `string`. Its names are made up.
 
+`dotnet/PreviewFixture/` is a game, an engine and a mod in miniature (1.342.0), written by hand for `tests/test_screen_preview.py`. The game
+and engine hold empty shapes under the assembly names RimWorld uses: a few the stand-ins have, and a few with made-up names that the tool
+must write blank. No file of a game is in it.
+
 `dotnet/OddFixture/` is odd but valid C# (1.309.0), written by hand for `tests/test_odd_csharp.py`: generic classes built on their plain
 namesakes and the other way about, types built on themselves, nested namesakes, partial types that call each other, and strings,
 brackets and directives that a reader of text can lose its place in. Every reader of C# must read it to the end within a time limit.

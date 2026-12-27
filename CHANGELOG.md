@@ -4,6 +4,27 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.342.0] - 2026-12-27
+
+**Our mods' own windows can be drawn to pictures in seconds, with the game closed** (the owner, 27 Dec 2026: "Yes, make that preview
+program a proper kit tool"). It runs the very file players get, against small stand-ins for the game.
+
+### Added
+
+- **`screen-preview`**: a repository writes its scenes in C# (a window, a tab, what is pointed at or clicked) and `draw` makes a PNG of
+  each, with a dark page of them all. It says what changed since the last drawing, keeps the picture from before beside the new one, and
+  finds words with no room, words over words and words over a button. [docs/screen-preview.md](docs/screen-preview.md).
+- **What the stand-ins lack writes itself**: the tool reads which of the game's members a mod names, takes their shapes from the reference
+  assemblies the mod is built against, and makes each one blank. A picture's report names the blanks it came to, so a window that draws
+  wrongly says why. On phobos-rimworld's two largest mods, 10 of the 15 windows that open with no arguments drew with nothing written for
+  them.
+- **Stand-ins for Unity and RimWorld** (`dotnet/PhobosModKit.Preview.*`), written by hand. No file of a game is read or needed.
+
+### Changed
+
+- **Our own built mod files may be run by this one command** ([AGENTS.md](AGENTS.md)): only those inside the repository, with their project
+  beside them. Another author's file is still never run. The wording is the agent's, for the owner to revise.
+
 ## [1.341.0] - 2026-12-27
 
 **Large files that must stay readable can take less room: `safe-copies small` has the disk itself keep the tools' indexes and the newest

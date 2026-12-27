@@ -106,6 +106,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `assemblies.py`, `assembly_refs.py`, `assembly_archive.py`, `targets.py` | Assembly metadata through the C# reader; every kept version of a project's dependencies; members named by string checked against metadata |
 | `dotnet_metadata.py` | An assembly's types, fields and enums read from its metadata in pure Python, for a tool that must run without .NET (a bundled one); a type index that follows base types |
 | `bundle.py`, `bundle_cli.py` | A script and the kit modules it imports written as one file that runs with Python alone ([bundle](bundle.md)) |
+| `screen_preview.py` | Our own windows drawn to pictures without the game: builds a repository's scenes with the stand-ins and blanks, runs them, compares and reports ([screen-preview](screen-preview.md)) |
 | `heap_reader.py`, `dotnet_diagnostics.py`, `dotnet_snapshots.py`, `sampling.py`, `nettrace.py`, `dotnet_events.py`, `process_memory.py`, `place_costs.py`, `section_costs.py` | Looking at a running .NET program from outside: heap snapshots, Microsoft's diagnostics tools, sampled stacks, a trace's own events (lock waits, allocations), memory over time, each place's and each timed section's own cost from a game meter |
 | `crashdump.py`, `windows_dumps.py`, `zeroed.py` | Windows crash dumps; Windows' dump setting; files a crash left full of zeros |
 | `workshop_look.py` | After a cut: a game's Steam Workshop folder gone or emptied, or Steam's record of it gone (power-cut's and zeroed's look) |
@@ -201,6 +202,7 @@ index, the code index, the Workshop cache and perf traces all follow it.
 | --- | --- | --- | --- |
 | `crates/xml-index` | Rust, edition 2024, pinned toolchain (`rust-toolchain.toml`) | Streams a large XML file once into SQLite, driven by a schema file; RimWorld's is `games/rimworld/save-schema.toml`. Used by `rimworld-save` | `rimworld-save --build-indexer`, or `native.build_tools()`: `cargo build --release --locked` into `native.build_dir()` |
 | `dotnet/PhobosModKit.Assemblies` | C#, .NET 10 | Reads assembly metadata with `System.Reflection.Metadata`, never loading an assembly: members, calls, Harmony attributes, references | On first use, by `dotnet_tools.DotnetTool`, into `build_dir()/dotnet/tool/<folder>/<kit version>` |
+| `dotnet/PhobosModKit.Preview`, `.Unity`, `.RimWorld`, `.RimWorld.Blanks` | C#, .NET 10 for Windows | Runs our own mods' built files against stand-ins to draw their windows, and writes blanks for what the stand-ins lack ([screen-preview](screen-preview.md)) | By `screen_preview.py`, into the kit's cache, one build for each repository |
 | `dotnet/PhobosModKit.Heap` | C#, .NET 10, with Microsoft ClrMD (the one package reference) | Reads a running game's heap from a Windows snapshot | The same way; loads only the game's own `mscordaccore.dll` |
 
 - **Where a program is looked for** (`native.tool_path`): an explicit path; its environment variable (`PHOBOS_XML_INDEX`); a

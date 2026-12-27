@@ -9,6 +9,7 @@
   "paths": ["--game", "--config", "--workshop", "--cache", "--settings", "--archive", "--decompiler"],
   "docs": {
     "crash-dump": "docs/crash-dump.md",
+    "screen-preview": "docs/screen-preview.md",
     "windows-dumps": "docs/crash-dump.md",
     "rimworld-log": "docs/rimworld-log.md",
     "rimworld-save": "docs/rimworld-save.md",

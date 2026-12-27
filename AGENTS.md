@@ -71,7 +71,9 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   (`System.Reflection.Metadata`), never loaded. Never run another mod's scripts. **One exception** (owner's yes, 20 November
   2026): the heap reader loads a game's own memory-reading library (`mscordaccore.dll`), the part of the game's .NET runtime that
   knows its memory layout, and only the one beside the running game's own `coreclr.dll` in the install its adapter names. Never a
-  mod's file (`docs/heap-reader.md`).
+  mod's file (`docs/heap-reader.md`). **Our own mods' files may run** (owner, 27 December 2026: "Yes, make that preview program a proper
+  kit tool"): `screen-preview` runs the assemblies a repository of ours builds itself, against hand-written stand-ins, to draw their
+  windows. It refuses one outside the repository or with no project there (`docs/screen-preview.md`).
 - **Steam, read-only and slow, with one owner-run exception.** Tools read public, keyless pages and APIs only,
   with pacing and a cache, and never log in, handle credentials, subscribe, announce or change an item's
   visibility. The exception is the Workshop uploader (`steam-publish upload` and `update`; owner, 8 November
@@ -148,7 +150,8 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   setting names to the server's. Agents never install them in the owner's editors or publish them: the owner does.
 - **Rust** (`crates/`): for large inputs where speed changes how the tool is used. Pinned toolchain, edition
   2024, as Phobos Scope does.
-- **C#** (`dotnet/`): for .NET assembly metadata, the heap reader and the names reader. .NET 10, no assembly loading, no package
+- **C#** (`dotnet/`): for .NET assembly metadata, the heap reader, the names reader and the screen previews' stand-ins. .NET 10, no assembly loading
+  (but screen-preview's, above), no package
   references, with **two exceptions**, each pinned in its project and listed in `THIRD_PARTY_NOTICES.md`: the heap reader's
   Microsoft ClrMD (owner's yes, 20 November 2026), and the names reader's Microsoft Roslyn (`Microsoft.CodeAnalysis.CSharp`; the
   owner's choice by card, 24 November 2026: "Roslyn for C#"), which parses source and never runs an analyser or a source

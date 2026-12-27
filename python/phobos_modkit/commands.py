@@ -47,6 +47,7 @@ _REST = {
     "power-cut": (".power_cut", "after a power cut, which files came back empty or full of zero bytes, and how each comes back"),
     "game-runs": (".game_runs", "the game started by the tools to check itself at start-up, and what its log said; "
                   "refuses an upload while a finding stands"),
+    "screen-preview": (".screen_preview", "our mods' own windows drawn to pictures without the game: what changed since last time, and what looks wrong"),
     "pictures": (".pictures", "whether the pictures a game takes of our own screens are older than the code that draws them; "
                              "starts the game to take them again"),
     "words": (".words_cli", "every text a repository shows its players: what asks for it, what looks wrong, and what was judged of it"),

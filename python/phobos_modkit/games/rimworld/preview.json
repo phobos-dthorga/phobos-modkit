@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "description": "What screen-preview needs to know of RimWorld (docs/screen-preview.md). surface, standIns and blanks: the C# projects under dotnet/ that stand in for the engine, that stand in for the game and that write what both lack. game: the class that reads a mod's words and pictures. provides: the assemblies the stand-ins stand for. references: the NuGet package of reference assemblies mods are built against, which holds shapes and no code. libraries: assemblies a mod may use that have no stand-in at all and are blank from end to end, each with its own package where it is not in the references; one that NuGet has not fetched is left out.",
+  "surface": "PhobosModKit.Preview.Unity",
+  "standIns": "PhobosModKit.Preview.RimWorld",
+  "blanks": "PhobosModKit.Preview.RimWorld.Blanks",
+  "game": "Phobos.ModKit.Preview.RimWorld.Game",
+  "provides": ["Assembly-CSharp.dll", "UnityStubs.dll"],
+  "references": "krafs.rimworld.ref",
+  "libraries": [
+    {"file": "0Harmony.dll", "package": "lib.harmony", "folder": "lib"}
+  ]
+}

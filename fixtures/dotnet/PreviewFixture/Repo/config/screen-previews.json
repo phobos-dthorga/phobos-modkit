@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "game": "rimworld",
+  "mods": ["mods/Mod"],
+  "assemblies": [{"file": "mods/Mod/FixtureMod.dll", "project": "src/Mod/Mod.csproj"}],
+  "scenes": ["scenes/*.cs"]
+}

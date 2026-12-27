@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Draws a mod's own windows to pictures without the game (screen-preview, docs/screen-preview.md): the scenes a repository writes, the
+       runner that points, clicks, draws and looks each picture over, and the reader that says what a mod asks of the stand-ins. Game-free;
+       no package is referenced. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Phobos.ModKit.Preview</RootNamespace>
+    <AssemblyName>PhobosModKit.Preview</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <ProjectReference Include="../PhobosModKit.Preview.Unity/PhobosModKit.Preview.Unity.csproj" />
+  </ItemGroup>
+
+</Project>

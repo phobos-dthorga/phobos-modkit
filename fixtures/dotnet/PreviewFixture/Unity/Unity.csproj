@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Hand-written shapes under an engine's assembly name, for the fixture mod to be built against; no engine's file is used. -->
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><AssemblyName>UnityStubs</AssemblyName></PropertyGroup>
+</Project>

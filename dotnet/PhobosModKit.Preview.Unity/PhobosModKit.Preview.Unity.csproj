@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Stands in for the Unity engine where a mod's own windows are drawn to a picture without the game (screen-preview,
+       docs/screen-preview.md): the few engine types an interface's code uses, written by hand from the engine's public documentation, drawing
+       with Windows' own drawing library. It carries the name of the assembly a RimWorld 1.7 mod asks for; another game's name is
+       given with -p:StandsInFor. No package is referenced. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <StandsInFor Condition="'$(StandsInFor)' == ''">UnityStubs</StandsInFor>
+    <AssemblyName>$(StandsInFor)</AssemblyName>
+    <!-- A mod asks for the version it was built against, and any later one answers. -->
+    <AssemblyVersion>9999.0.0.0</AssemblyVersion>
+    <RootNamespace>UnityEngine</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The blanks screen-preview wrote for one repository's mods, where it is building for them. -->
+  <ItemGroup Condition="'$(PreviewBlanks)' != ''">
+    <Compile Include="$(PreviewBlanks)/$(AssemblyName).cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+</Project>

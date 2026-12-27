@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Hand-written shapes under a game's assembly name. Some the stand-ins have; the rest must come out as blanks. -->
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><AssemblyName>Assembly-CSharp</AssemblyName></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Unity/Unity.csproj" /></ItemGroup>
+</Project>
