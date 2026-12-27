@@ -37,11 +37,20 @@ reader would refuse (an option id "x1.5") is refused at the commit, with the rea
 **A card may name the design slices it blocks** (1.284.0; phobos-rimworld's slice dp-s2, DP6): `"slices": ["wi-s2", "wi-s3.1"]`,
 carried through `list` and its JSON. `check` refuses a slice ID no list in config/designs holds (design_progress.py), and a slice
 counts as answered once no card names it. Cards without the field still read.
+
+**An answer counts only for the card it was given to** (1.348.0; phobos-rimworld's card yd-raid-aim, 28 Dec 2026, which took an id
+answered ten days before and showed as answered with an option it never offered). An answer is set aside when its option is not one
+of the card's (the owner's own words, "other", always are), or when it was given before the card's `asked` date: the card stays
+open, and `list` says an older answer was set aside. `check` refuses such a card, so its id is changed before it is committed.
+**`asked` is a day with no time zone and an answer's time is UTC**, so the day counts from its first moment anywhere on Earth
+(ZONES_AHEAD): an answer given on the morning a card was asked in Australia is still the evening before in UTC. A question raised in
+the Companion was asked when it was raised, whatever day a session wrote it in. Two uses of one id on one day with the same options
+cannot be told apart: never reuse an id.
 """
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -51,7 +60,8 @@ import sys
 from . import design_progress
 from .gate import tree
 from .manifest import READS, WRITES
-from .paths import companion_data, resolve
+from .paths import companion_data, main_checkout, resolve
+from .picks import moment
 from .report import Bullets, Report, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 3
@@ -64,6 +74,8 @@ ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 MAX_TEXT = 2000
 MAX_WORDS = 4000
 RAISED = "raised"
+# How far ahead of UTC the first place on Earth to begin a day is, so an `asked` day is never read as beginning too late.
+ZONES_AHEAD = timedelta(hours=14)
 RAISED_OPTIONS = (
     {"id": "fix", "label": "Put it right", "detail": "A session changes the code so the finding goes"},
     {"id": "leave", "label": "Leave it as it is", "detail": "A session records why it stays, so it is not raised again"})
@@ -73,11 +85,15 @@ class DecisionError(ValueError):
     """A request or a config this command refuses, with the reason in words."""
 
 
+class CardError(DecisionError):
+    """Cards the reader can read but the gate refuses, as their answers would not be theirs (1.348.0)."""
+
+
 def answers_file(root, environ=None):
     """The owner's answers for a repository: companionDecisionsPath (a folder), else decisions/<repository>.jsonl in the Companion's
-    folder."""
+    folder. A worktree's are its repository's (1.348.0), so a gate run in one checks its cards against them."""
     folder = resolve(*ANSWERS, companion_data(environ) / "decisions", None, environ)
-    return Path(folder) / f"{Path(root).resolve().name}.jsonl"
+    return Path(folder) / f"{main_checkout(root).name}.jsonl"
 
 
 def raised_file(root, environ=None):
@@ -137,9 +153,10 @@ def parse_config(text, where=CONFIG):
     return found
 
 
-def check(root, environ=None):
+def check(root, environ=None, now=None):
     """(the number of decisions, the tree read) of config/decisions.json read as the reader reads it, for the gate (1.281.0): the
-    working tree, or what is staged when the commit guard asks; (None, tree) without one. Raises DecisionError with the reason."""
+    working tree, or what is staged when the commit guard asks; (None, tree) without one. Raises DecisionError with the reason, and
+    CardError for cards whose id was answered before, or whose `asked` day has not begun (1.348.0)."""
     text, kind = tree.one_text(root, CONFIG.as_posix(), environ)
     if text is None:
         return None, kind
@@ -148,6 +165,17 @@ def check(root, environ=None):
     wrong = design_progress.unknown_slices(root, [(d["id"], s) for d in found for s in d["slices"]], environ)
     if wrong:
         raise DecisionError(f"{CONFIG.as_posix()}: {wrong[0]}")
+    answers, raised = read_answers(answers_file(root, environ)), _raised_when(raised_file(root, environ))
+    wrong = []
+    for card in found:
+        given = answers.get(card["id"])
+        why = _not_its_answer(card, given, raised) if given else None
+        if why:
+            wrong.append(f"{card['id']} was answered before ({_given(given)}), and that answer is {why}: choose a new id, one never used")
+        elif _not_begun(card, raised, now):
+            wrong.append(f"{card['id']}'s asked day, {card['asked']}, has not begun, so no answer to it would count: put the day right")
+    if wrong:
+        raise CardError(f"{CONFIG.as_posix()}: {'; '.join(wrong)}")
     return len(found), kind
 
 
@@ -198,6 +226,47 @@ def read_raised(path):
     return found
 
 
+def _raised_when(path):
+    """{decision id: (when it was last raised, when that was settled or None)}, settled questions too: what _asked_from needs."""
+    found = {}
+    for item in _lines(path):
+        if not item.get("settled"):
+            found[item["id"]] = (moment(item.get("time")), None)
+        elif item["id"] in found:
+            found[item["id"]] = (found[item["id"]][0], moment(item.get("time")))
+    return found
+
+
+def _asked_from(card, raised):
+    """The moment from which an answer can be this card's (1.348.0): when the owner raised it, for a card a session wrote from a
+    raised question; else the first moment of its `asked` day anywhere on Earth, or its exact time when it gives one with a zone.
+    None when it does not say."""
+    asked = moment(card["asked"])
+    if asked and datetime.fromisoformat(card["asked"]).tzinfo is None:
+        asked -= ZONES_AHEAD
+    at, settled = raised.get(card["id"], (None, None))
+    # Settled before this card's day began: the raised question was another one, under the same id.
+    return at if at and not (settled and asked and settled < asked) else asked
+
+
+def _not_its_answer(card, given, raised):
+    """Why the last answer under a card's id is not an answer to that card, in words; None when it is one (1.348.0)."""
+    if given["option"] != OTHER and given["option"] not in [o["id"] for o in card["options"]]:
+        return "not one of this card's options"
+    asked, at = _asked_from(card, raised), moment(given["time"])
+    return "from before this card was asked" if asked and at and at < asked else None
+
+
+def _not_begun(card, raised, now=None):
+    asked = _asked_from(card, raised)
+    return bool(asked and asked > (now or datetime.now(timezone.utc)))
+
+
+def _given(answer):
+    """An answer named in a line: its option and its day, as recorded."""
+    return repr(answer["option"]) + (f" on {answer['time'][:10]} UTC" if answer["time"] else "")
+
+
 def _decisions(root, environ=None):
     """The repository's own decisions, then the raised ones it does not hold yet; each says whether it was raised."""
     raised = read_raised(raised_file(root, environ))
@@ -209,9 +278,14 @@ def _decisions(root, environ=None):
 
 
 def listed(root, environ=None):
-    """The repository's decisions and the raised ones, open ones first, each with the owner's answer or None."""
-    answers = read_answers(answers_file(root, environ))
-    found = [{**d, "answer": answers.get(d["id"])} for d in _decisions(root, environ)]
+    """The repository's decisions and the raised ones, open ones first, each with the owner's answer or None. An answer that was
+    given to an earlier card under the same id is under setAside, with why, and the card is open (1.348.0)."""
+    answers, raised = read_answers(answers_file(root, environ)), _raised_when(raised_file(root, environ))
+    found = []
+    for d in _decisions(root, environ):
+        given = answers.get(d["id"])
+        why = _not_its_answer(d, given, raised) if given else None
+        found.append({**d, "answer": None if why else given, "setAside": {**given, "why": why} if why else None})
     return sorted(found, key=lambda d: d["answer"] is not None)
 
 
@@ -271,6 +345,10 @@ def answer(root, decision_id, option, words=None, environ=None, now=None):
         raise DecisionError(f"{option!r} is not one of {decision_id}'s options")
     if option == OTHER and not words:
         raise DecisionError("say what you would like instead (--words)")
+    if _not_begun(decision, _raised_when(raised_file(root, environ)), now):
+        # 1.348.0: it would be set aside as older than the card, and the card would stay open with no word why.
+        raise DecisionError(f"{decision_id}'s asked day, {decision['asked']}, has not begun, so an answer now would not count: "
+                            "put the day right in config/decisions.json first")
     line = {"format": ANSWER_FORMAT, "id": decision_id, "option": option, "words": words, "time": _now(now)}
     _append(answers_file(root, environ), line)
     return line
@@ -298,7 +376,8 @@ def _parser():
     t = sub.add_parser("settle", help="a raised question is written into the repository's config/decisions.json")
     t.add_argument("--root", required=True, help="the repository the question is about")
     t.add_argument("--id", required=True, help="the raised question")
-    c = sub.add_parser("check", help="the gate's step: exit 1, with the reader's reason, when it would refuse config/decisions.json")
+    c = sub.add_parser("check", help="the gate's step: exit 1, with the reason, when the reader would refuse config/decisions.json, "
+                                      "or a card's id was answered before")
     c.add_argument("--root", required=True, help="the repository")
     for parser in (s, a, r, t, b, c):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
@@ -371,6 +450,8 @@ def main(argv=None, out=None, environ=None):
         for d in repository["decisions"]:
             chosen = d["answer"]
             blocks = f" [blocks slice {', '.join(d['slices'])}]" if d.get("slices") else ""
+            if d["setAside"]:
+                blocks = f" [an older answer under this id was set aside: {_given(d['setAside'])}, {d['setAside']['why']}]{blocks}"
             if d[RAISED]:
                 lines.append(f"RAISED {d['id']}: {d['question']}" + (f" ({d['context']})" if d["context"] else "")
                              + (f" ANSWERED {chosen['option']}" + (f": {chosen['words']}" if chosen["words"] else "")
@@ -408,8 +489,9 @@ def _check_main(root, environ, write):
     try:
         count, kind = check(root, environ)
     except (DecisionError, tree.TreeError, OSError, UnicodeDecodeError) as refused:
-        write(Report(f"Refused: {refused}", ["The kit reads this file for the Decisions page and refuses the whole of it, so put it "
-                                             "right before committing."]), {"ok": False, "refusal": str(refused)})
+        note = ("The Decisions page still shows the file's cards: put these right before committing." if isinstance(refused, CardError)
+                else "The kit reads this file for the Decisions page and refuses the whole of it, so put it right before committing.")
+        write(Report(f"Refused: {refused}", [note]), {"ok": False, "refusal": str(refused)})
         return EXIT_FAILED
     where = "as staged" if kind == tree.STAGED else "in the working tree"
     found = f"no {CONFIG.as_posix()}" if count is None else f"{count} decisions read"

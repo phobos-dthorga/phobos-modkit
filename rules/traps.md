@@ -69,3 +69,5 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 - **Decision card and option ids are lower case letters, digits and dashes only** (`^[a-z0-9][a-z0-9-]{0,79}$`, no dots): one
   bad id makes `decisions list` refuse the whole file and stalls the owner's Decisions page. Run `decisions list` after adding
   cards, before committing.
+- **Never reuse a decision card's id, even one long gone from the file** (three times, 28 Nov to 28 Dec 2026): the owner's old answer
+  is kept by id and showed as the new card's. `git log --oneline -S'"the-id"' -- config/decisions.json` must print nothing first.

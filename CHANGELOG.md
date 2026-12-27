@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.348.0] - 2026-12-28
+
+**An old answer is never shown as the answer to a new card that reuses its id.** phobos-rimworld's card yd-raid-aim showed as answered with an
+option it never offered, so the owner would not have been asked; two earlier cards had done the same.
+
+### Fixed
+
+- **`decisions` counts an answer only for the card it was given to.** One whose option the card does not offer, or given before the card's `asked`
+  day, is set aside: the card stays open, `list` says so, and its JSON has `setAside` ([decisions](docs/decisions.md#an-answer-counts-only-for-its-own-card)).
+- **A worktree reads its repository's answers**, not those of a repository named after the worktree's folder, which held none.
+
+### Added
+
+- **`decisions check`, so every gate, refuses a card whose id was answered before**, and says to choose a new id. It and `answer` refuse an
+  `asked` day that has not begun, as no answer to it would count.
+- **A trap for sessions**: never reuse a decision card's id.
+
 ## [1.347.0] - 2026-12-28
 
 **What is built in stages can be read from a save, and priced before anybody builds it** (slice sub-yd-s8 of phobos-rimworld, YD30 and YD31).

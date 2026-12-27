@@ -8,6 +8,8 @@ answers them.
 - **Add a decision whenever you make a choice the owner should be able to revise, or need their word to go on**: a question, two
   or more options, your lean and why, in the repository's `config/decisions.json`, committed with the work it is about.
 - **Act on an answer, then remove the decision from the config in the same commit** ([owner queues](owner-queues.md)).
+- **Never reuse a card's id, and give each card its `asked` day** (1.348.0): an answer counts only for the card it was given to
+  ([below](#an-answer-counts-only-for-its-own-card)).
 - **Every decision may be answered "other", with words.** Read the words: they are the owner's own choice.
 - **A session learns of answers at its start** (1.254.0; the owner, 15 Dec 2026: answers made in the Companion did not say which session they
   belonged to): a repository that keeps decisions runs `decisions brief` as a SessionStart hook, from its `.claude/settings.json`, or
@@ -44,7 +46,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `raise` | A question the owner raised in the Companion, kept in its folder. Appends a question the owner raised to the Companion's decisions folder. | writes |
 | `brief` | A few lines for a session's start: answers to act on, by the record that asked; nothing when none. | reads only |
 | `settle` | A raised question is written into the repository's config/decisions.json. Marks a raised question as written into the repository, in the Companion's folder. | writes |
-| `check` | The gate's step: exit 1, with the reader's reason, when it would refuse config/decisions.json. | reads only |
+| `check` | The gate's step: exit 1, with the reason, when the reader would refuse config/decisions.json, or a card's id was answered before. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -84,13 +86,25 @@ Ids are lower-case letters, digits and hyphens, unique in the file; `other` is k
 ### The answers
 
 One JSON line each (`format`, `id`, `option`, `words`, `time` in UTC), appended to `decisions/<repository>.jsonl` in the
-Companion's folder (`companionDecisionsPath`, `PHOBOS_DECISIONS`). The last line for a decision decides.
+Companion's folder (`companionDecisionsPath`, `PHOBOS_DECISIONS`). The last line for a decision decides. A worktree reads its
+repository's.
+
+### An answer counts only for its own card
+
+An answer is **set aside**, and the card stays open, when:
+
+- its option is not one of the card's (`other`, the owner's own words, always is); or
+- it was given before the card's `asked` day. That day counts from its first moment anywhere on Earth: an answer's time is in UTC,
+  where Australia's morning is still the evening before. A question raised in the Companion counts from when it was raised.
+
+`list` says so, and `check` refuses the card: **choose a new id**. `check` and `answer` also refuse an `asked` day that has
+not begun. Two uses of one id on one day with the same options cannot be told apart.
 
 ## Outputs
 
 `--json` gives the envelope: `data.waiting` counts the open ones; `data.repositories` holds, for each, `repository`, `root` and
-`decisions`, each with `id`, `question`, `context`, `options` (`id`, `label`, `detail`), `lean`, `why`, `from`, `asked` and `answer`
-(`option`, `words`, `time`, or null). `answer` answers `data.ok`, with `refusal` when refused.
+`decisions`, each with `id`, `question`, `context`, `options` (`id`, `label`, `detail`), `lean`, `why`, `from`, `asked`, `answer`
+(`option`, `words`, `time`, or null) and `setAside` (the same with `why`, or null). `answer` answers `data.ok`, with `refusal` when refused.
 
 ## Failures and exit codes
 

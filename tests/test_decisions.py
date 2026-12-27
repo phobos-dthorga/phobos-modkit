@@ -1,4 +1,5 @@
 """decisions: the owner's open questions from config/decisions.json, and their answers (1.45.0)."""
+from datetime import datetime, timedelta, timezone
 import io
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ import tempfile
 import unittest
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import decisions
+from phobos_modkit import decisions, design_progress
 
 SAMPLE = {"schemaVersion": 1, "decisions": [
     {"id": "page-keys", "question": "Renumber the page keys?", "context": "The bar is grouped now.",
@@ -167,6 +168,166 @@ class DecisionsTests(unittest.TestCase):
         self.assertEqual(decisions.main(["settle", "--root", str(self.root), "--id", "guard-x"], io.StringIO(), self.environ), 0)
         self.assertEqual(decisions.main(["settle", "--root", str(self.root), "--id", "guard-x"], io.StringIO(), self.environ),
                          decisions.EXIT_REFUSED)
+
+
+def utc(text):
+    return datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+
+
+class ReusedIdTests(unittest.TestCase):
+    """An answer counts only for the card it was given to (1.348.0; phobos-rimworld's yd-raid-aim, 28 Dec 2026)."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "sample-repo"
+        (self.root / "config").mkdir(parents=True)
+        self.environ = {"PHOBOS_DECISIONS": str(Path(self.temp.name) / "answers")}
+
+    def card(self, *options, asked="2026-12-28", **more):
+        card = {"id": "raid-aim", "question": "What does the raid go for?", "options": [{"id": o, "label": o} for o in options],
+                "from": "docs/yard.md", **({"asked": asked} if asked else {}), **more}
+        (self.root / "config" / "decisions.json").write_text(json.dumps({"schemaVersion": 1, "decisions": [card]}), encoding="utf-8")
+
+    def answered(self, option, time, words=""):
+        """An answer as an earlier card left it in the Companion's folder."""
+        path = decisions.answers_file(self.root, self.environ)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps({"format": 1, "id": "raid-aim", "option": option, "words": words, "time": time}) + "\n")
+
+    def one(self):
+        return decisions.listed(self.root, self.environ)[0]
+
+    def run_main(self, *argv, root=None):
+        out = io.StringIO()
+        code = decisions.main([*argv, "--root", str(root or self.root)], out, self.environ)
+        return code, out.getvalue()
+
+    def test_an_option_the_card_never_offered_leaves_it_open_and_the_list_says_so(self):
+        self.answered("as-any-building", "2026-12-18T03:00:00+00:00")
+        self.card("her-first", "the-yard", lean="her-first")
+        found = self.one()
+        self.assertIsNone(found["answer"])
+        self.assertEqual("as-any-building", found["setAside"]["option"])
+        code, out = self.run_main("list")
+        self.assertEqual(0, code)
+        self.assertIn("Decisions: 1 waiting", out)
+        self.assertIn("(waiting; lean: her-first) [an older answer under this id was set aside: 'as-any-building' on 2026-12-18 UTC, "
+                      "not one of this card's options]", out)
+        self.assertNotIn("ANSWERED", out)
+        self.assertEqual({}, decisions.to_act_on(self.root, self.environ), "a session's start says nothing of it")
+
+    def test_the_option_rule_holds_for_a_card_with_no_asked_day(self):
+        self.answered("as-any-building", "2026-12-18T03:00:00+00:00")
+        self.card("her-first", "the-yard", asked=None)
+        self.assertIsNone(self.one()["answer"])
+        self.assertEqual(decisions.EXIT_FAILED, self.run_main("check")[0])
+
+    def test_an_answer_from_before_the_card_was_asked_is_set_aside_even_with_the_same_option(self):
+        for option, words in (("keep", ""), ("other", "neither of them")):
+            with self.subTest(option=option):
+                self.answered(option, "2026-12-18T03:00:00+00:00", words)
+                self.card("keep", "change")
+                self.assertIsNone(self.one()["answer"])
+                self.assertEqual("from before this card was asked", self.one()["setAside"]["why"])
+
+    def test_an_answer_on_the_day_it_was_asked_counts_wherever_that_day_began(self):
+        # Asked and answered on the morning of the 28th in Victoria (UTC+11): the answer's UTC day is the 27th.
+        self.card("keep", "change")
+        for time, counts in (("2026-12-27T13:05:00+00:00", True), ("2026-12-27T10:00:00+00:00", True),
+                             ("2026-12-27T09:59:59+00:00", False), ("2026-12-29T04:00:00+00:00", True)):
+            with self.subTest(time=time):
+                self.answered("keep", time)
+                self.assertEqual(counts, self.one()["answer"] is not None)
+                self.assertEqual(counts, self.one()["setAside"] is None)
+                self.assertEqual(0 if counts else decisions.EXIT_FAILED, self.run_main("check")[0])
+
+    def test_an_asked_time_with_a_zone_is_taken_as_it_is(self):
+        self.card("keep", "change", asked="2026-12-28T09:00:00+11:00")
+        self.answered("keep", "2026-12-27T21:59:00+00:00")
+        self.assertIsNone(self.one()["answer"])
+        self.answered("keep", "2026-12-27T22:01:00+00:00")
+        self.assertEqual("keep", self.one()["answer"]["option"])
+
+    def test_the_owners_own_words_count_and_so_does_a_day_or_time_nobody_can_read(self):
+        self.card("keep", "change")
+        self.answered("other", "2026-12-28T04:00:00+00:00", "both, one after the other")
+        self.assertEqual("both, one after the other", self.one()["answer"]["words"])
+        self.assertEqual(0, self.run_main("check")[0])
+        self.card("keep", "change", asked="last week")
+        self.answered("keep", "2026-12-01T04:00:00+00:00")
+        self.assertEqual("keep", self.one()["answer"]["option"])
+        self.card("keep", "change")
+        self.answered("keep", "no time")
+        self.assertEqual("keep", self.one()["answer"]["option"])
+
+    def test_a_new_answer_counts_after_an_old_one_was_set_aside(self):
+        self.answered("as-any-building", "2026-12-18T03:00:00+00:00")
+        self.card("her-first", "the-yard")
+        decisions.answer(self.root, "raid-aim", "the-yard", environ=self.environ, now=utc("2026-12-28T01:00:00"))
+        found = self.one()
+        self.assertEqual("the-yard", found["answer"]["option"])
+        self.assertIsNone(found["setAside"])
+
+    def test_the_check_refuses_every_such_card_and_says_to_choose_a_new_id(self):
+        self.answered("as-any-building", "2026-12-18T03:00:00+00:00")
+        self.card("her-first", "the-yard")
+        code, out = self.run_main("check")
+        self.assertEqual(decisions.EXIT_FAILED, code)
+        self.assertIn("raid-aim was answered before ('as-any-building' on 2026-12-18 UTC), and that answer is not one of this card's "
+                      "options: choose a new id", out)
+        self.assertNotIn("refuses the whole of it", out, "the Decisions page still reads this file")
+
+    def test_a_day_not_begun_is_refused_by_the_check_and_when_answering(self):
+        self.card("keep", "change", asked="2027-12-28")
+        with self.assertRaises(decisions.CardError) as refused:
+            decisions.check(self.root, self.environ, now=utc("2026-12-28T04:00:00"))
+        self.assertIn("raid-aim's asked day, 2027-12-28, has not begun", str(refused.exception))
+        with self.assertRaises(decisions.DecisionError):
+            decisions.answer(self.root, "raid-aim", "keep", environ=self.environ, now=utc("2026-12-28T04:00:00"))
+        self.assertFalse(decisions.answers_file(self.root, self.environ).exists(), "nothing recorded")
+        self.card("keep", "change")
+        self.assertEqual(1, decisions.check(self.root, self.environ, now=utc("2026-12-27T13:05:00"))[0], "its morning in Victoria")
+
+    def test_a_worktree_reads_its_repositorys_answers(self):
+        self.answered("as-any-building", "2026-12-18T03:00:00+00:00")
+        self.card("her-first", "the-yard")
+        tree = Path(self.temp.name) / "worktrees" / "slice-nine"
+        (tree / "config").mkdir(parents=True)
+        (tree / ".git").write_text(f"gitdir: {(self.root / '.git' / 'worktrees' / 'slice-nine').as_posix()}\n", encoding="utf-8")
+        (tree / "config" / "decisions.json").write_text((self.root / "config" / "decisions.json").read_text(encoding="utf-8"),
+                                                        encoding="utf-8")
+        self.assertEqual("sample-repo.jsonl", decisions.answers_file(tree, self.environ).name)
+        self.assertEqual(decisions.EXIT_FAILED, self.run_main("check", root=tree)[0])
+
+    def test_an_answer_to_a_raised_question_carries_over_to_the_card_a_later_session_writes(self):
+        raised = utc("2026-12-06T05:00:00")
+        decisions.raise_question(self.root, "raid-aim", "Put it right?", environ=self.environ, now=raised)
+        decisions.answer(self.root, "raid-aim", "fix", environ=self.environ, now=raised + timedelta(hours=1))
+        self.assertEqual("fix", self.one()["answer"]["option"])
+        self.card("fix", "leave", asked="2026-12-09")
+        self.assertEqual("fix", self.one()["answer"]["option"], "written in, not settled yet")
+        decisions.settle(self.root, "raid-aim", self.environ, now=raised + timedelta(days=3))
+        self.assertEqual("fix", self.one()["answer"]["option"])
+        self.assertEqual(0, self.run_main("check")[0])
+        self.card("fix", "leave", asked="2026-12-28")
+        self.assertIsNone(self.one()["answer"], "a later card under the raised question's id is another question")
+
+    def test_a_finding_raised_again_is_asked_again(self):
+        raised = utc("2026-12-06T05:00:00")
+        decisions.raise_question(self.root, "raid-aim", "Put it right?", environ=self.environ, now=raised)
+        decisions.answer(self.root, "raid-aim", "leave", environ=self.environ, now=raised + timedelta(hours=1))
+        decisions.settle(self.root, "raid-aim", self.environ, now=raised + timedelta(hours=2))
+        decisions.raise_question(self.root, "raid-aim", "Put it right?", environ=self.environ, now=raised + timedelta(hours=3))
+        self.assertIsNone(self.one()["answer"])
+        self.assertIn("RAISED raid-aim: Put it right? [an older answer", self.run_main("list")[1])
+
+    def test_a_design_list_waits_on_the_card_again(self):
+        self.answered("as-any-building", "2026-12-18T03:00:00+00:00")
+        self.card("her-first", "the-yard")
+        cards, _ = design_progress.cards_and_picks(self.root, self.environ)
+        self.assertEqual([None], [c["answer"] for c in cards])
 
 
 if __name__ == "__main__":

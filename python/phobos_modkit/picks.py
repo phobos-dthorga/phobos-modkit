@@ -255,7 +255,8 @@ def ranked_of(pick):
     return ranked
 
 
-def _when(text):
+def moment(text):
+    """An ISO time, in UTC when it names no zone; None when it cannot be read. Read by decisions.py too (1.348.0)."""
     try:
         found = datetime.fromisoformat(text)
     except (TypeError, ValueError):
@@ -269,8 +270,8 @@ def answers_for(root, picks, environ=None):
     found = read_answers(answers_file(root, environ))
     given = {}
     for pick in picks:
-        answered, offered = found.get(pick["id"]), _when(pick.get("offered"))
-        at = _when(answered["time"]) if answered else None
+        answered, offered = found.get(pick["id"]), moment(pick.get("offered"))
+        at = moment(answered["time"]) if answered else None
         if answered and not (offered and at and at < offered):
             given[pick["id"]] = answered
     return given
