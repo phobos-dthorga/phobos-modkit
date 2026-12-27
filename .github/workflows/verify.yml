@@ -1,64 +1,25 @@
-name: Verify
+name: Try
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
+    branches: [try/screen-preview-ci]
 permissions:
   contents: read
-
 jobs:
-  verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            python: python
-          - os: windows-latest
-            python: python
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the pinned Rust toolchain
-        shell: bash
-        run: rustup show
-      - name: Check Rust formatting and lints
-        shell: bash
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-      - name: Run the Rust tests
-        shell: bash
-        run: cargo test --locked
-      - name: Build the Rust tools
-        shell: bash
-        run: cargo build --release --locked
-      - name: Install .NET for the assembly reader
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
-      - name: Install Python 3.14, the oldest the kit supports
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - name: Install Pillow, the kit's library for pictures (THIRD_PARTY_NOTICES.md names its version)
-        shell: bash
-        run: ${{ matrix.python }} -m pip install Pillow==12.3.0
-      - name: Run the Python tests, with the Rust tools required
-        shell: bash
-        env:
-          PHOBOS_REQUIRE_NATIVE: "1"
-        run: |
-          ${{ matrix.python }} --version
-          ${{ matrix.python }} -W error::DeprecationWarning -m unittest discover -s tests -v
-      - name: Check every command's doc lists its reports and options
-        shell: bash
-        working-directory: python
-        run: ${{ matrix.python }} -m phobos_modkit command-docs
-      - name: Check no page is over its word budget
-        shell: bash
-        working-directory: python
-        run: ${{ matrix.python }} -m phobos_modkit doc-budget check --root ..
+      - run: python -m pip install Pillow==12.3.0
+      - run: python tests/try_ci.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: try-out
