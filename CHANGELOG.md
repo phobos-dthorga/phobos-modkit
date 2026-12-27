@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.346.2] - 2026-12-28
+
+### Fixed
+
+- **The save check example of a caravan's camp looks where a caravan is.** It chose vehicles under a world object, which are only those left
+  parked on the world map, and took the heater's switch for its burning. phobos-rimworld copied both, and its checks read no camp.
+  [docs/checks.md](docs/checks.md#a-saved-series-11300).
+
 ## [1.346.1] - 2026-12-28
 
 ### Fixed

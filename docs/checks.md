@@ -152,14 +152,17 @@ vehicle's last update, not at the save**: another faction's vehicle off a map is
 days before. Narrow with `ofPlayer`, or with `now` and the vehicle's `PhobosVehicleSystems_LastUpdate` (`now - updated < 2500`, an
 hour).
 
+**A caravan's pawns and vehicles are world pawns in a save** (`"place": "world pawn"`); under a world object are only those left parked on
+the world map. And read what happened, not where a switch stands: this rule asks that the heater burned for the last two hours.
+
 ```json
 {"id": "camp-night-heater", "title": "A camped truck's night heater holds its coolant warm", "source": "save",
- "select": {"class": "*VehiclePawn", "place": "world object"},
- "read": {"heater": "PhobosVehicleSystems_Loads[nightHeater]",
+ "select": {"class": "*VehiclePawn", "place": "world pawn"},
+ "read": {"burning": "PhobosVehicleSystems_History_PhobosVehicleSystem_Cabin_nightHeaterRunning",
           "coolant": "PhobosVehicleSystems_History_PhobosVehicleSystem_Cooling_coolantTemperature"},
- "when": "heater == True and count(samples(coolant, -60, 200)) >= 100",
+ "when": "ofPlayer and count(samples(burning, 0, 1)) >= 20 and min(tail(samples(burning, 0, 1), 20)) > 0.5",
  "note": {"key": "check.vehicle.camp-coolant", "mod": "D'thorga Framework",
-          "figures": {"low": "min(tail(samples(coolant, -60, 200), 100))", "high": "max(tail(samples(coolant, -60, 200), 100))"}}}
+          "figures": {"low": "min(tail(samples(coolant, -60, 200), 10))", "high": "max(tail(samples(coolant, -60, 200), 10))"}}}
 ```
 
 ### A component's saved list (1.264.0)
