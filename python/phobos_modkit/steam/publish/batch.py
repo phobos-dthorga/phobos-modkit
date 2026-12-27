@@ -12,6 +12,10 @@ warnings and such", and chose by card (docs/workshop-publishing.md, "Several mod
   verdict (off by default).
 - **Order**: libraries first, the repository's own publication order (an agent default the owner saw on the card).
 
+**A mod whose page alone changed** (1.344.0) is in the batch as one with a version waiting is, and goes as an upload of its page
+(page_only.py; the owner's card of 27 Dec 2026, "Yes, ticked"). No file of it is sent, so only its page, its pictures and its hold are
+looked at, it waits for no library, and nothing waits for it.
+
 A held mod still goes up only privately, as the single upload's acknowledge-hold allows. Nothing here reaches Steam except
 run(), and run() only through upload.upload: the owner's press or console alone (the manifest's owner-press).
 """
@@ -25,7 +29,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from . import gallery, notes, presence, record_commits, stage, upload
+from . import gallery, notes, page_only, presence, record_commits, stage, upload
 from .project import PublishError
 
 GO, BLOCKED, NOT_CHOSEN, NOTHING = "go", "blocked", "not-chosen", "nothing"
@@ -110,6 +114,12 @@ def exempt(project, mod):
     """Paths whose changes never block: the catalogue and the release notes an upload writes, and the layout's dirtyExempt."""
     return (project.rel(project.catalogue_path), project.rel(project.path("releases", mod)) + "/",
             *(project.layout.get("dirtyExempt") or []))
+
+
+def page_paths(project, mod):
+    """The repository paths a page sent alone comes from: the page and its pictures."""
+    path = project.path("page", mod)
+    return [project.rel(path), *page_only.image_tags.picture_paths(project, path.read_text(encoding="utf-8-sig"))]
 
 
 def uncommitted(project, mod, paths):
@@ -205,19 +215,31 @@ def notes_state(project, mod, version):
     return None, any(before != after for before, after in outputs.values())
 
 
+def page_alone(row, item, public):
+    """Whether a mod of the batch goes up as its page alone: no version waits, its page does, and it is not to become public."""
+    becomes_public = public and not item.get("hold") and (item.get("uploadedVisibility") or "private") != "public"
+    return bool(row["pageWaiting"] and not row["waiting"] and not becomes_public)
+
+
 def plan(project, mods=None, public=False, checks=Checks(), environ=None, progress=None, build=True):
     """Every mod of the repository in publication order, each with its state in this batch. Reads only.
 
-    mods: the batch, by name; none named takes every mod with a version waiting (one Steam has not got, or a new item).
+    mods: the batch, by name; none named takes every mod with a version waiting (one Steam has not got, or a new item) and every
+    one whose page alone does (1.344.0).
     build: whether the run builds first, so a package that cannot be made before the build is not yet a blocker."""
     progress = progress or (lambda **_: None)
     order = project.order()
-    rows, versions = {}, {}
+    rows, versions, pages = {}, {}, {}
+    try:
+        pages = {row["mod"]: row["page"] for row in stage.pending(project)}
+    except (PublishError, ValueError, OSError, KeyError):
+        pass      # a mod that cannot be read is said where it is read below
     for name in order:
         item = project.mods[name]
         row = {"mod": name, "version": None, "title": None, "itemId": item.get("itemId"),
                "uploadedVersion": item.get("uploadedVersion"), "visibility": item.get("uploadedVisibility"),
                "hold": item.get("hold"), "requires": project.requires(name), "waiting": False,
+               "pageWaiting": bool((pages.get(name) or {}).get("waiting")), "pageFingerprint": None,
                "chosen": False, "state": NOT_CHOSEN, "operation": None, "sendAs": None, "pastHold": False,
                "blockers": [], "notes": [], "onSteam": None}
         try:
@@ -228,7 +250,7 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
         except (PublishError, ValueError, OSError, KeyError) as error:
             row["blockers"].append(f"Not ready: {error}")
         rows[name] = row
-    chosen = set(project.select(mods)) if mods else {n for n, r in rows.items() if r["waiting"]}
+    chosen = set(project.select(mods)) if mods else {n for n, r in rows.items() if r["waiting"] or r["pageWaiting"]}
     for name in chosen:
         rows[name]["chosen"] = True
 
@@ -240,9 +262,11 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
     except (ValueError, OSError, KeyError):
         builds = {}
     repository_dirty = None
-    installed, installed_note = installed_check(project, picked, builds) if checks.installed and picked else ({}, None)
-    verdicts, verdict_note = (verdict_check(project, {n: versions[n] for n in picked if n in versions}, environ)
-                              if checks.verdicts and picked else ({}, None))
+    alone = {n for n in picked if page_alone(rows[n], project.mods[n], public)}      # no file of these goes up
+    whole = [n for n in picked if n not in alone]
+    installed, installed_note = installed_check(project, whole, builds) if checks.installed and whole else ({}, None)
+    verdicts, verdict_note = (verdict_check(project, {n: versions[n] for n in whole if n in versions}, environ)
+                              if checks.verdicts and whole else ({}, None))
 
     for position, name in enumerate(picked, 1):
         row, item = rows[name], project.mods[name]
@@ -250,7 +274,8 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
             pictures = gallery.pending(project, name)
             row["galleryFingerprint"] = pictures["fingerprint"] if pictures else None
             if pictures:
-                row["notes"].append("Its prepared gallery plan goes with this version (Steam client only)")
+                row["notes"].append("Its prepared gallery plan goes with this version (Steam client only)" if row["waiting"] else
+                                    "Its prepared gallery plan waits: a page sent alone does not take it")
         except (PublishError, OSError, ValueError) as error:
             row["blockers"].append(f"Its gallery plan needs attention: {error}")
         progress(label=f"Checking {name}", step=position, of=len(picked))
@@ -273,16 +298,18 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
             row["sendAs"] = "public"
         else:
             row["sendAs"] = recorded
-        if not row["waiting"] and row["sendAs"] == recorded:
+        if not row["waiting"] and row["sendAs"] == recorded and name not in alone:
             row["state"] = NOTHING
             row["notes"].append(f"Already on Steam at {version}, {recorded}")
             continue
         blockers = row["blockers"]
+        if name in alone:
+            row["operation"] = page_only.OPERATION
         if held:
             row["pastHold"] = True
             if not checks.past_hold:
                 blockers.append(f"{item['hold']} (a held mod goes up only privately, after a yes past its hold)")
-            elif row["operation"] == "update" and recorded != "private":
+            elif row["operation"] != "create" and recorded != "private":
                 blockers.append(f"It is held, and its item is {recorded} on Steam: a held mod goes up only privately")
             elif public:
                 row["notes"].append("Held, so it goes up private, not public")
@@ -290,7 +317,7 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
             row["notes"].append("A new item: it goes up private" + (", and can be made public once you have tried it"
                                                                     if public else ""))
 
-        paths = mod_paths(project, name, builds)
+        paths = page_paths(project, name) if name in alone else mod_paths(project, name, builds)
         dirty = uncommitted(project, name, paths)
         if dirty is None:
             blockers.append("Its files could not be read from version control")
@@ -303,6 +330,20 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
         elif ahead:
             blockers.append(f"{ahead} {'commit' if ahead == 1 else 'commits'} on it {'is' if ahead == 1 else 'are'} "
                             f"not pushed to {upstream}")
+
+        if name in alone:
+            if not dirty:
+                try:
+                    made = page_only.plan(project, name)
+                    row["pageFingerprint"] = made["fingerprint"]
+                    row["notes"].append(f"Its page alone: {page_only.changed_words(made)} changed"
+                                        + (f"; pictures at the tag {made['tag']}" if made["tag"] else ""))
+                    if made["modFiles"]:
+                        row["notes"].append("Its own files changed too: they wait for its next version")
+                except (PublishError, ValueError, OSError) as error:
+                    blockers.append(f"Its page cannot go: {error}")
+            row["state"] = BLOCKED if blockers else GO
+            continue
 
         try:
             payload = project.payload(name)
@@ -343,7 +384,7 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
     # Libraries: judged in publication order, so a library's own state is known before the mods that need it.
     for name in picked:
         row = rows[name]
-        if row["state"] != GO:
+        if row["state"] != GO or row["operation"] == page_only.OPERATION:
             continue
         for library in row["requires"]:
             other = rows[library]
@@ -370,7 +411,7 @@ def plan(project, mods=None, public=False, checks=Checks(), environ=None, progre
 def fingerprint(found):
     """What a yes is for: every chosen mod's state, version, upload and blockers, and whether the batch goes public."""
     shown = [[r["mod"], r["state"], r["version"], r["operation"], r["sendAs"], r["pastHold"], r["blockers"],
-              r.get("galleryFingerprint")]
+              r.get("galleryFingerprint"), r["pageFingerprint"]]
              for r in found["mods"] if r["chosen"]]
     text = json.dumps({"public": found["public"], "build": found["build"], "mods": shown}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
@@ -404,7 +445,8 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
                for r in found["mods"] if r["state"] == BLOCKED]
     for row in go:
         say(f"In the batch: {row['mod']} {row['version']}, "
-            + ("a new item, private" if row["operation"] == "create" else f"an update, {row['sendAs']}")
+            + ({"create": "a new item, private", page_only.OPERATION: f"its page alone, {row['sendAs']}"}.get(
+                row["operation"], f"an update, {row['sendAs']}"))
             + (", past its hold" if row["pastHold"] else ""))
     for row in found["mods"]:
         if row["state"] == BLOCKED:
@@ -419,11 +461,12 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
 
     lost, built, broken, records = {}, set(), {}, []
     before = record_commits.snapshot(project, say)   # 1.257.0: before the release notes, so one commit carries the batch
-    names = [r["mod"] for r in go]   # a build command's "{mods}": one build for the whole batch (1.221.0)
+    names = [r["mod"] for r in go if r["operation"] != page_only.OPERATION]   # a build command's "{mods}": one build for the whole batch (1.221.0)
     for position, row in enumerate(go, 1):
         name, version = row["mod"], row["version"]
         progress(label=f"Sending {name} {version} ({position} of {len(go)})", step=position, of=len(go) + 1)
-        failed_first = [n for n in needs(project, name) if n in lost]
+        alone = row["operation"] == page_only.OPERATION
+        failed_first = [n for n in needs(project, name) if n in lost] if not alone else []
         if failed_first:
             why = f"Skipped: it needs {failed_first[0]}, which did not go up"
             lost[name] = why
@@ -437,6 +480,17 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
             progress(label=f"{name} {version} ({position} of {len(go)}): {words}", step=position, of=len(go) + 1)
             say(words)
         try:
+            if alone:
+                step("Its page alone: waiting for Steam…")
+                receipt = page_only.send(project, upload.Request(
+                    name, page_only.OPERATION, steam_user=sending.steam_user, steamcmd=sending.steamcmd,
+                    acknowledge_hold=row["pastHold"], via=sending.via, steam_library=sending.steam_library,
+                    new_console=sending.new_console), say, steamcmd_run, environ=environ, sender=sender, progress=progress,
+                    records=records, expect=row["pageFingerprint"])
+                if receipt is None or not upload.read_receipt(receipt).get("senderOk"):
+                    raise PublishError("Steam did not confirm its page; look at the item on Steam")
+                results.append({"mod": name, "version": version, "outcome": SENT, "why": "its page alone"})
+                continue
             command = upload.build_command(project, name, names)
             if command in broken:
                 raise PublishError(broken[command])
@@ -463,7 +517,8 @@ def run(project, mods=None, say=print, public=False, checks=Checks(), expect=Non
                 raise PublishError(f"{version} was not recorded as uploaded {row['sendAs']}; check the item on Steam")
             results.append({"mod": name, "version": version, "outcome": SENT, "why": ""})
         except Exception as error:        # noqa: BLE001 - one mod's failure is reported, and the batch carries on
-            lost[name] = str(error)
+            if not alone:      # nothing in the batch waits for a page
+                lost[name] = str(error)
             results.append({"mod": name, "version": version, "outcome": FAILED, "why": str(error)})
             say(f"Failed: {name} {version}: {error}")
     if records:

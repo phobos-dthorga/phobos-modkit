@@ -226,7 +226,7 @@ def start_over(project, mods=None, all_gone=False, apply=False, now=datetime.now
             "mod": mod, "itemId": item, "at": now().astimezone().isoformat(timespec="seconds"),
             "catalogueEntry": entry, "files": sorted(changed), "receiptsKept": (copy / "receipts").is_dir(),
             "clientReading": {"at": reading.get("at"), **reading.get("items", {}).get(mod, {})}}, indent=2) + "\n").encode("utf-8"))
-        for key in ("uploadedVersion", "uploadedVisibility"):
+        for key in ("uploadedVersion", "uploadedVisibility", "uploadedPage", "pageUploads"):
             project.mods[mod].pop(key, None)
         project.mods[mod]["itemId"] = None
         row.update(kept=project.rel(copy), files=sorted(changed))

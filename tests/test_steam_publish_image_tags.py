@@ -182,12 +182,28 @@ class ImageTagTests(unittest.TestCase):
         self.assertEqual(steam.calls, [])
         self.assertFalse((self.root / ".local/workshop-receipts").exists())
 
-    def test_a_local_tag_at_another_commit_is_refused_when_a_picture_changed(self):
+    def test_a_picture_changed_since_the_tag_takes_a_tag_of_its_own_and_moves_none(self):
+        # Before 1.344.0 this was refused ("Raise the version"); a version is never raised only for its page.
         git(self.root, "tag", "Base-v0.3.0")
+        first = image_tags.local_commit(self.project, "Base-v0.3.0")
         self.write("workshop/Base/images/grid.png", "redrawn and committed")
         self.commit()
-        with self.assertRaisesRegex(PublishError, "already marks commit .*workshop/Base/images/grid.png differs"):
-            stage.prepare(self.project, "Base")
+        folder, manifest = stage.prepare(self.project, "Base")
+        self.assertEqual((manifest["imageTag"], manifest["imageCommit"]), ("Base-v0.3.0-page2", None))
+        self.assertIn("/Base-v0.3.0-page2/workshop/", (folder / stage.PAGE_FILE).read_text(encoding="utf-8"))
+        image_tags.ensure(self.project, manifest, self.lines.append)
+        self.assertEqual(image_tags.local_commit(self.project, "Base-v0.3.0"), first)
+        self.write("workshop/Base/images/grid.png", "redrawn again")
+        self.commit()
+        git(self.root, "tag", "Base-v0.3.0-page10")      # numbers count as numbers; anything else after -page is not ours
+        git(self.root, "tag", "Base-v0.3.0-page-old")
+        self.write("workshop/Base/images/grid.png", "and once more")
+        self.commit()
+        self.assertEqual(image_tags.choose(self.project, "Base", "0.3.0", ["workshop/Base/images/grid.png"]),
+                         ("Base-v0.3.0-page11", None))
+        self.write("workshop/Base/images/grid.png", "a picture, as far as names go")       # put back as it was
+        self.commit()
+        self.assertEqual(image_tags.choose(self.project, "Base", "0.3.0", ["workshop/Base/images/grid.png"]), ("Base-v0.3.0", first))
 
     def test_a_tag_at_an_earlier_commit_with_the_same_pictures_is_kept(self):
         # Farming 0.22.0, 20 Dec 2026: Steam refused the upload after its tag was pushed, and other work was committed since;

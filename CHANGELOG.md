@@ -4,6 +4,29 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.344.0] - 2026-12-27
+
+**A mod's Workshop page and its pictures can go up again on their own, with no new mod version** (the owner, by card, 27 Dec 2026:
+"Teach the kit page-only uploads"). phobos-rimworld redid twelve pages on a day nine of those mods were already on Steam at their current
+versions, and `show` could only say "Raise the version."
+
+### Added
+
+- **`steam-publish send-page MOD`** sends the description and nothing else: no files, no change note, no in-game news, so players download
+  nothing. Pictures that changed stand at a tag of their own, `<Mod>-v<version>-page2` and counting up; the first tag never moves. It is the
+  owner's press or console alone, like `upload`. [docs/workshop-publishing.md](docs/workshop-publishing.md#a-page-on-its-own-13440).
+- **`pending`, `show` and `batch-plan` say when a page alone waits**, and what changed in it. `batch-run` sends it with the rest,
+  ticked from the start (the owner's card, 27 Dec 2026).
+- **Each page sent alone is recorded apart**, in the catalogue's `pageUploads`, so the news and the version Steam has stay as they were.
+  `uploadedPage` keeps which page text Steam was last sent.
+
+### Changed
+
+- **A page whose pictures changed after its version's tag is ready to send**, no longer refused with "Raise the version". Where the mod's own
+  files changed too, the page still goes and the plan says so (the owner's card). Agent's choice: when only words changed, the tag
+  already there is used again.
+- **`upload` refuses a candidate prepared before a newer page went up**, since it would put the older page back. Prepare it again.
+
 ## [1.343.0] - 2026-12-27
 
 **A guide can show everything a mod offers, with its picture, from the mod's own files** (the owner, 27 Dec 2026: "the full catalogue in the

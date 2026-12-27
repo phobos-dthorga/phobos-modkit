@@ -180,6 +180,8 @@ def backfill(project, mod):
                 receipt = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            if receipt.get("operation") == "page":      # 1.344.0: a page sent alone brings no version, so no news
+                continue
             if receipt.get("status") not in SENT or not VERSION.fullmatch(str(receipt.get("version", ""))):
                 continue
             entry = {"version": receipt["version"], "date": str(receipt.get("startedAt", ""))[:10] or path.parent.name[:8],

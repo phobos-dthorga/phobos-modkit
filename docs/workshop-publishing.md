@@ -40,6 +40,7 @@ publishing scripts (owner's request, 8 November 2026), made to work for any game
   every `imageBase` address at the tag, and refuses a picture not committed as it is on disk; **the upload creates the tag at
   the candidate's commit and pushes it before anything reaches Steam**, and refuses rather than move a tag. The page in the
   repository keeps its branch addresses. See [Pictures frozen at a tag](#pictures-frozen-at-a-tag).
+- **A changed page goes up on its own, with no new version** (1.344.0): `send-page`. See [A page on its own](#a-page-on-its-own-13440).
 - **With `commitRecords` in the layout, an upload commits and pushes what it recorded** (1.257.0, the owner, 15 Dec 2026: "make
   uploads commit their own records automatically"): the catalogue, a new item's ID file and the release notes the run wrote, by
   name only, through the repository's own commit guard. One commit per upload, update run, batch or reconcile. See
@@ -113,6 +114,7 @@ python -m phobos_modkit steam-publish prepare Framework [--build]
 python -m phobos_modkit steam-publish verify <candidate folder>
 python -m phobos_modkit steam-publish upload Framework --create [--what-if]          OWNER ONLY
 python -m phobos_modkit steam-publish upload Framework --update [--visibility public --confirm-public]
+python -m phobos_modkit steam-publish send-page Framework [--what-if] [--acknowledge-hold]   OWNER ONLY: its page alone
 python -m phobos_modkit steam-publish update [--what-if] [--no-build] [--acknowledge-hold]   OWNER ONLY
 python -m phobos_modkit steam-publish batch-plan [MODS] [--public] [--acknowledge-hold] [--check-verdicts]
 python -m phobos_modkit steam-publish batch-run [MODS] [--public] [--acknowledge-hold] --what-if   OWNER ONLY without --what-if
@@ -152,10 +154,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `notes` | Check or write per-version change notes from changelogs. | writes, with `--write` |
 | `status` | Every mod's package, blockers, sizes and publication order. | reads only |
-| `pending` | Which items have a newer version than the one uploaded. | reads only |
+| `pending` | Which items have a newer version than the one uploaded, or a changed page. | reads only |
 | `prepare` | Stage a checked candidate for one mod, offline. Stages a candidate in the kit's cache. | runs other programs, with `--build` |
 | `verify` | Re-check a staged candidate's files. | reads only |
 | `upload` | OWNER ONLY: send one candidate to Steam. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
+| `send-page` | OWNER ONLY: send a mod's changed page and its pictures alone, at the version Steam has. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
 | `update` | OWNER ONLY: build, prepare and update every due item. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
 | `batch-plan` | Several mods at once: what would go up, in which order, and why any is left out. Reads git, the installed copies and the test list; never Steam. | reads only |
 | `batch-run` | OWNER ONLY: send a batch, one mod at a time, libraries first. Only on the owner's press or in their own console; never an agent. | only on the owner's own press |
@@ -181,7 +184,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--base VALUE` | `notes` | also require changelog and page edits for content changed since this commit |  |
 | `--check` | `notes` | fail when generated files are missing or stale |  |
 | `--write` | `notes` | write missing or stale files |  |
-| `MOD` | `prepare`, `upload`, `page`, `show`, `welcome` | the mod, in full or by a unique ending (Framework for PhobosFramework) |  |
+| `MOD` | `prepare`, `upload`, `send-page`, `page`, `show`, `welcome` | the mod, in full or by a unique ending (Framework for PhobosFramework) |  |
 | `--build` | `prepare` | run the catalogue's build command first |  |
 | `CANDIDATE` | `verify` | the staged candidate's folder |  |
 | `--create` | `upload` | a new item (always private) |  |
@@ -190,15 +193,17 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--candidate VALUE` | `upload` | a staged candidate folder (default: the newest) |  |
 | `--confirm-public` | `upload` | needed the first time an item goes public |  |
 | `--force` | `upload` | send a version already on Steam again |  |
-| `--via VALUE` | `upload`, `update`, `batch-run` | steam: the running, signed-in Steam client (default); steamcmd: Valve's SteamCMD | `steam` |
-| `--steam-library VALUE` | `upload`, `update`, `batch-run` | the game's steam_api library, when it cannot be found; remembered locally |  |
-| `--new-console` | `upload`, `update`, `batch-run` | SteamCMD in a console window of its own (for a program) |  |
-| `--steam-user VALUE` | `upload`, `update`, `batch-run` | SteamCMD: the Steam account name, remembered locally; never a password |  |
-| `--steamcmd VALUE` | `upload`, `update`, `batch-run` | SteamCMD: its program, remembered locally |  |
-| `--acknowledge-hold` | `upload`, `update`, `batch-run` | private only: pass holds and unpublished dependencies |  |
-| `--what-if` | `upload`, `update`, `batch-run` | show the plan; write nothing and never ask Steam |  |
+| `--via VALUE` | `upload`, `send-page`, `update`, `batch-run` | steam: the running, signed-in Steam client (default); steamcmd: Valve's SteamCMD | `steam` |
+| `--steam-library VALUE` | `upload`, `send-page`, `update`, `batch-run` | the game's steam_api library, when it cannot be found; remembered locally |  |
+| `--new-console` | `upload`, `send-page`, `update`, `batch-run` | SteamCMD in a console window of its own (for a program) |  |
+| `--steam-user VALUE` | `upload`, `send-page`, `update`, `batch-run` | SteamCMD: the Steam account name, remembered locally; never a password |  |
+| `--steamcmd VALUE` | `upload`, `send-page`, `update`, `batch-run` | SteamCMD: its program, remembered locally |  |
+| `--acknowledge-hold` | `upload`, `send-page`, `update`, `batch-run` | private only: pass holds and unpublished dependencies |  |
+| `--what-if` | `upload`, `send-page`, `update`, `batch-run` | show the plan; write nothing and never ask Steam |  |
+| `--force` | `send-page` | send a page Steam already has again |  |
+| `--expect FINGERPRINT` | `send-page` | refuse a page other than the one shown (page.fingerprint in show `--json`) |  |
 | `--no-build` | `update` | stage what is already built |  |
-| `MODS ...` | `batch-plan`, `batch-run` | (optional) the batch, in full or by a unique ending (none named: every mod with a version waiting) |  |
+| `MODS ...` | `batch-plan`, `batch-run` | (optional) the batch, in full or by a unique ending (none named: every mod with a version or a page waiting) |  |
 | `--public` | `batch-plan`, `batch-run` | make the batch's items public too (new items still go up private) |  |
 | `--no-check-installed` | `batch-plan`, `batch-run` | leave out a mod whose installed copy differs from the repository (default: on) | on |
 | `--no-check-verdicts` | `batch-plan`, `batch-run` | leave out a mod with a test row for its version that has no verdict (default: off) |  |
@@ -266,8 +271,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 }
 ```
 
-`appId` chooses the game adapter. `itemId`, `uploadedVersion` and `uploadedVisibility` are written by the tools from
-what Steam returned; never invent one. A mod may carry its own `build` command.
+`appId` chooses the game adapter. `itemId`, `uploadedVersion`, `uploadedVisibility`, `uploads`, `uploadedPage` and `pageUploads` are
+written by the tools from what Steam returned; never invent one. A mod may carry its own `build` command.
 
 | Layout key | Default | What it is |
 | --- | --- | --- |
@@ -480,18 +485,37 @@ version it shows is uploaded. With `imageBaseAt` and `imageTag` in the layout:
 
 1. **Preparing** writes the candidate's page with each `imageBase` address moved to `imageBaseAt` at the tag (`PhobosWeather-v0.3.0`),
    and records the tag in the manifest's `imageTag`. It refuses a picture the page names that is not committed, or differs from the
-   committed one, and a tag that already marks another commit in this clone **where a picture the page names differs from now**.
-   A tag already made for this version at an earlier commit, with every picture the same, is kept, and the manifest's
-   `imageCommit` names its commit (1.303.0): an upload Steam refused after its tag was pushed can then be sent again at the same
-   version. phobos-rimworld's Farming 0.22.0 had been refused this way at every try since Steam's result 2 on 20 Dec 2026. The
-   repository's own page keeps `imageBase`.
+   committed one. A tag already made for this version at an earlier commit, with every picture the same, is kept, and the manifest's
+   `imageCommit` names its commit (1.303.0), so an upload Steam refused after its tag was pushed can be sent again. **A picture
+   changed since takes a tag of its own** at the same version: `PhobosWeather-v0.3.0-page2`, then `-page3` (1.344.0; before, this was
+   refused until the version was raised). The repository's own page keeps `imageBase`.
 2. **Uploading** says which tag, then, after every other check and before the receipt, makes the tag at the candidate's
    `imageCommit`, else its `sourceCommit`, if this clone lacks it (an annotated tag, "Workshop page pictures for MOD VERSION"), and pushes it to
    `imageRemote`. A tag already on the remote at the same commit is kept, so a private upload and then a public one of the same
-   candidate share it. **Either copy at another commit stops the upload with nothing sent**: a tag is never moved, so raise the
-   version and prepare again. A push that fails stops it the same way. A what-if run makes and pushes nothing.
+   candidate share it. **Either copy at another commit stops the upload with nothing sent**: a tag is never moved, so fetch the tags
+   and prepare again, which takes the next one. A push that fails stops it the same way. A what-if run makes and pushes nothing.
 
 Tags are made going forward only: a page already on Steam keeps its branch addresses until its next upload.
+
+### A page on its own (1.344.0)
+
+The owner's choice by card, 27 Dec 2026: "Teach the kit page-only uploads". phobos-rimworld's twelve pages had been redone while nine
+of its mods were on Steam at their current versions, and a version is never raised only for its page. `steam/publish/page_only.py`.
+
+- **Steam is sent the description and nothing else**: no files, title, cover, tags, visibility or change note, so players download
+  nothing. Valve's guide says a key is given ["if the key should be
+  updated"](https://partner.steamgames.com/doc/features/workshop/implementation#SteamCmd). Both senders can do it.
+- **`pending` and `show` say when a page waits**: its words, or a picture it shows, are not what Steam was last sent, **at the version
+  Steam has**. A version still to be sent takes its page along, so its page never goes alone.
+- **Changed pictures are frozen at the next page tag**, and the first tag never moves. With only words changed the tag it has is used.
+- **No candidate is prepared**: `send-page` checks the page, its size and that it and its pictures are committed, makes the tag, writes
+  a receipt (operation `page`, with the very text beside it) and sends. `--expect` holds it to the page shown (`page.fingerprint` in
+  `show --json`). A hold is passed as `upload` passes one: private items only, with `--acknowledge-hold`.
+- **The record is kept apart from the versions'**: the catalogue's `pageUploads` (version, date, visibility, tag), so the in-game news
+  and the change notes know nothing of it. `uploadedPage` is the fingerprint of the page Steam was last sent, by either kind of upload.
+- **When the mod's own files changed too** at that version, the page still goes and the plan says so (the owner's card, 27 Dec 2026).
+- **A candidate prepared before the page went is refused**, since it would put the older page back. A gallery plan is left waiting.
+- **Without page tags** (no `imageTag`), a page waits by its words alone, once an upload has noted which page it sent.
 
 ### Records committed by the upload
 
@@ -524,7 +548,8 @@ what is left to do, on a line starting "Warning:", which D'thorga Companion mark
 layout is unchanged; the text is exactly as the uploader writes it (two-space JSON, a newline at the end), so nothing hides in a
 duplicate key; no mod is added or removed; in each mod only `itemId` (from none to a number no other mod has), `uploadedVersion`,
 `uploadedVisibility` and `uploads` change, with the old history kept as it was and new entries (a version, a date, a visibility)
-only added at its end, the last of them the version now recorded. Anything else is not a record.
+only added at its end, the last of them the version now recorded; or `uploadedPage` and, in the same way, `pageUploads` (1.344.0).
+Anything else is not a record.
 
 ### Uploading (owner only)
 
@@ -596,6 +621,9 @@ its state (`go`, `blocked`, `not-chosen` or `nothing`), the upload (`create` or 
 (`sendAs`), whether it goes past a hold, every reason it is left out (`blockers`), notes, and the mods it needs. `order` lists the
 mods that go, and `fingerprint` is what a yes is for. With no mods named, the batch is every mod with a version waiting: an item
 whose version differs from the one Steam has, or a mod not on Steam yet (agent default: a new item counts as waiting).
+
+**A mod whose page alone changed is chosen too** (1.344.0; the owner's card, 27 Dec 2026: "Yes, ticked"), with the operation `page`. Only
+its page, pictures and hold are checked. It waits for no library, and nothing is skipped when it fails.
 
 **A run never hangs in silence (1.221.0;** the owner's screen note of 8 Dec 2026, "It keeps stalling here", where a batch sat on
 its first mod while a full rebuild waited on another build's lock):

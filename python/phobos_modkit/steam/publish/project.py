@@ -14,7 +14,8 @@ The catalogue (config/workshop-publishing.json by default) lists every mod with 
       "externalRequiredItemNames": {"3741030124": "Someone's loader"}
     }
 
-itemId is written only from what Steam returned; uploadedVersion and uploadedVisibility are written by the uploader.
+itemId is written only from what Steam returned; uploadedVersion, uploadedVisibility, uploadedPage and the histories uploads and
+pageUploads are written by the uploader.
 """
 from __future__ import annotations
 
@@ -253,8 +254,8 @@ class Project:
                 raise PublishError("uploadedVersion must be a version number, and only on a mod with an item ID")
             if item.get("uploadedVisibility") is not None and (uploaded is None or item["uploadedVisibility"] not in VISIBILITY):
                 raise PublishError("uploadedVisibility must be private, friends, unlisted or public, beside an uploadedVersion")
-            from . import welcome_files  # 1.244.0: the upload history (imported here: it imports this module)
-            for problem in welcome_files.check_uploads(name, item.get("uploads")) + list(self.adapter.check(self, name, item)):
+            from . import record_shape, welcome_files  # 1.244.0: the upload history (imported here: it imports this module)
+            for problem in welcome_files.check_uploads(name, item.get("uploads")) + record_shape.page_problems(name, item) + list(self.adapter.check(self, name, item)):
                 raise PublishError(problem)
         names = self.config.get("externalRequiredItemNames", {})
         for item_id in self.config.get("externalRequiredItems", []):

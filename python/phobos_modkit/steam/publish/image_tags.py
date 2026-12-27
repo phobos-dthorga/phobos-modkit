@@ -20,7 +20,11 @@ remote (default origin).
 A tag already made for this version, at an earlier commit, is kept and used when every picture the page names is the same there as
 now (1.303.0): the tag then shows exactly what the page shows. An upload that Steam refused after its tag was pushed (phobos-rimworld's
 Farming 0.22.0, 20 Dec 2026, Steam's result 2) could otherwise never be sent again at that version, though nothing in it had changed.
-A picture changed since the tag still needs a new version. The candidate's manifest names the tag's commit as "imageCommit".
+
+A picture changed since that tag gets a tag of its own at the same version (1.344.0; the owner's card of 27 Dec 2026, "Teach the kit
+page-only uploads"): the version's tag with -page2, then -page3 and so on (page_only.py sends the page alone). The first tag stays
+where it is, so a page's pictures never need a new version of the mod. The candidate's manifest names the tag's commit as
+"imageCommit".
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ import subprocess
 from . import notes
 from .project import PublishError
 
+PAGE_TAG = "-page"      # with a number from 2, after a version's own tag: its page's pictures, changed since (1.344.0)
 
 
 def _git(project, *args, check=True):
@@ -59,43 +64,90 @@ def local_commit(project, tag):
     return done.stdout.strip() or None
 
 
-def pinned_page(project, mod, version, text):
-    """(the page as a candidate sends it, the tag or None). Refuses a picture not committed as it is on disk, and a tag that
-    already marks another commit than the one being prepared from where a picture the page names differs (1.303.0)."""
-    if not enabled(project):
-        return text, None
-    tag = tag_name(project, mod, version)
-    paths = []
-    for picture in notes.page_pictures(project, text):
-        path = picture["path"]
-        if path is None:
-            continue
-        paths.append(path)
-        if _git(project, "ls-files", "--error-unmatch", "--", path, check=False).returncode:
-            raise PublishError(f"{mod}: the picture {path} is not committed, so the tag {tag} would not hold it. Commit it first.")
-        if _git(project, "diff", "--quiet", "HEAD", "--", path, check=False).returncode:
-            raise PublishError(f"{mod}: the picture {path} differs from the committed one, so the page would show the older one. "
-                               "Commit it first.")
-    head = _git(project, "rev-parse", "HEAD").stdout.strip()
-    marked = local_commit(project, tag)
-    if marked and marked != head:
-        changed = changed_pictures(project, marked, head, paths)
-        if changed:
-            raise PublishError(f"{mod}: the tag {tag} already marks commit {marked[:12]}, where {changed[0]} differs from now, and "
-                               "a tag is never moved. Raise the version.")
-    return notes.sent_text(project, mod, version, text)[0], tag
+def made(project, first):
+    """[(number, tag, commit)] of a version's tags in this clone, newest first: 1 for the version's own, 2 and up for its page tags."""
+    done = _git(project, "for-each-ref", "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)", f"refs/tags/{first}",
+                f"refs/tags/{first}{PAGE_TAG}*", check=False)
+    found = []
+    for line in done.stdout.splitlines():
+        name, _, commits = line.partition("\t")
+        own, _, marked = commits.partition("\t")     # an annotated tag's own object, then the commit it marks
+        number = name[len(first) + len(PAGE_TAG):]
+        if name == first:
+            found.append((1, name, marked or own))
+        elif number.isdigit() and str(int(number)) == number and int(number) > 1:
+            found.append((int(number), name, marked or own))
+    return sorted(found, reverse=True)
+
+
+def choose(project, mod, version, paths, commit="HEAD"):
+    """(tag, the commit it marks or None): the tag a page naming these pictures is sent with. The version's newest tag that shows
+    every one of them as commit does; with none made yet the version's own; else the next page tag, still to be made (1.344.0)."""
+    first = tag_name(project, mod, version)
+    tags = made(project, first)
+    if not tags:
+        return first, None
+    now = blobs(project, commit, paths)
+    for _, tag, marked in tags:
+        if not differing(now, blobs(project, marked, paths), paths):
+            return tag, marked
+    return f"{first}{PAGE_TAG}{tags[0][0] + 1}", None
+
+
+def blobs(project, commit, paths):
+    """{path: its content's git hash} for the paths a commit holds; None when git cannot read the commit."""
+    if not paths:
+        return {}
+    done = _git(project, "ls-tree", "-r", "-z", commit, "--", *sorted(set(paths)), check=False)
+    if done.returncode:
+        return None
+    return {path: about.split()[2] for about, _, path in (row.partition("\t") for row in done.stdout.split("\0") if row)}
+
+
+def differing(now, then, paths):
+    """The paths that differ between two blobs() answers, or are missing from either."""
+    if now is None or then is None:
+        return sorted(set(paths))
+    return sorted({p for p in paths if p not in now or now[p] != then.get(p)})
 
 
 def changed_pictures(project, earlier, later, paths):
     """The pictures among paths that differ between two commits, or are missing at either (1.303.0)."""
+    return differing(blobs(project, later, paths), blobs(project, earlier, paths), paths) if paths else []
+
+
+def picture_paths(project, text):
+    """The repository files a page's pictures are served from, in order."""
+    return [picture["path"] for picture in notes.page_pictures(project, text) if picture["path"] is not None]
+
+
+def not_committed(project, paths):
+    """(path, why) of the first path git does not hold as it is on disk, or None."""
     if not paths:
-        return []
-    done = _git(project, "diff", "--name-only", "--no-renames", earlier, later, "--", *paths, check=False)
-    if done.returncode:
-        return list(paths)
-    changed = [p for p in done.stdout.splitlines() if p.strip()]
-    missing = [p for p in paths if _git(project, "cat-file", "-e", f"{earlier}:{p}", check=False).returncode]
-    return sorted(set(changed) | set(missing))
+        return None
+    listed = _git(project, "ls-files", "-z", "--", *paths, check=False)
+    held = set(listed.stdout.split("\0")) if not listed.returncode else set()
+    changed = set(_git(project, "diff", "--name-only", "--no-renames", "-z", "HEAD", "--", *paths).stdout.split("\0"))
+    for path in paths:
+        if path not in held:
+            return path, "is not committed"
+        if path in changed:
+            return path, "differs from the committed one"
+    return None
+
+
+def pinned_page(project, mod, version, text):
+    """(the page as an upload sends it, the tag or None). Refuses a picture not committed as it is on disk; the tag is choose()'s, so
+    one that already marks another commit is never moved."""
+    if not enabled(project):
+        return text, None
+    paths = picture_paths(project, text)
+    problem = not_committed(project, paths)
+    if problem:
+        path, why = problem
+        raise PublishError(f"{mod}: the picture {path} {why}, so the tag its page is sent with would not show it as it is now. "
+                           "Commit it first.")
+    return notes.sent_text(project, mod, version, text, choose(project, mod, version, paths)[0])
 
 
 def image_commit(project, tag):
@@ -124,11 +176,11 @@ def ensure(project, manifest, say=print):
     marked = local_commit(project, tag)
     if marked and marked != commit:
         raise PublishError(f"The tag {tag} marks commit {marked[:12]} here, not {commit[:12]} the candidate was prepared from. "
-                           "A tag is never moved: raise the version and prepare a fresh candidate.")
+                           "A tag is never moved: prepare a fresh candidate, which takes a tag of its own.")
     pushed = remote_commit(project, tag, remote)
     if pushed and pushed != commit:
-        raise PublishError(f"The tag {tag} on {remote} marks commit {pushed[:12]}, not {commit[:12]}. A tag is never moved: raise the "
-                           "version and prepare a fresh candidate.")
+        raise PublishError(f"The tag {tag} on {remote} marks commit {pushed[:12]}, not {commit[:12]}. A tag is never moved: run "
+                           f"git fetch {remote} --tags, then prepare a fresh candidate, which takes a tag of its own.")
     if pushed:
         say(f"Pictures: frozen at the tag {tag}, already on {remote}.")
         return tag

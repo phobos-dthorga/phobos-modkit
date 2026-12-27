@@ -7,6 +7,7 @@
     python -m phobos_modkit steam-publish prepare Framework       stage a checked candidate, offline
     python -m phobos_modkit steam-publish upload Framework --create          OWNER ONLY: through the Steam client
     python -m phobos_modkit steam-publish upload Framework --update --via steamcmd   OWNER ONLY: SteamCMD asks for login
+    python -m phobos_modkit steam-publish send-page Framework --what-if      OWNER ONLY without --what-if: its page alone
     python -m phobos_modkit steam-publish update --what-if        OWNER ONLY without --what-if: every due update
     python -m phobos_modkit steam-publish batch-plan [MODS] [--public]     several mods at once: order, blockers, skips
     python -m phobos_modkit steam-publish batch-run [MODS] --what-if       OWNER ONLY without --what-if: send that batch
@@ -20,8 +21,8 @@
     python -m phobos_modkit steam-publish welcome Framework [--out DIR]  the in-game news and card features it would ship
 
 Run from the repository (or pass --root); the catalogue is config/workshop-publishing.json unless --catalogue says
-otherwise. Mods are named in full or by a unique ending (Framework for PhobosFramework). Only upload, update and
-reconcile write Steam's answers, and only upload and update reach Steam with the owner's account, through the running Steam
+otherwise. Mods are named in full or by a unique ending (Framework for PhobosFramework). Only upload, send-page, update and
+reconcile write Steam's answers, and only upload, send-page and update reach Steam with the owner's account, through the running Steam
 client (--via steam, the default) or SteamCMD (--via steamcmd): those are for the owner's own press or console alone, never
 for an agent, a test or CI. pull reads Steam's public API without a key. on-steam reads it too, or with --client asks the running
 Steam client as the owner (their press alone: Steam shows them playing the game meanwhile); start-over --apply writes, and only for
@@ -38,7 +39,7 @@ import sys
 from ... import cache as derived
 from ...report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from .. import workshop
-from . import batch, editor, gallery, notes, older, presence, pull, senders, stage, upload, welcome_files, worksheets
+from . import batch, editor, gallery, notes, older, page_only, presence, pull, senders, stage, upload, welcome_files, worksheets
 from ..client import SteamError
 from .project import STAGING_CACHE, Project, PublishError
 from ...manifest import OWNER_PRESS, READS, RUNS, WRITES
@@ -69,7 +70,7 @@ def build_parser():
     mode.add_argument("--check", action="store_true", help="fail when generated files are missing or stale")
     mode.add_argument("--write", action="store_true", help="write missing or stale files")
     sub.add_parser("status", parents=[common], help="every mod's package, blockers, sizes and publication order")
-    sub.add_parser("pending", parents=[common], help="which items have a newer version than the one uploaded")
+    sub.add_parser("pending", parents=[common], help="which items have a newer version than the one uploaded, or a changed page")
     s = sub.add_parser("prepare", parents=[common], help="stage a checked candidate for one mod, offline")
     s.add_argument("mod", help="the mod, in full or by a unique ending (Framework for PhobosFramework)")
     s.add_argument("--build", action="store_true", help="run the catalogue's build command first")
@@ -84,6 +85,12 @@ def build_parser():
     s.add_argument("--candidate", help="a staged candidate folder (default: the newest)")
     s.add_argument("--confirm-public", action="store_true", help="needed the first time an item goes public")
     s.add_argument("--force", action="store_true", help="send a version already on Steam again")
+    upload_options(s)
+    s = sub.add_parser("send-page", parents=[common], help="OWNER ONLY: send a mod's changed page and its pictures alone, at the "
+                                                           "version Steam has")
+    s.add_argument("mod", help="the mod, in full or by a unique ending (Framework for PhobosFramework)")
+    s.add_argument("--force", action="store_true", help="send a page Steam already has again")
+    s.add_argument("--expect", metavar="FINGERPRINT", help="refuse a page other than the one shown (page.fingerprint in show --json)")
     upload_options(s)
     s = sub.add_parser("update", parents=[common], help="OWNER ONLY: build, prepare and update every due item")
     s.add_argument("mods", nargs="*", help="the mods, in full or by a unique ending (none named: every one it applies to)")
@@ -167,7 +174,7 @@ def upload_options(s):
 
 
 def batch_options(s):
-    s.add_argument("mods", nargs="*", help="the batch, in full or by a unique ending (none named: every mod with a version waiting)")
+    s.add_argument("mods", nargs="*", help="the batch, in full or by a unique ending (none named: every mod with a version or a page waiting)")
     s.add_argument("--public", action="store_true", help="make the batch's items public too (new items still go up private)")
     s.add_argument("--check-installed", action=argparse.BooleanOptionalAction, default=True,
                    help="leave out a mod whose installed copy differs from the repository (default: on)")
@@ -268,10 +275,15 @@ def pending_report(project):
     rows = stage.pending(project)
     report = Report("Workshop updates due")
     due = [r["mod"] for r in rows if r["needsUpload"]]
+    pages = [r["mod"] for r in rows if r["page"]["waiting"]]
     report.lines.append(f"{len(due)} of {len(rows)} items need an upload" + (f": {', '.join(due)}." if due else "."))
+    if pages:
+        report.lines.append(f"{len(pages)} more {'has' if len(pages) == 1 else 'have'} only a changed page, which can go alone "
+                            f"(steam-publish send-page): {', '.join(pages)}.")
     report.section("Mods", Table(["Mod", "Version", "Item", "Uploaded", "Visibility", "Due"],
                                  [[r["mod"], r["version"], r["itemId"] or "none", r["uploadedVersion"] or "",
-                                   r["uploadedVisibility"] or "", "yes" if r["needsUpload"] else ""] for r in rows]))
+                                   r["uploadedVisibility"] or "", "yes" if r["needsUpload"] else "page alone" if r["page"]["waiting"]
+                                   else ""] for r in rows]))
     return report, EXIT_OK, {"mods": rows}
 
 
@@ -290,7 +302,7 @@ def batch_plan_report(found):
                         f"Plan {found['fingerprint']}.")
     report.section("Mods", Table(["Mod", "Version", "On Steam", "In this batch", "Goes up as"], [
         [r["mod"], r["version"] or "", r["uploadedVersion"] or ("none" if not r["itemId"] else ""), STATE_WORDS[r["state"]],
-         (r["sendAs"] or "") + (", past its hold" if r["pastHold"] and r["state"] == batch.GO else "")]
+         (r["sendAs"] or "") + (", its page alone" if r["operation"] == page_only.OPERATION else "") + (", past its hold" if r["pastHold"] and r["state"] == batch.GO else "")]
         for r in found["mods"]]))
     why = [f"{r['mod']}: {b}" for r in found["mods"] for b in r["blockers"] if r["chosen"]]
     report.section("Left out, and why", Bullets(why) if why else "None.")
@@ -418,9 +430,12 @@ def show_report(project, args):
     report = Report(f"Workshop card: {found['mod']}")
     if found.get("error"):
         report.lines.append(f"Not ready: {found['error']}")
+        if found.get("page"):
+            report.lines.append(page_line(found["page"], found["mod"]))
     else:
         report.lines.append(f"{found['title']} {found['version']}: {found['operation']}"
                             + (f" of item {found['itemId']}" if found["itemId"] else " of a new item") + ".")
+        report.lines.append(page_line(found["page"], found["mod"]))
         report.lines.append("Tags: " + (", ".join(found["tags"]) or "none") + ".")
         report.section("Change note", Code(found["changeNote"].splitlines(), "bbcode"))
         welcome = welcome_lines(project, found["mod"])
@@ -431,6 +446,18 @@ def show_report(project, args):
                                       r["visibility"], r["status"]] for r in found["receipts"]]) if found["receipts"]
                    else "None yet.")
     return report, EXIT_OK, found
+
+
+def page_line(page, mod):
+    """The card's line on its page alone (1.344.0)."""
+    if page["problem"]:
+        return f"Page alone: it changed, and cannot go yet: {page['problem']}"
+    if not page["waiting"]:
+        return f"Page alone: {page['why']}."
+    return (f"Page alone: ready. Changed since Steam was sent it: {page_only.changed_words(page)}."
+            + (f" Its pictures go at the tag {page['tag']}." if page["tag"] else "")
+            + (" The mod's own files changed too, and wait for its next version." if page["modFiles"] else "")
+            + f" steam-publish send-page {mod} sends it: the owner's press or console only.")
 
 
 def welcome_lines(project, mod):
@@ -596,6 +623,15 @@ def dispatch(project, args, say, post, run, build_run, environ, sender=None, std
         if not args.json:
             return None, EXIT_OK
         return sent_report("Workshop upload", receipt_dir, lines, args.what_if)
+    if command == "send-page":
+        request = upload.Request(args.mod, page_only.OPERATION, steam_user=args.steam_user, steamcmd=args.steamcmd,
+                                 acknowledge_hold=args.acknowledge_hold, what_if=args.what_if, force=args.force, via=args.via,
+                                 steam_library=args.steam_library, new_console=args.new_console)
+        receipt_dir = page_only.send(project, request, say, run, environ=environ, sender=sender, progress=Progress(environ),
+                                     expect=args.expect)
+        if not args.json:
+            return None, EXIT_OK
+        return sent_report("Workshop page", receipt_dir, lines, args.what_if)
     if command == "update":
         done = upload.update_all(project, args.mods, say, args.no_build, args.what_if, args.acknowledge_hold,
                                  args.steam_user, args.steamcmd, run, build_run, environ, args.via, sender,
@@ -640,6 +676,7 @@ MANIFEST = {"game": None, "parser": build_parser, "effect": READS, "reports": {
     "notes": {"effect": WRITES, "when": "--write"},
     "prepare": {"effect": RUNS, "when": "--build", "note": "stages a candidate in the kit's cache"},
     "upload": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},
+    "send-page": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},
     "update": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},
     "batch-plan": {"effect": READS, "note": "reads git, the installed copies and the test list; never Steam"},
     "batch-run": {"effect": OWNER_PRESS, "note": "only on the owner's press or in their own console; never an agent"},

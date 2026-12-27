@@ -5,13 +5,12 @@
   without writing; `--write` saves it, only when it has no problems, and with `--expect` only when the page file still holds what
   it held when the editor began (1.340.0).
 - `show`: everything one mod's card shows: the change note Steam would get next, the tags and Required items it would set,
-  blockers, sizes, the item and what was last sent, and each upload's receipt, newest first.
+  blockers, sizes, the item and what was last sent, whether its page alone waits (1.344.0), and each upload's receipt, newest first.
 
 Reading changes nothing; `--write` writes only the page file.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 
 from ...files import atomic_write
@@ -35,10 +34,7 @@ NO_PAGE = "none"  # The fingerprint of a page not written yet.
 
 def fingerprint(path):
     """Sixteen letters and digits that stand for a page file's text, whatever its line endings, or NO_PAGE (1.340.0)."""
-    if not path.is_file():
-        return NO_PAGE
-    text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    return notes.fingerprint(path.read_text(encoding="utf-8-sig")) if path.is_file() else NO_PAGE
 
 
 def page_info(project, mod, text=None):
@@ -102,6 +98,9 @@ def show(project, mod):
     try:
         info = project.info(mod)
         found.update(title=info.title, version=info.version, tags=list(info.tags))
+        # 1.344.0: whether its page alone waits, and could go. Read first, since it needs nothing of the mod's package.
+        from . import page_only      # here, not at the top: it reads the page's fingerprint from this module
+        found["page"] = page_only.card(project, mod)
         manifest, _, _, note = stage.plan(project, mod)
         found.update(operation=manifest["operation"], blockers=manifest["blockers"], sizes=manifest["sizes"],
                      requiredItems=manifest["requiredItemDetails"], changeNote=note,

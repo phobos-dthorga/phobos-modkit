@@ -6,6 +6,7 @@ workshop.vdf.draft. The uploader re-verifies every hash before it uses one.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import json
 from pathlib import Path
@@ -18,6 +19,7 @@ from .. import vdf
 from . import image_tags, notes, older, welcome_files
 from .project import ITEM_ID, VERSION, PublishError
 
+READERS = 8     # mods whose pages are read at once (agent default)
 MANIFEST_FORMAT = 4  # 4 (1.97.0): the tags the item is given
 PAGE_FILE, NOTE_FILE = "Workshop-page.bbcode", "Release-notes.bbcode"
 PUBLIC_STATUS = "[b]Publication status:[/b] Public on the Steam Workshop"
@@ -110,6 +112,7 @@ def plan(project, mod):
                 "footer": adapter.footer(folder_of_mod, item, mod) if hasattr(adapter, "footer") else [],
                 "uploadedVersion": uploaded, "changeNoteVersions": covered, "changeNoteOmitted": omitted,
                 "imageTag": image_tag, "imageCommit": image_tags.image_commit(project, image_tag),
+                "pageSource": notes.fingerprint(page.decode("utf-8-sig")),      # 1.344.0: which page Steam will have
                 "welcomeFiles": sorted(welcome),
                 "sizes": {"titleBytes": len(info.title.encode("utf-8")), "descriptionBytes": len(page_text.encode("utf-8")),
                           "changeNoteBytes": len(note)},
@@ -251,19 +254,24 @@ def status(project):
 
 def pending(project):
     """Which items need an upload: those whose mod's version differs from the version last uploaded, unless the last reading of
-    Steam as the owner says the item is gone (onSteam: that reading's word on the item, or None). Read-only."""
-    from . import presence      # here, not at the top: presence reaches stage through the senders
-    rows = []
+    Steam as the owner says the item is gone (onSteam: that reading's word on the item, or None). page (1.344.0): whether the page
+    alone changed since Steam was sent it (page_only.state). Read-only."""
+    from . import page_only, presence      # here, not at the top: both reach stage through the senders
+    rows, names = [], project.order()
+    with ThreadPoolExecutor(READERS) as pool:      # each asks git a few questions, and waiting for git is most of it
+        pages = dict(zip(names, pool.map(lambda name: page_only.state(project, name), names)))
     for name in project.order():
         item = project.mods[name]
         version = project.info(name).version
         said = presence.latest(project, name)
         # 1.213.0: an item the owner's own Steam client named as gone is not live, so no update of it is due.
         gone = bool(said) and said["state"] == presence.GONE
+        if gone:
+            pages[name].update(waiting=False, why="Its item is gone from Steam: start it over first")
         rows.append({"mod": name, "version": version, "itemId": item.get("itemId"),
                      "uploadedVersion": item.get("uploadedVersion"), "uploadedVisibility": item.get("uploadedVisibility"),
                      "needsUpload": bool(item.get("itemId")) and item.get("uploadedVersion") != version and not gone,
-                     "onSteam": said})
+                     "page": pages[name], "onSteam": said})
     return rows
 
 
@@ -285,9 +293,10 @@ def record_item_id(project, mod, item_id):
     return [project.rel(project.catalogue_path), *written]
 
 
-def record_uploaded_version(project, mod, version, visibility=None):
+def record_uploaded_version(project, mod, version, visibility=None, page=None):
     """Save the version (and visibility) just sent, so the next change note starts after it and an update with
-    nothing new is skipped. Returns True when the catalogue changed."""
+    nothing new is skipped; page is the fingerprint of the page that went with it (1.344.0). Returns True when the catalogue
+    changed."""
     if not VERSION.fullmatch(version or ""):
         raise PublishError("Uploaded versions are numbers like 1.2.3")
     if visibility is not None and visibility not in vdf.VISIBILITY:
@@ -296,8 +305,13 @@ def record_uploaded_version(project, mod, version, visibility=None):
     if not item.get("itemId"):
         raise PublishError(f"{mod} has no item ID; record the item before its uploaded version")
     visibility = visibility or item.get("uploadedVisibility")
-    if item.get("uploadedVersion") == version and item.get("uploadedVisibility") == visibility:
+    if item.get("uploadedVersion") == version and item.get("uploadedVisibility") == visibility and \
+            page in (None, item.get("uploadedPage")):
         return False
+    if page:
+        item["uploadedPage"] = page
+    elif item.get("uploadedVersion") != version:
+        item.pop("uploadedPage", None)      # a page nobody noted: better unknown than the last version's
     item["uploadedVersion"] = version
     if visibility:
         item["uploadedVisibility"] = visibility

@@ -7,6 +7,7 @@ and Git ignores (leftover), whose version the changelog no longer has.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 
@@ -28,15 +29,20 @@ def note_text(title, release):
     return text
 
 
-def sent_text(project, mod, version, text):
+def fingerprint(text):
+    """Sixteen letters and digits that stand for a page's text, whatever its line endings."""
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:16]
+
+
+def sent_text(project, mod, version, text, tag=None):
     """(the page as an upload sends it, the pictures' tag or None): with the layout's imageBaseAt and imageTag (1.243.0), every
-    imageBase address moved to the tag of this version. The one place the moved page is made, so its size is checked as sent."""
-    layout = project.layout
-    base, at, tag = layout.get("imageBase"), layout.get("imageBaseAt"), layout.get("imageTag")
-    if not (base and at and tag):
+    imageBase address moved to the tag it is sent with (image_tags.choose, unless named). The one place the moved page is made, so
+    its size is checked as sent."""
+    from . import image_tags      # here, not at the top: it reads the page's pictures from this module
+    if not image_tags.enabled(project):
         return text, None
-    name = tag.format(mod=mod, version=version)
-    return text.replace(base, at.format(ref=name)), name
+    tag = tag or image_tags.choose(project, mod, version, image_tags.picture_paths(project, text))[0]
+    return text.replace(project.layout["imageBase"], project.layout["imageBaseAt"].format(ref=tag)), tag
 
 
 def page_problems(project, mod, title, version, text):

@@ -61,6 +61,24 @@ class RecordShapeTests(unittest.TestCase):
         new["mods"]["Base"]["uploadedVisibility"] = "public"
         self.assertEqual(record_shape.records_only(text(BASE), text(new)), [("Base", "0.2.0", "public", None)])
 
+    def test_a_page_sent_alone_is_a_record(self):
+        def sent(config, **entry):
+            config = copy.deepcopy(config)
+            config["mods"]["Base"]["uploadedPage"] = "0123456789abcdef"
+            config["mods"]["Base"].setdefault("pageUploads", []).append(
+                {"version": "0.2.0", "date": "2026-12-27", "visibility": "private", "tag": "Base-v0.2.0-page2", **entry})
+            return config
+        self.assertEqual(record_shape.records_only(text(BASE), text(sent(BASE))),
+                         [("Base", "0.2.0", "private, page alone", "2026-12-27")])
+        self.assertEqual(record_shape.records_only(text(sent(BASE)), text(uploaded(sent(BASE)))),
+                         [("Base", "0.3.0", "private", "2026-12-22")])
+        self.refused(sent(BASE, tag="a tag; and more"))
+        self.refused(sent(BASE, note="hello"))
+        self.refused(sent(BASE), old=sent(BASE, date="2026-12-01"))      # history rewritten
+        new = sent(BASE)
+        new["mods"]["Base"]["uploadedPage"] = "anything at all"
+        self.refused(new)
+
     def test_no_change_is_no_record(self):
         self.assertEqual(record_shape.records_only(text(BASE), text(BASE)), [])
 

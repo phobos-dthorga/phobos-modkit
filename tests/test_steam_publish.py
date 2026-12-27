@@ -249,6 +249,7 @@ class Publishing(unittest.TestCase):
         self.assertEqual(self.catalogue_now()["Base"],
                          {"itemId": NEW_ID, "requires": [], "hold": None, "uploadedVersion": "0.3.0",
                           "uploadedVisibility": "private",
+                          "uploadedPage": notes.fingerprint(PAGE.format(mod="Base", version="0.3.0")),    # 1.344.0
                           "uploads": [{"version": "0.3.0", "date": date.today().isoformat(), "visibility": "private"}]})
         self.assertEqual((self.root / "mods/Base/About/PublishedFileId.txt").read_text(encoding="utf-8"), NEW_ID)
         record = json.loads((receipt / "receipt.json").read_text(encoding="utf-8"))

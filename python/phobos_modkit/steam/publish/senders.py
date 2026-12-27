@@ -34,6 +34,15 @@ NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
 
 
 @dataclass
+class PageJob:
+    """A page sent on its own (1.344.0): the item, its game's app, the description, and the receipt's folder."""
+    item_id: str
+    app_id: str
+    text: str
+    receipt_dir: Path
+
+
+@dataclass
 class Outcome:
     """What a sender learnt from Steam. ok is the sender's own word, never proof: receipts stay unverified."""
     ok: bool
@@ -81,6 +90,23 @@ class SteamCmd:
             raise PublishError("SteamCMD cannot send gallery pictures. Choose the Steam client.")
         upload_file = job.receipt_dir / "upload.vdf"
         stage.upload_vdf(job.candidate, job.visibility, upload_file, job.started.date())
+        code = self._run(job.receipt_dir, upload_file, say)
+        # SteamCMD writes a new item's number back into the upload file. Its exit code alone is not proof.
+        returned = vdf.item_id(upload_file.read_text(encoding="utf-8-sig"))
+        created = returned if returned != "0" else None
+        return Outcome(ok=code == 0 if job.operation == "update" else bool(created), item_id=created,
+                       fields={"steamCmdExitCode": code})
+
+    def send_page(self, job, say):
+        """The description alone: Valve's guide has a key in the file only "if the key should be updated"."""
+        upload_file = job.receipt_dir / "upload.vdf"
+        upload_file.write_bytes(vdf.workshop_item({"appid": job.app_id, "publishedfileid": job.item_id,
+                                                   "description": job.text}).encode("utf-8"))
+        code = self._run(job.receipt_dir, upload_file, say)
+        return Outcome(ok=code == 0, fields={"steamCmdExitCode": code})
+
+    def _run(self, receipt_dir, upload_file, say):
+        """SteamCMD with one upload file; its fresh logs are kept beside the receipt. Returns its exit code."""
         say("Starting SteamCMD" + (" in its own window" if self.new_console else "") +
             ". Enter your password and Steam Guard code in its prompt if asked.")
         clock = time.time()
@@ -88,16 +114,12 @@ class SteamCmd:
             self.run(self.steamcmd, self.user, upload_file)
         logs = self.steamcmd.parent / "logs"
         if logs.is_dir():
-            kept = job.receipt_dir / "steamcmd-logs"
+            kept = receipt_dir / "steamcmd-logs"
             for log in logs.iterdir():
                 if log.is_file() and log.stat().st_mtime >= clock - 5:
                     kept.mkdir(exist_ok=True)
                     shutil.copy2(log, kept / log.name)
-        # SteamCMD writes a new item's number back into the upload file. Its exit code alone is not proof.
-        returned = vdf.item_id(upload_file.read_text(encoding="utf-8-sig"))
-        created = returned if returned != "0" else None
-        return Outcome(ok=code == 0 if job.operation == "update" else bool(created), item_id=created,
-                       fields={"steamCmdExitCode": code})
+        return code
 
 
 class SteamClient:
@@ -155,23 +177,8 @@ class SteamClient:
                 return Outcome(False, item_id=item if job.operation == "create" else None, fields=fields)
             if job.gallery:
                 gallery.apply(steam, handle, job.gallery)
-            last = [None]
-
-            def tick():
-                status, done, total = library.update_progress(steam.ugc, handle)
-                words = client.UPDATE_STATUS.get(status)
-                if words and (words, done) != last[0]:
-                    last[0] = (words, done)
-                    say(words + (f": {done:,} of {total:,} bytes" if total else ""), progress=True,
-                        step=done if total else None, of=total or None)
-
             say("Uploading the files.", progress=True)
-            answer = steam.answer(library.submit(steam.ugc, handle, note), client.SubmitItemUpdateResult,
-                                  client.SUBMIT_ITEM_RESULT, client.UPLOAD_SECONDS, tick)
-            fields["submitResult"] = answer.result if answer else None
-            ok = bool(answer) and answer.result == client.RESULT_OK
-            if answer and answer.needs_agreement:
-                fields["needsAgreement"] = True
+            ok = self._submit(steam, handle, note, fields, say)
             if ok and manifest.get("requiredItems"):
                 set_ = []
                 for required in manifest["requiredItems"]:
@@ -184,10 +191,52 @@ class SteamClient:
                 if refused:
                     say("Warning: Steam did not add these Required items: " + ", ".join(refused) + ". The files did go up. Add them on "
                         "the item's page (Owner controls > Add/Remove Required Items).")
+        self._agreement(fields, say)
+        return Outcome(ok, item_id=item if job.operation == "create" else None, fields=fields, sets_extras=ok)
+
+    def send_page(self, job, say):
+        """The description alone, with no change note (1.344.0): Steam is told of nothing else, as a gallery send does."""
+        environ = self.environ if self.environ is not None else os.environ
+        library = (self.library_factory or client.Library)(self.path)
+        if hasattr(library, "bind_upload"):
+            library.bind_upload()
+        fields, ok = {"via": self.name}, False
+        say("Asking the Steam client, signed in on this PC; nothing is typed and no password is used.")
+        with client.Session(library, job.app_id, environ) as steam:
+            handle = library.start_update(steam.ugc, job.app_id, job.item_id)
+            if not library.set_text(steam.ugc, handle, "Description", job.text):
+                fields["refused"] = ["Description"]
+                say("Steam refused the description. Nothing was sent.")
+                return Outcome(False, fields=fields)
+            say("Sending the page.", progress=True)
+            ok = self._submit(steam, handle, None, fields, say)
+        self._agreement(fields, say)
+        return Outcome(ok, fields=fields)
+
+    def _submit(self, steam, handle, note, fields, say):
+        """Submits an update, saying Steam's own figures as it goes; its answer is added to fields. True when Steam said yes."""
+        library, last = steam.library, [None]
+
+        def tick():
+            status, done, total = library.update_progress(steam.ugc, handle)
+            words = client.UPDATE_STATUS.get(status)
+            if words and (words, done) != last[0]:
+                last[0] = (words, done)
+                say(words + (f": {done:,} of {total:,} bytes" if total else ""), progress=True,
+                    step=done if total else None, of=total or None)
+
+        answer = steam.answer(library.submit(steam.ugc, handle, note), client.SubmitItemUpdateResult,
+                              client.SUBMIT_ITEM_RESULT, client.UPLOAD_SECONDS, tick)
+        fields["submitResult"] = answer.result if answer else None
+        if answer and answer.needs_agreement:
+            fields["needsAgreement"] = True
+        return bool(answer) and answer.result == client.RESULT_OK
+
+    @staticmethod
+    def _agreement(fields, say):
         if fields.get("needsAgreement"):
             say("Steam says the Workshop legal agreement must be accepted before others can see the item: open the item's "
                 "page and accept it.")
-        return Outcome(ok, item_id=item if job.operation == "create" else None, fields=fields, sets_extras=ok)
 
 
 def library_for(project, named, saved, environ, find_install=None):

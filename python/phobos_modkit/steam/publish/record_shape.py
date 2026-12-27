@@ -12,8 +12,9 @@ So the test is narrow, and anything it cannot prove is a record is not one:
 - the new text is exactly what the uploader writes (json.dumps, two-space indent, a newline at the end), so nothing can hide in
   a duplicate key or in its spacing;
 - no mod is added or removed, and in each mod only the record fields change: "itemId" from none to a new number no other mod
-  has, "uploadedVersion", "uploadedVisibility", and "uploads", whose old entries stay as they were, with new ones only added
-  at its end, each a version, a date and a visibility;
+  has, "uploadedVersion", "uploadedVisibility", "uploads", whose old entries stay as they were, with new ones only added
+  at its end, each a version, a date and a visibility, and (1.344.0) "uploadedPage", a page's fingerprint, and "pageUploads",
+  added to as "uploads" is, each entry with its pictures' tag as well;
 - everything else in the catalogue is as it was.
 
 Standard library only, and no catalogue loading, so a commit guard can run it in a moment.
@@ -27,8 +28,11 @@ import re
 from ..vdf import VISIBILITY
 
 CATALOGUE = "config/workshop-publishing.json"
-FIELDS = ("itemId", "uploadedVersion", "uploadedVisibility", "uploads")
+FIELDS = ("itemId", "uploadedVersion", "uploadedVisibility", "uploads", "uploadedPage", "pageUploads")
 ENTRY_KEYS = {"version", "date", "visibility"}
+PAGE_KEYS = ENTRY_KEYS | {"tag"}
+PAGE = re.compile(r"[0-9a-f]{16}")
+TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/+-]*")
 ITEM_ID = re.compile(r"[1-9][0-9]*")
 VERSION = re.compile(r"\d+(?:\.\d+){1,3}")
 
@@ -38,9 +42,30 @@ def written(config):
     return json.dumps(config, indent=2, ensure_ascii=False) + "\n"
 
 
-def _entry(entry):
+def page_problems(name, item):
+    """Problems with a mod's page records, as messages (the catalogue's validation reads them)."""
+    page, entries = item.get("uploadedPage"), item.get("pageUploads", [])
+    problems = []
+    if page is not None and not (isinstance(page, str) and PAGE.fullmatch(page)):
+        problems.append(f"{name}: uploadedPage must be a page's fingerprint, sixteen letters and digits")
+    if not isinstance(entries, list) or any(_entry(e, PAGE_KEYS) is None for e in entries):
+        problems.append(f"{name}: each page upload needs a version and a date, and only {', '.join(sorted(PAGE_KEYS))}")
+    return problems
+
+
+def _added(old, new, keys):
+    """The well-formed entries a history gained at its end, or None when it changed in any other way."""
+    if not isinstance(old, list) or not isinstance(new, list) or new[:len(old)] != old:
+        return None
+    fresh = [_entry(e, keys) for e in new[len(old):]]
+    return None if None in fresh else fresh
+
+
+def _entry(entry, keys=ENTRY_KEYS):
     """(version, visibility, date) of a well-formed upload entry, else None."""
-    if not isinstance(entry, dict) or not set(entry) <= ENTRY_KEYS or "version" not in entry or "date" not in entry:
+    if not isinstance(entry, dict) or not set(entry) <= keys or "version" not in entry or "date" not in entry:
+        return None
+    if "tag" in entry and not (isinstance(entry["tag"], str) and TAG.fullmatch(entry["tag"])):
         return None
     version, visibility, day = entry["version"], entry.get("visibility"), entry["date"]
     if not isinstance(version, str) or not VERSION.fullmatch(version):
@@ -52,6 +77,11 @@ def _entry(entry):
     except (TypeError, ValueError):
         return None
     return version, visibility, day
+
+
+def page_words(visibility):
+    """How a page sent alone is named beside its version: "private, page alone"."""
+    return ", ".join(filter(None, (visibility, "page alone")))
 
 
 def _without(item, keys):
@@ -67,11 +97,10 @@ def _mod(name, old, new, taken):
         if old.get("itemId") is not None or not isinstance(item, str) or not ITEM_ID.fullmatch(item) or item in taken:
             return None
         taken.add(item)
-    before, after = old.get("uploads", []), new.get("uploads", [])
-    if not isinstance(before, list) or not isinstance(after, list) or after[:len(before)] != before:
-        return None
-    fresh = [_entry(e) for e in after[len(before):]]
-    if None in fresh:
+    after = new.get("uploads", [])
+    fresh = _added(old.get("uploads", []), after, ENTRY_KEYS)
+    pages = _added(old.get("pageUploads", []), new.get("pageUploads", []), PAGE_KEYS)
+    if fresh is None or pages is None or page_problems(name, new):
         return None
     version, visibility = new.get("uploadedVersion"), new.get("uploadedVisibility")
     if (version, visibility) != (old.get("uploadedVersion"), old.get("uploadedVisibility")):
@@ -81,11 +110,11 @@ def _mod(name, old, new, taken):
             return None
     if (fresh or version != old.get("uploadedVersion")) and not (fresh and after[-1]["version"] == version):
         return None     # the uploader adds a new version to the history as it records it (welcome_files.record)
-    if fresh:
-        return [(name, v, vis, day) for v, vis, day in fresh]
-    if (version, visibility) != (old.get("uploadedVersion"), old.get("uploadedVisibility")):
-        return [(name, version, visibility, None)]
-    return []
+    found = [(name, v, vis, day) for v, vis, day in fresh]
+    changed = [k for k in ("uploadedVersion", "uploadedVisibility", "uploadedPage") if old.get(k) != new.get(k)]
+    if changed and not fresh and not (pages and changed == ["uploadedPage"]):
+        found.append((name, version, visibility, None))
+    return found + [(name, v, page_words(vis), day) for v, vis, day in pages]
 
 
 def records_only(old_text, new_text):

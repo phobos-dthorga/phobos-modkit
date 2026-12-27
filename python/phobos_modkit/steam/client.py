@@ -279,7 +279,8 @@ class Library:
         return bool(self.SteamAPI_ISteamUGC_SetItemTags(ugc, handle, ctypes.byref(array), False))
 
     def submit(self, ugc, handle, note):
-        return self.SteamAPI_ISteamUGC_SubmitItemUpdate(ugc, handle, str(note).encode("utf-8"))
+        """note None: no change note, as Valve's reference has it (1.344.0)."""
+        return self.SteamAPI_ISteamUGC_SubmitItemUpdate(ugc, handle, None if note is None else str(note).encode("utf-8"))
 
     def update_progress(self, ugc, handle):
         """(status number, bytes so far, bytes in all) of an upload under way."""

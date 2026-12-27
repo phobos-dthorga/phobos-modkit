@@ -24,7 +24,7 @@ import sys
 
 from ...files import inside, sha256
 from ...progress import Progress
-from . import gallery, image_tags, notes, older, presence, record_commits, senders, stage
+from . import editor, gallery, image_tags, notes, older, presence, record_commits, record_shape, senders, stage
 from .project import ITEM_ID, PublishError
 
 PENDING, SUBMITTED, CREATED = "pending", "submitted-unverified", "created-unverified"
@@ -126,13 +126,27 @@ def upload(project, request, say=print, run=run_steamcmd, now=datetime.now, envi
            records=None):
     """records (1.257.0): None, and the upload commits what it recorded itself when the catalogue asks for it
     (record_commits.py); a list, and each record is added to it for the caller's one commit (update_all, batch.run)."""
+    return recorded(project, project.resolve(request.mod), say, now, records, lambda found: _upload(
+        project, request, say, run, now, environ, sender, progress, found))
+
+
+def recorded(project, mod, say, now, records, act):
+    """act(records) under the mod's own lock; what it recorded is committed here, unless records is the caller's to commit."""
     before = record_commits.snapshot(project, say) if records is None else None
     found = [] if records is None else records
-    with gallery.locked(project, project.resolve(request.mod)):
-        receipt_dir = _upload(project, request, say, run, now, environ, sender, progress, found)
+    with gallery.locked(project, mod):
+        receipt_dir = act(found)
     if records is None:
         commit_records(project, before, found, now, say)
     return receipt_dir
+
+
+def remember(project, saved, remembered):
+    """Keeps what a sender asked to remember (a path, an account name; never a password) in the local settings file."""
+    if remembered:
+        settings_file = project.path("settings")
+        settings_file.parent.mkdir(parents=True, exist_ok=True)
+        write_json(settings_file, {**saved, **remembered})
 
 
 def commit_records(project, before, records, now=datetime.now, say=print):
@@ -164,7 +178,7 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     if operation == "update" and current and item.get("uploadedVersion") == version and recorded == visibility \
             and not request.force and gallery_plan is None:
         say(f"{mod} {version} is already on Steam as {visibility}; nothing to upload. Raise the version for a new "
-            "release, or force it to send it again.")
+            "release, or force it to send it again. A page changed since goes alone: steam-publish send-page.")
         return None
 
     # 0b. An item the owner's own Steam client named as gone cannot take an update (1.213.0).
@@ -190,6 +204,10 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
                            "of date. Prepare a fresh candidate.")
     if manifest["version"] != version:
         raise PublishError(f"The candidate is {manifest['version']} but the source is now {version}. Prepare a fresh one.")
+    if item.get("uploadedVersion") == version and manifest.get("pageSource") not in (
+            None, item.get("uploadedPage"), editor.fingerprint(project.path("page", mod))):
+        raise PublishError("The page was changed and sent since this candidate was prepared, so this one would put an older page "
+                           "back. Prepare a fresh candidate.")
     newer = [r["name"] for r in stage.requirements(project, mod)[0]
              if r["itemId"] and r["itemId"] not in manifest["requiredItems"]]
     if newer:
@@ -233,7 +251,8 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     if blockers:
         say("Proceeding past (private, acknowledged): " + "; ".join(blockers))
     if manifest.get("imageTag"):
-        say(f"Pictures: the page points them at the tag {manifest['imageTag']}, made at {manifest['sourceCommit'][:12]} and pushed "
+        made_at = manifest.get("imageCommit") or manifest["sourceCommit"]
+        say(f"Pictures: the page points them at the tag {manifest['imageTag']}, made at {made_at[:12]} and pushed "
             "before anything is sent, if it is not on the remote yet.")
 
     saved = settings(project)
@@ -248,10 +267,7 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     image_tags.ensure(project, manifest, say)
 
     # 3. The receipt, before contacting Steam. The candidate itself stays untouched.
-    if remembered:
-        settings_file = project.path("settings")
-        settings_file.parent.mkdir(parents=True, exist_ok=True)
-        write_json(settings_file, {**saved, **remembered})
+    remember(project, saved, remembered)
     started = now()
     receipt_dir = inside(project.root, project.path("receipts") / mod /
                          f"{started.strftime('%Y%m%d-%H%M%S')}-{version}-{operation}")
@@ -259,7 +275,7 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     receipt = {"schemaVersion": 1, "mod": mod, "version": version, "operation": operation, "visibility": visibility,
                "itemId": manifest["itemId"], "candidate": str(candidate), "sourceCommit": manifest["sourceCommit"],
                "manifestSha256": sha256((candidate / "manifest.json").read_bytes()), "via": sender.name,
-               "tags": manifest.get("tags", []), "acknowledgedBlockers": blockers,
+               "tags": manifest.get("tags", []), "page": manifest.get("pageSource"), "acknowledgedBlockers": blockers,
                "startedAt": started.astimezone().isoformat(), "status": PENDING}
     if gallery_plan:
         receipt["gallery"] = gallery_plan
@@ -291,7 +307,7 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
         if receipt.get("itemId") != outcome.item_id:
             created(outcome.item_id)
         if outcome.ok:
-            stage.record_uploaded_version(project, mod, version, visibility)
+            stage.record_uploaded_version(project, mod, version, visibility, manifest.get("pageSource"))
             records.append((mod, version, visibility, list(recorded_files)))
             receipt["status"] = CREATED
             say(f"Steam returned item {outcome.item_id}; recorded with version {version} in "
@@ -307,7 +323,7 @@ def _upload(project, request, say=print, run=run_steamcmd, now=datetime.now, env
     elif outcome.ok:
         # The next change note starts after this version. A failed run records nothing, so its versions are
         # described again next time.
-        stage.record_uploaded_version(project, mod, version, visibility)
+        stage.record_uploaded_version(project, mod, version, visibility, manifest.get("pageSource"))
         records.append((mod, version, visibility, []))
         say(f"Recorded version {version} ({visibility}) as uploaded in {project.rel(project.catalogue_path)}"
             f"{record_commits.suffix(project)}.")
@@ -349,12 +365,18 @@ def reconcile(project, folder, item_id=None, not_created=False, now=datetime.now
     if item_id:
         if not ITEM_ID.fullmatch(item_id):
             raise PublishError("Item IDs are positive decimal numbers")
-        if receipt["operation"] == "update" and item_id != receipt.get("itemId"):
+        if receipt["operation"] in ("update", "page") and item_id != receipt.get("itemId"):
             raise PublishError(f"This update was for item {receipt.get('itemId')}.")
         if receipt["operation"] == "create":
             written = stage.record_item_id(project, mod, item_id)
         visibility = visibility_name(receipt.get("visibility"))
-        stage.record_uploaded_version(project, mod, receipt["version"], visibility)
+        if receipt["operation"] == "page":      # 1.344.0: a page sent alone (page_only.py)
+            from . import page_only
+            page_only.record(project, mod, receipt["version"], visibility, receipt["page"], receipt.get("imageTag"),
+                             datetime.fromisoformat(receipt["startedAt"]).date())
+            visibility = record_shape.page_words(visibility)
+        else:
+            stage.record_uploaded_version(project, mod, receipt["version"], visibility, receipt.get("page"))
         receipt.update(itemId=item_id, status=RECONCILED)
     else:
         receipt["status"] = NOT_CREATED
@@ -421,7 +443,8 @@ def update_all(project, mods=None, say=print, no_build=False, what_if=False, ack
             say(f"Not on the Workshop yet: {row['mod']} {row['version']}. Create it with: steam-publish upload "
                 f"{row['mod']} --create")
         elif not row["needsUpload"]:
-            say(f"Up to date: {row['mod']} {row['version']} ({row['uploadedVisibility']})")
+            say(f"Up to date: {row['mod']} {row['version']} ({row['uploadedVisibility']})"
+                + (f". Its page changed: steam-publish send-page {row['mod']}" if row["page"]["waiting"] else ""))
     for row in todo:
         say(f"To update: {row['mod']} {row['uploadedVersion'] or '(no version recorded)'} -> {row['version']}")
     if not todo:

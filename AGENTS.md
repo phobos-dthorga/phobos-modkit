@@ -76,7 +76,7 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   windows. It refuses one outside the repository or with no project there (`docs/screen-preview.md`).
 - **Steam, read-only and slow, with one owner-run exception.** Tools read public, keyless pages and APIs only,
   with pacing and a cache, and never log in, handle credentials, subscribe, announce or change an item's
-  visibility. The exception is the Workshop uploader (`steam-publish upload` and `update`; owner, 8 November
+  visibility. The exception is the Workshop uploader (`steam-publish upload`, `send-page` and `update`; owner, 8 November
   2026, moving phobos-ostranauts' uploader here): **only the owner runs it**, in their own console **or by their own press in
   D'thorga Companion** (owner, 23 November 2026, for the Publish page; the manifest's `owner-press`). It sends through the
   Steam client already running and signed in, or through SteamCMD, which takes the login in its own prompt and console, so
