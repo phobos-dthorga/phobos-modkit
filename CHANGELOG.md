@@ -2,6 +2,15 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [Unreleased]
+
+### Fixed
+
+- **`rimworld-update-check` says when a temporary patch's member is in neither build**, as `not-found` with `missingMembers`. A
+  misspelt method had read as "unchanged".
+- **A member of a type outside every namespace is now found.** It never matched, so a row naming one would read as "unchanged" after any update
+  (phobos-rimworld's row 4, Visit Settlements).
+
 ## [1.337.0] - 2026-12-27
 
 **A temporary patch whose mod name matches nothing in the archive is now reported, not passed over.** Six of phobos-rimworld's rows

@@ -180,13 +180,28 @@ def _not_found(entry, holders):
     return f"never compared: {entry['file']} is kept from {names}, not from {wanted}. Correct the row's mod or packageId"
 
 
-def temporary_rows(entries, versions_by_file, since, compare, marks=None):
+def _patterns(members):
+    """The wildcards that find the members a row names, by full name: inside any namespace, and in none (a type outside every
+    namespace was never found before, so a row naming one always read as unchanged)."""
+    return [p for m in members for p in (f"*.{m.lower()}", f"*.{m.lower()}(*", m.lower(), f"{m.lower()}(*")]
+
+
+def absent_members(members, sources):
+    """The members a row names that none of these builds declares: misspelt, or gone since an earlier update."""
+    wanted = code_compare._wanted(_patterns(members))
+    held = [item for source in sources for item in source.items if wanted(item)]
+    return [m for m in members if not any(map(code_compare._wanted(_patterns([m])), held))]
+
+
+def temporary_rows(entries, versions_by_file, since, compare, marks=None, absent=None):
     """[{row, patch, mod, file, status, members, detail, build}] for each listed patch. `compare(older, newer, patterns)` gives
     (changes, removed, added) for the members named: an added member counts as a change (a fix can be a new constructor).
     A row whose "reviewed" note names the newest build is `reviewed`, with no compare: someone read that update already. The note
     is the repository's own, else the owner's mark (`marks`: {row: note}, from the `reviews` command; 1.137.0), and `reviewedBy`
     says which. A row that matches no archived file is `not-found`, and `archiveHas` lists the mods the archive has that file from
-    (1.337.0): six rows naming renamed mods had read as one-build, and an author's fix went unseen for 18 days."""
+    (1.337.0): six rows naming renamed mods had read as one-build, and an author's fix went unseen for 18 days.
+    `absent(older, newer, members)` gives the members in neither build, kept as `missingMembers`: with nothing else changed the row
+    is `not-found` too, as nothing can be said of a member that was not there to compare."""
     rows = []
     for entry in entries:
         chain, holders = _kept_builds(entry, versions_by_file)
@@ -219,16 +234,24 @@ def temporary_rows(entries, versions_by_file, since, compare, marks=None):
                                    + (f": {seen['note']}" if seen.get("note") else "")
                                    + "; the patch stays until a newer build"})
             continue
-        patterns = [p for m in entry["members"] for p in (f"*.{m.lower()}", f"*.{m.lower()}(*")]
-        changes, removed, added = compare(older, newer, patterns)
+        changes, removed, added = compare(older, newer, _patterns(entry["members"]))
+        missing = absent(older, newer, entry["members"]) if absent else []
+        unseen = ""
+        if missing:
+            row["missingMembers"] = missing
+            unseen = (f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} in neither build of {when}: misspelt, or gone "
+                      "since an earlier update. Correct the row's members")
         names = sorted({_member(c.right.full) for c in changes} | {_member(i.full) for i in added})
         gone = sorted({_member(i.full) for i in removed})
         if gone:
             rows.append({**row, "status": "removed", "changed": names, "removed": gone,
-                         "detail": f"{', '.join(gone)} removed in {when}: the patch cannot reach it"})
+                         "detail": f"{', '.join(gone)} removed in {when}: the patch cannot reach it" + (f"; {unseen}" if unseen else "")})
         elif names:
             rows.append({**row, "status": "changed", "changed": names,
-                         "detail": f"{', '.join(names)} changed in {when}: read whether the fault is fixed"})
+                         "detail": f"{', '.join(names)} changed in {when}: read whether the fault is fixed"
+                                   + (f"; {unseen}" if unseen else "")})
+        elif missing:
+            rows.append({**row, "status": "not-found", "archiveHas": holders, "detail": unseen})
         else:
             rows.append({**row, "status": "unchanged", "detail": f"untouched by the update of {when}: the patch stays"})
     return rows
@@ -259,7 +282,8 @@ def update_rows(versions_by_file, since, compare_all, shown=NEW_TYPES_SHOWN):
 
 
 def _archive_comparer(decompiled, code_cache, find_tool):
-    """compare(older, newer, patterns) over the archive's builds, decompiled once each and cached."""
+    """(compare(archive, older, newer, patterns), absent(archive, older, newer, members)) over the archive's builds, decompiled
+    once each and cached."""
     built = {}
 
     def side(archive, version):
@@ -273,7 +297,10 @@ def _archive_comparer(decompiled, code_cache, find_tool):
     def compare(archive, older, newer, patterns=()):
         return code_compare.compare(side(archive, older), side(archive, newer), patterns)
 
-    return compare
+    def absent(archive, older, newer, members):
+        return absent_members(members, (side(archive, older), side(archive, newer)))
+
+    return compare, absent
 
 
 def keep_new_builds(archive, root, game, workshop, config, now):
@@ -615,7 +642,8 @@ def temporary_section(report, data, rows, top):
         which = ", ".join(str(r["patch"] or r["file"]) if r["row"] is None else str(r["row"]) for r in lost)
         # In the report's own lead too: a row nothing was compared for must not pass for one that is fine (1.337.0).
         report.lines.append(f"**{len(lost)} of {len(rows)} temporary patches could not be checked** ({which}): the archive has no "
-                            "such file from the mod the row names, so an update to it goes unseen until the row is corrected.")
+                            "such file from the mod the row names, or the file no such member, so an update to it goes unseen "
+                            "until the row is corrected.")
         lead = f"**{len(lost)} of {len(rows)} not checked**, listed first (not-found). {lead}".rstrip()
     if read:
         lead += f" {read} {'was' if read == 1 else 'were'} touched by an update already read (reviewed)."
@@ -732,8 +760,8 @@ def build_report(args, parts, config, environ, settings_file, now, progress, run
         archive = Archive(archive_root(args.archive, environ, settings_file))
         decompiled = derived.folder(code_compare.CACHE_FOLDER, args.cache, environ, settings_file)
         code_cache = derived.folder(code_index.CACHE_FOLDER, args.cache, environ, settings_file)
-        comparer = _archive_comparer(decompiled, code_cache,
-                                     lambda: code_compare._find_decompiler(args.decompiler, environ, settings_file))
+        comparer, absent = _archive_comparer(decompiled, code_cache,
+                                             lambda: code_compare._find_decompiler(args.decompiler, environ, settings_file))
         # 1.300.0: on 22 Dec 2026 this said every patch stays while nine tied mods' new builds had not been kept, so none was compared.
         if not args.no_keep:
             progress("Keeping the newest builds", step, total)
@@ -747,8 +775,8 @@ def build_report(args, parts, config, environ, settings_file, now, progress, run
                 changes, removed, added, *_ = comparer(archive, older, newer, patterns)
                 return changes, removed, added
             marks = reviews.marks(args.root, reviews.TEMPORARY_PATCH, environ)
-            temporary_section(report, data, temporary_rows(read_temporary(args.root, config), versions, since, members, marks),
-                              args.top)
+            temporary_section(report, data, temporary_rows(read_temporary(args.root, config), versions, since, members, marks,
+                                                           lambda *asked: absent(archive, *asked)), args.top)
         if "updates" in parts:
             step += 1
             progress("Measuring each update", step, total)

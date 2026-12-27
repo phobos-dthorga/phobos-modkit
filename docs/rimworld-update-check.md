@@ -89,7 +89,8 @@ change (a fix can be a new constructor). **A row may add `"packageId"`** (1.337.
 - **Temporary patches**: `changed` or `removed` means **read whether the fault is fixed** before taking the patch out; `unchanged`
   means the patch stays; `no-update` and `one-build` mean there is nothing new to compare. **`not-found`** (1.337.0) means the
   row was never compared: the archive has no such file from the mod it names. The report's lead counts these rows, and each names
-  the mods the archive has that file from (`archiveHas`): **correct the row**. **Once the update is read**, add
+  the mods the archive has that file from (`archiveHas`), or the members in neither build compared (`missingMembers`: misspelt, or
+  gone since an earlier update): **correct the row**. Members are looked for only when an update is compared. **Once the update is read**, add
   `"reviewed": {"build": "...", "on": "YYYY-MM-DD", "note": "what was found"}` to the row in the temporary patches file, its
   `build` copied from the row (the start of the newest build's SHA-256): the row reads `reviewed` until a newer build arrives,
   and is then compared again. **The owner can mark a row read without touching the repository** (1.137.0): D'thorga
@@ -119,7 +120,8 @@ change (a fix can be a new constructor). **A row may add `"packageId"`** (1.337.
 `--json` prints the kit's envelope; `data` holds `since`, `parts`, `kit` {runs, repositoryPins, older}, `archive` {watched, kept
 [{mod, file, first}]} or {error} when new builds were to be kept first, and per part: `names`
 {found, failing, notChecked, atRunTime, assemblies}, `temporary` [rows with status, detail, build and, when reviewed,
-reviewedBy, or, when not-found, archiveHas [{mod, packageId}]], `updates` [rows with added, removed, signatures, bodies, newTypes, newTypeCount, keptAt], `xml` {checked, skipped,
+reviewedBy, or, when not-found, archiveHas [{mod, packageId}]; missingMembers when
+a member is in neither build], `updates` [rows with added, removed, signatures, bodies, newTypes, newTypeCount, keptAt], `xml` {checked, skipped,
 rows, patchedDefs, patchedDefsStale, patchedDefsHow}.
 
 ## Effects

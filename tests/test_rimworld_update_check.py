@@ -151,6 +151,32 @@ class TemporaryTests(unittest.TestCase):
         self.assertEqual("not-found", wrong["status"])
         self.assertIn("package ID someone.else", wrong["detail"])
 
+    def with_members(self, held, *members, changes=()):
+        """One row's answer when the two builds declare `held`."""
+        source = type("Source", (), {"items": [item(full) for full in held]})
+        return uc.temporary_rows([self.entry(members=members)], self.versions, SINCE, self.compare((list(changes), [], [])),
+                                 absent=lambda older, newer, asked: uc.absent_members(asked, [source]))[0]
+
+    def test_a_member_in_neither_build_is_not_found_rather_than_unchanged(self):
+        held = ["Vehicles.VehiclePawn.DeSpawn", "VehiclesOld.Fire.Tick"]
+        self.assertEqual("unchanged", self.with_members(held, "VehiclePawn.DeSpawn", "Fire.*")["status"])
+        row = self.with_members(held, "VehiclePawn.DeSpawn", "VehiclePawn.DeSpwan", "Fyre.*")
+        self.assertEqual(("not-found", ["VehiclePawn.DeSpwan", "Fyre.*"]), (row["status"], row["missingMembers"]))
+        self.assertIn("VehiclePawn.DeSpwan, Fyre.* are in neither build", row["detail"])
+
+    def test_a_change_still_leads_when_another_member_is_misspelt(self):
+        change = code_compare.Change(item("Vehicles.VehiclePawn.DeSpawn"), item("Vehicles.VehiclePawn.DeSpawn"), False, "code")
+        row = self.with_members(["Vehicles.VehiclePawn.DeSpawn"], "VehiclePawn.DeSpawn", "Nothing.Here", changes=[change])
+        self.assertEqual(("changed", ["Nothing.Here"]), (row["status"], row["missingMembers"]))
+        self.assertIn("read whether the fault is fixed; Nothing.Here is in neither build", row["detail"])
+
+    def test_a_type_outside_every_namespace_is_found(self):
+        wanted = code_compare._wanted(uc._patterns(["DropPods.Send", "Raid.*"]))
+        found = [full for full in ("DropPods.Send", "Mod.DropPods.Send", "Raid.Start", "MyRaid.Start", "MyDropPods.Send")
+                 if wanted(item(full))]
+        self.assertEqual(["DropPods.Send", "Mod.DropPods.Send", "Raid.Start"], found)
+        self.assertEqual([], uc.absent_members(["DropPods.Send"], [type("Source", (), {"items": [item("DropPods.Send")]})]))
+
     def section(self, rows, top=25):
         report, data = uc.Report("x"), {}
         uc.temporary_section(report, data, rows, top)
