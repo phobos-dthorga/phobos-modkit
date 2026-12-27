@@ -18,6 +18,11 @@ import support  # noqa: F401  (puts the package on the path)
 
 from phobos_modkit import screen_preview as sp
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "dotnet" / "PreviewFixture"
 CAN_DRAW = sys.platform == "win32" and shutil.which("dotnet") is not None
 REQUIRE = bool(os.environ.get("PHOBOS_REQUIRE_NATIVE")) and sys.platform == "win32"
@@ -98,6 +103,29 @@ class PictureTests(unittest.TestCase):
             (out / "boat.png").write_bytes(b"two")
             self.assertEqual(sp.compare(out, {"Key": "boat"}, last), "changed")
             self.assertEqual((out / "before" / "boat.png").read_bytes(), b"one")
+
+    @unittest.skipUnless(Image, "needs Pillow")
+    def test_a_few_pixels_alone_are_no_change_and_two_that_touch_are(self):
+        def picture(*marks, size=(60, 40)):
+            image = Image.new("RGBA", size, (20, 24, 28, 255))
+            for place in marks:
+                image.putpixel(place, (230, 230, 230, 255))
+            out = io.BytesIO()
+            image.save(out, "PNG")
+            return out.getvalue()
+
+        plain = picture()
+        self.assertTrue(sp.only_strays(picture((3, 4)), plain))
+        self.assertTrue(sp.only_strays(picture((3, 4), (5, 4), (59, 39)), plain))
+        self.assertFalse(sp.only_strays(picture((3, 4), (4, 5)), plain))
+        self.assertFalse(sp.only_strays(picture(*((x, 0) for x in range(0, 2 * sp.MOST_STRAYS + 2, 2))), plain))
+        self.assertFalse(sp.only_strays(picture(size=(60, 41)), plain))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "boat.png").write_bytes(picture((3, 4)))
+            self.assertEqual(sp.compare(out, {"Key": "boat"}, {"boat": plain}), "same")
+            self.assertEqual((out / "boat.png").read_bytes(), plain)
+            self.assertFalse((out / "before").exists())
 
     def test_the_page_escapes_what_the_code_said(self):
         with tempfile.TemporaryDirectory() as tmp:

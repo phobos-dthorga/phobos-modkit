@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.342.1] - 2026-12-27
+
+### Fixed
+
+- **`screen-preview` no longer calls a screen changed when nothing in it did.** On some PCs Windows draws the same letters a pixel apart now
+  and then (1 pixel of 92,400 on GitHub's Windows machine). A few pixels that each stand alone now count as the same picture; one
+  changed digit still counts as a change.
+- **A mod file on another drive is refused on every system.** On Linux, where nothing is drawn, a config naming `C:/...` was read as a folder inside
+  the repository.
+
 ## [1.342.0] - 2026-12-27
 
 **Our mods' own windows can be drawn to pictures in seconds, with the game closed** (the owner, 27 Dec 2026: "Yes, make that preview

@@ -14,9 +14,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 from html import escape
+import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
@@ -75,6 +76,10 @@ LIBRARY = """<Project Sdk="Microsoft.NET.Sdk">
 START = "return Phobos.ModKit.Preview.Runner.Run(args, new {game}(), typeof(Program).Assembly);\n"
 
 
+# The most pixels, each alone, that still count as Windows drawing the same letters twice [A: 1 was seen; a large screen has more letters].
+MOST_STRAYS = 20
+
+
 class PreviewError(RuntimeError):
     """The scenes could not be built or drawn; the message says why."""
 
@@ -86,7 +91,9 @@ def game_facts(game):
 
 
 def _inside(root, name):
-    """The path a config names, or None when it leaves the repository."""
+    """The path a config names, or None when it leaves the repository. A Windows drive leaves it on every system."""
+    if PureWindowsPath(name).drive:
+        return None
     path = (root / name).resolve()
     return path if path.is_relative_to(root) else None
 
@@ -246,13 +253,47 @@ def keep_last(out, keys):
     return {key: (out / f"{key}.png").read_bytes() for key in keys if (out / f"{key}.png").is_file()}
 
 
+def only_strays(now, had):
+    """
+    True when two pictures differ in a few pixels that each stand alone. Windows' own letter drawing gives one now and then on some PCs, from the
+    same words twice (seen on GitHub's Windows machine, 27 Dec 2026: 1 pixel of 92,400). Anything that really moved or changed, even one
+    digit, has pixels that touch. Without Pillow no two different files are taken for the same.
+    """
+    try:
+        from PIL import Image, ImageChops, UnidentifiedImageError
+    except ImportError:
+        return False
+    try:
+        with Image.open(io.BytesIO(now)) as a, Image.open(io.BytesIO(had)) as b:
+            if a.size != b.size:
+                return False
+            marks = None
+            for band in ImageChops.difference(a.convert("RGBA"), b.convert("RGBA")).split():
+                marks = band if marks is None else ImageChops.lighter(marks, band)
+    except UnidentifiedImageError:
+        return False
+    marks = marks.point(lambda level: 255 if level else 0)
+    count = marks.histogram()[255]
+    if count > MOST_STRAYS:
+        return False
+    data, wide = marks.tobytes(), marks.width
+    at, places = data.find(255), []
+    while at >= 0:
+        places.append((at % wide, at // wide))
+        at = data.find(255, at + 1)
+    return all(max(abs(x - u), abs(y - v)) > 1 for i, (x, y) in enumerate(places) for u, v in places[:i])
+
+
 def compare(out, scene, last):
-    """new, changed or same; a changed scene's last picture goes beside it in before/."""
+    """new, changed or same; a changed scene's last picture goes beside it in before/. One that differs in strays alone keeps the last."""
     file, had = out / f"{scene['Key']}.png", last.get(scene["Key"])
     before = out / "before" / file.name
     if had is None:
         return "new"
     if file.read_bytes() == had:
+        return "same"
+    if only_strays(file.read_bytes(), had):
+        file.write_bytes(had)
         return "same"
     before.parent.mkdir(exist_ok=True)
     before.write_bytes(had)

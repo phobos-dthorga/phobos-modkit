@@ -105,7 +105,7 @@ One PNG for each scene, and `index.html`, a dark page of them all with a changed
 
 | It says | What it means |
 | --- | --- |
-| new, changed, same | Against the last picture in the same folder, byte for byte; the last one is kept in `before/` |
+| new, changed, same | Against the last picture in the same folder; the last one is kept in `before/`. A few pixels that each stand alone are no change: Windows draws the same letters a pixel apart now and then |
 | has no room for all its words | The words are taller than their place, or cut |
 | lies over, lies over the button | Words run into other words, or into a button |
 | What the code said | The game's errors and warnings, a word or picture that is missing |
