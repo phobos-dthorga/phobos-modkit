@@ -320,6 +320,7 @@ class Check:
     why: str = ""
     options: dict = field(default_factory=dict)
     note: dict = field(default_factory=dict)  # figures for a test list: key, mod, figures {name: Expression}, variant, detail
+    counts: dict = field(default_factory=dict)  # names whose values the game's adapter counts around each row, and what to count
 
 
 def _text(entry, name, where, required=True):
@@ -377,7 +378,13 @@ def parse_check(entry, where, kinds=()):
     read = entry.get("read") or {}
     if not isinstance(read, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in read.items()):
         raise CheckError(f"{where}: \"read\" names each value with its path, as text.")
-    for name in read:
+    counts = entry.get("counts") or {}
+    if not isinstance(counts, dict) or not all(isinstance(k, str) and isinstance(v, dict) and v for k, v in counts.items()):
+        raise CheckError(f"{where}: \"counts\" names each count with an object saying what is counted.")
+    twice = sorted(set(read) & set(counts))
+    if twice:
+        raise CheckError(f"{where}: \"read\" and \"counts\" both name {', '.join(twice)}.")
+    for name in [*read, *counts]:
         if not name.isidentifier() or name in FUNCTIONS or name in _CONSTANTS or name in BUILT_IN_NAMES:
             raise CheckError(f"{where}: \"{name}\" cannot name a value; use letters, digits and _, and not a function's or "
                              "built-in name (" + ", ".join(BUILT_IN_NAMES) + ").")
@@ -389,15 +396,15 @@ def parse_check(entry, where, kinds=()):
                   Expression(entry["fault"], f"{where} fault") if entry.get("fault") else None,
                   _text(entry, "says", where, required=False), str(entry.get("row") or ""), _text(entry, "why", where, False),
                   {k: v for k, v in entry.items() if k not in ("id", "title", "source", "level", "kind", "select", "read", "when",
-                                                                "fault", "says", "row", "why", "note")},
-                  _parse_note(entry, where))
+                                                                "fault", "says", "row", "why", "note", "counts")},
+                  _parse_note(entry, where), counts)
     if check.note and kind != "rule":
         raise CheckError(f"{where}: only a rule takes \"note\"; {kind} has no figures of its own.")
     if kind == "rule":
         if check.fault is None and not check.note:
             raise CheckError(f"{where}: a rule needs \"fault\", the condition that makes it one, or \"note\", the figures it "
                              "notes for a test list.")
-        known = set(read) | set(BUILT_IN_NAMES)
+        known = set(read) | set(counts) | set(BUILT_IN_NAMES)
         for expression in (check.when, check.fault, *check.note.get("figures", {}).values()):
             unknown = [n for n in (expression.names if expression else []) if n not in known]
             if unknown:

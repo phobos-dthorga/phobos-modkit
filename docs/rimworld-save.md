@@ -65,6 +65,7 @@ python -m phobos_modkit rimworld-save mood --pawn Annie              one pawn's 
 python -m phobos_modkit rimworld-save checks --checks config/checks.json   a repository's rules over the save
 python -m phobos_modkit rimworld-save places --history "PG*"          closed rooms and resting places followed save by save
 python -m phobos_modkit rimworld-save plans                          plans of attack afoot, and what each side knows
+python -m phobos_modkit rimworld-save works                          what is built in stages, what it waits for, what wears
 python -m phobos_modkit rimworld-save sql "SELECT def, COUNT(*) FROM thing GROUP BY def"
 ```
 
@@ -98,6 +99,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `checks` | A repository's save checks run over the save: states its rules say should never be. | reads only |
 | `places` | Places a repository puts away (closed rooms, resting places) followed through a series of saves: their states, and every thing they held. | reads only |
 | `plans` | Plans of attack a repository's mods keep, afoot and lately ended, and what each side knows: since when, how and how sure. | reads only |
+| `works` | What a repository's mods build in stages: each one's stage, its goods and what it waits for, and what wears and waits for a refit. | reads only |
 | `sql` | Any read-only SQL query over the index. | reads only |
 
 | Option | Reports | What it does | Default |
@@ -151,7 +153,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--value VALUE` | `components` | a value, e.g. Faction_12 |  |
 | `--map N` | `components` | map position, for map components |  |
 | `--map N` | `grid` | map position (default: the map the save was on) |  |
-| `--kind VALUE` | `grid` | one layer in full. One of `deep resource`, `deep resource count`, `fog`, `foundation`, `gas`, `pollution`, `roof`, `snow`, `terrain`, `under-terrain`. |  |
+| `--kind VALUE` | `grid` | one layer in full. One of `deep resource`, `deep resource count`, `fog`, `foundation`, `gas`, `pollution`, `roof`, `snow`, `temporary-terrain`, `terrain`, `under-terrain`. |  |
 | `--render` | `grid` | with `--kind`: a text picture of the layer, north up |  |
 | `--gas VALUE` | `grid` | with `--kind` gas `--render`: one gas only. One of `blind smoke`, `deadlife dust`, `rot stink`, `toxic gas`. |  |
 | `--columns N` | `grid` | width of the picture in characters (default 100) | `100` |
@@ -193,6 +195,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--places VALUE` | `places` | the places file (default: config/place-trips.json here, else in RimWorld's repositories on the games list) |  |
 | `--history PATTERN` | `places` | the saves to follow, by name with \* and ? (default every save of the chosen save's world) | `*` |
 | `--operations VALUE` | `plans` | the operations file (default: config/operations.json here, else in RimWorld's repositories on the games list) |  |
+| `--works VALUE` | `works` | the works file (default: config/works.json here, else in RimWorld's repositories on the games list) |  |
 | `QUERY` | `sql` | one read-only SQL statement, in quotes |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -246,12 +249,13 @@ one. That tie order is approximated, so names whose number moved are marked `(?)
 | `terrain` | How high the land stands and how rough it is: land heights (tenths and median), hilliness by class with each class's median height, the player's places with their tile's height and hilliness, the height difference between neighbouring land tiles across the world (a step, not a slope: the tile's size is not in the save), and around a place its rings of tiles with their lowest, median and highest land and the steepest step within | `--near` (a name or tile number), `--hops` |
 | `atlas` | The whole world map for a program to draw (a globe block): every surface tile's biome, elevation, temperature, rainfall, hills, swampiness, pollution and named region, with landscape features (caves, coast), settlements and other world objects grouped by how their faction stands with the player, roads, rivers and the game's region labels. Tables list biomes, places with their latitude and longitude, named regions, and roads and rivers. See [Atlas](#atlas) | `--game`, `--workshop`, `--config`, `--no-defs` |
 | `components` | The game's, the world's and maps' components with how many values each holds, or the values inside them with their paths | `--class`, `--path`, `--value`, `--map` |
-| `grid` | A map's layers counted: terrain, foundations (bridges and the like), roofs, each gas, fog, snow, pollution and deep resources; one layer in full with a text picture (north up); or every layer at one cell with the things standing there | `--map`, `--kind`, `--render`, `--gas`, `--columns`, `--at X,Z`, `--area X1,Z1,X2,Z2`, `--no-names` |
+| `grid` | A map's layers counted: terrain, foundations (bridges and the like), temporary terrain (a flood, lava, thin ice: 1.347.0), roofs, each gas, fog, snow, pollution and deep resources; one layer in full with a text picture (north up); or every layer at one cell with the things standing there | `--map`, `--kind`, `--render`, `--gas`, `--columns`, `--at X,Z`, `--area X1,Z1,X2,Z2`, `--no-names` |
 | `mood` | Where the colony's mood suffers: each pawn's mood against its break thresholds, the remembered events that cost the colony most and help it most, needs running low, and addictions and drug needs, with charts; `--pawn` gives one pawn's events and needs in full. See [Mood](#mood) for what a save cannot show | `--who` (`all`, `colonists`, `slaves`, `prisoners`), `--pawn`, `--patched-defs`, `--mood-file`, `--no-mood-file`, `--game`, `--workshop`, `--config`, `--no-defs` |
 | `diff OTHER` | What changed since another save, opening (1.159.0) on a few sentences (who arrived and left, things that came and went, health gained and healed), with each pawn a `thing` ref and each kind a `def` ref: counts, things that appeared and went by def, stacks that grew or shrank, pawns that moved, arrived or left, pawns' hediffs gained, lost, worse or better, world objects that changed faction, appeared or went, and component values that changed and lists that grew or shrank | `--faction` (`player` by default, `any`, or a faction), `--component` |
 | `checks` | A repository's save checks run over the save: rules written as data saying what should never be, each with what breaks it. The file, its language and RimWorld's own kinds (NaN and infinity; references to things the save does not hold): [checks](checks.md) | `--checks FILE` (default `config/checks.json`), `--check ID` |
 | `places` | The places a repository puts away (closed rooms, resting places) followed through every save of the chosen save's world, oldest first: each place's states, and every thing it held, with the faults of [place-trips](place-trips.md)' history (a count that disagrees, a thing in two places, a thing that left while away, a place gone with its things) and what was not seen after opening. Where a place's record sits is the repository's `config/place-trips.json`. Each save is indexed once, about a minute the first time | `--places FILE`, `--history PATTERN` |
 | `plans` | Plans of attack a repository's mods keep, afoot and lately ended, each with its stages by day, and what each side knows of the other: since when, by which way, how sure (1.290.0). Where they are saved is the repository's `config/operations.json`; the core is game-free: [plans](plans.md) | `--operations FILE` |
+| `works` | What a repository's mods build in stages (a hull on the blocks, a power station), each with its stage, its goods, its work and the one thing it waits for; and what wears and is due a refit (1.347.0). Where they are saved is the repository's `config/works.json`; the core is game-free: [works](works.md) | `--works FILE` |
 | `sql QUERY` | Any query; the index is opened read-only, so nothing can change it | |
 
 ### Mood

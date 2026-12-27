@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.347.0] - 2026-12-28
+
+**What is built in stages can be read from a save, and priced before anybody builds it** (slice sub-yd-s8 of phobos-rimworld, YD30 and YD31).
+
+### Added
+
+- **`rimworld-save works`** says how far each work built in stages is, the one thing it waits for, what it still takes, and what
+  wears and is due a refit. Where the mods save it is a repository's own `config/works.json`.
+- **`bills`**, a new command: `list` gives every work's days at the site and at the benches, and `tree` opens one down to raw goods, with
+  its slowest bench.
+- **A save check may count what stands around a thing**: things on its map, or cells of a terrain, and `{"each": "map"}` reads each map as
+  one row ([checks](docs/checks.md#what-stands-around-it)).
+- **RimWorld: a map's temporary terrain** (a flood, lava, thin ice) is read with its other layers. **Each save's index is built once more**.
+- **Both cores take a game-free snapshot**, so another game needs only an adapter ([works](docs/works.md) says what).
+- **A new surface, `works`**, so a program may give the save report a page of its own.
+- **`game-runs`: a screen may be a thing put down for its picture alone** (`thing`, and `stage` for how many of its stages stand).
+
 ## [1.346.2] - 2026-12-28
 
 ### Fixed

@@ -326,10 +326,17 @@ class ScreensTests(unittest.TestCase):
         with mock.patch.object(game_runs, "installed_now", return_value={"PhobosFramework": "2 installed y"}):
             self.assertEqual(game_runs.state(self.root, config, "screens", "all", self.game, self.environ)[0], game_runs.DUE)
 
+    def test_a_thing_put_down_for_its_picture_is_asked_for_at_its_stage(self):
+        screens = game_screens.screens_of({"name": "screens", "screens": [{"key": "hull-0", "thing": "Hull", "stage": 0}, {"key": "gate", "thing": "Gate"}]})
+        text = game_screens.request_text("Run", screens)
+        self.assertIn("screen\thull-0\tthing=Hull\tstage=0\n", text)
+        self.assertIn("screen\tgate\tthing=Gate\n", text)
+
     def test_bad_screen_lists_are_refused(self):
         for screens, words in (([{"key": "Bad Key", "open": "X"}], "unique key"), ([{"key": "a"}], "names no tab"),
                                ([{"key": "a", "open": "X"}, {"key": "a", "open": "Y"}], "unique key"),
-                               ([{"key": "a", "open": "X\tY"}], "holds a tab")):
+                               ([{"key": "a", "open": "X\tY"}], "holds a tab"),
+                               ([{"key": "a", "thing": "Hull", "stage": "2"}], "whole number"), ([{"key": "a", "open": "X", "stage": 2}], "whole number")):
             with self.assertRaisesRegex(game_screens.ScreensError, words):
                 game_screens.screens_of({"name": "screens", "screens": screens})
 

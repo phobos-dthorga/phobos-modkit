@@ -412,6 +412,7 @@ match = [
     "savegame/game/maps/li/terrainGrid/topGridDeflate", "savegame/game/maps/li/terrainGrid/topGrid",
     "savegame/game/maps/li/terrainGrid/underGridDeflate", "savegame/game/maps/li/terrainGrid/underGrid",
     "savegame/game/maps/li/terrainGrid/foundationGridDeflate", "savegame/game/maps/li/terrainGrid/foundationGrid",
+    "savegame/game/maps/li/terrainGrid/tempGridDeflate", "savegame/game/maps/li/terrainGrid/tempGrid",
     "savegame/game/maps/li/roofGrid/roofsDeflate", "savegame/game/maps/li/roofGrid/roofs",
     "savegame/game/maps/li/gasGrid/gasDensityDeflate", "savegame/game/maps/li/gasGrid/gasDensity",
     "savegame/game/maps/li/fogGrid/fogGridDeflate", "savegame/game/maps/li/fogGrid/fogGrid",

@@ -143,7 +143,8 @@ screen a list names, and saves a picture of each; the tools compare each with th
 - **A kind with `"save": true` and `screens`** loads it. A save made with the player's whole list loads only with it, so such a kind
   says `"mods": ["all"]`; it is due as a run of ours is, when an install of ours or the game's build changed.
 - **Each screen is one line**: `key` (small letters, digits and dashes; the picture's name), what the game opens (`select`, `tab`,
-  `mainTab`, `open`, passed to it in the run's `request.txt`, one line each, fields apart by tabs), and the tools' own fields:
+  `mainTab`, `open`, passed to it in the run's `request.txt`, one line each, fields apart by tabs; since 1.347.0 also `thing`, put down
+  for its picture alone, with `stage`, how many of its stages stand), and the tools' own fields:
   `code` (globs of the files that draw it), `docs` (where an accepted picture goes in the repository) and `workshop` (a Workshop
   picture it may replace, offered on the Picks page). The game says what it took and what it passed over, and why, in
   `screens.json`. A screen passed over (nothing on the save to select, no such tab) is listed, never a finding; a save that did not

@@ -26,6 +26,7 @@
     python -m phobos_modkit rimworld-save checks --checks config/checks.json   wrong states a repository's rules name
     python -m phobos_modkit rimworld-save places --history "PG*"     closed rooms and resting places followed save by save
     python -m phobos_modkit rimworld-save plans                      plans of attack afoot, and what each side knows
+    python -m phobos_modkit rimworld-save works                      what is built in stages, what it waits for, and what wears
     python -m phobos_modkit rimworld-save sql "SELECT def, COUNT(*) FROM thing GROUP BY def"
 
 The first question about a save indexes a frozen copy of it (about a second and a half for 300 MB with the
@@ -69,13 +70,15 @@ from . import save_reports as reports
 from . import save_checks
 from . import save_places
 from . import save_plans
+from . import save_works
 from . import save_thing
+from ... import bill_tree
 from ... import checks as check_engine
 from ...manifest import READS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 REPORTS = ("summary", "index", "schema", "things", "pawns", "hediffs", "find", "thing", "search", "mods", "parts", "world", "components", "grid", "planet", "terrain",
-           "climate", "atlas", "mood", "diff", "checks", "places", "plans", "sql")
+           "climate", "atlas", "mood", "diff", "checks", "places", "plans", "works", "sql")
 
 
 def _parser():
@@ -245,6 +248,10 @@ def _parser():
                                                          "each side knows: since when, how and how sure")
     po.add_argument("--operations", dest="operations_file",
                     help="the operations file (default: config/operations.json here, else in RimWorld's repositories on the games list)")
+    wo = sub.add_parser("works", parents=[common], help="what a repository's mods build in stages: each one's stage, its goods and what it "
+                                                         "waits for, and what wears and waits for a refit")
+    wo.add_argument("--works", dest="works_file",
+                    help="the works file (default: config/works.json here, else in RimWorld's repositories on the games list)")
     q = sub.add_parser("sql", parents=[common], help="any read-only SQL query over the index")
     q.add_argument("query", help="one read-only SQL statement, in quotes")
     return p
@@ -439,6 +446,14 @@ def _places(conn, args, environ=None, settings_file=None):
     return save_places.report(chosen, kinds, cache, args.indexer, environ, row[0] if row else None, args.top)
 
 
+def _works(conn, args, save, meta, environ=None):
+    """What is built in stages in this save, what each waits for, and what wears (1.347.0)."""
+    try:
+        return save_works.report(conn, save, meta or {}, save_works.works_files(args.works_file, environ), args.top)
+    except (bill_tree.BillsError, ValueError) as problem:
+        raise saves.SaveError(str(problem)) from None
+
+
 def _plans(conn, args, save, meta, environ=None):
     """The plans of attack and what each side knows, from this save (1.290.0)."""
     try:
@@ -523,6 +538,8 @@ def _report(conn, args, environ=None, settings_file=None, other=None, save=None,
         return _places(conn, args, environ, settings_file)
     if args.report == "plans":
         return _plans(conn, args, save, meta, environ)
+    if args.report == "works":
+        return _works(conn, args, save, meta, environ)
     if args.report == "diff":
         other_index, other_name, this_name = other
         return save_diff.diff(conn, Path(other_index).resolve().as_uri() + "?mode=ro", other_name, this_name,
@@ -642,4 +659,5 @@ MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS,
     "checks": {"question": "Is anything in my save in a state it should never be?", "waits": "waiting"},
     "places": {"question": "Has any closed room or resting place lost what it held, save by save?", "waits": "waiting"},
     "plans": {"question": "Which plans of attack are afoot in my save, and what does each side know of the other?", "surface": "plans"},
+    "works": {"question": "What is being built in stages in my save, what does it wait for, and what is due a refit?", "surface": "works"},
 }}

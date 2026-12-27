@@ -61,6 +61,7 @@ game's checks with nothing typed. The report's facts name the files it ran.
 | `kind` | `rule` (the default), or a kind the game's adapter builds itself (RimWorld's save checks: `numbers`, `references`, `factions`) |
 | `select` | Which things to read. Save checks (RimWorld): `def`, `class` (both take `*` and `?`), `place`, `map`; required, as reading every thing would take minutes. Or (1.264.0) `component`, a game, world or map component's class (`*` and `?` too), with `list`, the name of a list it saves, for one row per item: see [A component's saved list](#a-components-saved-list). Live checks: `type` (a kind's full name, as `look` lists it; required), `subclasses` (kinds below it too), `take` (objects, default 5,000) and `items` (items opened per path on one object, default 1,000) |
 | `read` | Each value's name and its path. A name is letters, digits and `_`, and not a function's name |
+| `counts` | Optional (1.347.0), save checks only: names whose values are counted around each thing. See [What stands around it](#what-stands-around-it) |
 | `when` | Optional: a condition saying which things the rule applies to |
 | `fault` | The condition that makes it a fault. A rule needs it, or a `note`, or both |
 | `says` | The sentence for each finding: each `{expression}` is replaced by its value. Without it, the title is used |
@@ -179,6 +180,25 @@ component belongs to no faction. `component` and `list` take no `def`, `class`, 
  "select": {"component": "Phobos.Framework.Rooms.GameComponent_PhobosRooms", "list": "PhobosRooms_Ledgers"},
  "read": {"closed": "PhobosRoom_Closed", "held": "PhobosRoom_Held/innerList/li[*]/id", "written": "PhobosRoom_HeldCount"},
  "when": "closed == True", "fault": "count(held) != written", "says": "{count(held)} held, {written} written at closing"}
+```
+
+### What stands around it
+
+A thing's own data says nothing of the ground under it or what else is on its map. `counts` (1.347.0) names values counted on the
+row's own map, used in the rule like any other; a row on no map counts None.
+
+| Count | Gives |
+| --- | --- |
+| `{"def": "Gate*"}`, `{"class": "..."}` | Things on the map (`*` and `?`) |
+| `{"terrain": "DockWater", "layer": "temporary-terrain"}` | Cells of one terrain, by its defName in full. `layer` is `terrain` (when left out), `under-terrain`, `foundation` or `temporary-terrain`, the game's layer over the others (a flood, thin ice) |
+| the same with `"here": true` | 1 when the cell the thing stands on is that terrain, else 0. A large thing stands on its middle cell |
+
+A `select` of `{"each": "map"}` gives one row for each map, for a rule about a map as a whole:
+
+```json
+{"id": "dock-no-gate", "title": "A map with a flooded dock has a gate to hold it", "source": "save", "select": {"each": "map"},
+ "counts": {"water": {"terrain": "Ex_DockWater", "layer": "temporary-terrain"}, "gates": {"def": "Ex_DockGate"}},
+ "fault": "water > 0 and gates == 0", "says": "{water} cells of dock water and no gate"}
 ```
 
 ### RimWorld's own kinds (save checks)

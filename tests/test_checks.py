@@ -3,12 +3,14 @@ stand-in heap reader (1.120.0; test_heap_reader runs them on a real snapshot).
 
 Save tests need the compiled xml-index program and skip when it is not built, as test_rimworld_save's do.
 """
+import base64
 import io
 import json
 import os
 from pathlib import Path
 import shutil
 import stat
+import struct
 import tempfile
 import unittest
 
@@ -17,7 +19,7 @@ from phobos_modkit import checks
 from phobos_modkit import checks_live
 from phobos_modkit import native
 from phobos_modkit.games.rimworld import save as saves
-from phobos_modkit.games.rimworld import save_checks
+from phobos_modkit.games.rimworld import grids, save_checks
 from phobos_modkit.games.rimworld.save_cli import EXIT_OK, EXIT_USAGE, main
 from phobos_modkit.report import render_markdown
 
@@ -347,6 +349,46 @@ class SaveChecks(unittest.TestCase):
         code, text = self.run_main()
         self.assertEqual(code, EXIT_OK)
         self.assertIn("Human200, map 0 at 20, 21 | 2 of MealSimple", text)
+
+    def flooded(self, *cells):
+        """The fixture's map with a layer of temporary water on these cells, and a gate and a hull standing at (3, 3) and (5, 5)."""
+        number = grids.base_short_hash("Ex_DockWater")
+        layer = b"".join(struct.pack("<H", number if (i % 8, i // 8) in cells else 0) for i in range(64))
+        things = "".join(f"<thing Class=\"Example.{cls}\"><def>Ex_{cls}</def><id>Ex_{cls}90{x}</id><map>0</map><pos>({x}, 0, {x})</pos></thing>"
+                         for cls, x in (("Gate", 3), ("Hull", 5)))
+        return (("        <terrainGrid>\n", f"        <terrainGrid>\n          <tempGrid>{base64.b64encode(layer).decode()}</tempGrid>\n"),
+                ("        <things>\n", f"        <things>\n{things}\n"))
+
+    def test_a_rule_counts_what_stands_around_a_thing_and_on_a_map(self):
+        """1.347.0: counts, for a rule about the ground under a thing or what else its map holds."""
+        water = {"terrain": "Ex_DockWater", "layer": "temporary-terrain"}
+        self.write({"id": "map", "title": "Water has a gate", "source": "save", "select": {"each": "map"},
+                    "counts": {"water": water, "gates": {"def": "Ex_Gate*"}, "locks": {"class": "*Lock"}}, "fault": "water > 0 and locks == 0",
+                    "says": "{water} wet, {gates} gates, {locks} locks"},
+                   {"id": "here", "title": "Nothing stands in water", "source": "save", "select": {"class": "Example.*"},
+                    "counts": {"wet": {**water, "here": True}}, "fault": "wet == 1"},
+                   {"id": "nowhere", "title": "A component is on no map", "source": "save", "select": {"component": "Example.GameComponent_*"},
+                    "counts": {"wet": water}, "fault": "wet != None"},
+                   change=self.flooded((5, 5), (6, 5)))
+        code, text = self.run_main("--json")
+        self.assertEqual(code, EXIT_OK)
+        found = {c["id"]: c for c in json.loads(text)["data"]["checks"]}
+        self.assertEqual([f["text"] for f in found["map"]["findings"]], ["2 wet, 1 gates, 0 locks"])
+        self.assertEqual([f["id"] for f in found["here"]["findings"]], ["Ex_Hull905"])
+        self.assertEqual((found["nowhere"]["findings"], [c["problem"] for c in found.values()]), ([], [""] * 3))
+
+    def test_counts_that_cannot_be_read_say_why(self):
+        rule = {"id": "a", "title": "A", "source": "save", "select": {"each": "map"}, "fault": "n > 0"}
+        for counts in ({"n": "Gate"}, {"n": {}}, {"sum": {"def": "x"}}):
+            with self.assertRaises(checks.CheckError):
+                checks.parse_check({**rule, "counts": counts}, "a file")
+        with self.assertRaises(checks.CheckError):
+            checks.parse_check({**rule, "read": {"n": "a"}, "counts": {"n": {"def": "x"}}}, "a file")
+        self.write({**rule, "counts": {"n": {"terrain": "Soil", "layer": "sky"}}}, {**rule, "id": "b", "counts": {"n": {"colour": "red"}}},
+                   {**rule, "id": "c", "select": {"each": "town"}, "counts": {"n": {"def": "x"}}})
+        _, text = self.run_main("--json")
+        problems = [c["problem"] for c in json.loads(text)["data"]["checks"]]
+        self.assertTrue("temporary-terrain" in problems[0] and "colour" in problems[1] and "map" in problems[2], problems)
 
     def test_nan_and_dangling_references_are_found(self):
         self.write({"id": "numbers", "title": "No NaN", "source": "save", "kind": "numbers", "select": {"def": "Human"},

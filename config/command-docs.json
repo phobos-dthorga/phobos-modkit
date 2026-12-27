@@ -34,6 +34,7 @@
     "steam-publish": "docs/workshop-publishing.md",
     "release": "docs/release.md",
     "code": "docs/code.md",
+    "bills": "docs/works.md",
     "cleanup": "docs/cleanup.md",
     "changes": "docs/changes.md",
     "connections": "docs/connections.md",

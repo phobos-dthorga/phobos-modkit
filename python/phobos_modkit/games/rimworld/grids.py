@@ -4,7 +4,7 @@ How the game writes them, summarised in our own words from the RimWorld 1.7 code
 
 - Each grid is a byte array saved as base64, deflated (raw deflate, no header) when that makes it smaller, in which
   case the element's name gains "Deflate". Cells run row by row: index = z * width + x.
-- Terrain (top, under and foundation layers), roofs and deep resources store each cell's Def as its 16-bit short hash,
+- Terrain (top, under, foundation and temporary layers; the last lies over the others: a flood, lava, thin ice), roofs and deep resources store each cell's Def as its 16-bit short hash,
   little-endian; 0 is none. Deep resources also store a 16-bit count per cell.
 - A Def's short hash is (StableStringHash(defName) mod 65535) as a 16-bit number, where StableStringHash starts at
   23 and takes hash * 31 + each character in 32-bit arithmetic. When two Defs of one type would share a number,
@@ -39,6 +39,7 @@ GRIDS = {
     ("terrainGrid", "topGrid"): GridKind("terrain", "def16", "TerrainDef"),
     ("terrainGrid", "underGrid"): GridKind("under-terrain", "def16", "TerrainDef"),
     ("terrainGrid", "foundationGrid"): GridKind("foundation", "def16", "TerrainDef"),
+    ("terrainGrid", "tempGrid"): GridKind("temporary-terrain", "def16", "TerrainDef"),
     ("roofGrid", "roofs"): GridKind("roof", "def16", "RoofDef"),
     ("gasGrid", "gasDensity"): GridKind("gas", "gas32"),
     ("fogGrid", "fogGrid"): GridKind("fog", "bits"),

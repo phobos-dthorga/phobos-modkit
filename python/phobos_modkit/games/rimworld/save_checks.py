@@ -22,6 +22,11 @@ paths read from inside the item: `{"component": "Phobos.Framework.Rooms.GameComp
 reads each saved room as a row, so `PhobosRoom_Held/innerList/li[*]/id` lists what it holds. Things it holds are cut out as a
 holder's are, keeping their def, id and stack. `component` and `list` take no `def`, `class`, `place` or `map` beside them.
 
+**What stands around a thing** (1.347.0): `counts` names values counted on the row's own map: things, `{"def": ..., "class": ...}` with
+* and ?, or cells of one terrain, `{"terrain": defName}`, in one `layer` (`terrain`, `under-terrain`, `foundation` or
+`temporary-terrain`, the layer over the others: a flood); with `"here": true`, only the cell the thing stands on. A `select` of
+`{"each": "map"}` gives a row for each map, for a rule about a map as a whole. A row on no map counts None.
+
 Every rule also has `now`, the game's tick when the save was written, and `ofPlayer`, whether the thing's saved faction is the
 player's (1.131.0; None for a component's row, which belongs to no faction): a vehicle another faction keeps off a map is not updated, so its saved histories can be months old.
 """
@@ -34,7 +39,7 @@ import xml.etree.ElementTree as ET
 from ...checks import Expression, Row, judge, Result
 from ...query import Filters
 from .save_reports import PLAYER_FACTION_PREFIX
-from . import save_thing
+from . import grids, save_thing
 
 KINDS = ("numbers", "references", "factions")
 DEFAULT_PATHS = "**Phobos**"
@@ -77,6 +82,7 @@ def read_values(rows, read):
 
 
 THING_SELECT = ("def", "class", "place", "map")
+TERRAIN_LAYERS = tuple(kind.key for kind in grids.GRIDS.values() if kind.def_type == "TerrainDef")
 COMPONENT_SELECT = ("component", "list")
 
 
@@ -204,6 +210,34 @@ class SaveReader:
                 raise save_thing.ThingError(f"A component's part of the save could not be read as XML ({problem}).") from None
         return self._values[key]
 
+    def map_positions(self):
+        """The maps' places in the save, which its things name them by."""
+        return [r[0] for r in self.conn.execute("SELECT position FROM map ORDER BY position")]
+
+    def count(self, what, position, cell):
+        """How many things, or cells of a terrain, a rule's `counts` entry finds on the map at <position>; None for a row on no map."""
+        what = dict(what)
+        layer, terrain, here = what.pop("layer", TERRAIN_LAYERS[0]), what.pop("terrain", None), what.pop("here", False)
+        if terrain is None:
+            unknown = sorted(set(what) - {"def", "class"})
+            if unknown or not what or here:
+                raise ValueError("counts takes def and class for things, or terrain, layer and here for cells" +
+                                 (", not " + ", ".join(unknown) if unknown else ""))
+            return None if position is None else len(select_things(self.conn, {**what, "place": "map", "map": position}))
+        if what or layer not in TERRAIN_LAYERS:
+            raise ValueError("counts of terrain takes a layer (" + ", ".join(TERRAIN_LAYERS) + ") and here, and nothing else")
+        if position is None or (here and None in cell):
+            return None
+        if not hasattr(self, "_grids"):
+            self._grids = {}
+        if position not in self._grids:
+            self._grids[position] = grids.load_map(self.conn, position)
+        found, number = self._grids[position], grids.base_short_hash(terrain)
+        cells = found.values.get(layer)
+        if cells is None:                    # the game leaves nothing out, but an older index may
+            return 0
+        return int(cells[found.index(int(cell[0]), int(cell[1]))] == number) if here else cells.count(number)
+
     def thing_ids(self):
         if self._ids is None:
             self._ids = {r[0].lower() for r in self.conn.execute("SELECT thing_id FROM thing WHERE thing_id IS NOT NULL")}
@@ -211,7 +245,13 @@ class SaveReader:
 
 
 def _subjects(check, reader):
-    """(id, label, kind, saved rows, whether the player's or None) for each thing or component item the select names."""
+    """(id, label, kind, saved rows, whether the player's or None, map, cell) for each thing, component item or map the select names."""
+    if "each" in check.select:
+        if check.select != {"each": "map"}:
+            raise ValueError('a select of each takes "map" and nothing else')
+        for position in reader.map_positions():
+            yield f"map {position}", f"map {position}", "map", [], None, position, (None, None)
+        return
     if "component" in check.select or "list" in check.select:
         name = check.select.get("list")
         for component in select_components(reader.conn, check.select):
@@ -220,22 +260,22 @@ def _subjects(check, reader):
             where = f"map {map_}'s" if scope == "map" else f"the {scope}'s"
             saved = reader.component_values(component)
             if not name:
-                yield short, f"{short}, {where} component", cls, saved, None
+                yield short, f"{short}, {where} component", cls, saved, None, map_, (None, None)
                 continue
             for number, rows in sorted(list_items(saved, name).items()):
-                yield (f"{short} {name}[{number}]", f"{name} item {number} of {short}, {where} component", cls, rows, None)
+                yield (f"{short} {name}[{number}]", f"{name} item {number} of {short}, {where} component", cls, rows, None, map_, (None, None))
         return
     for thing in select_things(reader.conn, check.select):
         saved = reader.values(thing)
         faction = next((v for p, v in saved if p == "faction"), None)
         yield (thing[1], f"{thing[1]}, {where_text(*thing[6:10])}", thing[2] or "", saved,
-               faction is not None and faction.strip() in reader.player_factions())
+               faction is not None and faction.strip() in reader.player_factions(), thing[7] if thing[6] == "map" else None, thing[8:10])
 
 
 def _rows_for(check, reader):
     rows = []
     paths = path_pattern(check.options.get("paths", DEFAULT_PATHS)) if check.kind in KINDS else None
-    for ident, label, kind, saved, of_player in _subjects(check, reader):
+    for ident, label, kind, saved, of_player, position, cell in _subjects(check, reader):
         if check.kind == "numbers":
             values = {"bad": [p for p, v in saved if paths.fullmatch(p) and v.strip().lower() in
                               ("nan", "infinity", "-infinity", "∞", "-∞")]}
@@ -245,6 +285,7 @@ def _rows_for(check, reader):
                               and (m := _REFERENCE.fullmatch(v.strip())) and m.group(1).lower() not in known]}
         else:
             values = read_values(saved, check.read)
+            values.update({name: reader.count(what, position, cell) for name, what in check.counts.items()})
             values.setdefault("now", reader.now())
             values.setdefault("ofPlayer", of_player)
             values.setdefault("maps", reader.map_ids())

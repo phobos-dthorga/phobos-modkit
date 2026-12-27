@@ -10,7 +10,7 @@ are never opened by the game, and an autosave lands in the run's folder. Its `sc
      "code": ["src/PhobosRadio/UI/Window_RadioMail*.cs"], "docs": "docs/player-guide/images/screens/radio-mail.png",
      "workshop": "assets/workshop/radio-mail.png"}
 
-`select`, `tab`, `mainTab` and `open` are passed to the game in the run's `request.txt` (what each means is the game's own: in
+`select`, `tab`, `mainTab`, `open`, and (1.347.0) `thing` with its `stage` are passed to the game in the run's `request.txt` (what each means is the game's own: in
 phobos-rimworld, D'thorga Framework's `GameRunRule.ReadRequest`); the rest are the tools'. **Compared with the accepted set at a small
 tolerance** (the owner's card 5): `tolerance` is the share of pixels that may differ (default 0.5%), each by more than `threshold` in
 a colour (default 24 of 255), so font smoothing and a blinking caret pass. **Where scikit-image is installed, its SSIM decides instead**
@@ -46,7 +46,7 @@ TOLERANCE = 0.005
 THRESHOLD = 24
 LIKENESS = 0.99
 KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-GAME_FIELDS = ("select", "tab", "mainTab", "open")
+GAME_FIELDS = ("select", "tab", "mainTab", "open", "thing", "stage")
 NEW, SAME, EXPECTED, UNEXPLAINED, PASSED, NOT_TAKEN = "new", "same", "changed, code changed", "changed, code did not", "passed over", "not taken"
 
 
@@ -75,6 +75,12 @@ def base(root, environ=None):
     return Path(cache_root(environ=environ)) / "game-runs" / Path(root).resolve().name
 
 
+def _field(screen, name):
+    """What the game is passed for a field: "" for one the screen does not give; a stage of 0 is given."""
+    value = screen.get(name)
+    return "" if value is None else str(value)
+
+
 def screens_of(run_kind):
     """A kind's screens, checked: each a dict with a unique key of small letters, digits and dashes, and something to open."""
     found, seen = [], set()
@@ -82,10 +88,12 @@ def screens_of(run_kind):
         key = screen.get("key") if isinstance(screen, dict) else None
         if not isinstance(key, str) or not KEY.match(key) or key in seen:
             raise ScreensError(f"each screen of {run_kind.get('name')} needs a unique key of small letters, digits and dashes: {screen}")
-        if not any(isinstance(screen.get(f), str) and screen[f] for f in ("tab", "mainTab", "open")):
-            raise ScreensError(f"the screen {key} names no tab, mainTab or open")
+        if not any(isinstance(screen.get(f), str) and screen[f] for f in ("tab", "mainTab", "open", "thing")):
+            raise ScreensError(f"the screen {key} names no tab, mainTab, open or thing")
+        if "stage" in screen and (type(screen["stage"]) is not int or screen["stage"] < 0 or not screen.get("thing")):
+            raise ScreensError(f"the screen {key}'s stage is a whole number of finished stages of its thing")
         for field in GAME_FIELDS:
-            if any(c in str(screen.get(field) or "") for c in "\t\r\n"):
+            if any(c in _field(screen, field) for c in "\t\r\n"):
                 raise ScreensError(f"the screen {key}'s {field} holds a tab or a line break")
         seen.add(key)
         found.append(screen)
@@ -144,7 +152,7 @@ def request_text(save_name, screens, trips=()):
     if save_name:
         lines.append(f"save\t{save_name}")
     for screen in screens:
-        fields = [f"{f}={screen[f]}" for f in GAME_FIELDS if isinstance(screen.get(f), str) and screen[f]]
+        fields = [f"{f}={_field(screen, f)}" for f in GAME_FIELDS if _field(screen, f)]
         lines.append("\t".join(["screen", screen["key"], *fields]))
     lines.extend(trips)
     return "\n".join(lines) + "\n"
