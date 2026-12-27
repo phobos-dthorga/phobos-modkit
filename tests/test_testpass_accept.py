@@ -112,6 +112,61 @@ class SeenOften(Case):
         self.assertEqual((verdicts, bad), ({}, 0))
 
 
+class ButForItsWords(Case):
+    """1.338.0 (slice ta-s11): the owner's card ta-often-words, "Accept them but for their words"."""
+    READS = {"it moves": {"proof": "result", "evidence": ["stack"]}, "it reads well": {"owner": "words"}}
+
+    def test_wording_alone_is_kept_as_what_is_left(self):
+        repo = self.repo(runs("stack"), claimed(self.READS, checked=False))
+        evidence, row = repo.evidence(), row_of(repo)
+        found = evidence.accepted(row)
+        self.assertEqual((found.way, found.but_for, found.looks), ("often", {"it reads well": "words"}, {}))
+        self.assertFalse(evidence.waits(row))
+        self.assertIn("12 notes, 4 days, no fault noted; its words left for the owner.**", evidence.pending(row))
+        repo.run("apply", "--apply")
+        self.assertIn("Nothing to write", repo.run("apply")[1])
+        data = json.loads(repo.run("report", "--json")[1])["data"]
+        self.assertEqual((data["accepted"]["often"], data["accepted"]["for_a_look"], data["accepted"]["for_words"]), (1, 0, 1))
+
+    def test_by_proof_it_leaves_the_list_too(self):
+        repo = self.repo(runs("stack", values={"lost": 0}), claimed({**LOST, "it reads well": {"owner": "words"}}))
+        evidence = repo.evidence()
+        self.assertEqual(evidence.accepted(row_of(repo)).way, "proof")
+        self.assertFalse(evidence.waits(row_of(repo)))
+
+    def test_a_look_a_sound_or_a_feel_still_stops_it(self):
+        for kind in ("look", "sound", "feel"):
+            with self.subTest(kind=kind):
+                found = self.standing(runs("stack"), claimed({**self.READS, "more": {"owner": kind}}, checked=False))
+                self.assertEqual((found.way, found.but_for, found.short["often"]), ("", {}, [f"asks for your own {kind}"]))
+
+    def test_words_changed_since_they_were_read_still_stop_it(self):
+        config = claimed(self.READS)
+        config["rows"]["1"]["claims"] = "0000000000"
+        self.assertEqual(self.standing(runs("stack"), config).way, "")
+
+    def test_a_row_nobody_has_read_is_held_by_the_word_search(self):
+        repo = self.repo(runs("harrier.sortie"))
+        doc = repo.root / "docs" / "test-pass.md"
+        doc.write_text(repo.doc().replace("It flies |", "The letter is readable |"), encoding="utf-8")
+        self.assertEqual(repo.evidence().standing[row_of(repo, "P1").line].way, "")
+
+    def test_a_fault_takes_it_back(self):
+        found = self.standing(runs("stack") + [seen("stack", 5, failed=True)], claimed(self.READS))
+        self.assertEqual((found.way, found.taken_back), ("", True))
+
+    def test_the_sentence_is_written_again_when_what_is_left_changes(self):
+        repo = self.repo(runs("stack"), claimed({"it moves": self.READS["it moves"]}, checked=False))
+        repo.run("apply", "--apply")
+        cell = row_of(repo).cells[-1]
+        self.assertNotIn("left for the owner", cell)
+        found = repo.evidence().accepted(row_of(repo))
+        self.assertTrue(found.written_in(cell))
+        found.but_for = {"it reads well": "words"}
+        self.assertFalse(found.written_in(cell))
+        self.assertTrue(found.written_in(testpass.ACCEPTED_MARK.sub(" " + found.text(), cell)))
+
+
 class ByProof(Case):
     def test_claims_read_checked_and_shown_are_accepted_by_proof(self):
         found = self.standing(runs("stack", values={"lost": 0}), claimed(LOST))
@@ -144,12 +199,12 @@ class ByProof(Case):
         self.assertEqual(found.short["proof"], ["one is worn: shown 2 of 3 times, on 1 of 2 days"])
 
     def test_a_look_is_left_for_the_owner(self):
-        parts = {**LOST, "it reads well": {"owner": "words"}}
+        parts = {**LOST, "it sits level": {"owner": "look"}}
         repo = self.repo(runs("stack", values={"lost": 0}), claimed(parts))
         evidence, row = repo.evidence(), row_of(repo)
-        self.assertEqual(evidence.accepted(row).but_for, {"it reads well": "words"})
+        self.assertEqual(evidence.accepted(row).but_for, {"it sits level": "look"})
         self.assertTrue(evidence.waits(row))
-        self.assertIn("its words left for the owner", evidence.pending(row))
+        self.assertIn("its look left for the owner", evidence.pending(row))
         few = self.standing(runs("stack", values={"lost": 0}), claimed(parts, checked=False))
         self.assertEqual(few.way, "")                                       # never as seen often: a look is asked for
 
@@ -269,7 +324,7 @@ class Faults(Case):
         self.assertNotIn("Accepted", repo.doc())
         _, text = repo.run("report", "--json")
         data = json.loads(text)["data"]
-        self.assertEqual(data["accepted"], {"proof": 0, "often": 0, "for_a_look": 0, "taken_back": 1, "by_owner": 0})
+        self.assertEqual(data["accepted"], {"proof": 0, "often": 0, "for_a_look": 0, "for_words": 0, "taken_back": 1, "by_owner": 0})
 
 
 class TheMap(Case):

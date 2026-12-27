@@ -7,7 +7,9 @@ saying on what:
 - **by proof**: a session wrote down every claim the row makes and how each is settled, a second reader agreed, and every claim a
   machine can settle was shown by notes the game wrote. A claim about a look, a sound, words or feel is only ever the owner's, and is
   left for them.
-- **seen often**: weaker. The row ran many times, on several days, with no fault noted, and asks for no look, sound or wording.
+- **seen often**: weaker. The row ran many times, on several days, with no fault noted, and asks for no look, sound or feel. A claim
+  about its wording alone does not hold it back: it is kept as what is left for the owner (1.338.0; their card ta-often-words, 27 Dec
+  2026: "Accept them but for their words").
 
 **It is worked out at every reading and never set by anybody**, so it cannot outlive its evidence. A fault (a figure that must hold and
 did not, a note saying the thing failed, an order rule broken, a save check's finding, an error of the mod's own from the row's code)
@@ -27,12 +29,16 @@ WAY_WORDS = {PROOF: "Accepted by proof", OFTEN: "Accepted, seen often"}
 # How often each claim must be shown: an agent default, for the owner to revise; a map may set its own under "claimShown".
 SHOWN = {"notes": 3, "days": 2}
 WATCHED = ("errors", "sessions")
-# Words that ask for the owner's eyes, ears or judgement, looked for in "what passes" while nobody has read a row's claims. A word
+# The one kind of the owner's own claims that never keeps a row from being accepted, nor on their list once it is (1.338.0).
+WORDS = "words"
+# Words that ask for the owner's eyes, ears or judgement, looked for in "what passes" while nobody has read a row's claims. Any of them
+# still holds such a row, wording or not: until its claims are read, nothing can say what would be left for the owner. A word
 # search, not a reading: the one the design was counted with, and the words on its last line, added when it let "flame, smoke and a
 # flash" and "you see the missiles on it" through.
 LOOK = re.compile(r"\b(looks?|picture|colou?rs?|drawn|draws|cut off|readable|hard to read|icon|glow|smooth|shows? as|animation|say if|"
                   r"say which|sensible|make sense|sound|sounds|hear|heard|quiet|loud|voice|"
                   r"you (?:can )?see|visibl[ey]|flash(?:es|ing)?|flicker\w*|blink\w*|flames?|smokes?|glitter|trails?|sparks?)\b", re.IGNORECASE)
+_LEFT = re.compile(r"; (its [^;*]+) left for the owner")
 _WRITTEN = re.compile(r"\*\*(Accepted by proof|Accepted, seen often)\b[^*(]*(?:\(([^)*]*?)\s*v?(\d+(?:\.\d+)*)\))?")
 
 
@@ -191,14 +197,23 @@ class Standing:
         left = f"; {self.left_words()} left for the owner" if self.but_for else ""
         return f"**{WAY_WORDS[self.way]}, {testpass.day(self.last)}{made}: {said}{left}.**"
 
+    @property
+    def looks(self):
+        """What is left that keeps an accepted row on the owner's list: a look, a sound or a feel, never wording alone (1.338.0)."""
+        return {claim: kind for claim, kind in self.but_for.items() if kind != WORDS}
+
     def left_words(self):
         """"its look and sound": what only the owner can settle."""
         return "its " + " and ".join(sorted(set(self.but_for.values())))
 
     def written_in(self, cell):
-        """Whether the cell says this already: accepted the same way, on a version no fault has touched since."""
+        """Whether the cell says this already: accepted the same way, with the same left for the owner, on a version no fault has
+        touched since."""
         found = _WRITTEN.search(cell)
         if not found or found.group(1) != WAY_WORDS[self.way]:
+            return False
+        left = _LEFT.search(testpass.ACCEPTED_MARK.search(cell).group(0))
+        if (left.group(1) if left else "") != (self.left_words() if self.but_for else ""):
             return False
         version = testpass.version_tuple(found.group(3) or "")
         return not any(f.mod == found.group(2) and version and version <= (testpass.version_tuple(f.version) or ()) for f in self.faults)
@@ -306,8 +321,8 @@ def _judge(row, tally, versions, claims, faults, bar, shown, sessions, stopped="
         word = LOOK.search(passes(row))
         if word:
             often.append(f"may ask for your eyes or ears (\"{word.group(0)}\"): its claims wait to be read")
-    elif claims.owner:
-        often.append("asks for your own " + " and ".join(sorted(set(claims.owner.values()))))
+    elif set(claims.owner.values()) - {WORDS}:
+        often.append("asks for your own " + " and ".join(sorted(set(claims.owner.values()) - {WORDS})))
     return (PROOF if not proof else OFTEN if not often else ""), {PROOF: proof, OFTEN: often}, check, steady
 
 
@@ -322,7 +337,7 @@ def standing(row, tally, versions, claims, faults, bar, shown, sessions, taken_b
         found.way = ""
         return found
     if way:
-        found.but_for = dict(claims.owner) if way == PROOF else {}
+        found.but_for = dict(claims.owner) if claims is not None else {}
         last = max(check.sightings, key=lambda s: s.last)
         found.mod, found.version, found.last = last.mod, last.version, last.last
     elif faults:

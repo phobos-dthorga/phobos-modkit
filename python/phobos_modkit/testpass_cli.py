@@ -246,11 +246,13 @@ def _error_data(error):
 
 
 def accepted_counts(evidence):
-    """{"proof", "often", "for_a_look", "taken_back", "by_owner"}: how many rows stand each way (1.315.0). "for_a_look" are those by
-    proof with a claim left for the owner; they are counted in "proof" too."""
+    """{"proof", "often", "for_a_look", "for_words", "taken_back", "by_owner"}: how many rows stand each way (1.315.0). "for_a_look" are
+    those by proof with a look, sound or feel left for the owner, "for_words" those accepted either way with their wording alone left
+    (1.338.0); both are counted in "proof" or "often" too."""
     found = list(evidence.standing.values())
     return {"proof": sum(s.way == testpass_accept.PROOF for s in found), "often": sum(s.way == testpass_accept.OFTEN for s in found),
-            "for_a_look": sum(bool(s.way and s.but_for) for s in found), "taken_back": sum(s.taken_back for s in found),
+            "for_a_look": sum(bool(s.way and s.looks) for s in found),
+            "for_words": sum(bool(s.way and s.but_for and not s.looks) for s in found), "taken_back": sum(s.taken_back for s in found),
             "by_owner": sum(s.by_owner for s in found)}
 
 
@@ -363,6 +365,7 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
                         "order; a step before a verdict, never one.")
     report.lines.append(f"Accepted without your word (1.315.0), which is never tested or passed: {counts['proof']:,} by proof "
                         f"({counts['for_a_look']:,} of them but for their look), {counts['often']:,} as seen often; "
+                        f"{counts['for_words']:,} of them all have wording left for you to read, in no hurry; "
                         f"{counts['taken_back']:,} taken back by a fault, {counts['by_owner']:,} by you.")
     if evidence.spot is not None and evidence.spot.stopped:
         report.lines.append(f"**No more rows are accepted as seen often**: {evidence.spot.stopped_words()}. Ask them with a card, then "

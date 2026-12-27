@@ -253,9 +253,11 @@ what. It is worked out at every reading from the notes, never set by anybody.
 | What the notes show | every claim with evidence, at least 3 times on 2 days each | the row ran |
 | The row as a whole | reaches the [seen-often](#seen-often) bar | the same |
 | Faults | none standing | none standing |
-| A look, sound, words or feel | left for the owner, and the row still waits for that alone | never accepted: a word search of "what passes" decides until its claims are read |
+| A look, sound or feel | left for the owner, and the row still waits for that alone | never accepted: a word search of "what passes" decides until its claims are read |
+| Its wording alone (1.338.0) | left for the owner, and the row leaves the waiting list | the same |
 
-A row with any verdict of the owner's, in part or whole, is left alone.
+A row with any verdict of the owner's, in part or whole, is left alone. **A row whose claims nobody has read is held by any word the search
+finds**, about wording or not, since nothing yet says what would be left for the owner.
 
 **A row's claims** are its parts, each saying how it is settled:
 
@@ -293,7 +295,7 @@ their own word, whatever the notes show.
 
 In the JSON each row has `standing`: `{way, text, but_for, owner, claims, claims_state, short, taken_back, by_owner, mod, version, last, faults}`,
 `way` being `"proof"`, `"often"` or null, `owner` every claim only the owner can settle (1.334.0) and `short` what each way still lacks; or null for a row with the owner's word or no evidence.
-`accepted` counts them, and `own_errors` lists the errors that fit no row.
+`accepted` counts them (`for_a_look`, and `for_words` where wording alone is left), and `own_errors` lists the errors that fit no row.
 
 ### The owner's spot check
 
@@ -301,7 +303,7 @@ Since 1.334.0 (phobos-rimworld's slice ta-s5): an accepted row is a machine's wo
 `spot_check` is `{week, a_week, rows, answered, recent, stopped}`, `rows` being those left to look at this week.
 
 - **The draw**: `week` rows (3) in an ISO week, seen often before proven, at random by the week and the row's number. The same rows come up all
-  week; one that waits for a look anyway, or was answered before, is not drawn.
+  week; one that waits for a look anyway, or was answered before, is not drawn. One whose wording alone is left is drawn (1.338.0).
 - **An answer** is a verdict line with `"spot": "often"` or `"proof"`, the way the row was accepted: `passed` for a yes, `taken-back` for a no.
 - **A no takes back every row accepted on the same note** (its key, case and detail) until a version first seen after it shows them again.
 - **The weaker way stops** at `stop` (3) no among the last `of` (12) answers on rows seen often: no more are accepted so, and those accepted in
@@ -364,7 +366,7 @@ code with it: a row's code, and a method's rows. It reads text, so a key in a co
 | A verdict, failed | `**Failed: the owner, 17 Nov 2026, through D'thorga Companion: note.**` |
 | A verdict given in conversation | the same, with `in conversation` in place of `through D'thorga Companion` |
 | Accepted by proof (1.315.0) | `**Accepted by proof, 17 Nov 2026 (D'thorga Framework 0.118.0): 3 of 3 claims; 14 notes, 5 days.**`, with `; its look left for the owner` where one is |
-| Accepted as seen often | `**Accepted, seen often, 17 Nov 2026 (D'thorga Framework 0.118.0): 14 notes, 5 days, no fault noted.**` |
+| Accepted as seen often | `**Accepted, seen often, 17 Nov 2026 (D'thorga Framework 0.118.0): 14 notes, 5 days, no fault noted.**`, with `; its words left for the owner` where its wording is |
 | Taken back by the owner | `**Taken back: the owner, 17 Nov 2026, in conversation: note.**` |
 | Seen, no verdict, row open or passed in part | `**Seen working by the game, 17 Nov 2026 (D'thorga Framework 0.118.0); awaiting the owner's word.**` |
 

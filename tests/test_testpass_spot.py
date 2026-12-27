@@ -61,6 +61,13 @@ class TheDraw(Case):
         self.assertEqual([], self.draw(repo)[1])
 
 
+    def test_a_row_whose_wording_alone_is_left_is_drawn(self):
+        parts = {"it moves": {"proof": "result", "evidence": ["stack"]}, "it reads well": {"owner": "words"}}
+        repo = self.repo(runs("stack"), given=claimed(parts, checked=False))
+        self.assertEqual("often", self.way(repo, "1").way)
+        self.assertEqual(["1"], self.draw(repo)[1])
+
+
 class ANo(Case):
     def test_it_takes_back_every_row_accepted_on_the_same_note(self):
         repo = self.repo(runs("stack") + runs("other"), [answer("1", "taken-back")])

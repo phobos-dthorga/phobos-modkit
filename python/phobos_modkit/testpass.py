@@ -348,11 +348,12 @@ class Evidence:
         return found if found is not None and found.way else None
 
     def waits(self, row):
-        """Whether the row still asks for the owner's word: no verdict, and not accepted with nothing left to look at."""
+        """Whether the row still asks for the owner's word: no verdict, and not accepted with nothing left to see, hear or feel. An
+        accepted row whose wording alone is left has left the list (1.338.0)."""
         if row.status not in ("open", "partial", "seen") or row.id in self.verdicts:
             return False
         accepted = self.accepted(row)
-        return accepted is None or bool(accepted.but_for)
+        return accepted is None or bool(accepted.looks)
 
     def steadiness(self, row_id):
         """How steadily the row was seen working, or None when no note counts for it (1.293.0). A row in parts is seen often only

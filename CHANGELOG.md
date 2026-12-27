@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.338.0] - 2026-12-27
+
+**Wording alone no longer keeps a test row from being accepted as seen often: it is kept as what is left for the owner** (slice
+ta-s11 of phobos-rimworld; the owner's card of 27 Dec 2026, "Accept them but for their words"). On phobos-rimworld's list that took the rows
+accepted as seen often from 131 to 242.
+
+### Changed
+
+- **A row whose only claims left to the owner are of kind `words` is accepted as seen often**, with those claims in `but_for`. A look, a sound
+  or a feel still stops it. A row whose claims nobody has read is held by the word search as before. `testpass_accept.py`;
+  [docs/test-pass.md](docs/test-pass.md#accepted-without-the-owners-word).
+- **An accepted row with only its wording left no longer counts as waiting**, by proof or as seen often. `accepted` in the JSON counts
+  them as `for_words`, and `for_a_look` no longer does.
+- **The spot check draws such rows too**, since their wording waits last and nobody might otherwise ever look at one.
+- **`apply` writes an accepted row's sentence again when what is left for the owner changes.**
+
 ### Fixed
 
 - **`rimworld-update-check` says when a temporary patch's member is in neither build**, as `not-found` with `missingMembers`. A

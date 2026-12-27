@@ -115,14 +115,15 @@ def _moment(text):
 
 def draw(evidence, now):
     """(the week, the rows to look at in it, how many were answered in it already). Rows accepted as seen often come first; a row that
-    waits for a look of the owner's anyway is not drawn, nor one already answered."""
+    waits for a look of the owner's anyway is not drawn, nor one already answered. One whose wording alone is left is drawn like any
+    other (1.338.0): its wording waits last, so without the draw nobody might ever check it."""
     spot, week = evidence.spot, week_of(now)
     done = sum(1 for a in spot.answers if (at := _moment(a.time)) is not None and week_of(at) == week)
     answered = {a.row for a in spot.answers}
     open_rows = []
     for row in evidence.rows:
         accepted = evidence.accepted(row)
-        if accepted is not None and not accepted.but_for and row.id not in answered:
+        if accepted is not None and not accepted.looks and row.id not in answered:
             chance = hashlib.sha256(f"{week} {row.id}".encode("utf-8")).hexdigest()
             open_rows.append((accepted.way != OFTEN, chance, row.id))
     return week, [row for _, _, row in sorted(open_rows)[:max(0, spot.rules["week"] - done)]], done
