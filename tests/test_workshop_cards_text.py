@@ -184,6 +184,23 @@ class TextTests(unittest.TestCase):
             self.assertEqual(code, workshop_cards.EXIT_REFUSED, card)
             self.assertIn(said, data["refusal"])
 
+    def test_a_hand_written_section_after_a_blank_line_is_never_a_cards_text(self):
+        hand = "[h3]By hand[/h3]\n[list]\n[*]The author's own.\n[/list]\n"
+        self.cards.append(self.section(points=["Tow a trailer"]))
+        self.write_list()
+        (self.root / "page" / "page.bbcode").write_text(
+            PAGE.replace("[h2]Credits[/h2]", f"[img]{BASE}/scene.jpg[/img]\n\n{hand}\n[h2]Credits[/h2]"), encoding="utf-8", newline="")
+        code, read = self.run_cards("text", "--list", "page/cards.json")
+        self.assertEqual(read["cards"]["scene"]["state"], "missing")  # Not "differs": the section is not the card's.
+        self.run_cards("write-text", "--list", "page/cards.json", "--card", "scene")
+        self.assertIn(f"[img]{BASE}/scene.jpg[/img]\n[h3]On the road[/h3]\n[list]\n[*]Tow a trailer.\n[/list]\n\n{hand}", self.page())
+        # A card's own headline past a blank line is still its text, so a page laid out that way is not given a second copy.
+        (self.root / "page" / "page.bbcode").write_text(
+            PAGE.replace("[h2]Credits[/h2]", f"[img]{BASE}/scene.jpg[/img]\n\n[h3]On the road[/h3]\n[list]\n[*]Old.\n[/list]\n"
+                                             "\n[h2]Credits[/h2]"), encoding="utf-8", newline="")
+        code, read = self.run_cards("text", "--list", "page/cards.json")
+        self.assertEqual(read["cards"]["scene"]["state"], "differs")
+
     def test_a_page_outside_the_repository_is_refused(self):
         spec = {"folder": "images", "page": "../../elsewhere.bbcode", "cards": self.cards}
         (self.root / "page" / "cards.json").write_text(json.dumps(spec), encoding="utf-8")

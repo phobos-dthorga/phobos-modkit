@@ -26,7 +26,9 @@ it is:
     [/list]
 
 The page is the list's `page` (default `page.bbcode`, beside the list). A card's twin is the first [h3] to [/list] after the
-line that shows its picture; free lines between the picture and the [h3] (a caption) are the author's and are kept. A header
+line that shows its picture; free lines between the picture and the [h3] (a caption) are the author's and are kept. **An [h3]
+after a blank line is the card's twin only when it is the card's own headline** (1.340.1): any other is a section the author wrote
+by hand, and is left alone, so a card with no text yet never takes the author's section for its own. A header
 card, and a section or shot card with no points, has no twin: the words under those are prose, written by hand.
 
 The twins' bullets are also what a welcome kit reads as a mod's setup features (`welcome/features.py`), with each bold lead its
@@ -114,16 +116,24 @@ def _shows(line, folder, name):
 
 def find(lines, folder, card):
     """Where the card's picture and twin are on the page: (picture line, twin start, twin end) as indexes, twin end exclusive;
-    None for each that is not there. The twin is looked for between the picture and the next picture or [h2]/[h1] heading."""
+    None for each that is not there. The twin is looked for between the picture and the next picture or [h2]/[h1] heading. Past
+    a blank line, only an [h3] of the card's own headline is its twin (1.340.1): another is the author's own section."""
     name = picture_name(card)
     shown = next((i for i, line in enumerate(lines) if _shows(line, folder, name)), None)
     if shown is None:
         return None, None, None
+    own = f"[h3]{' '.join(str(card.get('headline', '')).split())}[/h3]"
+    gap = False
     for at in range(shown + 1, len(lines)):
         stripped = lines[at].strip()
+        if not stripped:
+            gap = True
+            continue
         if "[img]" in stripped or stripped.startswith(("[h2]", "[h1]")):
             break
         if stripped.startswith("[h3]"):
+            if gap and stripped != own:
+                break  # A section the author wrote by hand, after a blank line: never this card's text.
             for end in range(at + 1, len(lines)):
                 if lines[end].strip() == "[/list]":
                     return shown, at, end + 1

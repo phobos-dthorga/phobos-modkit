@@ -214,7 +214,8 @@ be searched, translated or read aloud. The card list is the one place they are w
 ```
 
 A card's text is the first `[h3]` to `[/list]` after the line that shows its picture, before the next picture or `[h2]`. Lines
-between the picture and the `[h3]` (a caption) are the author's, and are kept. A section or shot card with `points` has text
+between the picture and the `[h3]` (a caption) are the author's, and are kept. **Leave a blank line before a section you write by
+hand**: past a blank line only an `[h3]` of the card's own headline is its text (1.340.1), so yours is never written over. A section or shot card with `points` has text
 too: its headline, then `[*]<words>.` or `[*][b]<label>:[/b] <line>.` for each point. A header card, and a section or shot card
 with no points, has none: the words under those are prose. `text` gives each card's `state`: `same`, `differs`, `missing` (the picture with nothing after it),
 `no-picture` (the page does not show it) or `no-page`. Its JSON `data`: `ok`, `list`, `page` and `cards` ({name: `wanted`,

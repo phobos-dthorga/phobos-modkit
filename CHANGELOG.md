@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.340.1] - 2026-12-27
+
+### Fixed
+
+- **`workshop-cards write-text` no longer writes over a section the author wrote by hand under a picture that had no text yet.**
+  Past a blank line, only a heading of the card's own headline is taken as its text. It happened twice on 27 Dec 2026, on
+  phobos-rimworld's page previews. `workshop_cards_text.py`; [docs/workshop-cards.md](docs/workshop-cards.md#text-and-write-text).
+
 ## [1.340.0] - 2026-12-27
 
 **A screen note can say "may change", the editors list your notes with Start in Claude Code, and saving a Workshop page never writes
