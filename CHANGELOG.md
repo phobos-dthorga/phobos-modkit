@@ -2,6 +2,19 @@
 
 Maintained from 7 November 2026. Versions are tags of this repository; consumers pin a commit.
 
+## [1.337.0] - 2026-12-27
+
+**A temporary patch whose mod name matches nothing in the archive is now reported, not passed over.** Six of phobos-rimworld's rows
+named mods that had been renamed or forked. They read as "only one build kept", so they were never compared, and RimPacts' own fix
+of 9 December went unseen.
+
+### Added
+
+- **`rimworld-update-check` has a `not-found` status**, counted in the report's lead and listed first. Each such row names the mods the
+  archive has that file from (`archiveHas` in `--json`).
+- **A temporary patch's row may give a `packageId`**, which then decides whose file is meant, so a renamed mod is still found.
+  [docs/rimworld-update-check.md](docs/rimworld-update-check.md).
+
 ## [1.336.0] - 2026-12-24
 
 **Earlier copies of your saves can be packed to about a twenty-fifth of their size** (slice cg-s5.1 and slice cg-s5.2 of

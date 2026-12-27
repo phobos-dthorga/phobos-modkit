@@ -126,9 +126,48 @@ class TemporaryTests(unittest.TestCase):
         self.assertEqual([(1, 9), (2, 9), (1, 9)], pairs)
         self.assertEqual(1, uc.baseline(chain, "2026-01-01 00:00").id)    # every build inside the window: from the oldest
 
-    def test_a_named_mod_must_match_the_archive(self):
-        rows = uc.temporary_rows([self.entry(mod="Someone Else")], self.versions, SINCE, self.compare(([], [], [])))
-        self.assertEqual("one-build", rows[0]["status"])
+    def rows(self, *entries):
+        return uc.temporary_rows(entries, self.versions, SINCE, self.compare(([], [], [])))
+
+    def test_a_mod_name_the_archive_does_not_have_is_not_found_and_says_whose_file_it_has(self):
+        row = self.rows(self.entry(mod="Vehicle Framwork"))[0]
+        self.assertEqual("not-found", row["status"])
+        self.assertEqual([{"mod": "Vehicle Framework", "packageId": "vf"}], row["archiveHas"])
+        for text in ('"Vehicle Framwork"', '"Vehicle Framework" (vf)', "never compared"):
+            self.assertIn(text, row["detail"])
+        self.assertEqual([], self.asked)
+
+    def test_every_mod_holding_the_file_is_named_and_none_when_the_file_is_unknown(self):
+        self.versions[("fork", "IRBM.dll")] = [version(6, "IRBM.dll", "2026-11-18 10:00", "fork", "A Fork")]
+        named, unknown = self.rows(self.entry("IRBM.dll", mod="Old Name"), self.entry("Vehicels.dll"))
+        self.assertEqual(["A Fork", "IRBM"], [h["mod"] for h in named["archiveHas"]])
+        self.assertEqual(("not-found", []), (unknown["status"], unknown["archiveHas"]))
+        self.assertIn("keeps no Vehicels.dll from any mod", unknown["detail"])
+
+    def test_a_package_id_finds_a_renamed_mod_and_decides_over_the_name(self):
+        found, wrong = self.rows({**self.entry(mod="Its Old Name"), "packageId": "VF_steam"},
+                                 {**self.entry(), "packageId": "someone.else"})
+        self.assertEqual(("unchanged", "VF_steam"), (found["status"], found["packageId"]))
+        self.assertEqual("not-found", wrong["status"])
+        self.assertIn("package ID someone.else", wrong["detail"])
+
+    def section(self, rows, top=25):
+        report, data = uc.Report("x"), {}
+        uc.temporary_section(report, data, rows, top)
+        return " ".join(report.lines), uc.render_markdown(report, lambda text: text), data
+
+    def test_the_report_leads_with_the_rows_it_could_not_check(self):
+        rows = self.rows(self.entry(), {**self.entry(mod="Misspelt"), "row": 5}, {**self.entry(mod="Misspelt"), "row": None})
+        lead, text, data = self.section(rows, top=1)
+        self.assertIn("**2 of 3 temporary patches could not be checked** (5, VehicleFires)", lead)
+        self.assertIn("None of the other 1 touched", text)
+        self.assertIn("| 5 |", text)                    # listed first, so a short table never cuts it
+        self.assertEqual([2, 5, None], [r["row"] for r in data["temporary"]])
+        _, alone, _ = self.section(rows[1:])
+        self.assertNotIn("every one stays", alone)
+        lead, text, _ = self.section(rows[:1])
+        self.assertEqual("", lead)
+        self.assertIn("None of 1 touched", text)
 
 
 class UpdateTests(unittest.TestCase):

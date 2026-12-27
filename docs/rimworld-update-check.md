@@ -69,7 +69,8 @@ check shows it when the file is missing or was written before the window began, 
 
 The temporary patches file lists, under `patches`, `{"row", "patch", "mod", "file", "members": ["Type.Member"]}`: `mod` and `file`
 as the archive names them (`rimworld-archive list`), and a member may end in `.*` for a whole type. An added member counts as a
-change (a fix can be a new constructor).
+change (a fix can be a new constructor). **A row may add `"packageId"`** (1.337.0): it then decides which mod's file is meant, and
+`mod` is only for people. A mod's name changes when its author renames it; a fork usually changes both.
 
 ## Outputs
 
@@ -86,7 +87,9 @@ change (a fix can be a new constructor).
 ### Reading the answers
 
 - **Temporary patches**: `changed` or `removed` means **read whether the fault is fixed** before taking the patch out; `unchanged`
-  means the patch stays; `no-update` and `one-build` mean there is nothing new to compare. **Once the update is read**, add
+  means the patch stays; `no-update` and `one-build` mean there is nothing new to compare. **`not-found`** (1.337.0) means the
+  row was never compared: the archive has no such file from the mod it names. The report's lead counts these rows, and each names
+  the mods the archive has that file from (`archiveHas`): **correct the row**. **Once the update is read**, add
   `"reviewed": {"build": "...", "on": "YYYY-MM-DD", "note": "what was found"}` to the row in the temporary patches file, its
   `build` copied from the row (the start of the newest build's SHA-256): the row reads `reviewed` until a newer build arrives,
   and is then compared again. **The owner can mark a row read without touching the repository** (1.137.0): D'thorga
@@ -116,7 +119,7 @@ change (a fix can be a new constructor).
 `--json` prints the kit's envelope; `data` holds `since`, `parts`, `kit` {runs, repositoryPins, older}, `archive` {watched, kept
 [{mod, file, first}]} or {error} when new builds were to be kept first, and per part: `names`
 {found, failing, notChecked, atRunTime, assemblies}, `temporary` [rows with status, detail, build and, when reviewed,
-reviewedBy], `updates` [rows with added, removed, signatures, bodies, newTypes, newTypeCount, keptAt], `xml` {checked, skipped,
+reviewedBy, or, when not-found, archiveHas [{mod, packageId}]], `updates` [rows with added, removed, signatures, bodies, newTypes, newTypeCount, keptAt], `xml` {checked, skipped,
 rows, patchedDefs, patchedDefsStale, patchedDefsHow}.
 
 ## Effects

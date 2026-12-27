@@ -49,7 +49,7 @@ from ...manifest import RUNS
 from ...progress import Progress
 from ...report import Report, Table, envelope_text, home_redactor, keep, render_markdown
 from ...steam import client as steam_client, library_check
-from . import archive_cli, defs, patched_defs, paths
+from . import archive_cli, defs, loading, patched_defs, paths
 from .patches import PatchesError
 from .targets_cli import check as check_targets
 
@@ -154,20 +154,49 @@ def _reviewed_for(reviewed, newer):
     return bool(build) and (newer.sha256 or "").lower().startswith(build)
 
 
+def _kept_builds(entry, versions_by_file):
+    """(the builds kept of a temporary row's file, oldest first; the mods the archive has that file from). A row's packageId, when
+    it gives one, decides which mod's file it is, else its mod's name: a name changes when its author renames the mod."""
+    file, mod, package = entry["file"].lower(), (entry.get("mod") or "").lower(), entry.get("packageId")
+    builds, holders = [], []
+    for (owner, name), chain in versions_by_file.items():
+        if name.lower() != file:
+            continue
+        title = chain[-1].owner_name or owner
+        holders.append({"mod": title, "packageId": owner})
+        if loading.bare_id(owner) == loading.bare_id(package) if package else not mod or title.lower() == mod:
+            builds.extend(chain)
+    return sorted(builds, key=lambda v: (v.seen_at or "", v.id)), sorted(holders, key=lambda h: (h["mod"].lower(), h["packageId"]))
+
+
+def _not_found(entry, holders):
+    """Why a temporary row matched nothing in the archive, and what the archive has instead."""
+    if not holders:
+        return (f"never compared: the archive keeps no {entry['file']} from any mod. Check the row's file, and that its mod is "
+                "active and one ours name")
+    wanted = f"package ID {entry['packageId']}" if entry.get("packageId") else f'"{entry.get("mod", "")}"'
+    names = ", ".join(f'"{h["mod"]}" ({h["packageId"]})' for h in holders)
+    # The archive's own names come first: a table cuts a long cell at its end.
+    return f"never compared: {entry['file']} is kept from {names}, not from {wanted}. Correct the row's mod or packageId"
+
+
 def temporary_rows(entries, versions_by_file, since, compare, marks=None):
     """[{row, patch, mod, file, status, members, detail, build}] for each listed patch. `compare(older, newer, patterns)` gives
     (changes, removed, added) for the members named: an added member counts as a change (a fix can be a new constructor).
     A row whose "reviewed" note names the newest build is `reviewed`, with no compare: someone read that update already. The note
     is the repository's own, else the owner's mark (`marks`: {row: note}, from the `reviews` command; 1.137.0), and `reviewedBy`
-    says which."""
+    says which. A row that matches no archived file is `not-found`, and `archiveHas` lists the mods the archive has that file from
+    (1.337.0): six rows naming renamed mods had read as one-build, and an author's fix went unseen for 18 days."""
     rows = []
     for entry in entries:
-        file = entry["file"]
-        chain = [v for (owner, name), chain in versions_by_file.items() if name.lower() == file.lower()
-                 and (not entry.get("mod") or (chain[-1].owner_name or owner).lower() == entry["mod"].lower()) for v in chain]
-        chain.sort(key=lambda v: (v.seen_at or "", v.id))
-        row = {"row": entry.get("row"), "patch": entry.get("patch", ""), "mod": entry.get("mod", ""), "file": file,
+        chain, holders = _kept_builds(entry, versions_by_file)
+        row = {"row": entry.get("row"), "patch": entry.get("patch", ""), "mod": entry.get("mod", ""), "file": entry["file"],
                "members": list(entry["members"])}
+        if entry.get("packageId"):
+            row["packageId"] = entry["packageId"]
+        if not chain:
+            rows.append({**row, "status": "not-found", "archiveHas": holders, "detail": _not_found(entry, holders)})
+            continue
         if len(chain) < 2:
             rows.append({**row, "status": "one-build", "detail": "only one build kept, so nothing to compare yet"})
             continue
@@ -574,16 +603,25 @@ def temporary_section(report, data, rows, top):
     if not rows:
         report.section("Temporary patches", "None listed (config/update-check.json names no temporaryPatches file).")
         return
+    lost = [r for r in rows if r["status"] == "not-found"]
     act = [r for r in rows if r["status"] in ("changed", "removed")]
     read = sum(1 for r in rows if r["status"] == "reviewed")
-    lead = (f"{len(act)} of {len(rows)} touched by an update: **read whether the fault is fixed** before taking a patch out."
-            if act else f"None of {len(rows)} touched by an update in the window: every one stays."
-            if not read else f"None of {len(rows)} waits to be read: every one stays.")
+    checked = f"the other {len(rows) - len(lost)}" if lost else str(len(rows))
+    lead = ("" if len(lost) == len(rows) else
+            f"{len(act)} of {checked} touched by an update: **read whether the fault is fixed** before taking a patch out."
+            if act else f"None of {checked} touched by an update in the window: every one stays."
+            if not read else f"None of {checked} waits to be read: every one stays.")
+    if lost:
+        which = ", ".join(str(r["patch"] or r["file"]) if r["row"] is None else str(r["row"]) for r in lost)
+        # In the report's own lead too: a row nothing was compared for must not pass for one that is fine (1.337.0).
+        report.lines.append(f"**{len(lost)} of {len(rows)} temporary patches could not be checked** ({which}): the archive has no "
+                            "such file from the mod the row names, so an update to it goes unseen until the row is corrected.")
+        lead = f"**{len(lost)} of {len(rows)} not checked**, listed first (not-found). {lead}".rstrip()
     if read:
         lead += f" {read} {'was' if read == 1 else 'were'} touched by an update already read (reviewed)."
     report.section("Temporary patches", lead, Table(["Row", "Patch", "Mod", "Status", "What"],
                                                     [[str(r["row"]), r["patch"], r["mod"], r["status"], r["detail"]]
-                                                     for r in rows][:top], len(rows)))
+                                                     for r in lost + [r for r in rows if r not in lost]][:top], len(rows)))
 
 
 def kept_line(report, data, result):
