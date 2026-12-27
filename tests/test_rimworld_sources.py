@@ -8,14 +8,18 @@ import unittest
 
 import support  # noqa: F401  (the package on the import path)
 from phobos_modkit.github import API, RAW, Client, RateLimited, links
-from phobos_modkit.games.rimworld.sources_cli import (DOCUMENTS_NOTE, EXIT_OK, OWNERS_PLACE, documents_only, main,
-                                                     name_match, search_terms)
+from phobos_modkit.games.rimworld.sources_cli import (DOCUMENTS_NOTE, EXIT_OK, OWNERS_PLACE, WIDER_PLACE, WIDER_RESULTS,
+                                                     documents_only, main, name_match, search_terms)
 
 ABOUT = "<ModMetaData><name>{name}</name><packageId>{pid}</packageId>{extra}</ModMetaData>"
 
 
 def about(pid, extra=""):
     return ABOUT.format(name=pid, pid=pid, extra=extra)
+
+
+def search_page(query, count=3):
+    return f"{API}/search/repositories?q={query.replace(' ', '%20')}&per_page={count}"
 
 
 def write(path, text):
@@ -100,7 +104,17 @@ class ClientTests(unittest.TestCase):
     def test_search_terms_drop_bracketed_tags(self):
         class Mod:
             name, package_id = "[sbz] Fridge (Continued)", "sbz.fridge"
-        self.assertEqual(search_terms(Mod), "Fridge rimworld")
+        self.assertEqual(search_terms(Mod), "fridge rimworld")
+
+    def test_search_terms_drop_marks_that_empty_a_search(self):
+        class Mod:
+            package_id = "some.mod"
+        for name, terms in (("Bright Copper 2: ReForged", "bright copper 2 reforged"), ("Bright - Copper", "bright copper"),
+                            ("Bright \u2014 Copper", "bright copper"), ("Copper & Tin/Zinc, \"Alloys\"!", "copper tin zinc alloys"),
+                            ("The Smith's Forge", "the smith forge"), ("The Smith\u2019s Forge", "the smith forge"),
+                            ("Copper NOT Tin", "copper not tin"), ("\u94dc\u2014\u2014\u9521", "\u94dc \u9521"), ("[x] !", "some.mod")):
+            Mod.name = name
+            self.assertEqual(search_terms(Mod), f"{terms} rimworld")
 
 
 class CommandTests(unittest.TestCase):
@@ -130,10 +144,10 @@ class CommandTests(unittest.TestCase):
         self.fake.repo("me/Linked", root_about=about("linked.mod"))
         self.fake.repo("you/FromWorkshop", root_about=about("workshop.mod"))
         self.fake.repo("team/AllMods", tree={"Mono/About/About.xml": about("mono.mod"), "Other/About/About.xml": about("other")})
-        self.fake.pages[f"{API}/search/repositories?q=Searched%20Mod%20rimworld&per_page=3"] = json.dumps(
+        self.fake.pages[search_page("searched mod rimworld")] = json.dumps(
             {"items": [{"full_name": "found/SearchedMod"}]})
         self.fake.repo("found/SearchedMod", root_about=about("searched.mod"))
-        self.fake.pages[f"{API}/search/repositories?q=closed.mod%20rimworld&per_page=3"] = json.dumps({"items": []})
+        self.fake.pages[search_page("closed mod rimworld")] = json.dumps({"items": []})
         self.post = steam({"2": "Source: [url=https://github.com/you/FromWorkshop]GitHub[/url]"})
         self.argv = ["--root", str(self.project), "--game", str(game), "--workshop", str(shop), "--config", str(root / "Config"),
                      "--cache", str(root / "cache"), "--no-redact"]
@@ -165,7 +179,9 @@ class CommandTests(unittest.TestCase):
     def test_a_search_is_made_only_when_no_link_holds_the_mod(self):
         self.run_main()
         searches = [u for u in self.fake.calls if "/search/" in u]
-        self.assertEqual(len(searches), 2)   # the searched mod and the closed one; never the three found by links
+        # The searched mod and the closed one, which gets the wider search too; never the three found by links.
+        self.assertEqual(searches, [search_page("searched mod rimworld"), search_page("closed mod rimworld"),
+                                    search_page("closed", WIDER_RESULTS)])
 
     def test_the_register_spares_confirmed_mods_a_second_look(self):
         self.run_main(["--write"])
@@ -219,6 +235,44 @@ class CommandTests(unittest.TestCase):
         row = self.register()["closed.mod"]
         self.assertEqual((row["repository"], row["found"]), ("https://github.com/me/Closed-Door", OWNERS_PLACE))
         self.assertFalse([u for u in self.fake.calls if "me/Else" in u])
+
+    def rename_closed(self, name):
+        shop = self.project.parent / "steamapps" / "workshop" / "content" / "294100"
+        write(shop / "5" / "About" / "About.xml", ABOUT.format(name=name, pid="closed.mod", extra=""))
+
+    def test_a_mod_with_a_colon_in_its_name_is_found(self):
+        self.rename_closed("Closed Door 2: ReOpened")
+        self.fake.pages[search_page("closed door 2 reopened rimworld")] = json.dumps({"items": [{"full_name": "far/ClosedDoor2"}]})
+        self.fake.repo("far/ClosedDoor2", root_about=about("Closed.Mod"))
+        self.run_main(["--write"])
+        row = self.register()["closed.mod"]
+        self.assertEqual((row["repository"], row["found"]), ("https://github.com/far/ClosedDoor2", "GitHub search"))
+
+    def test_the_wider_search_follows_a_first_one_that_found_only_others(self):
+        self.rename_closed("The Closed Door - Chapter 1")
+        self.fake.pages[search_page("the closed door chapter 1 rimworld")] = json.dumps({"items": [{"full_name": "else/AddOn"}]})
+        self.fake.repo("else/AddOn", root_about=about("addon.mod"))
+        # GitHub's first, the source, before a shorter-named copy; an unlike name is never opened.
+        self.fake.pages[search_page("closed door", WIDER_RESULTS)] = json.dumps({"items": [
+            {"full_name": "else/Nothing"}, {"full_name": "the-author/ClosedDoor"}, {"full_name": "z/ClosedDoor"}]})
+        self.fake.repo("the-author/ClosedDoor", root_about=about("closed.mod"))
+        self.fake.repo("z/ClosedDoor", root_about=about("closed.mod"))
+        self.run_main(["--write"])
+        row = self.register()["closed.mod"]
+        self.assertEqual((row["repository"], row["found"]), ("https://github.com/the-author/ClosedDoor", WIDER_PLACE))
+        self.assertEqual([c["repository"] for c in row["candidates"]], ["else/AddOn"])
+        self.assertFalse([u for u in self.fake.calls if "else/Nothing" in u or "z/ClosedDoor" in u])
+
+    def test_the_wider_search_never_confirms_another_package(self):
+        self.rename_closed("Closed Door")
+        self.fake.pages[search_page("closed door", WIDER_RESULTS)] = json.dumps({"items": [{"full_name": "z/ClosedDoor"}]})
+        self.fake.repo("z/ClosedDoor", root_about=about("another.mod"))
+        self.run_main(["--write"])
+        self.assertFalse(self.register()["closed.mod"]["confirmed"])
+
+    def test_no_search_makes_no_wider_one_either(self):
+        self.run_main(["--no-search"])
+        self.assertFalse([u for u in self.fake.calls if "/search/" in u])
 
     def test_names_are_matched_by_whole_words(self):
         self.assertEqual(name_match("The Dead Man's Switch", "x/Dead-Man-Switch"), 1)

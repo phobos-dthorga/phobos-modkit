@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.344.2] - 2026-12-28
+
+### Fixed
+
+- **`rimworld-sources` finds mods with a colon, dash or ampersand in their name.** GitHub's search answers nothing when such a mark stands
+  alone or ends a word, so "Altered Carbon 2: ReSleeved" was reported as having no repository. Only the words are sent now.
+- **It searches once more, wider, when nothing was confirmed.** GitHub wants every word to match, and many repositories never say
+  "RimWorld". The last search leaves that word and the small ones out, and checks only repositories named like the mod.
+  [docs/rimworld-sources.md](docs/rimworld-sources.md).
+
 ## [1.344.1] - 2026-12-28
 
 ### Fixed

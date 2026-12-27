@@ -76,11 +76,15 @@ Which mods: the same tie-ins as [rimworld-archive](rimworld-archive.md), every a
 
 1. **The mod's About.xml**: its `url` and any GitHub address in it.
 2. **Its Workshop page's description**, through the Workshop tool's cache (details are refreshed when an hour old).
-3. **A GitHub search** by the mod's name without bracketed tags, with "rimworld", only when neither of the above held a confirmed
-   repository. The best three results are checked.
+3. **A GitHub search** by the words of the mod's name, with "rimworld", only when neither of the above held a confirmed
+   repository. The best three results are checked. Bracketed tags and every mark are left out: a colon, dash or ampersand standing
+   alone or ending a word empties GitHub's search.
 4. **The other repositories of the authors already known** from the tied mods (1.305.0), for a mod still without one: up to three
    whose names hold most of the words of the mod's name. An author with one public repository often has more; on 22 Dec 2026 this
    found about fifteen that phobos-rimworld's search had missed.
+5. **One wider search** (1.344.2) by the name's main words alone, for a mod still without one: many a repository never says
+   "RimWorld", and GitHub wants every word to match. Only the three results most like the mod's name are checked, by their top
+   About.xml.
 
 Each candidate is checked by fetching its top-level `About/About.xml` (from raw.githubusercontent.com, outside the API's hourly
 count). If that names another mod, the repository is that mod's and is passed over. If there is none, the repository's file list is

@@ -11,8 +11,9 @@ candidate counts only when the repository holds an About.xml naming the mod's ow
 mod (Harmony's, most often) is ruled out by the check, not by a list. A repository that exists but holds no such
 About.xml is listed as unconfirmed: it may hold the source alone, or only documents, and the report says which.
 
-Last, for a mod still without one, the other repositories of the authors already known from the tied mods, where a repository's
-name is like the mod's (1.305.0): an author with one public repository often has more.
+Then, for a mod still without one, the other repositories of the authors already known from the tied mods, where a repository's
+name is like the mod's (1.305.0): an author with one public repository often has more. Last, one wider search by the name's main
+words alone (1.344.2), where again only a repository with a name like the mod's is checked.
 
 With --installed, every tied mod is looked up, switched on or not, and one not installed here is recorded as that. Mods never
 looked up go first. A row's "notes" (guide, licence, report, source, note) are written by hand, and --write keeps them; doc-tables'
@@ -64,6 +65,9 @@ DOCUMENTS = (".md", ".txt", ".pdf", ".rst", ".html", ".docx")
 # What an unlisted repository may hold beside its documents without being anyone's source.
 BESIDE_DOCUMENTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".gitignore", ".gitattributes")
 BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+POSSESSIVE = re.compile(r"['\u2019]s\b", re.I)
+WIDER_PLACE = "GitHub search by the name's main words"
+WIDER_RESULTS = 10   # how many results of the wider search to compare by name; asking for more costs no more
 
 
 def _parser():
@@ -146,9 +150,19 @@ def verify(client, name, package_id):
     return None, facts, (f"its About.xml names {seen}" if abouts else "no About.xml in it; it may hold the source alone")
 
 
+def name_words(mod_name):
+    """A mod's name as lower-case words, without bracketed tags, marks or a possessive's 's."""
+    return re.findall(r"\w+", POSSESSIVE.sub("", BRACKETED.sub(" ", mod_name)).lower())
+
+
+def main_words(mod_name):
+    """The words a repository's name may hold: those in plain letters and digits, small words left out."""
+    return [w for w in name_words(mod_name) if w.isascii() and w not in SMALL_WORDS]
+
+
 def name_match(mod_name, repository):
     """How much of a mod's name a repository's name holds, 0 to 1, by whole words, small words and marks left out."""
-    words = [w for w in re.findall(r"[a-z0-9]+", BRACKETED.sub(" ", mod_name).lower().replace("'s", "")) if w not in SMALL_WORDS]
+    words = main_words(mod_name)
     squashed = re.sub(r"[^a-z0-9]", "", repository.rsplit("/", 1)[-1].lower())
     return sum(1 for w in words if w in squashed) / len(words) if words else 0.0
 
@@ -169,22 +183,36 @@ def confirm(finding, where, confirmed, facts, label):
                    archived=bool(facts.get("archived")), issues=bool(facts.get("has_issues")))
 
 
-def look_among_owners(client, finding, repositories):
-    """Checks the repositories of known authors whose names are most like the mod's; fills the finding in when one is the mod's."""
-    scored = sorted(((name_match(finding["name"], r), r) for r in repositories), key=lambda s: (-s[0], len(s[1]), s[1].lower()))
+def look_by_name(client, finding, repositories, where):
+    """Checks the few repositories whose names are most like the mod's, in the order given where they are equally like it; fills the
+    finding in when one is the mod's. Only the top About.xml is read, which GitHub's hourly count leaves out."""
+    scored = sorted(((name_match(finding["name"], r), r) for r in repositories), key=lambda s: -s[0])
     for score, name in scored[:OWNER_TRIES]:
         if score < OWNER_MATCH:
             return
         if _package_of(client.raw(name, "HEAD", "About/About.xml") or "") == finding["package_id"]:
-            confirm(finding, OWNERS_PLACE, "About/About.xml", client.repository(name), name)
+            confirm(finding, where, "About/About.xml", client.repository(name), name)
             finding["candidates"] = [c for c in finding["candidates"] if c["repository"].lower() != name.lower()]
             return
 
 
+def look_among_owners(client, finding, repositories):
+    """Checks the repositories of known authors by name, the shortest name first."""
+    look_by_name(client, finding, sorted(repositories, key=lambda r: (len(r), r.lower())), OWNERS_PLACE)
+
+
+def look_wider(client, finding):
+    """One more search, by the name's main words alone, without "rimworld": GitHub wants every word of a search to match, and many
+    a mod's repository never says RimWorld. GitHub's own order is kept, since copies of a mod's repository exist."""
+    words = main_words(finding["name"])
+    if words:
+        look_by_name(client, finding, client.search(" ".join(words), WIDER_RESULTS), WIDER_PLACE)
+
+
 def search_terms(mod):
-    """A GitHub search for a mod: its name without bracketed tags, with RimWorld."""
-    name = " ".join(BRACKETED.sub(" ", mod.name).split()) or mod.package_id
-    return f"{name} rimworld"
+    """A GitHub search for a mod: the words of its name, with RimWorld. Marks go, because one standing alone or ending a word
+    (a colon, dash, ampersand, comma) empties the search (measured 27 Dec 2026), and a colon, AND, OR and NOT are search syntax."""
+    return " ".join(name_words(mod.name) or [mod.package_id]) + " rimworld"
 
 
 def look_up(client, mod, description, search=True):
@@ -492,12 +520,15 @@ def main(argv=None, settings_file=None, environ=None, out=None, get=None, post=N
                 repositories = [r for owner in known_owners(everyone.values()) for r in client.repositories(owner)]
                 for finding in seekers:
                     look_among_owners(client, finding, repositories)
+                for finding in seekers:
+                    if not finding["confirmed"]:
+                        look_wider(client, finding)
             for key, row in kept.items():     # rows from before 1.305.0, which never asked whether issues are open
                 if args.write and "issues" not in row:
                     facts = client.repository(row["repository"].removeprefix("https://github.com/")) or {}
                     kept[key] = register[loading.bare_id(key)] = dict(row, issues=bool(facts.get("has_issues")))
         except GitHubError as error:
-            problems.append(f"The authors' other repositories were not all checked: {error}")
+            problems.append(f"The authors' other repositories and the wider search were not all checked: {error}")
         stamp = (clock() if clock else None)
         now = (datetime.fromtimestamp(stamp, timezone.utc) if stamp else datetime.now(timezone.utc)).strftime("%Y-%m-%d")
         # The author's own words where GitHub names no licence. Rows already confirmed are read too when the register is written.
