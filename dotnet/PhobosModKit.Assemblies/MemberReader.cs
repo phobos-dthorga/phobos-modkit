@@ -44,9 +44,9 @@ public sealed class MemberReader : IDisposable
             {
                 entry.Stream = File.OpenRead(file);
                 entry.Pe = new PEReader(entry.Stream);
-                if (!entry.Pe.HasMetadata)
+                if (Unreadable.Why(entry.Pe) is string why)
                 {
-                    Errors.Add(new { path = file, error = "no .NET metadata (a native DLL)" });
+                    Errors.Add(new { path = file, error = why });
                     entry.Pe.Dispose();
                     entry.Stream.Dispose();
                     continue;

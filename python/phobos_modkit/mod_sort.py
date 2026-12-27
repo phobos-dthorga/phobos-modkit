@@ -91,12 +91,13 @@ class Placing:
 @dataclass
 class RuleSet:
     """Rules handed over by an adapter or kept here: {key: {"after": [(id, note)], "before": [...], "top": note|None,
-    "bottom": note|None}}."""
+    "bottom": note|None}}. `limits` says in words what could not be read, and so what these rules lack (1.344.1)."""
     source: str
     label: str
     where: str
     rules: dict = field(default_factory=dict)
     editable: bool = False
+    limits: list = field(default_factory=list)
 
 
 # ---------------------------------------------------------------- the owner's own rules, kept here
@@ -477,6 +478,7 @@ def arrange(adapter, mod_list, installed, rule_sets, how=FEWEST):
                               _group_reason(key, group, via, based, mods) if key in passing else None))
     return {"how": how, "ids": [listed[k] for k in order], "keys": order, "moves": moves,
             "set_aside": [_aside(gone, mods) for gone in set_aside],
+            "limits": [limit for rule_set in rule_sets for limit in rule_set.limits],
             "rules": {source: sum(1 for r in best.values() if r.source == source) for source in RULE_SOURCES},
             "placings": {"top": sum(1 for t in tier.values() if t == TOP), "bottom": sum(1 for t in tier.values() if t == BOTTOM)},
             "groups": {"game": sum(1 for g in group.values() if g == GAME_GROUP),

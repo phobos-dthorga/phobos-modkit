@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import xml.etree.ElementTree as ET
 
+from ... import assemblies
 from . import patches
 from .loading import bare_id
 
@@ -43,14 +44,16 @@ def harmony(adapter, reviewed, active_ids, ours, environ=None, run=subprocess.ru
     our_keys = {adapter.key(m.id) for m in ours}
     names = {adapter.key(m.id): m.name for m in list(reviewed) + list(ours)}
     by_target = {}
-    errors = {}
+    errors, unread = {}, {}
     found = {}
     for record in records:
         key = owner.get(record.get("path"))
         if key is None:
             continue
-        if record.get("error"):
-            errors.setdefault(key, record["error"])
+        why = assemblies.unread(record)
+        if why:
+            errors.setdefault(key, why)
+            unread[f"{names.get(key, key)}'s {Path(record['path']).name}"] = why
         for patch in record.get("patches", []):
             patch["mod"] = key
             if key in our_keys and all(_target(patch)):
@@ -73,7 +76,8 @@ def harmony(adapter, reviewed, active_ids, ours, environ=None, run=subprocess.ru
                        "skipping": sum(1 for p in own if p["kind"] == "prefix" and p["canSkip"]),
                        "shared": shared[:MAX_SHARED], "error": errors.get(key, ""),
                        "types": sorted({p["targetType"] for p in own if p.get("targetType")})[:MAX_TYPES]}
-    return result, []
+    return result, [f"{len(unread)} of the {len(owner)} assemblies looked at could not be read, so their patches are missing here: "
+                    f"{assemblies.unread_words(unread)}."] if unread else []
 
 
 # ---------------------------------------------------------------- Defs (1.217.0)

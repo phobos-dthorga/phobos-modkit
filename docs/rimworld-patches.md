@@ -104,6 +104,9 @@ everything is read again when the kit's version changes. On the owner's 254 acti
 
 ## Limits
 
+- **An assembly that could not be read is said at the top of every report**, with its mod and why, and as `limits` in its JSON (1.344.1):
+  held by another program, damaged, or half written while Steam updates it. Its patches are missing until a run reads it, and
+  each run tries again. A native DLL holds no patches, so it is only counted, in the summary.
 - Read from the IL, a call-made patch is a best reading, not a proof: a mod that keeps its originals in a list and loops
   over them shows "worked out at run time". The patch class and method are always right.
 - Transpilers are listed but what they change is not read.

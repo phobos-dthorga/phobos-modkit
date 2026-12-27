@@ -53,7 +53,7 @@ It reads only `About.xml`, assemblies opened as files and never loaded or run, a
 | --- | --- | --- |
 | About.xml | The mod's `supportedVersions` | What the author says it runs on |
 | Steam tags | The Workshop item's version tags | The same, on Steam; the two can differ |
-| Transpilers | The Harmony patch index | It rewrites the game's own instructions, so a new build of the game can break it most easily |
+| Transpilers | The Harmony patch index; a mod with an assembly that could not be read is named at the top, and keeps its last count for the next comparison | It rewrites the game's own instructions, so a new build of the game can break it most easily |
 | Prepatcher | A byte scan of its assemblies for the name | It alters types as they load. A byte scan finds the name, and does not prove the mod uses it |
 | Asset bundles | An `AssetBundles` folder with a file in it, or a `.bundle` file | Bundles are tied to the engine that built them |
 

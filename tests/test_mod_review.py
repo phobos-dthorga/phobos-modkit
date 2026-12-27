@@ -82,6 +82,16 @@ class ModReviewTest(unittest.TestCase):
         self.assertTrue(kill)
         self.assertEqual(kill[0]["ours"], ["Local Thing"])
         self.assertEqual(self.changes(data)["ludeon.rimworld"]["harmony"]["patches"], 0)   # Core has no assemblies of its own
+        self.assertFalse([n for n in data["data"]["notes"] if "could not be read" in n])
+        # One of ours half written: what it patches is missing from every mod's shared methods, and the review says so (1.344.1).
+        held = self.game.game / "Mods" / "LocalThing" / "Assemblies" / "Fixture.dll"
+        held.write_bytes(dll.read_bytes()[:2048])
+        _, data = run(self.environ, "review", "--name", "RimWorld", "--since", "2026-12-01", "--ours", "example.local",
+                      "--harmony")
+        self.assertEqual(self.changes(data)["example.rival"]["harmony"]["shared"], [])
+        said = [n for n in data["data"]["notes"] if "1 of the 2 assemblies looked at could not be read" in n]
+        self.assertEqual(len(said), 1)
+        self.assertIn("Local Thing's Fixture.dll (", said[0])
 
     def test_defs_name_clashes_patches_both_ways_topics_and_ties_without_touching_the_game(self):
         def write(path, text):

@@ -286,8 +286,10 @@ class UnreadAssemblyTests(unittest.TestCase):
             types = [{"name": f"Sample.Text.{name}", "base": "", "interfaces": [], "kind": "class"} for name in ("Reader", "Writer")]
             return [{"path": str(p), "error": "used by another process"} if p.stem in unread else
                     {"path": str(p), "assembly": p.stem, "types": types, "methods": [method], "patches": []} for p in paths]
-        return mock.patch.multiple(csharp, _run=read, assemblies=mock.Mock(ensure_reader=lambda environ: "reader",
-                                                                           ReaderError=assemblies.ReaderError))
+        both = contextlib.ExitStack()
+        both.enter_context(mock.patch.object(csharp, "_run", read))
+        both.enter_context(mock.patch.object(csharp.assemblies, "ensure_reader", lambda environ: "reader"))
+        return both
 
     def test_a_reader_that_could_not_be_built_is_said_in_every_report(self):
         failure = assemblies.ReaderError("Building PhobosModKit.Assemblies failed:\nCSC : error CS2012: Cannot open 'x.dll' for writing")

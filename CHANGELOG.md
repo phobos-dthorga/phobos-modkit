@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.344.1] - 2026-12-28
+
+### Fixed
+
+- **A mod's assembly that could not be read is no longer taken for one with nothing in it.** While another program held a DLL, or Steam
+  had it half written, `rimworld-patches who` said "No active mod patches" a method it does patch, and the mod-list sorter lost what
+  the mod is built on; both were kept until the file changed. It is now asked about again every time, and named with the reason in every
+  `rimworld-patches` report, `mod-list`'s `check`, `sort` and `rules`, `rimworld-readiness`, `mod-review` and `rimworld-perf`.
+- **The sort says when it could not read any mod's code**, such as with no .NET SDK, instead of leaving those rules out silently.
+- **A half-written file is no longer called "a native DLL"**, or read as an assembly with no name. Only a whole native file is, and that
+  answer is still kept.
+- **`rimworld-readiness` never shows a count it could not read as a change** the next time it runs.
+
 ## [1.344.0] - 2026-12-27
 
 **A mod's Workshop page and its pictures can go up again on their own, with no new mod version** (the owner, by card, 27 Dec 2026:

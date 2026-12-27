@@ -230,11 +230,13 @@ def survey(adapter, environ=None, settings=None, online=False, list_key=None, po
     problems = []
     code_rules = library_copies = None
     if hasattr(adapter, "code_rules"):
+        limits = []
         try:
-            code_rules = adapter.code_rules()
-            library_copies = adapter.library_copies() if hasattr(adapter, "library_copies") else None
+            code_rules = adapter.code_rules(limits=limits)
+            library_copies = adapter.library_copies(limits=limits) if hasattr(adapter, "library_copies") else None
         except Exception as error:   # the check stands without them: the reader may be missing (.NET not installed)
             notes.append(f"What each mod's code builds on could not be read ({error}).")
+        notes += limits
     known_lists = None
     if known:
         known_lists = feeds.kept_contents(derived.folder(feeds.CACHE_FOLDER, None, environ, settings), "known-problems")
@@ -465,6 +467,7 @@ def sort(adapter, args, environ=None, running=game_running, now=None, progress=N
     used = data["rules"]
     report.lines.append(f"Rules read: {used['own']} from mods' own files, {used['needs']} from what mods need, "
                         f"{used['workshop']} from Workshop pages, {used['community']} community, {used['yours']} yours.")
+    report.lines += data["limits"]
     if data["moves"]:
         rows = [[str(m["from"]), str(m["to"]), m["name"], " ".join(m["why"])] for m in data["moves"][:SORT_SHOWN]]
         report.section("Moves", Table(["From", "To", "Mod", "Why"], rows))
@@ -540,6 +543,7 @@ def rules(adapter, args, environ=None, now=None):
         report.section("Your rules in RimSort (read only)", Bullets([r["words"] for r in data["theirs"]]))
     report.section("What the sorter reads", Table(["Rules", "Mods with rules", "Where"],
                                                   [[s["label"], str(s["count"]), s["where"]] for s in data["sets"]]))
+    report.lines += [limit for s in data["sets"] for limit in s["limits"]]
     return report, data
 
 

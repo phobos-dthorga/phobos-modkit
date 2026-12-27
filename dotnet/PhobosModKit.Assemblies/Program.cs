@@ -53,9 +53,9 @@ foreach (string file in Files(args.Skip(args[0] == "calls-of" ? 2 : 1)))
     {
         using FileStream stream = File.OpenRead(file);
         using var pe = new PEReader(stream);
-        if (!pe.HasMetadata)
+        if (Unreadable.Why(pe) is string why)
         {
-            result = new { path = file, error = "no .NET metadata (a native DLL)" };
+            result = new { path = file, error = why };
         }
         else if (args[0] == "refs")
         {

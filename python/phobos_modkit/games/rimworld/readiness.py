@@ -83,6 +83,15 @@ def snapshot(rows, target):
             "mods": {r["package_id"]: {k: r[k] for k in ("name", "declares", "transpilers", "prepatcher", "bundles")} for r in rows}}
 
 
+def carry(before, after, unread):
+    """What reading a mod's assemblies tells, put back from the run before in `after` for the mods in `unread` (package IDs) that had
+    one that could not be read, so a lower count is never kept, nor shown next time as a change. None where no run knew it."""
+    for package in unread:
+        if package in after["mods"]:
+            old = (before or {}).get("mods", {}).get(package, {})
+            after["mods"][package].update({key: old.get(key) for key in ("transpilers", "prepatcher")})
+
+
 def changes(before, after):
     """[(mod, what changed)] between two snapshots, sorted."""
     was, now = before.get("mods", {}), after["mods"]
@@ -96,9 +105,9 @@ def changes(before, after):
         else:
             if old["declares"] != new["declares"]:
                 found.append((new["name"], "now declares the version" if new["declares"] else "no longer declares the version"))
-            if old["transpilers"] != new["transpilers"]:
+            if old["transpilers"] != new["transpilers"] and None not in (old["transpilers"], new["transpilers"]):
                 found.append((new["name"], f"transpilers {old['transpilers']} to {new['transpilers']}"))
             for key, label in (("prepatcher", "Prepatcher"), ("bundles", "asset bundles")):
-                if old[key] != new[key]:
+                if old[key] != new[key] and None not in (old[key], new[key]):
                     found.append((new["name"], f"{label} {'added' if new[key] else 'gone'}"))
     return sorted(found)

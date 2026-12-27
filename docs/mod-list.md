@@ -210,7 +210,8 @@ when the copy that loads is the one Steam will delete.**
 **Where a rule comes from**, strongest first: **yours** (made here, in `rules.json`, or in RimSort), **own** (the mod's load after
 and load before), **needs** (a mod loads after what it needs, as RimSort does with "use modDependencies as loadAfter"), and
 **code** (a mod loads after any mod whose assembly holds the parent classes or interfaces of its own loaded code, read from the
-assemblies' metadata; a call inside a method does not count), **workshop** (a mod loads after the items its Workshop page lists as
+assemblies' metadata; a call inside a method does not count; one that
+could not be read is named in `limits` and tried again next time), **workshop** (a mod loads after the items its Workshop page lists as
 required; RimWorld: RimSort's Steam Workshop Database) and **community** (RimWorld: RimSort's Community Rules database). Strength
 is used only to choose which rule of a loop to set aside (agent's order). A mod may also be asked to load **at the top** or **at
 the bottom**: that is membership of the top or bottom group, as RimSort means it.

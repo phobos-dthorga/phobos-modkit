@@ -1,16 +1,18 @@
 """What each mod's code builds on (1.84.0): the reader's `refs`, its cache, the RimWorld rules made from it, the check that flags
 them, and libraries first in a full re-sort. Nothing reads a real install."""
+import io
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import support
 from phobos_modkit import assembly_refs, assemblies
 from phobos_modkit import mod_list as core
+from phobos_modkit import mod_list_cli
 from phobos_modkit import mod_sort
 from phobos_modkit.games.rimworld.mod_list import RimWorld
 
@@ -18,11 +20,16 @@ from test_mod_list import FakeRimWorld, about
 from test_mod_sort import mod, sort
 
 
+HELD = "The process cannot access the file because it is being used by another process."
+
+
 class FakeRun:
     """Stands in for the reader: answers `refs` from a table of {file name: (assembly, references, inherits)}."""
 
     def __init__(self, table):
         self.table = table
+        self.held = set()        # file names another program holds
+        self.failing = False     # the reader itself stops before answering for the last file
         self.calls = 0
 
     def __call__(self, command, capture_output=True, check=False):
@@ -31,11 +38,15 @@ class FakeRun:
         lines = []
         for path in listing:
             name = Path(path).name
-            if name in self.table:
+            if name in self.held:
+                lines.append(json.dumps({"path": path, "error": HELD}))
+            elif name in self.table:
                 assembly, references, inherits = self.table[name]
                 lines.append(json.dumps({"path": path, "assembly": assembly, "references": references, "inherits": inherits}))
             else:
                 lines.append(json.dumps({"path": path, "error": "no .NET metadata (a native DLL)"}))
+        if self.failing:
+            return subprocess.CompletedProcess(command, 3, "\n".join(lines[:-1]).encode("utf-8"), b"Out of memory.\n   at Main()")
         return subprocess.CompletedProcess(command, 0, "\n".join(lines).encode("utf-8"), b"")
 
 
@@ -53,7 +64,8 @@ class Reading(unittest.TestCase):
     def test_answers_are_kept_per_file_version_and_native_files_left_out(self):
         run = FakeRun({"Mine.dll": ("Mine", ["PipeSystem", "System.Runtime"], ["PipeSystem"])})
         files = [self.dll, Path(self.tmp.name) / "Native.dll"]
-        found = assembly_refs.read_references(files, self.environ, run, reader="reader")
+        found, unread = assembly_refs.read_references(files, self.environ, run, reader="reader")
+        self.assertEqual(unread, {})
         self.assertEqual(list(found), [str(self.dll)])
         self.assertEqual(found[str(self.dll)]["inherits"], ["PipeSystem"])
         assembly_refs.read_references(files, self.environ, run, reader="reader")
@@ -61,6 +73,42 @@ class Reading(unittest.TestCase):
         self.dll.write_bytes(b"MZ changed and longer")
         assembly_refs.read_references(files, self.environ, run, reader="reader")
         self.assertEqual(run.calls, 2)
+
+    def test_a_file_that_could_not_be_read_is_said_and_asked_about_again_though_it_did_not_change(self):
+        run = FakeRun({"Mine.dll": ("Mine", ["PipeSystem"], ["PipeSystem"])})
+        run.held = {"Mine.dll"}
+        files = [self.dll, Path(self.tmp.name) / "Native.dll"]
+        found, unread = assembly_refs.read_references(files, self.environ, run, reader="reader")
+        self.assertEqual((found, unread), ({}, {str(self.dll): HELD}))
+        run.held = set()
+        found, unread = assembly_refs.read_references(files, self.environ, run, reader="reader")
+        self.assertEqual((list(found), unread), ([str(self.dll)], {}))
+
+    def test_a_reader_that_stopped_part_way_keeps_only_what_it_answered(self):
+        run = FakeRun({"Mine.dll": ("Mine", [], []), "Other.dll": ("Other", [], [])})
+        run.failing = True
+        other = Path(self.tmp.name) / "Other.dll"
+        other.write_bytes(b"MZ other")
+        found, unread = assembly_refs.read_references([self.dll, other], self.environ, run, reader="reader")
+        self.assertEqual(list(found), [str(self.dll)])
+        self.assertIn("the assembly reader failed: Out of memory.", unread[str(other)])
+        run.failing = False
+        found, unread = assembly_refs.read_references([self.dll, other], self.environ, run, reader="reader")
+        self.assertEqual((len(found), unread), (2, {}))
+
+    def test_a_file_that_went_away_is_said(self):
+        gone = Path(self.tmp.name) / "Gone.dll"
+        self.assertEqual(assembly_refs.read_references([gone], self.environ, FakeRun({}), reader="reader"),
+                         ({}, {str(gone): "it could not be found or opened"}))
+
+    def test_what_an_older_kit_kept_as_empty_is_asked_about_again(self):
+        run = FakeRun({"Mine.dll": ("Mine", [], [])})
+        kept = Path(self.environ["PHOBOS_MODKIT_CACHE"]) / assembly_refs.CACHE_NAME
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({"format": 3, "files": {str(self.dll): {
+            "stamp": assembly_refs._stamp(self.dll), "assembly": "", "version": "", "references": [], "inherits": []}}}), encoding="utf-8")
+        found, _ = assembly_refs.read_references([self.dll], self.environ, run, reader="reader")
+        self.assertEqual(list(found), [str(self.dll)])
 
 
 class RimWorldRules(unittest.TestCase):
@@ -88,14 +136,41 @@ class RimWorldRules(unittest.TestCase):
         adapter = RimWorld(self.environ)
         return adapter
 
+    def reading(self):
+        """The assembly reader replaced by the stand-in, wherever the adapter asks it."""
+        original = assembly_refs.read_references
+        return mock.patch.object(assembly_refs, "read_references",
+                                 lambda paths, environ=None, run=None, reader=None: original(paths, environ, self.run, "reader"))
+
     def rules(self):
-        from phobos_modkit import assembly_refs as refs
-        original = refs.read_references
-        try:
-            refs.read_references = lambda paths, environ=None, run=None, reader=None: original(paths, environ, self.run, "reader")
+        with self.reading():
             return self.adapter().code_rules()
-        finally:
-            refs.read_references = original
+
+    def ask(self, *args):
+        out = io.StringIO()
+        mod_list_cli.main([*args, "--name", "rimworld", "--json"], self.environ, out, running=lambda names: [])
+        return json.loads(out.getvalue())
+
+    def test_a_held_assembly_is_said_by_the_sort_the_rules_and_the_check_and_read_once_let_go(self):
+        self.run.held = {"MarketCompat.dll"}
+        with self.reading():
+            for report in (("sort", "--list", "active"), ("rules",), ("check",)):
+                found = self.ask(*report)
+                text = json.dumps(found["report"])
+                self.assertIn("1 of the active mods' 3 assemblies could not be read", text, report)
+                self.assertIn(f"Market's MarketCompat.dll ({HELD.rstrip('.')})", text, report)
+            self.assertEqual(len(self.ask("sort", "--list", "active")["data"]["limits"]), 1)
+            self.assertEqual(self.ask("sort", "--list", "active")["data"]["rules"]["code"], 0)
+            self.run.held = set()
+            found = self.ask("sort", "--list", "active")["data"]
+            self.assertEqual((found["limits"], found["rules"]["code"]), ([], 1))
+            self.assertNotIn("could not be read", json.dumps(self.ask("check")["report"]))
+
+    def test_a_sort_with_no_reader_at_all_says_so(self):
+        with mock.patch.object(assemblies, "ensure_reader", side_effect=assemblies.ReaderError("The .NET SDK is not installed.")):
+            limits = self.ask("sort", "--list", "active")["data"]["limits"]
+        self.assertEqual(limits, ["What each mod's code builds on could not be read (The .NET SDK is not installed), so no mod is "
+                                  "placed by it."])
 
     def test_a_class_built_on_another_mods_class_makes_a_rule_and_a_call_inside_a_method_does_not(self):
         rules = self.rules()

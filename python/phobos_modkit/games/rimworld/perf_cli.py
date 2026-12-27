@@ -975,6 +975,7 @@ def patch_lookup_for(args, environ, settings_file):
         with closing(derived.open_read_only(index)) as conn:
             rows = conn.execute("SELECT p.target_type, p.target_member, p.kind, o.mod FROM patches p JOIN owners o ON o.path = p.path "
                                 "ORDER BY o.position").fetchall()
+            limits = patches.limits(conn)
     except sqlite3.Error:
         return None
     known = defaultdict(list)
@@ -989,6 +990,7 @@ def patch_lookup_for(args, environ, settings_file):
         others = len([1 for kind, _ in found if kind != "transpiler"])
         text = ", ".join(transpilers) if transpilers else "none listed"
         return text + (f"; {others} other patch{'es' if others != 1 else ''} listed" if others else "")
+    lookup.limits = limits
     return lookup
 
 
@@ -1325,7 +1327,7 @@ def summary_report(rec, folder, top, patch_lookup=None, keep_summary=None):
         rows, total, refs = _patched_rows(rec, tick_samples, tick_share.total, top, patch_lookup, packages)
         if rows:
             report.section("Ticking: game methods other mods have patched (including what they call)",
-                           PATCHED_NOTE + ("" if patch_lookup else " " + NO_PATCH_LIST),
+                           " ".join([PATCHED_NOTE, *(getattr(patch_lookup, "limits", []) if patch_lookup else [NO_PATCH_LIST])]),
                            Table(["Method", "ms", "Share of ticking", "Mods seen running inside it",
                                   "Transpilers (the patch list, as of today)"], rows, total, refs=refs))
     rows, total, refs = _owner_rows(rec.by_owner(samples), whole, top, packages)

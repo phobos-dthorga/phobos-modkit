@@ -21,6 +21,7 @@ import re
 import sys
 from xml.etree import ElementTree
 
+from ...assemblies import reason, unread_words
 from ...game_files import libraries, parse_vdf, steam_root
 from ...mod_list import Mod, ModList, Need, TieIn, find_program
 from ...installs import game_running
@@ -656,8 +657,9 @@ class RimWorld:
         from .log import parse
         return parse(text, name)
 
-    def _active_assemblies(self, reader=None):
-        """(the active mods in load order, {key: [their loaded .dll files]}, {path: what the reader says of it})."""
+    def _active_assemblies(self, reader=None, limits=None):
+        """(the active mods in load order, {key: [their loaded .dll files]}, {path: what the reader says of it}). `limits`, a list,
+        gets in words what could not be read, and so is missing from what is made of these (1.344.1)."""
         from ...assembly_refs import read_references
         found = self.lists()
         if not found:
@@ -668,15 +670,22 @@ class RimWorld:
         active_keys = [self.key(i) for i in found[0].ids]
         mods = [by_key[k] for k in dict.fromkeys(active_keys) if k in by_key and by_key[k].source != "game"]
         files = self.assemblies_of(mods, set(active_keys))
-        read = read_references([f for fs in files.values() for f in fs], self.environ, reader=reader)
+        read, unread = read_references([f for fs in files.values() for f in fs], self.environ, reader=reader)
+        if unread and limits is not None:
+            named = {f"{mod.name}'s {Path(path).name}": unread[path]
+                     for mod in mods for path in files.get(self.key(mod.id), []) if path in unread}
+            words = (f"{len(named)} of the active mods' {sum(map(len, files.values()))} assemblies could not be read, so what their "
+                     f"code builds on is not known here: {unread_words(named)}. They are asked about again next time.")
+            if words not in limits:
+                limits.append(words)
         return mods, files, read
 
-    def library_copies(self, reader=None):
+    def library_copies(self, reader=None, limits=None):
         """Libraries several active mods carry their own copy of, where the copy loaded first is older than another (1.85.0):
         [{"assembly", "first": {...}, "newest": {...}, "copies": [{"key", "name", "version", "path"}]}]. RimWorld loads every
         copy (Verse.ModAssemblyHandler, Assembly.LoadFrom, no check for a name already loaded); the rest of the game's code most
         likely binds to the first one loaded."""
-        mods, files, read = self._active_assemblies(reader)
+        mods, files, read = self._active_assemblies(reader, limits)
         copies = {}
         for mod in mods:
             key = self.key(mod.id)
@@ -696,24 +705,14 @@ class RimWorld:
                 found.append({"assembly": first["assembly"], "first": first, "newest": newest, "copies": items})
         return found
 
-    def code_rules(self, reader=None):
+    def code_rules(self, reader=None, limits=None):
         """{key: {"after": [(the mod whose assembly its code builds on, note)], ...}} for the active list (1.84.0): where a type in
         one of its loaded assemblies has a parent class or an interface from another mod's assembly, which the game needs loaded
         first; a reference used only inside a method does not tie the order (Combat Extended calls into Dubs Rimatomics from
         far above it without fault). An assembly name
         shipped by more than one mod counts only when the mod names one of them as a need; the game's own are never mods'."""
-        from ...assembly_refs import read_references
-        found = self.lists()
-        if not found:
-            return {}
-        installed = self.installed()
-        by_key = {}
-        for mod in installed:
-            by_key.setdefault(self.key(mod.id), mod)
-        active_keys = [self.key(i) for i in found[0].ids]
-        mods = [by_key[k] for k in dict.fromkeys(active_keys) if k in by_key and by_key[k].source != "game"]
-        files = self.assemblies_of(mods, set(active_keys))
-        read = read_references([f for fs in files.values() for f in fs], self.environ, reader=reader)
+        mods, files, read = self._active_assemblies(reader, limits)
+        by_key = {self.key(mod.id): mod for mod in mods}
         providers, owned = {}, {}
         for key, paths in files.items():
             for path in paths:
@@ -806,13 +805,13 @@ class RimWorld:
         """The rules RimSort keeps on this PC: the owner's own, and the community's, each read as it is (1.74.0); and what each active
         mod's code is built on (1.84.0)."""
         base = rimsort_folder(self.environ)
-        found = []
+        found, limits = [], []
         try:
-            code = self.code_rules()
-        except Exception:   # the sort still stands without them: the reader may be missing (.NET not installed)
-            code = None
-        if code is not None:
-            found.append(RuleSet(CODE, "What their code is built on (their assemblies)", "the active mods' assemblies", code))
+            code = self.code_rules(limits=limits)
+        except Exception as error:   # the sort still stands without them (.NET may not be installed), and says so
+            code = {}
+            limits.append(f"What each mod's code builds on could not be read ({reason(error)}), so no mod is placed by it.")
+        found.append(RuleSet(CODE, "What their code is built on (their assemblies)", "the active mods' assemblies", code, limits=limits))
         # Your rules in RimSort, until brought over (1.144.0): once they are, and while RimSort's file is unchanged since, the
         # copy among your rules here is the one read, so no rule is read twice.
         theirs = self.manager_rule_set()

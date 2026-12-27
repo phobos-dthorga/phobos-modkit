@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 
+from ... import assemblies as assembly_reader
 from ...report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from ...targets import DEFAULT_TYPE_LOOKUPS, Listing, check_targets, scan_tree
 from . import loading, paths
@@ -98,7 +99,7 @@ def check(root, sources, own_assemblies, type_lookups, game, workshop, config, e
     tool = ensure_reader(environ, **options)
     records = read_members(tool, scan.type_names(), files, **options)
     # The game's folder holds native libraries as well; they have no metadata and no members to name.
-    errors = [r for r in records if "error" in r and "type" not in r and "no .NET metadata" not in r["error"]]
+    errors = [r for r in records if "type" not in r and assembly_reader.unread(r)]
     return scan, check_targets(scan, Listing(records)), files, errors
 
 

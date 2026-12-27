@@ -16,7 +16,8 @@ import tempfile
 from . import assemblies, file_lock
 from .paths import cache_root
 
-CACHE_FORMAT = 3              # 2 (1.84.0): which assemblies its types inherit from; 3 (1.85.0): its version
+CACHE_FORMAT = 4              # 2 (1.84.0): which assemblies its types inherit from; 3 (1.85.0): its version; 4 (1.344.1): only
+                              # true answers, where a file that could not be read used to be kept as one with nothing in it
 CACHE_NAME = "assembly-refs.json"
 
 
@@ -51,15 +52,18 @@ def _save(path, files):
 
 
 def read_references(paths, environ=None, run=subprocess.run, reader=None):
-    """{path: {"assembly": name, "version": "1.2.3.4", "references": [names], "inherits": [names its types' parents come
-    from]}} for each readable .NET assembly among the paths (native DLLs and unreadable
-    files are left out). Builds the reader first when it is missing; raises assemblies.ReaderError when it cannot be built."""
+    """({path: {"assembly": name, "version": "1.2.3.4", "references": [names], "inherits": [names its types' parents come
+    from]}}, {path: why it could not be read}). A native DLL is in neither: that is a true answer, kept like the others. One that
+    could not be read (held by another program, half written, or the reader failed) is never kept: it is asked about again next
+    time, and the caller says it is missing. Builds the reader first when it is missing; raises assemblies.ReaderError when it
+    cannot be built."""
     cache_file = _cache_file(environ)
     cached = _load(cache_file)
-    found, wanted = {}, []
+    found, unread, wanted = {}, {}, []
     for path in map(str, paths):
         stamp = _stamp(path)
         if stamp is None:
+            unread[path] = "it could not be found or opened"
             continue
         entry = cached.get(path)
         if entry and entry.get("stamp") == stamp:
@@ -73,6 +77,8 @@ def read_references(paths, environ=None, run=subprocess.run, reader=None):
             listing = Path(folder) / "files.txt"
             listing.write_text("\n".join(p for p, _ in wanted), encoding="utf-8")
             result = run([str(tool), "refs", "@" + str(listing)], capture_output=True, check=False)
+        said = (result.stderr or b"").decode("utf-8", errors="replace").strip()
+        unanswered = f"the assembly reader failed: {said[-1000:]}" if result.returncode else "the assembly reader gave no answer"
         answers = {}
         for line in (result.stdout or b"").decode("utf-8", errors="replace").splitlines():
             try:
@@ -81,12 +87,17 @@ def read_references(paths, environ=None, run=subprocess.run, reader=None):
                 continue
             answers[os.path.normcase(record.get("path", ""))] = record
         for path, stamp in wanted:
-            record = answers.get(os.path.normcase(path), {})
-            entry = {"stamp": stamp, "assembly": record.get("assembly", "") if "error" not in record else "",
+            record = answers.get(os.path.normcase(path), {"error": unanswered})
+            why = assemblies.unread(record)
+            if why:
+                unread[path] = why
+                cached.pop(path, None)
+                continue
+            entry = {"stamp": stamp, "assembly": record.get("assembly", ""),
                      "version": record.get("version", ""), "references": list(record.get("references") or []),
                      "inherits": list(record.get("inherits") or [])}
             cached[path] = entry
             if entry["assembly"]:
                 found[path] = entry
         _save(cache_file, cached)
-    return found
+    return found, unread

@@ -12,6 +12,17 @@
       "except": [
         {"path": "python/phobos_modkit/games/rimworld/loading.py", "why": "the shared place itself"}
       ]
+    },
+    {
+      "id": "assembly-reader-native",
+      "rule": "Whether the assembly reader read a file, could not, or called it a native DLL is told in one place: only a true answer is kept.",
+      "use": "unread, is_native and unread_words (python/phobos_modkit/assemblies.py)",
+      "pattern": "no \\.NET metadata|native DLLs or damaged",
+      "files": ["python/phobos_modkit/**/*.py"],
+      "strings": true,
+      "except": [
+        {"path": "python/phobos_modkit/assemblies.py", "why": "the shared place itself"}
+      ]
     }
   ]
 }

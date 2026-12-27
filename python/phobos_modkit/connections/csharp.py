@@ -31,9 +31,6 @@ _ACCESSORS = {"get_": "property", "set_": "property", "add_": "event", "remove_"
 # .NET's own library: strings, lists, maths. Calls into it are most of any program's calls and say nothing about how its parts fit
 # together, so they are left out (the game's engine and other mods stay).
 _PLATFORM_ASSEMBLIES = ("System", "mscorlib", "netstandard", "Microsoft.")
-# Unreadable assemblies named in a limit, and the most of a reason it gives.
-NAMED_UNREAD = 3
-REASON_LENGTH = 300
 
 
 def platform(type_name, assembly):
@@ -171,16 +168,16 @@ def read(root, graph, environ=None, settings=None):
     try:
         tool = assemblies.ensure_reader(environ)
         calls, patches, unread = _read_assemblies(root, tool, dlls, environ, settings)
-        why = None if calls else _unread_words(unread)
+        why = None if calls else assemblies.unread_words(unread)
     except (assemblies.ReaderError, RuntimeError, OSError, ValueError) as error:
-        why = _reason(error)
+        why = assemblies.reason(error)
     if why is None:
         read_built(graph, calls, patches, places)
         how = f"exact, from {_assemblies(len(calls))}"
         if unread:
             how += f"; {len(unread)} could not be read"
             graph.limits.append(f"{len(unread)} of the {_assemblies(len(dlls))} could not be read, so what its code calls, uses and "
-                                f"patches is missing here: {_unread_words(unread)}.")
+                                f"patches is missing here: {assemblies.unread_words(unread)}.")
         return how
     # The source still gives the shape, by name, but never as if that were all there is (1.342.3).
     read_source(root, graph, places)
@@ -191,20 +188,6 @@ def read(root, graph, environ=None, settings=None):
 
 def _assemblies(count):
     return f"{count} built assembl{'y' if count == 1 else 'ies'}"
-
-
-def _unread_words(unread):
-    named = [f"{name} ({_reason(error)})" for name, error in list(unread.items())[:NAMED_UNREAD]]
-    more = len(unread) - len(named)
-    return ", ".join(named) + (f" and {more} more" if more else "")
-
-
-def _reason(error):
-    """A failure in one line: a build's first error where it names one, else its first words."""
-    text = str(error).strip()
-    named = re.search(r"\berror\b[^:\n]*:[^\n]*", text)
-    said = named.group() if named else (text.splitlines() or [type(error).__name__])[0]
-    return said[:REASON_LENGTH].rstrip(" .:")
 
 
 def read_built(graph, call_records, patch_records, places):

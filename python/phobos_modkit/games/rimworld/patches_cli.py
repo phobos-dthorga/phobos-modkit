@@ -16,9 +16,9 @@ from pathlib import Path
 import sys
 
 from ...report import Report, Table, envelope_text, home_redactor, keep, render_markdown
-from ... import cache as derived, connections
+from ... import assemblies as reader, cache as derived, connections
 from ...query import like
-from . import loading, paths
+from . import loading, patches, paths
 from .mods import ModIndex, default_roots
 from .patches import CACHE_FOLDER, INDEX_NAME, PatchesError, mod_assemblies, refresh
 from ...manifest import READS
@@ -196,14 +196,14 @@ def summary_report(conn, read, kept, built):
     report = Report("rimworld-patches")
     assemblies = conn.execute("SELECT COUNT(*) FROM owners").fetchone()[0]
     mods = conn.execute("SELECT COUNT(DISTINCT package_id) FROM owners").fetchone()[0]
-    errors = conn.execute("SELECT COUNT(*) FROM assemblies WHERE error != ''").fetchone()[0]
+    native = sum(reader.is_native(row[0]) for row in conn.execute("SELECT error FROM assemblies WHERE error != ''"))
     total = conn.execute("SELECT COUNT(*) FROM patches p JOIN owners o ON o.path = p.path").fetchone()[0]
     by_source = dict(conn.execute("SELECT p.source, COUNT(*) FROM patches p JOIN owners o ON o.path = p.path GROUP BY p.source"))
     report.lines.append(f"{total} Harmony patches in {assemblies} assemblies of {mods} active mods: "
                         f"{by_source.get('attribute', 0)} declared by attributes, {by_source.get('call', 0)} by harmony.Patch calls.")
     report.lines.append(f"Read now: {read} assemblies; {kept} unchanged since last time"
                         + ("; the reader was built first." if built else ".")
-                        + (f" {errors} could not be read (native DLLs or damaged files)." if errors else ""))
+                        + (f" Native DLLs, which hold no patches: {native}." if native else ""))
     rows, count = hotspot_rows(conn, 3, 15)
     report.section("Methods patched by three or more mods", Table(["Method", "Mods", "Patches", "May skip", "Mods (some)"], rows,
                                                                  total=count, more="run hotspots --top N to see more"),
@@ -251,6 +251,9 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=None):
                 report.section("Methods", Table(["Method", "Mods", "Patches", "May skip", "Mods (some)"], rows, total=count))
             else:
                 report = summary_report(conn, read, kept, built)
+            limits = patches.limits(conn)
+            report.lines[:0] = limits
+            data = {**(data or {}), "limits": limits + (data or {}).get("limits", [])}
             if args.report != "summary" and read:
                 report.lines.append(f"Read {read} changed assemblies first.")
     except PatchesError as error:

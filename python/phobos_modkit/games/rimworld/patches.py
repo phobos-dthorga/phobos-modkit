@@ -7,6 +7,9 @@ reader on the ones that changed since last time, and keeps the results in SQLite
 
 What the metadata can and cannot say is in the reader's notes: a target a TargetMethod works out at run time is read from
 that method's code when it names it plainly; an original passed in a variable is "worked out at run time".
+
+A DLL that could not be read (held by another program, half written) is asked about again at every run, and every report says its patches
+are missing (`limits`, 1.344.1). A native DLL is a true answer, kept like the others.
 """
 from __future__ import annotations
 
@@ -94,7 +97,7 @@ CREATE TABLE IF NOT EXISTS owners (path TEXT, position INTEGER, package_id TEXT,
 
 def refresh(index, found, environ=None, run=subprocess.run, rebuild=False):
     """Bring the index up to date with found (ActiveMod, DLL) pairs: read only DLLs new or changed since last time.
-    Returns (read, kept, built_reader)."""
+    One that could not be read is asked about again each time. Returns (read, kept, built_reader)."""
     index = Path(index)
     index.parent.mkdir(parents=True, exist_ok=True)
     meta = derived.read_meta(index)
@@ -103,16 +106,18 @@ def refresh(index, found, environ=None, run=subprocess.run, rebuild=False):
     built = False
     with closing(sqlite3.connect(index)) as conn:
         conn.executescript(SCHEMA)
-        known = {row[0]: (row[1], row[2]) for row in conn.execute("SELECT path, size, mtime_ns FROM assemblies")}
+        rows = conn.execute("SELECT path, size, mtime_ns, error FROM assemblies").fetchall()
+        known = {path: (size, mtime) for path, size, mtime, error in rows if not assemblies.unread({"error": error})}
         current = {}
         for _, dll in found:
             info = dll.stat()
             current[str(dll)] = (info.st_size, info.st_mtime_ns)
-        stale = [p for p in known if p not in current or known[p] != current[p]]
+        stale = [row[0] for row in rows if row[0] not in current or known.get(row[0]) != current[row[0]]]
         for path in stale:
             conn.execute("DELETE FROM assemblies WHERE path = ?", (path,))
             conn.execute("DELETE FROM patches WHERE path = ?", (path,))
-        wanted = [p for p in current if p not in known or known[p] != current[p]]
+        wanted = [p for p in current if known.get(p) != current[p]]
+        unread = 0
         if wanted:
             tool = reader_path(environ)
             if not tool.is_file():
@@ -121,6 +126,7 @@ def refresh(index, found, environ=None, run=subprocess.run, rebuild=False):
             for record in read_assemblies(tool, wanted, run):
                 path = record["path"]
                 size, mtime = current[path]
+                unread += bool(assemblies.unread(record))
                 conn.execute("INSERT OR REPLACE INTO assemblies VALUES (?, ?, ?, ?, ?, ?)",
                              (path, size, mtime, record.get("assembly", ""), record.get("version", ""), record.get("error", "")))
                 conn.executemany("INSERT INTO patches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
@@ -132,7 +138,27 @@ def refresh(index, found, environ=None, run=subprocess.run, rebuild=False):
                          [(str(dll), entry.position, entry.mod.package_id, entry.mod.name) for entry, dll in found])
         derived.write_meta(conn, {"index_format": INDEX_FORMAT, "kit_version": __version__, "assemblies": len(current)})
         conn.commit()
-    return len(wanted), len(current) - len(wanted), built
+    return len(wanted) - unread, len(current) - len(wanted), built
+
+
+def unread(conn):
+    """{package ID: {what to call the file: why it could not be read}} for the active mods' assemblies the index lacks."""
+    found = {}
+    for package, mod, path, error in conn.execute("SELECT o.package_id, o.mod, a.path, a.error FROM assemblies a JOIN owners o "
+                                                  "ON o.path = a.path WHERE a.error != '' ORDER BY o.position, a.path"):
+        if assemblies.unread({"error": error}):
+            found.setdefault(package, {})[f"{mod}'s {Path(path).name}"] = error
+    return found
+
+
+def limits(conn):
+    """What the index lacks, in words: empty when every assembly was read. Every report built from it says these."""
+    files = {name: error for named in unread(conn).values() for name, error in named.items()}
+    if not files:
+        return []
+    total = conn.execute("SELECT COUNT(*) FROM owners").fetchone()[0]
+    return [f"**{len(files)} of the active mods' {total} assemblies could not be read, so their patches are missing here:** "
+            f"{assemblies.unread_words(files)}. They are asked about again each time rimworld-patches runs."]
 
 
 def read_assemblies(tool, paths, run=subprocess.run):

@@ -22,10 +22,10 @@ from ... import cache as derived
 from ...report import Report, Table, envelope_text, home_redactor, keep, render_markdown
 from ...steam import workshop
 from ...steam.workshop_reports import version_tags
-from . import loading, paths
+from . import loading, patches, paths
 from .mods import ModIndex, default_roots
 from .patches import CACHE_FOLDER as PATCHES_FOLDER, INDEX_NAME as PATCHES_INDEX, PatchesError, mod_assemblies, refresh
-from .readiness import assess, changes, riskiest, snapshot
+from .readiness import assess, carry, changes, riskiest, snapshot
 from ...manifest import READS
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
@@ -65,7 +65,7 @@ def _steam_tags(cache, settings_file, environ, ids):
 def _transpilers(index_file, found, environ):
     refresh(index_file, found, environ)
     with closing(derived.open_read_only(index_file)) as conn:
-        return dict(conn.execute(TRANSPILERS).fetchall())
+        return dict(conn.execute(TRANSPILERS).fetchall()), set(patches.unread(conn)), patches.limits(conn)
 
 
 def _row(r):
@@ -120,19 +120,22 @@ def main(argv=None, settings_file=None, environ=None, out=None, read_transpilers
         assemblies = {}
         for entry, dll in found:
             assemblies.setdefault(entry.mod.package_id, []).append(dll)
+        unread, limits = set(), []
         if read_transpilers is not None:
             transpilers = read_transpilers(found)
         else:
-            transpilers = _transpilers(derived.folder(PATCHES_FOLDER, args.cache, environ, settings_file) / PATCHES_INDEX, found, environ)
+            index = derived.folder(PATCHES_FOLDER, args.cache, environ, settings_file) / PATCHES_INDEX
+            transpilers, unread, limits = _transpilers(index, found, environ)
         workshop_ids = [a.mod.workshop_id for a in active if a.mod is not None and a.mod.workshop_id]
         steam_tags = _steam_tags(args.cache, settings_file, environ, workshop_ids)
         rows = assess(active, assemblies, transpilers, steam_tags, target)
         now = snapshot(rows, target)
         last_file = Path(derived.folder(CACHE_FOLDER, args.cache, environ, settings_file)) / f"last-{target}.json"
-        compared = None
-        if last_file.is_file():
-            compared = changes(json.loads(last_file.read_text(encoding="utf-8")), now)
+        last = json.loads(last_file.read_text(encoding="utf-8")) if last_file.is_file() else None
+        carry(last, now, unread)
+        compared = changes(last, now) if last is not None else None
         report = _report(rows, target, len(steam_tags), len(workshop_ids), compared, len(rows) if args.all else args.top)
+        report.lines[:0] = limits
         if not args.no_save:
             last_file.parent.mkdir(parents=True, exist_ok=True)
             last_file.write_text(json.dumps(now, indent=1, sort_keys=True), encoding="utf-8")
