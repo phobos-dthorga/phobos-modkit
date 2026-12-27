@@ -4,6 +4,35 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.341.0] - 2026-12-27
+
+**Large files that must stay readable can take less room: `safe-copies small` has the disk itself keep the tools' indexes and the newest
+save copies small. And the reports server can offer what your mods are set to, only with a flag of its own, and never a value that could
+be private** (slice cg-s8.1 and slice cg-s9.1 of phobos-rimworld; the owner's cards of 23 and 27 Dec 2026).
+
+### Added
+
+- **`safe-copies small`** says what each place holds, the room it takes and what could be kept small, or why not. **`--apply`** does it
+  and lets the daily run keep up; **`--off`** stops that. Nothing happens before the first `--apply`. `safe_copies_small.py`;
+  [docs/safe-copies.md](docs/safe-copies.md#kept-small-in-place).
+- **Each file system's way is a row of data**, `small-files.json`: NTFS on Windows, btrfs and bcachefs on Linux, and why not for ZFS,
+  F2FS, ext4 and XFS. The Linux rows follow their documentation and have run on no Linux disk yet. `file_compression.py`.
+- **`safe-copies status` gives the plain folder's `bytes` and `disk`** for each set: what the copies hold, and the room they take.
+- **`mcp serve --mod-settings`** also offers `rimworld-settings`: its summary, one mod, what changed and two dates compared. `mcp setup`
+  writes the line with it, and `mcp tools` and `mcp call` take it too. Without the flag nothing about it is offered.
+  [docs/mcp.md](docs/mcp.md).
+- **`rimworld-settings --for-ai`**: only true or false, a number, or one short plain word is shown. Any other text is hidden whatever its
+  name, a name that looks like a key, a password or something private hides even a short value, and the answer counts what it
+  hid. [docs/rimworld-settings.md](docs/rimworld-settings.md).
+- **A report's manifest entry may name the flag it is offered with** (`offeredWith`). It still reads as not offered, so an older
+  server keeps it back.
+
+### Changed
+
+- **`cleanup` counts the room deleting would give back**, so a file the disk keeps small counts for what it takes, with its full size
+  beside it as `plain`. `cleanup.py`.
+- **`safe-copies run-all` keeps large new files small** after packing, once you have started it, for ten minutes at most.
+
 ## [1.340.1] - 2026-12-27
 
 ### Fixed

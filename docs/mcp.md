@@ -8,8 +8,10 @@ words, through the Model Context Protocol: the first part (A1) of D'thorga Compa
 - **Not yet tried from any AI program.** It is checked by its tests and by one real run over standard input and output.
 - **Only reports that read are ever run.** The server offers a report only when its manifest effect is `reads` (and
   `reads-online` when started with `--online`), checked at every call. Never `writes`, `runs`, `owner-press` or `owner-only`, and
-  never itself. **Nor a command that keeps itself back** (`offered` false in its manifest, 1.336.0): `rimworld-settings`, since a mod
-  may save a key or a password in its settings.
+  never itself. **Nor a command that keeps itself back** (`offered` false in its manifest, 1.336.0).
+- **Mods' saved settings only with `--mod-settings`** (1.341.0; the owner's card of 23 Dec 2026), since a mod may save a key or a password.
+  The server then shows **only true or false, numbers and short plain words**. Everything else reads as hidden and is counted, and no
+  option a program can send changes that ([rimworld-settings](rimworld-settings.md)). A program's own maker keeps what it is sent.
 - **A program never names a path.** A repository is chosen by its folder name from the games list (D'thorga Companion's
   `games.json`); `--root`, `--json` and `--no-redact` are the server's own. A text value with a slash, a drive, `~`, a leading
   `.` or `..` is refused, so a report uses its own default instead. **So a value that really holds a slash is refused too**, such
@@ -29,6 +31,7 @@ words, through the Model Context Protocol: the first part (A1) of D'thorga Compa
 
 ```text
 python -m phobos_modkit mcp setup --no-redact     the lines to paste into an AI program's settings
+python -m phobos_modkit mcp setup --no-redact --mod-settings   the same, letting it ask what your mods are set to
 python -m phobos_modkit mcp serve                 what the program starts; it waits for messages on standard input
 ```
 
@@ -57,6 +60,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--online` | `serve` | also offer the reports that read public pages |  |
+| `--mod-settings` | all | also offer the reports on mods' saved settings, showing only true or false, numbers and short plain words |  |
 | `--name VALUE` | `setup` | the name the program lists the server by (default: dthorga-reports) | `dthorga-reports` |
 | `--online` | `setup` | have the server offer the reports that read public pages too |  |
 | `--json` | `setup`, `tools`, `call` | print JSON instead of Markdown |  |

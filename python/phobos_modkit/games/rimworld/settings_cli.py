@@ -28,7 +28,7 @@ from ... import install_checks, installs, safe_copies
 from ...installs import game_running
 from ...manifest import OWNER_PRESS, READS, WRITES
 from ...report import Bullets, Report, Section, Table, envelope_text, home_redactor, keep, render_markdown
-from ...setting_secrets import shown
+from ...setting_secrets import FOR_AI, shown, shown_key
 from . import loading, mod_list, paths
 from . import settings_history as past
 from .mods import ModIndex, default_roots
@@ -57,6 +57,8 @@ def _parser():
     o.add_argument("--all", action="store_true", help="show the values of every mod with a settings file")
     o.add_argument("--list", action="store_true", help="list every mod with settings and every file left behind, uncut")
     o.add_argument("--reveal", action="store_true", help="show values that look like a key or a password, hidden otherwise")
+    o.add_argument("--for-ai", action="store_true", help="as an AI program is shown them: only true or false, numbers and short plain "
+                                                         "words, whatever --reveal says")
     o.add_argument("--top", type=int, default=15, help="rows per table (default 15)")
     o.add_argument("--defaults", help="a defaults file (schemaVersion 1) naming each settings class's keys and defaults")
     o.add_argument("--defaults-of", action="append", default=[], metavar="REPOSITORY",
@@ -134,7 +136,7 @@ def file_data(found, defaults, reveal=False, values=True):
         data["values"] = []
         for key, value in found.values.items():
             text, hidden = shown(key, value, reveal)
-            data["values"].append({"key": key, "label": known.get(key, {}).get("label"), "value": _cut(text), "hidden": hidden,
+            data["values"].append({"key": shown_key(key, reveal), "label": known.get(key, {}).get("label"), "value": _cut(text), "hidden": hidden,
                                    "default": str(known[key].get("default", "")) if key in known else None})
         data["atDefault"] = [{"key": k, "label": e.get("label"), "default": str(e.get("default", ""))} for k, e in known.items() if k not in found.values]
     return data
@@ -149,7 +151,7 @@ def change_data(key, found, rows, reveal=False, defaults=None):
             text, one = shown(name, text, reveal)
             hidden = hidden or one
             pair.append(_cut(text))
-        values.append({"key": name, "label": known.get(name, {}).get("label"), "before": pair[0], "after": pair[1], "hidden": hidden})
+        values.append({"key": shown_key(name, reveal), "label": known.get(name, {}).get("label"), "before": pair[0], "after": pair[1], "hidden": hidden})
     return {"key": key, "label": found.label, "mod": _owner(found.mod), "count": len(rows), "values": values}
 
 
@@ -215,7 +217,7 @@ def mod_section(found, defaults, reveal=False):
     rows = []
     for key, value in found.values.items():
         text, _ = shown(key, value, reveal)
-        row = [key, _short(text)]
+        row = [shown_key(key, reveal), _short(text)]
         if known:
             entry = known.get(key)
             if entry is None:
@@ -422,6 +424,13 @@ def put_back_report(history, reader, args, environ, settings_file):
     return report, {"ok": True, **done, "mods": mods}
 
 
+def _hidden(data):
+    """How many values an answer says are hidden."""
+    if isinstance(data, dict):
+        return int(data.get("hidden") is True) + sum(_hidden(one) for one in data.values())
+    return sum(_hidden(one) for one in data) if isinstance(data, list) else 0
+
+
 def main(argv=None, settings_file=None, environ=None, out=None):
     out = out or sys.stdout
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -432,6 +441,8 @@ def main(argv=None, settings_file=None, environ=None, out=None):
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
     settings_file = args.settings or settings_file
+    if args.for_ai:
+        args.reveal = FOR_AI
     redact, data = keep if args.no_redact else home_redactor(), None
     try:
         config = paths.config_path(args.config, environ, settings_file)
@@ -464,6 +475,12 @@ def main(argv=None, settings_file=None, environ=None, out=None):
             data = {"files": [file_data(f, defaults, args.reveal, args.all or (bool(args.mod) and _matches(f, args.mod))) for f in files],
                     "others": [{"name": name, "what": what} for name, what in others]}
         report.lines += notes
+        if args.for_ai:
+            hidden = _hidden(data)
+            report.lines.append(f"{hidden} values are hidden here: an AI program is shown only true or false, numbers and short plain words. "
+                                "The player can see the rest in D'thorga Companion, under Settings in play.")
+            if isinstance(data, dict):
+                data["hiddenCount"] = hidden
         if data is not None and args.defaults_of:
             data["notes"] = notes
         code = EXIT_OK
@@ -475,13 +492,17 @@ def main(argv=None, settings_file=None, environ=None, out=None):
     return code
 
 
-# offered False: a mod may save a key or a password, and the name alone does not always say so. AI programs are not given these
-# reports until the reports server has a way of its own to show them (the owner's card of 23 Dec 2026, slice cg-s9 of phobos-rimworld).
+# offered False: a mod may save a key or a password, and the name alone does not always say so. The reports server offers these only when
+# started with --mod-settings, and then adds --for-ai to every call (1.341.0; the owner's card of 23 Dec 2026, "Offered, with marked values
+# hidden"). It is a key of its own beside `offered`, so an older kit, which knows only that one, keeps them back.
 MANIFEST = {"game": "rimworld", "parser": _parser, "effect": READS, "surface": "settings-in-play", "offered": False,
+            "offeredWith": {"flag": "mod-settings", "adds": ["--for-ai"],
+                            "hides": ["--reveal", "--config", "--hugslib", "--game", "--workshop", "--settings", "--defaults", "--defaults-of"]},
             "reports": {"summary": {"question": "What settings am I playing with?"},
                         "one": {"question": "What settings does one mod keep?"},
                         "history": {"question": "Which mod settings changed, and when?"},
                         "between": {"question": "Which mod settings differ between two dates?"},
+                        "compare": {"offeredWith": None},           # it reads files the caller names
                         "put-back": {"effect": OWNER_PRESS, "when": "--apply", "surface": "settings-in-play",
                                      "note": "puts one file back from the safe copies and keeps the one it replaces; never an agent"},
                         "snapshot": {"effect": WRITES, "note": "writes the snapshot file you name"}}}

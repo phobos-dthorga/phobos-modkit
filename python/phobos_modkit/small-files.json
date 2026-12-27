@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "description": "Which large files are kept small in place, and how each file system does it (safe_copies_small.py, docs/safe-copies.md; phobos-rimworld's CG38 and CG39, the owner's cards of 23 and 27 Dec 2026). A place is one row: a cache folder, or the safe copies' sets that say packEarlier. A file system is one row too, and needs no code.",
+  "places": [
+    {
+      "name": "Indexes the tools build",
+      "kind": "cache",
+      "folder": "",
+      "match": ["*.sqlite", "**/*.sqlite"]
+    },
+    {
+      "name": "Saves and logs of game runs",
+      "kind": "cache",
+      "folder": "game-runs",
+      "match": ["**/*.rws", "**/*.log", "**/*.txt", "**/*.xml", "**/*.json"]
+    },
+    {
+      "name": "The newest copy of each save",
+      "kind": "copy"
+    }
+  ],
+  "fileSystems": [
+    {
+      "name": "NTFS",
+      "is": ["ntfs"],
+      "on": ["win32"],
+      "way": "windows",
+      "says": "Windows keeps each file small, and every program reads it as before. A file written again is plain until the next daily run."
+    },
+    {
+      "name": "btrfs",
+      "is": ["btrfs"],
+      "on": ["linux"],
+      "way": "mark",
+      "mark": ["btrfs", "property", "set", "{folder}", "compression", "zstd"],
+      "read": ["btrfs", "property", "get", "{folder}", "compression"],
+      "marked": "compression=zstd",
+      "says": "btrfs keeps new and rewritten files small by itself. Files already there stay as they are until they are written again."
+    },
+    {
+      "name": "bcachefs",
+      "is": ["bcachefs"],
+      "on": ["linux"],
+      "way": "mark",
+      "mark": ["bcachefs", "set-file-option", "--compression=zstd", "{folder}"],
+      "says": "bcachefs keeps the folder's files small by itself, and rewrites those already there in its own time."
+    },
+    {
+      "name": "ZFS",
+      "is": ["zfs"],
+      "on": ["linux"],
+      "way": null,
+      "says": "On ZFS this is set for a whole dataset, by whoever looks after it: zfs set compression=zstd POOL/DATASET."
+    },
+    {
+      "name": "F2FS",
+      "is": ["f2fs"],
+      "on": ["linux"],
+      "way": null,
+      "says": "F2FS can only do this when it was chosen as the disk was formatted."
+    },
+    {
+      "name": "ext4",
+      "is": ["ext2", "ext3", "ext4", "ext2/ext3"],
+      "on": ["linux"],
+      "way": null,
+      "says": "ext4 cannot keep files small by itself. Packing earlier copies still saves room there."
+    },
+    {
+      "name": "XFS",
+      "is": ["xfs"],
+      "on": ["linux"],
+      "way": null,
+      "says": "XFS cannot keep files small by itself. Packing earlier copies still saves room there."
+    },
+    {
+      "name": "NTFS, read from Linux",
+      "is": ["ntfs", "ntfs3", "fuseblk"],
+      "on": ["linux"],
+      "way": null,
+      "says": "Linux cannot make files on an NTFS disk small once they hold something."
+    }
+  ],
+  "others": {
+    "win32": "On Windows only an NTFS disk can keep files small.",
+    "linux": "This disk's file system has no way the tools know of to keep files small.",
+    "other": "The tools know no way to keep files small on this system."
+  }
+}

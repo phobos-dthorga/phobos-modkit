@@ -260,6 +260,14 @@ class McpTests(unittest.TestCase):
         self.assertIn('"my-reports"', found["serversJson"])
         self.assertTrue(found["claudeCode"].startswith("claude mcp add-json --scope user my-reports '"))
 
+    def test_setup_and_serve_take_the_mod_settings_flag(self):
+        self.assertFalse(mcp.setup()["modSettings"])
+        found = mcp.setup(settings=True)
+        self.assertEqual(found["args"][-1], "--mod-settings")
+        self.assertIn("--mod-settings", found["claudeCode"])
+        self.assertFalse(any(entry["command"] == "rimworld-settings" for entry in mcp.catalogue(False)))
+        self.assertTrue(any(entry["command"] == "rimworld-settings" for entry in mcp.catalogue(False, settings=True)))
+
     def test_setup_refuses_odd_names(self):
         out = io.StringIO()
         self.assertEqual(mcp.main(["setup", "--name", "a b"], out=out), mcp.EXIT_USAGE)

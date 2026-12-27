@@ -78,6 +78,7 @@ python -m phobos_modkit safe-copies let-go --root REPO --file rimworld/saves/PG1
 python -m phobos_modkit safe-copies let-go --root REPO --all --apply                              remove every copy no longer taken
 python -m phobos_modkit safe-copies pack                       what packing earlier copies would free, of every list (a preview)
 python -m phobos_modkit safe-copies pack --apply               pack them, and let the daily run keep up from now on
+python -m phobos_modkit safe-copies small                      what large files take on the disk, and what could be kept small
 python -m phobos_modkit safe-copies restore --root KIT --game rimworld --set saves --earlier 20261222-040003 --to D:\restored
 python -m phobos_modkit safe-copies mark --to K:\phobos-modkit\safe-copies\local --private-local
 python -m phobos_modkit safe-copies mark --to K:\phobos-modkit\safe-copies\dthorga-safe-copies --repository
@@ -130,6 +131,19 @@ keeps about a twenty-fifth.
 - **No new codec.** Files kept for good are packed by `packed.py` alone: zstd, a window of at most 2^27 bytes so the plain `zstd`
   program opens them, one file in place or its store of files kept once.
 
+## Kept small in place
+
+`safe-copies small` has the disk itself keep large files small, and every program reads them as before (1.341.0; the owner's cards of
+23 and 27 Dec 2026). It is weaker than packing, for files that must stay readable where they are.
+
+- **What**: files of 1 MB and more among the tools' indexes, game runs, and the newest copies of sets that say `packEarlier`. The
+  places and file systems are rows of `python/phobos_modkit/small-files.json`.
+- **Nothing happens until you run it once with `--apply`.** Then the daily run keeps up, for 10 minutes at most, by packing's rules on
+  when. `--off` stops it.
+- **Never** a Workshop folder, one that looks synced, or a file open for writing. One that shrinks by less than a quarter stays plain.
+- **Windows needs an NTFS disk.** On btrfs and bcachefs the folder is marked, and new files are kept small. Elsewhere it says why not.
+  The Linux ways come from their documentation and have run on no Linux disk yet.
+
 Two earlier choices were reversed by the owner on 23 Dec 2026 (phobos-rimworld's `docs/development/companion-seven-things.md`):
 
 | Before | Now | Why |
@@ -153,6 +167,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `mark` | Marks a folder as a destination, on the owner's word. Writes .safe-copies.json in the folder named, on the owner's word. | writes |
 | `let-go` | Removes copies the list no longer takes, on request; a preview without `--apply`. Removes copies the list no longer takes, each named, from the plain folder; never a source and never a copy in use. | writes, with `--apply` |
 | `pack` | Packs the earlier copies of sets that say so, such as saves; a preview without `--apply`. Packs earlier copies of the sets that say so, each checked before its plain file goes; never the newest copy, and never while a game runs. | writes, with `--apply` |
+| `small` | Keeps the tools' large indexes and the newest save copies in less room, by the disk's own compression, read as before; a preview without `--apply`. Has the file system keep them small in place, every program reading them as before; never a game's or a Workshop folder, a synced one, or a file open for writing. | writes, with `--apply` or `--off` |
 | `run-all` | Runs every list of every repository on the games list (the daily run). Runs every list of every repository on the games list, as run does, then checks every copy with `--verify`. | writes |
 | `schedule` | The daily run: how it stands, or set it with `--at`, or remove it with `--off`. Sets, moves or removes the daily run, a Windows scheduled task of the owner's own; without `--at` or `--off` it only says how it stands. | writes, with `--at` or `--off` |
 
@@ -170,7 +185,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--earlier TIME` | `restore` | the copy set aside at this time instead of the newest, named as in the earlier folder (a time that is not there lists those that are) |  |
 | `--overwrite` | `restore` | replace files there that are older than the copy |  |
 | `--overwrite-newer` | `restore` | with `--overwrite`, replace newer files too |  |
-| `--games VALUE` | `restore-workshop`, `pack`, `run-all`, `schedule` | the games list (default: as D'thorga Companion finds it) |  |
+| `--games VALUE` | `restore-workshop`, `pack`, `small`, `run-all`, `schedule` | the games list (default: as D'thorga Companion finds it) |  |
 | `--game VALUE` | `restore-workshop` | the game whose Workshop mods to copy back, such as rimworld. Required. |  |
 | `--apply` | `restore-workshop` | copy them; without it, only say what would be copied |  |
 | `--to VALUE` | `mark` | the folder to mark. Required. |  |
@@ -183,6 +198,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | `pack` | only the lists of this repository (default: every repository on the games list) |  |
 | `--game VALUE` | `pack` | only this game's lists |  |
 | `--apply` | `pack` | pack them, and let the daily run keep up from now on; without it, only say what it would do |  |
+| `--apply` | `small` | keep them small, and let the daily run keep up from now on; without it, only say what it would do |  |
+| `--off` | `small` | the daily run leaves them alone again; files already small stay so until they are written again |  |
 | `--settle` | `run-all` | leave files written in the last two minutes for next time |  |
 | `--verify` | `run-all` | then hash every copy again against its record |  |
 | `--verify-daily` | `run-all` | hash every copy again only when the last check is 20 hours old or more |  |
@@ -193,6 +210,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--game`, `--json` and `--no-redact`, which many commands share.
 - Only one of `--local`, `--private-local`, `--repository` at a time (`mark`).
+- Only one of `--apply`, `--off` at a time (`small`).
 - Only one of `--at`, `--off` at a time (`schedule`).
 <!-- end generated -->
 
@@ -249,7 +267,7 @@ iCloud Drive, Nextcloud, ownCloud).
 
 `run` prints `report: <path>` to its run record, which phobos-rimworld's night summary picks up. With `--json`
 ([common options](common-options.md)), `status` has `data.sets` (each with `kind`, `why` and, for each destination, `state`:
-copied, changed since, never copied, refused or not ready) and `data.destinations`; `plan` has `data.units` and, for each
+copied, changed since, never copied, refused or not ready; the plain folder's also has `bytes` and `disk`, the room taken) and `data.destinations`; `plan` has `data.units` and, for each
 destination, what it would copy and refuse.
 
 ### What a destination holds

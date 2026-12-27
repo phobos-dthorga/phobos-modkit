@@ -3,12 +3,17 @@
 A mod may save a chat service's key or a password beside its other settings. A page or a report shows such a value only when the
 player asks for it, and nothing sends it anywhere. This judges by the setting's name first, then by the value's own shape; it can be
 wrong either way, so a hidden value is always said to be hidden, and one that is not hidden is never promised to be harmless.
+
+**For an AI program the rule is turned round** (`FOR_AI`, 1.341.0; phobos-rimworld's CG41): a value once sent cannot be taken back, so only
+what is plainly harmless is shown, and everything else is hidden whatever its name.
 """
 from __future__ import annotations
 
 import re
 
 HIDDEN = "(hidden: it looks like a key or password)"
+HIDDEN_FROM_AI = "(hidden from AI programs)"
+FOR_AI = "for an AI"         # given as `reveal`: the strict rule, which nothing the caller says can lift
 _WORDS = {"password", "passwd", "passphrase", "passcode", "pwd", "secret", "secrets", "token", "tokens", "credential", "credentials",
           "apikey", "apikeys", "accesskey", "privatekey", "secretkey", "authkey", "licensekey", "licencekey", "bearer", "oauth",
           "webhook", "jwt"}
@@ -59,8 +64,51 @@ def looks_secret(key, value):
     return any(name_looks_secret(name) and held.lower() not in ("true", "false", "0") for name, held in _NAMED_INSIDE.findall(text[:20000]))
 
 
+# For an AI program: names that point at a person, a place or an account hide even a plain word, and so does any name with "key" in it.
+_PRIVATE = {"key", "keys", "login", "user", "username", "email", "mail", "nick", "nickname", "account", "accounts", "pin", "host", "server",
+            "address", "ip", "url", "uri", "path", "folder", "directory", "file", "person", "player", "players", "steam", "discord"}
+_FLAG = re.compile(r"(?i)true|false")
+_NUMBER = re.compile(r"-?\d{1,9}(?:\.\d{1,20})?(?:[eE][+-]?\d{1,3})?")          # an account's number is longer than nine digits
+_WORD = re.compile(r"[A-Za-z]+(?:_[A-Za-z]+)*(?:_?\d{1,4})?")
+_WORD_LENGTH = 40
+_NAME = re.compile(r"[\w.\-]{1,80}")
+
+
+def _plain_word(text):
+    """One short word such as a Def's name or a choice from a list: never one whose capitals fall as a key's do."""
+    if len(text) > _WORD_LENGTH or not _WORD.fullmatch(text):
+        return False
+    parts = _PART.findall(text)
+    return len(text) < 10 or len(text) / len(parts) >= 3
+
+
+def _key_parts(key):
+    return [part for part in re.split(r"[/\[\]]", str(key)) if part]
+
+
+def plain_for_ai(key, value):
+    """Whether a saved value may be shown to an AI program: true or false, a number, or one short plain word, under a name that does
+    not read as a secret's or a person's. Anything not sure is hidden."""
+    text = str(value)
+    names = _key_parts(key)
+    if text.lower() in ("(empty)", ""):
+        return True
+    if any(name_looks_secret(name) or _PRIVATE & set(_parts(name)) for name in names):
+        return False
+    return bool(_FLAG.fullmatch(text) or _NUMBER.fullmatch(text) or (_plain_word(text) and not looks_secret(key, text)))
+
+
+def shown_key(key, reveal=False):
+    """A value's own name as it may be shown: a mod can use a player's words as names, so an odd one is hidden from an AI program."""
+    if reveal != FOR_AI or all(_NAME.fullmatch(part) and not _random_looking(part) for part in _key_parts(key)):
+        return key
+    return HIDDEN_FROM_AI
+
+
 def shown(key, value, reveal=False):
     """(what to show, whether it was hidden)."""
+    if reveal == FOR_AI:
+        return (value, False) if value is None or plain_for_ai(key, value) else (HIDDEN_FROM_AI, True)
     if reveal or value is None or not looks_secret(key, value):
         return value, False
     return HIDDEN, True

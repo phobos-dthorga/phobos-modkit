@@ -109,9 +109,10 @@ def run_all(environ=None, games=None, settle=False, verify=False, push=True, now
             rows.append(row)
     packed = pack_all(environ, games, apply=True, now=now, progress=progress, limit_s=packing.DAILY_LIMIT_S, daily=True)
     old = put_away_old(environ, packed, now)
+    small = keep_small(environ, games, now, progress)
     checked = sc.verify(environ, None, progress) if verify else None
     summary = {"time": sc._iso(now), "kit": __version__, "games": str(path), "lists": rows, "settled": settle,
-               "packed": packed, "putAway": old, "checked": checked, "verified": sc._iso(now) if verify else verified,
+               "packed": packed, "putAway": old, "small": small, "checked": checked, "verified": sc._iso(now) if verify else verified,
                "ok": all(r["ok"] for r in rows) and not any(c["problems"] for c in checked or [])}
     sc._write_json(daily_record(environ), summary)
     return summary
@@ -161,6 +162,16 @@ def put_away_old(environ, packed, now=None, blocked=packing.why_not_now):
         return cleanup.put_away(environ, now=now.timestamp() if now else None, blocked=blocked)
     except (OSError, ValueError, RuntimeError):
         return []
+
+
+def keep_small(environ=None, games=None, now=None, progress=None):
+    """Keeps large files written since the last run small in place (safe_copies_small, 1.341.0), once the owner has started that.
+    Never fails the run."""
+    from . import safe_copies_small as small
+    try:
+        return small.small(environ, games, apply=True, daily=True, now=now, limit_s=small.DAILY_LIMIT_S, progress=progress)
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"applied": False, "refused": str(error), "places": []}
 
 
 def last_run_all(environ=None):

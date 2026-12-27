@@ -10,6 +10,7 @@
                         [--earlier TIME]                      ... or an earlier copy, packed or not
     safe-copies restore-workshop --game GAME [--apply]        a game's Workshop mods back into its Workshop folder, Steam closed
     safe-copies pack    [--root REPO --game GAME] [--apply]   packs earlier copies of saves; a preview without --apply
+    safe-copies small   [--apply | --off]                     keeps large caches and the newest save copies small in place
     safe-copies mark    --to FOLDER (--local | --private-local | --repository)
     safe-copies let-go  [--root REPO] (--file COPY ... | --all) [--apply]
                                                               removes copies the list no longer takes; a preview without --apply
@@ -51,7 +52,7 @@ import re
 import subprocess
 import sys
 
-from . import __version__, file_lock, history, kit_settings, packed, safe_copies_packing as packing
+from . import __version__, file_compression, file_lock, history, kit_settings, packed, safe_copies_packing as packing
 from .files import is_link
 from .manifest import READS, WRITES
 from .paths import resolve
@@ -980,6 +981,13 @@ def let_go(root, keys, environ=None, apply=False, now=None, game=None):
     return {"applied": True, "chosen": shown, "letGo": gone, "bytes": size}
 
 
+def _on_disk(path, size):
+    try:
+        return file_compression.disk_size(path, size)
+    except OSError:
+        return size
+
+
 def status(root, environ=None, game=None):
     """Each set and unit with its kind, and for each destination whether it is copied, refused, changed since, or never copied."""
     collection = collect(root, environ, game=game)
@@ -1008,6 +1016,10 @@ def status(root, environ=None, game=None):
             last = max((c.get("copied", "") for c in copied), default=None)
             row["destinations"][d.name] = {"state": "never copied" if taken and not copied else "changed since" if changed
                                            else "copied", "lastCopied": last, "changed": len(changed), "files": len(taken)}
+            if d.name == "local" and copied:            # 1.341.0: what the copies hold, and the room they take
+                held = [(d.path / i.key, state[i.key].get("size") or 0) for i in taken if i.key in state]
+                row["destinations"][d.name].update(bytes=sum(size for _, size in held),
+                                                   disk=sum(_on_disk(path, size) for path, size in held))
         row["neverCopied"] = bool(members) and all(v.get("state") in ("never copied", "not ready", "refused")
                                                    for v in row["destinations"].values()) and any(
             v.get("state") == "never copied" for v in row["destinations"].values())
@@ -1311,6 +1323,8 @@ def _parser():
         "mark": sub.add_parser("mark", help="marks a folder as a destination, on the owner's word"),
         "let-go": sub.add_parser("let-go", help="removes copies the list no longer takes, on request; a preview without --apply"),
         "pack": sub.add_parser("pack", help="packs the earlier copies of sets that say so, such as saves; a preview without --apply"),
+        "small": sub.add_parser("small", help="keeps the tools' large indexes and the newest save copies in less room, by the disk's "
+                                              "own compression, read as before; a preview without --apply"),
         "run-all": sub.add_parser("run-all", help="runs every list of every repository on the games list (the daily run)"),
         "schedule": sub.add_parser("schedule", help="the daily run: how it stands, or set it with --at, or remove it with --off"),
     }
@@ -1318,7 +1332,12 @@ def _parser():
     commands["pack"].add_argument("--game", help="only this game's lists")
     commands["pack"].add_argument("--apply", action="store_true",
                                   help="pack them, and let the daily run keep up from now on; without it, only say what it would do")
-    for name in ("run-all", "schedule", "restore-workshop", "pack"):
+    how = commands["small"].add_mutually_exclusive_group()
+    how.add_argument("--apply", action="store_true",
+                     help="keep them small, and let the daily run keep up from now on; without it, only say what it would do")
+    how.add_argument("--off", action="store_true", help="the daily run leaves them alone again; files already small stay so until "
+                                                        "they are written again")
+    for name in ("run-all", "schedule", "restore-workshop", "pack", "small"):
         commands[name].add_argument("--games", help="the games list (default: as D'thorga Companion finds it)")
     workshop_parser = commands["restore-workshop"]
     workshop_parser.add_argument("--game", required=True, help="the game whose Workshop mods to copy back, such as rimworld")
@@ -1513,6 +1532,18 @@ def _pack_report(done):
     return report
 
 
+def _small(args, environ, answer):
+    """Large files kept small in place (1.341.0), in safe_copies_small."""
+    from . import safe_copies_small as small
+    if args.off:
+        was = small.off(environ)
+        answer(Report("The daily run leaves large files alone from now on" if was else "It was not on"), {"ok": True, "started": None})
+        return EXIT_OK
+    done = small.small(environ, args.games, args.apply, progress=Progress(environ))
+    answer(small.report(done), {"ok": not done["refused"], **done})
+    return EXIT_PROBLEMS if any((row.get("done") or {}).get("failed") for row in done["places"]) else EXIT_OK
+
+
 def _daily(args, environ, answer, run=subprocess.run):
     """run-all and schedule (1.71.0), in safe_copies_daily."""
     from . import safe_copies_daily as daily
@@ -1603,6 +1634,8 @@ def main(argv=None, out=None, environ=None):
             data = mark(args.to, kind)
             answer(Report(f"Marked {args.to} as a {kind} destination"), {"ok": True, "mark": data})
             return EXIT_OK
+        if args.report == "small":
+            return _small(args, environ, answer)
         if args.report in ("run-all", "schedule", "pack"):
             return _daily(args, environ, answer)
         if args.report == "restore-workshop":
@@ -1700,6 +1733,10 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "pack": {"effect": WRITES, "when": "--apply", "question": None,
                                  "note": "packs earlier copies of the sets that say so, each checked before its plain file goes; "
                                  "never the newest copy, and never while a game runs"},
+                        "small": {"effect": WRITES, "when": "--apply or --off",
+                                  "question": "How much room do the large caches and newest save copies take on the disk?",
+                                  "note": "has the file system keep them small in place, every program reading them as before; "
+                                  "never a game's or a Workshop folder, a synced one, or a file open for writing"},
                         "run-all": {"effect": WRITES, "note": "runs every list of every repository on the games list, as run "
                                     "does, then checks every copy with --verify"},
                         "schedule": {"effect": WRITES, "when": "--at or --off", "note": "sets, moves or removes the daily run, "

@@ -42,6 +42,23 @@ class Secrets(unittest.TestCase):
         self.assertEqual(secrets.shown("apiKey", "abc", reveal=True), ("abc", False))
 
 
+    def test_an_ai_program_is_shown_only_what_is_plainly_harmless(self):
+        for key, value in (("PhobosEx_Mode", "Engineer"), ("on", "True"), ("x", "0.30000001192092896"), ("n", "-3"), ("w", "1.5E-07"),
+                           ("def", "MealSurvivalPack"), ("thing", "Gun_Autopistol2"), ("list", "(empty)")):
+            self.assertEqual(secrets.shown(key, value, secrets.FOR_AI), (value, False), value)
+        for key, value in (("note", "two words"), ("site", "https://example.org"), ("a", "C:/Users/x"), ("b", "me@example.org"),
+                           ("c", "[2] a; b"), ("d", "76561198000000000"), ("e", "aB3dE5gH7jK9mN1p"), ("f", "aBcDeFgHiJkLmNoP"),
+                           ("g", "hunter2x"), ("h", "x" * 41), ("i", "a.b"), ("j", "0123456789abcdef"), ("k", "~"), ("l", "naïve")):
+            self.assertEqual(secrets.shown(key, value, secrets.FOR_AI), (secrets.HIDDEN_FROM_AI, True), value)
+        for key in ("apiKey", "openKey", "userName", "server/address", "accounts[0]/pin", "SteamToken", "playerName", "logFolder"):
+            for value in ("Plain", "7", "true"):
+                self.assertTrue(secrets.shown(key, value, secrets.FOR_AI)[1], key)
+        self.assertEqual(secrets.shown("x", None, secrets.FOR_AI), (None, False))
+        self.assertEqual(secrets.shown_key("seen/two words", secrets.FOR_AI), secrets.HIDDEN_FROM_AI)
+        self.assertEqual(secrets.shown_key("a_b[0]/c.d", secrets.FOR_AI), "a_b[0]/c.d")
+        self.assertEqual(secrets.shown_key("seen/two words"), "seen/two words")
+
+
 class Now(base.Command):
     def setUp(self):
         super().setUp()
@@ -65,6 +82,32 @@ class Now(base.Command):
         self.assertNotIn("abc123def", text)
         self.assertIn("abc123def", self.ask("one", "123", "--reveal")[2])
         self.assertEqual(self.ask("one", "no.such.mod")[1]["files"], [])
+
+    def test_for_an_ai_hidden_values_are_nowhere_in_the_answer_and_are_counted(self):
+        code, data, text = self.ask("summary", "--all", "--for-ai", "--reveal")
+        self.assertEqual((code, data["hiddenCount"]), (0, 2), "the list and the key")
+        for secret in ("abc123def", "a.one"):
+            self.assertNotIn(secret, text)
+        values = {v["key"]: v["value"] for f in data["files"] for v in f["values"]}
+        self.assertEqual((values["PhobosEx_Mode"], values["limit"]), ("Engineer", "5"))
+        self.assertIn("2 values are hidden here", text)
+
+    def test_the_reports_server_offers_them_only_with_its_own_flag_and_no_way_round(self):
+        found = {command["name"]: command for command in manifest.manifest()["commands"]}["rimworld-settings"]
+        listed = {"manifest": 1, "commands": [found]}
+        self.assertEqual(mcp.catalogue(True, listed), [])
+        offered = {entry["report"]: entry for entry in mcp.catalogue(False, listed, settings=True)}
+        self.assertEqual(set(offered), {"summary", "one", "history", "between"})
+        for entry in offered.values():
+            names = {o["name"] for o in entry["options"]}
+            self.assertFalse(names & {"--reveal", "--for-ai", "--config", "--defaults-of", "--hugslib"}, entry["report"])
+        self.assertEqual(mcp.command_line(offered["one"], {"which": "123"}), ["rimworld-settings", "one", "123", "--for-ai"])
+        for name in ("reveal", "for-ai", "config"):
+            with self.assertRaises(mcp.Refused):
+                mcp.command_line(offered["one"], {"which": "123", name: True})
+        found["reports"][0]["offeredWith"] = {"flag": "mod-settings", "adds": []}
+        self.assertNotIn("summary", {entry["report"] for entry in mcp.catalogue(False, listed, settings=True)},
+                         "a report that says no strict way is never offered")
 
     def test_a_repositorys_command_gives_defaults_and_labels(self):
         root = self.root / "repository"
@@ -131,6 +174,14 @@ class Before(Now):
         for day, mode in ((1, "Plain"), (2, "Operator"), (3, "Engineer")):
             self.save(day, base.EXAMPLE.replace("Engineer", mode))
             self.copy(day)
+
+    def test_what_changed_is_hidden_from_an_ai_the_same_way(self):
+        self.save(4, base.EXAMPLE.replace("Engineer", "my own words"))
+        code, data, text = self.ask("history", "--for-ai")
+        self.assertEqual((code, data["hiddenCount"]), (0, 1))
+        self.assertNotIn("my own words", text)
+        self.assertIn("Operator", text)
+        self.assertNotIn("my own words", self.ask("between", "2026-12-01", "--for-ai")[2])
 
     def save(self, day, text, name=FILE):
         path = self.config / name

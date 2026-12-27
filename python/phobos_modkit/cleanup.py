@@ -31,7 +31,7 @@ import sys
 import tempfile
 import time
 
-from . import backup_archive, cache as derived
+from . import backup_archive, cache as derived, file_compression
 from .native import build_dir
 from .paths import cache_root, resolve
 
@@ -55,7 +55,8 @@ class Item:
     path: Path
     size: int
     why: str
-    plain: int | None = None    # what a backup holds, when it is kept in fewer bytes than that (1.336.0)
+    plain: int | None = None    # what it holds, when it is kept in fewer bytes than that (a backup, 1.336.0; a file, 1.341.0)
+    shared: bool = False        # a backup kept as a list of files it shares with others: those only it held go after it
 
 
 @dataclass
@@ -94,6 +95,29 @@ def size_of(path):
         except OSError:
             pass
     return total
+
+
+def room_of(path):
+    """(bytes removing it gives back, bytes it holds or None): a large file the disk itself keeps small takes less than its length."""
+    length = size_of(path)
+    disk = length - saved_in(path)
+    return disk, length if disk < length else None
+
+
+def saved_in(path):
+    """The room the file system saves on a file, or on the large files of a folder; nothing where it does not say."""
+    path, saved = Path(path), 0
+    folder = path.is_dir() and not path.is_symlink()
+    for current, folders, names in os.walk(path) if folder else [(path.parent, [], [path.name])]:
+        for name in names:
+            one = os.path.join(current, name)
+            try:
+                length = os.lstat(one).st_size
+                if length >= file_compression.LARGE:
+                    saved += length - file_compression.disk_size(one, length)
+            except OSError:
+                continue
+    return saved
 
 
 def modified(path):
@@ -165,7 +189,8 @@ def cache_items(root, policies, older_than_days, now, environ=None, settings_fil
                 days = int((now - modified(entry)) // DAY)
                 why = policy["aged"].format(days=days) if policy.get("aged") else f"unchanged for {days} days; rebuilt when next needed"
             if why:
-                items.append(Item(f"Cache: {folder.name}", entry, size_of(entry), why))
+                size, plain = room_of(entry)
+                items.append(Item(f"Cache: {folder.name}", entry, size, why, plain))
     return items, notes
 
 
@@ -286,14 +311,14 @@ def _matches(name, patterns):
 
 
 def _measured(entry):
-    """(bytes removing it frees, bytes it holds): a backup kept as a list of shared files frees only what no other backup names, and
-    one that does not read counts as its own file. The second is None for anything kept as it is."""
+    """(bytes removing it frees, bytes it holds, whether it shares files): a backup kept as a list of shared files frees only what no
+    other backup names, and one that does not read counts as its own file. The second is None for anything kept as it is."""
     if not (backup_archive.is_list(entry) and backup_archive.store_folder(entry.parent).is_dir()):
-        return size_of(entry), None
+        return *room_of(entry), False
     try:
-        return backup_archive.size_of(entry), backup_archive.unpacked_size(entry)
+        return backup_archive.size_of(entry), backup_archive.unpacked_size(entry), True
     except backup_archive.DAMAGED:
-        return size_of(entry), None
+        return size_of(entry), None, False
 
 
 def rule_items(rule, root, environ, now, settings_file=None):
@@ -338,8 +363,8 @@ def rule_items(rule, root, environ, now, settings_file=None):
         for entry in entries[:max(0, len(entries) - kept)]:
             if now - modified(entry) < min_age:
                 continue
-            size, plain = _measured(entry)
-            items.append(Item(rule["name"], entry, size, why, plain))
+            size, plain, shared = _measured(entry)
+            items.append(Item(rule["name"], entry, size, why, plain, shared))
     return sorted(items, key=lambda i: str(i.path)), []
 
 
@@ -400,7 +425,7 @@ def apply(found, stop=stop_daemons):
         try:
             remove(item.path)
             deleted.append(item)
-            if item.plain is not None:
+            if item.shared:
                 lists.add(item.path.parent)
         except OSError as error:
             failed.append(f"{item.path} ({error.strerror or error})")

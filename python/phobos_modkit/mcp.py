@@ -1,6 +1,6 @@
 """mcp: the kit's read-only reports offered to AI programs over the Model Context Protocol (1.109.0).
 
-    mcp serve [--online]                   an AI program starts this itself, and speaks to it on standard input and output
+    mcp serve [--online] [--mod-settings]  an AI program starts this itself, and speaks to it on standard input and output
     mcp setup [--name NAME] [--online]     what to paste into an AI program's settings so it can start `serve`
     mcp tools [--online]                   the three tools as a program hands them to a model (1.110.0)
     mcp call --tool T --arguments JSON     one tool call a model asked for, answered as `serve` would (1.110.0)
@@ -10,7 +10,8 @@ same checks, without starting the server: one process for each call, like every 
 
 The server offers three tools, not one for each report: find_reports, describe_report and ask_report. **ask_report runs only a
 report whose manifest effect is `reads`** (and `reads-online` when started with --online), checked against the manifest at every
-call; it never runs one that writes, runs a repository's code, or is the owner's alone. A repository is named from the games list
+call; one that shows mods' saved settings is offered only when started with --mod-settings, and then shows only plainly harmless values
+(1.341.0); it never runs one that writes, runs a repository's code, or is the owner's alone. A repository is named from the games list
 (D'thorga Companion's games.json), never by a path the program types, and a text value that looks like a path is refused. Every
 answer is redacted: the home folder reads ~.
 
@@ -52,6 +53,7 @@ UNSUPPORTED_VERSION = -32022
 
 SELF = "mcp"                             # never offered to itself
 RESERVED = {"json", "no-redact", "root"}  # the server sets these, or never does
+SETTINGS = "mod-settings"                # 1.341.0: the flag that offers mods' saved settings too, plainly harmless values only
 FIND_LIMIT = 25
 MAX_TEXT = 60_000                        # characters of a report's answer given back; the rest is cut, and it says so
 MAX_ERROR = 3_000
@@ -73,9 +75,11 @@ def _key(name):
     return (name or "").lstrip("-").replace("_", "-").lower()
 
 
-def catalogue(online=False, manifest=None):
+def catalogue(online=False, manifest=None, settings=False):
     """Every report the server may run, as plain data: only `reads`, and `reads-online` when online is on, and never one
-    its command keeps back (`offered` False, 1.336.0): one that could show a player's keys or passwords."""
+    its command keeps back (`offered` False, 1.336.0): one that could show a player's keys or passwords. With `settings`, one whose
+    command names that flag (`offeredWith`, 1.341.0) is offered with the switches it says are added to every call, which no caller
+    sees or sets."""
     if manifest is None:
         from .manifest import manifest as read_manifest
         manifest = read_manifest()
@@ -85,12 +89,17 @@ def catalogue(online=False, manifest=None):
         if command["name"] == SELF:
             continue
         for report in command["reports"]:
-            if report["effect"] not in allowed or not report.get("offered", True):
+            if report["effect"] not in allowed:
                 continue
-            options = [o for o in report["options"] if _key(o["name"]) not in RESERVED]
+            held = report.get("offeredWith") if not report.get("offered", True) else None
+            if not report.get("offered", True) and not (settings and held and held["flag"] == SETTINGS and held.get("adds")):
+                continue
+            kept = RESERVED | {_key(name) for name in [*held["adds"], *held.get("hides", [])]} if held else RESERVED
+            options = [o for o in report["options"] if _key(o["name"]) not in kept]
             found.append({"command": command["name"], "report": report["name"], "game": command["game"],
                           "effect": report["effect"], "question": report.get("question"), "help": report.get("help") or "",
                           "note": report.get("note"), "summary": command.get("summary") or "", "options": options,
+                          "adds": list(held["adds"]) if held else [],
                           "takes_root": any(_key(o["name"]) == "root" for o in report["options"])})
     return found
 
@@ -174,6 +183,7 @@ def command_line(entry, arguments, root=None):
                 argv.append(text)
             else:
                 argv.append(f"{option['name']}={text}")
+    argv += entry.get("adds", [])
     if root is not None and entry["takes_root"]:
         argv.append(f"--root={root}")
     return argv
@@ -227,8 +237,8 @@ class Server:
     """Answers one message at a time. `runner(argv, cwd)` runs a report; `repositories()` lists the games list; both are passed
     in so tests need neither a real kit run nor the owner's list."""
 
-    def __init__(self, online=False, entries=None, repositories=None, runner=None, redact=None, workplace=None):
-        self.online = online
+    def __init__(self, online=False, entries=None, repositories=None, runner=None, redact=None, workplace=None, settings=False):
+        self.online, self.settings = online, settings
         self._entries = entries
         self._repositories = repositories or listed_repositories
         self._runner = runner or run_report
@@ -241,7 +251,7 @@ class Server:
     @property
     def entries(self):
         if self._entries is None:
-            self._entries = catalogue(self.online)
+            self._entries = catalogue(self.online, settings=self.settings)
         return self._entries
 
     def find_entry(self, command, report):
@@ -443,13 +453,13 @@ def serve(instream, outstream, server, log=None):
 
 # ---- Setting a program up ----
 
-def setup(name=NAME, online=False):
+def setup(name=NAME, online=False, settings=False):
     """How an AI program starts this server: its command, arguments and environment, and the lines for its settings."""
-    args = ["-m", "phobos_modkit", "mcp", "serve"] + (["--online"] if online else [])
+    args = ["-m", "phobos_modkit", "mcp", "serve"] + (["--online"] if online else []) + ([f"--{SETTINGS}"] if settings else [])
     server = {"command": sys.executable, "args": args, "env": {"PYTHONPATH": str(kit_folder())}}
     servers_json = json.dumps({"mcpServers": {name: server}}, indent=2)
     claude_code = f"claude mcp add-json --scope user {name} '{json.dumps({'type': 'stdio', **server})}'"
-    return {"name": name, "online": online, **server, "serversJson": servers_json, "claudeCode": claude_code}
+    return {"name": name, "online": online, "modSettings": settings, **server, "serversJson": servers_json, "claudeCode": claude_code}
 
 
 def _setup_report(found):
@@ -457,6 +467,9 @@ def _setup_report(found):
     report.facts += [Fact("Python", found["command"]), Fact("Kit", found["env"]["PYTHONPATH"])]
     report.lines.append(f"The program starts the server itself, as {found['name']}, and asks only reports that read"
                         + (", including those that read public pages." if found["online"] else "."))
+    if found["modSettings"]:
+        report.lines.append("It may ask what your mods are set to, and is shown only true or false, numbers and short plain words. Every "
+                            "other value is hidden from it.")
     report.section("Programs that keep a list of servers (Claude Desktop, LM Studio, Gemini CLI and others)",
                    Bullets(["Add this to the program's own server list, beside any servers already there."]),
                    Code(found["serversJson"].splitlines(), "json"))
@@ -487,6 +500,10 @@ def _parser():
     c.add_argument("--tool", required=True, choices=TOOLS, help="the tool the model asked for")
     c.add_argument("--arguments", default="{}", help="the model's arguments, as one JSON object (default: {})")
     c.add_argument("--online", action="store_true", help="also allow the reports that read public pages")
+    for parser in (s, u, t, c):
+        parser.add_argument(f"--{SETTINGS}", dest="settings", action="store_true",
+                            help="also offer the reports on mods' saved settings, showing only true or false, numbers and short plain "
+                                 "words")
     for parser in (t, c):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     return p
@@ -515,7 +532,7 @@ def _call(args, out):
         except ValueError:
             text, failed = "the arguments are not JSON", True
         else:
-            text, failed = call_tool(Server(online=args.online), args.tool, arguments)
+            text, failed = call_tool(Server(online=args.online, settings=args.settings), args.tool, arguments)
     report = Report(f"{args.tool}: " + ("refused or failed" if failed else "answered"))
     report.lines.extend(text.splitlines() or [""])
     data = {"text": text, "isError": failed}
@@ -530,13 +547,14 @@ def main(argv=None, out=None, instream=None, outstream=None):
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
     if args.report == "serve":
-        serve(instream or sys.stdin.buffer, outstream or sys.stdout.buffer, Server(online=args.online))
+        serve(instream or sys.stdin.buffer, outstream or sys.stdout.buffer,
+              Server(online=args.online, settings=args.settings))
         return EXIT_OK
     out = out or sys.stdout
     if args.report == "call":
         return _call(args, out)
     if args.report == "tools":
-        tools = Server(online=args.online).tools()
+        tools = Server(online=args.online, settings=args.settings).tools()
         report = Report(f"The server's tools: {len(tools)}")
         report.section("Tools", Bullets([f"{tool['name']}: {tool['description']}" for tool in tools]))
         out.write((envelope_text("mcp", report, home_redactor(), {"tools": tools}) if args.json
@@ -546,7 +564,7 @@ def main(argv=None, out=None, instream=None, outstream=None):
         out.write("A server's name is letters, digits, - and _ only.\n")
         return EXIT_USAGE
     redact = keep if args.no_redact else home_redactor()
-    found = setup(args.name, args.online)
+    found = setup(args.name, args.online, args.settings)
     report = _setup_report(found)
     out.write((envelope_text("mcp", report, redact, found) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_OK

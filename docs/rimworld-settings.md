@@ -20,7 +20,8 @@ which mod each settings file belongs to, whether that mod is active, and what th
   built on it. It names each by a name the mod chose, so a mod is matched by its name or package ID, and only when one mod fits.
 - **Files of any other shape are named, not read**: a few mods write their own, such as `PrisonLabor_Prefs.xml`.
 - **A value that looks like a key or a password is hidden** (1.336.0) everywhere but in a snapshot, until `--reveal` asks for it. It is
-  judged by its name and its shape (`setting_secrets.py`), so it can miss one. AI programs are not offered this command ([mcp](mcp.md)).
+  judged by its name and its shape (`setting_secrets.py`), so it can miss one. AI programs are offered it only
+  when you say so, by a stricter rule ([mcp](mcp.md)).
 
 ## Examples
 
@@ -84,6 +85,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--all` | all | show the values of every mod with a settings file |  |
 | `--list` | all | list every mod with settings and every file left behind, uncut |  |
 | `--reveal` | all | show values that look like a key or a password, hidden otherwise |  |
+| `--for-ai` | all | as an AI program is shown them: only true or false, numbers and short plain words, whatever `--reveal` says |  |
 | `--top N` | all | rows per table (default 15) | `15` |
 | `--defaults VALUE` | all | a defaults file (schemaVersion 1) naming each settings class's keys and defaults |  |
 | `--defaults-of REPOSITORY` | all | a repository whose mods' defaults and labels its own command gives (config/installs.json, settingsDefaults); repeatable |  |
