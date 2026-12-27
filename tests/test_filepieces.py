@@ -214,7 +214,7 @@ class Graph(Folder):
             whole = csharp._read_assemblies(self.root, "tool", dlls, self.environ)
             self.assertEqual(csharp._read_assemblies(self.root, "tool", dlls, self.environ), whole)
             write(dlls[1], "changed")
-            calls, _ = csharp._read_assemblies(self.root, "tool", dlls, self.environ)
+            calls, _, _ = csharp._read_assemblies(self.root, "tool", dlls, self.environ)
         self.assertEqual([c["said"] for c in calls], ["One.dll", "changed"])
         self.assertEqual(asked, [("calls", ["One.dll", "Two.dll"]), ("patches", ["One.dll", "Two.dll"]), ("calls", ["Two.dll"]),
                                  ("patches", ["Two.dll"])])

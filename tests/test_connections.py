@@ -1,26 +1,26 @@
 """connections: a made-up repository in every language the tool reads, and the made-up C# assembly built and read exactly. Every
 file is written by hand in temporary folders; the cache points there too. Without the .NET SDK the exact C# tests are skipped,
 unless PHOBOS_REQUIRE_NATIVE is set, as for the other native tools."""
+import contextlib
 import io
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
+from unittest import mock
 
-import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import connections, connections_cli, native
+import support
+from phobos_modkit import assemblies, cache, connections, connections_cli, native
 from phobos_modkit.connections import csharp
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "dotnet" / "ConnectionsFixture"
 HAVE_DOTNET = shutil.which("dotnet") is not None
 REQUIRE = bool(os.environ.get("PHOBOS_REQUIRE_NATIVE"))
-BUILD_ATTEMPTS = 4
-BUILD_PAUSE_SECONDS = 2
 
 DEFS = """<?xml version="1.0" encoding="utf-8"?>
 <Defs>
@@ -260,23 +260,96 @@ class SameNameBaseTests(unittest.TestCase):
         self.assertEqual(overrides, [("cs:Lines.Works.Tick", "cs:Lines.Net.Tick")])
 
 
+class UnreadAssemblyTests(unittest.TestCase):
+    """A built assembly that cannot be read (1.342.3): the answer still comes, by name, and says what it lacks. Until then it said
+    "nothing built was found", dropped whole groups and was kept until a file changed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = repository(self.tmp.name)
+        write(self.root / "src" / "Sample.csproj", "<Project />")
+        write(self.root / "src" / "Other.csproj", "<Project />")
+        write(self.root / "built" / "Sample.dll", "not looked at: the reader is a stand-in")
+
+    def ask(self, report="summary", *more):
+        code, found = run([report, "--root", str(self.root), *more], self.tmp.name)
+        self.assertEqual(code, 0)
+        return found
+
+    def reading(self, unread=(), failing=None):
+        """The assembly reader replaced: it reads one method calling another in Sample.dll, says `unread` of the names given, or fails."""
+        def read(tool, command, paths):
+            if failing:
+                raise RuntimeError(failing)
+            method = {"type": "Sample.Text.Reader", "name": "Run", "calls": [{"type": "Sample.Text.Writer", "name": "get_Label"}]}
+            types = [{"name": f"Sample.Text.{name}", "base": "", "interfaces": [], "kind": "class"} for name in ("Reader", "Writer")]
+            return [{"path": str(p), "error": "used by another process"} if p.stem in unread else
+                    {"path": str(p), "assembly": p.stem, "types": types, "methods": [method], "patches": []} for p in paths]
+        return mock.patch.multiple(csharp, _run=read, assemblies=mock.Mock(ensure_reader=lambda environ: "reader",
+                                                                           ReaderError=assemblies.ReaderError))
+
+    def test_a_reader_that_could_not_be_built_is_said_in_every_report(self):
+        failure = assemblies.ReaderError("Building PhobosModKit.Assemblies failed:\nCSC : error CS2012: Cannot open 'x.dll' for writing")
+        with mock.patch.object(csharp.assemblies, "ensure_reader", side_effect=failure):
+            how = self.ask()["readers"][0]["how"]
+            self.assertEqual(how, "by name, from the source (the 1 built assembly could not be read)")
+            for report, *more in (("summary",), ("find", "--name", "Run"), ("around", "--node", "cs:Sample.Text.Reader.Run"),
+                                  ("flow", "--node", "cs:Sample.Text.Reader.Run"), ("names", "--file", "lua/lamps.lua")):
+                said = [limit for limit in self.ask(report, *more)["limits"] if "could not be read" in limit]
+                self.assertEqual(len(said), 1, report)
+                self.assertIn("error CS2012: Cannot open 'x.dll' for writing", said[0])
+            out = io.StringIO()
+            connections_cli.main(["around", "--root", str(self.root), "--node", "cs:Sample.Text.Reader.Run"],
+                                 environ=environ(self.tmp.name), out=out)
+            self.assertIn("could not be read: error CS2012", out.getvalue())
+
+    def test_what_could_be_read_whole_or_has_nothing_built_says_nothing(self):
+        with self.reading():
+            self.assertEqual(self.ask()["limits"], [])
+        (self.root / "built" / "Sample.dll").unlink()
+        found = self.ask()
+        self.assertEqual((found["readers"][0]["how"], found["limits"]),
+                         ("by name, from the source (nothing built was found)", []))
+
+    def test_a_poorer_graph_is_read_again_soon_though_no_file_changed(self):
+        with self.reading(failing="The assembly reader failed: busy"):
+            self.assertIn("could not be read", self.ask()["readers"][0]["how"])
+        with self.reading():
+            self.assertIn("could not be read", self.ask()["readers"][0]["how"], "one page's questions share one reading")
+            with mock.patch.object(connections, "RETRY_S", 0):
+                found = self.ask()
+            self.assertEqual((found["readers"][0]["how"], found["limits"]), ("exact, from 1 built assembly", []))
+            around = self.ask("around", "--node", "cs:Sample.Text.Reader.Run")
+            self.assertEqual(relations(around)["calls"], ["cs:Sample.Text.Writer.Label"])
+
+    def test_one_unreadable_assembly_is_named_and_never_kept_as_empty(self):
+        write(self.root / "built" / "Other.dll", "held by a build")
+        with self.reading(unread={"Other"}):
+            found = self.ask()
+            self.assertEqual(found["readers"][0]["how"], "exact, from 1 built assembly; 1 could not be read")
+            self.assertEqual(len(found["limits"]), 1)
+            self.assertIn("built/Other.dll (used by another process)", found["limits"][0])
+        with self.reading(), mock.patch.object(connections, "RETRY_S", 0):
+            found = self.ask()
+        self.assertEqual((found["readers"][0]["how"], found["limits"]), ("exact, from 2 built assemblies", []))
+
+    def test_a_graph_an_older_kit_kept_by_name_is_not_trusted(self):
+        with self.reading(failing="busy"):
+            self.ask()
+        kept, = (Path(self.tmp.name) / "cache" / "connections").glob("*.sqlite")
+        with contextlib.closing(sqlite3.connect(kept)) as conn, conn:
+            conn.execute("DELETE FROM meta WHERE key IN ('limits', 'read_at')")
+        self.assertNotIn("limits", cache.read_meta(kept))
+        with self.reading():
+            self.assertEqual(self.ask()["readers"][0]["how"], "exact, from 1 built assembly")
+
+
 @unittest.skipUnless(HAVE_DOTNET or REQUIRE, "the .NET SDK is not installed")
 class ExactTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        out = native.build_dir() / "dotnet" / "fixtures" / "ConnectionsFixture"
-        # The gate runs these tests under two Pythons at once, and both build this fixture into the same folders: the second build
-        # can find the first's DLL still open (CS2012, "used by another process"), or both write a package file ("already exists").
-        # It waits and builds again.
-        for attempt in range(BUILD_ATTEMPTS):
-            result = subprocess.run(["dotnet", "build", str(FIXTURE / "ConnectionsFixture.csproj"), "-c", "Release", "-o",
-                                     str(out), "--nologo", "-v", "q"], capture_output=True, text=True, check=False)
-            if result.returncode == 0 or not any(w in result.stdout for w in ("used by another process", "already exists")):
-                break
-            time.sleep(BUILD_PAUSE_SECONDS * (attempt + 1))
-        if result.returncode != 0:
-            raise AssertionError("the fixture did not build:\n" + result.stdout[-2000:])
-        cls.dll = out / "ConnectionsFixture.dll"
+        cls.dll = support.built_fixture(FIXTURE / "ConnectionsFixture.csproj")
 
     def repository(self, tmp):
         root = Path(tmp) / "repo"
@@ -299,6 +372,18 @@ class ExactTests(unittest.TestCase):
             self.assertEqual(groups["belongs-to"], ["cs:Sample.Boats.Boat"])
             self.assertEqual(tick["centre"]["file"], "src/Fixture.cs")
             self.assertTrue(all(g["exact"] for g in tick["groups"]))
+
+    def test_the_reader_builds_while_the_shared_obj_folder_cannot_be_written(self):
+        """The fault of 27 Dec 2026, forced: every build of the reader wrote its half-made files into one folder, whatever its output
+        folder and lock, so another build there made this one fail. A file stands where that folder would be: nothing can write in it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / "shared"
+            write(shared / "dotnet" / "obj" / assemblies.READER_NAME, "in the way")
+            root = self.repository(tmp)
+            with mock.patch.dict(os.environ, {native.BUILD_ENV: str(shared)}):
+                _, moor = run(["around", "--root", str(root), "--node", "cs:Sample.Boats.Harbour.Moor"], tmp)
+            self.assertEqual(relations(moor)["calls"], ["cs:Sample.Boats.Boat.Label"])
+            self.assertEqual(moor["limits"], [])
 
     def test_an_iterator_and_a_property_count_as_their_own(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -11,6 +11,10 @@ viewing". D'thorga Companion's code viewer and Code map page are its first consu
 - **C# is read from the assemblies the repository builds**, found by its projects: each `.csproj`'s `AssemblyName` and the newest
   `.dll` of that name in the repository, outside `obj` folders. **Build first** for exact connections; an old build gives old
   connections, and the summary says how each language was read.
+- **What could not be read is said in every report** (1.342.3), at its top and as `limits` in its JSON, with the reason: a built assembly
+  another program holds, or the kit's assembly reader failing to build or run. With none readable, C# is read by name from the
+  source, which has no patches, overrides, fields used, calls to properties or calls to the game. Such a graph is trusted for a
+  minute, then read again though no file changed.
 - **.NET's own library is left out** (strings, lists, maths): calls into it are most of any program's calls and say nothing about
   how its parts fit together. The game's engine and other mods stay.
 - **Private and build folders are never read**: `.local` (decompiled code of other authors stays there), `external`, `obj`,

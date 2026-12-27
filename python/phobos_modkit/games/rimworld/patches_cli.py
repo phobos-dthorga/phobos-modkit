@@ -16,7 +16,7 @@ from pathlib import Path
 import sys
 
 from ...report import Report, Table, envelope_text, home_redactor, keep, render_markdown
-from ... import cache as derived
+from ... import cache as derived, connections
 from ...query import like
 from . import loading, paths
 from .mods import ModIndex, default_roots
@@ -71,6 +71,7 @@ def targets_report(conn, args, environ, settings_file):
     graph = patch_targets.open_graph(root, environ)
     try:
         found = patch_targets.targets(graph, conn, root)
+        limits = connections.limits(graph)
     finally:
         graph.close()
     note = None
@@ -83,9 +84,10 @@ def targets_report(conn, args, environ, settings_file):
         [[t["target"], len(t["ours"]), ", ".join(t["mods"][:4]) + (f" (+{len(t['mods']) - 4})" if len(t["mods"]) > 4 else ""),
           t["skippers"], "; ".join(f"{c['versions']}: {c['change']}" for c in t["changed"]) or "-"]
          for t in crowded[:args.top]], total=len(crowded)))
+    report.lines.extend(limits)
     if note:
         report.lines.append(note)
-    return report, {"repository": root.name, "targets": found, "updates": bool(args.updates), "updatesNote": note}
+    return report, {"repository": root.name, "targets": found, "updates": bool(args.updates), "updatesNote": note, "limits": limits}
 
 
 def _join_updates(found, args, environ, settings_file):

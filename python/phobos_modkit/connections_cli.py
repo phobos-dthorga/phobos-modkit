@@ -324,6 +324,7 @@ def names_report(root, args, environ, progress, run=subprocess.run, tool=None):
                          if by_name and not (table and table.is_prose(file)) else _no_names(file, args.commit))
             if ruled:
                 _add_rule_names(found, table, conn, root, file, text, exact_base=suffix == ".cs")
+            found["limits"].extend(connections.limits(conn))
     except code_names.NamesError as error:
         raise connections.ConnectionsError(str(error)) from None
     finally:
@@ -451,6 +452,8 @@ def main(argv=None, environ=None, out=None):
                 report, data = jumps_report(conn, root, args, table, progress)
             else:
                 report, data = changed_report(conn, root, args, table)
+            data = {**data, "limits": connections.limits(conn)}
+            report.lines[:0] = data["limits"]
         finally:
             conn.close()
         data = {"repository": root.name, **data}

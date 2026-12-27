@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.342.3] - 2026-12-27
+
+### Fixed
+
+- **`connections` never gives a poorer answer without saying so.** When a repository's built C# assemblies could not be read, it fell back
+  to the source by name, called that "nothing built was found", and left out patches, overrides and calls to properties. A single
+  unreadable one was counted as read and kept as empty until it changed. Every report now names what could not be read and why (`limits`
+  in its JSON), as do `rimworld-patches targets` and the editors' log, and it is tried again after a minute.
+  [docs/connections.md](docs/connections.md).
+- **Two builds of a C# tool no longer break each other.** Each held a lock on its own output folder, but all wrote their half-made files
+  into one shared `obj` folder: 19 of 111 overlapping builds failed, and none of 125 now that each has its own. This was behind
+  `tests/test_connections.py` failing now and then with `KeyError: 'calls'`.
+
 ## [1.342.2] - 2026-12-27
 
 ### Fixed

@@ -10,11 +10,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 import support
-from phobos_modkit import native
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "dotnet" / "OddFixture"
 PYTHON_ROOT = Path(__file__).resolve().parents[1] / "python"
@@ -22,23 +20,13 @@ HAVE_DOTNET = shutil.which("dotnet") is not None
 REQUIRE = bool(os.environ.get("PHOBOS_REQUIRE_NATIVE"))
 # Each takes about a second here, the first a few more while it builds the kit's C# tools; the gate shares a busy computer.
 LIMIT_S = 300
-BUILD_ATTEMPTS = 4
 GUARDS = {"schemaVersion": 1, "guards": [{"id": "odd", "rule": "One odd thing.", "use": "Odd", "pattern": "NothingHasThisName",
                                           "files": ["src/**/*.cs"]}]}
 
 
 def build():
-    """The fixture's assembly, in a folder of this run's Python's own: the gate builds under two Pythons at once."""
-    out = native.build_dir() / "dotnet" / "fixtures" / f"OddFixture-{os.getpid()}"
-    for attempt in range(BUILD_ATTEMPTS):
-        result = subprocess.run(["dotnet", "build", str(FIXTURE / "OddFixture.csproj"), "-c", "Release", "-o", str(out), "--nologo",
-                                 "-v", "q"], capture_output=True, text=True, check=False)
-        if result.returncode == 0 or "used by another process" not in result.stdout:
-            break
-        time.sleep(2 * (attempt + 1))
-    if result.returncode != 0:
-        raise AssertionError("the odd fixture did not build, so it is not valid C#:\n" + result.stdout[-3000:])
-    return out
+    """The folder holding the fixture's assembly; a fixture that does not build is not valid C#."""
+    return support.built_fixture(FIXTURE / "OddFixture.csproj").parent
 
 
 class OddCase(unittest.TestCase):

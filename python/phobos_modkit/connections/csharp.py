@@ -15,13 +15,13 @@ import tempfile
 
 from .. import assemblies, filepieces
 from ..code import scan
-from . import Node, source_files, walked
+from . import BY_NAME, Node, source_files, walked
 
 LANGUAGE = "csharp"
 # What each file gave is kept until it changes (1.314.0, filepieces.py). Each number is raised when that reading changes: what the
 # scanner finds in a source file, and what the assembly reader says of an assembly.
 SOURCE_WAY = 1
-BUILT_WAY = 1
+BUILT_WAY = 2        # 2 (1.342.3): an assembly that could not be read is never kept as one with nothing in it
 SOURCE_PIECES = "connections-csharp"
 BUILT_PIECES = "connections-assemblies"
 SKIPPED_BASES = {"System.Object", "System.ValueType", "System.Enum", "System.MulticastDelegate", ""}
@@ -31,6 +31,9 @@ _ACCESSORS = {"get_": "property", "set_": "property", "add_": "event", "remove_"
 # .NET's own library: strings, lists, maths. Calls into it are most of any program's calls and say nothing about how its parts fit
 # together, so they are left out (the game's engine and other mods stay).
 _PLATFORM_ASSEMBLIES = ("System", "mscorlib", "netstandard", "Microsoft.")
+# Unreadable assemblies named in a limit, and the most of a reason it gives.
+NAMED_UNREAD = 3
+REASON_LENGTH = 300
 
 
 def platform(type_name, assembly):
@@ -127,15 +130,26 @@ def _source_map(root, environ=None, settings=None):
 
 
 def _read_assemblies(root, tool, dlls, environ=None, settings=None):
-    """What the assembly reader says of each assembly: ([calls record], [patches record]), in the assemblies' order. An assembly is
-    read without looking at the others, so each one's records are its own."""
+    """What the assembly reader says of each assembly: ([calls record], [patches record], {assembly: why it could not be read}), the
+    records in the assemblies' order. An assembly is read without looking at the others, so each one's records are its own. One that
+    could not be read (still being written by a build, held by another program) has no records, and is asked about again next time."""
+    unread = {}
+
     def work(files):
         paths = [path for _, path in files]
         records = zip(_run(tool, "calls", paths), _run(tool, "patches", paths), strict=True)
-        return {name: list(pair) for (name, _), pair in zip(files, records, strict=True)}
+        given = {}
+        for (name, _), pair in zip(files, records, strict=True):
+            error = next((record["error"] for record in pair if record.get("error")), None)
+            if error:
+                unread[name] = error
+            else:
+                given[name] = list(pair)
+        return given
     files = [(path.relative_to(root).as_posix(), path) for path in dlls]
     read = filepieces.Pieces(BUILT_PIECES, root, BUILT_WAY, environ, settings).read(files, work)
-    return [read[name][0] for name, _ in files], [read[name][1] for name, _ in files]
+    names = [name for name, _ in files if name in read]
+    return [read[name][0] for name in names], [read[name][1] for name in names], unread
 
 
 def _place(node, places):
@@ -151,15 +165,46 @@ def read(root, graph, environ=None, settings=None):
         return None
     places = _source_map(root, environ, settings)
     dlls = built_assemblies(root)
-    if dlls:
-        try:
-            tool = assemblies.ensure_reader(environ)
-            read_built(graph, *_read_assemblies(root, tool, dlls, environ, settings), places)
-            return f"exact, from {len(dlls)} built assembl{'y' if len(dlls) == 1 else 'ies'}"
-        except (assemblies.ReaderError, RuntimeError, OSError, ValueError):
-            pass   # the source still gives the shape, by name
+    if not dlls:
+        read_source(root, graph, places)
+        return f"{BY_NAME} (nothing built was found)"
+    try:
+        tool = assemblies.ensure_reader(environ)
+        calls, patches, unread = _read_assemblies(root, tool, dlls, environ, settings)
+        why = None if calls else _unread_words(unread)
+    except (assemblies.ReaderError, RuntimeError, OSError, ValueError) as error:
+        why = _reason(error)
+    if why is None:
+        read_built(graph, calls, patches, places)
+        how = f"exact, from {_assemblies(len(calls))}"
+        if unread:
+            how += f"; {len(unread)} could not be read"
+            graph.limits.append(f"{len(unread)} of the {_assemblies(len(dlls))} could not be read, so what its code calls, uses and "
+                                f"patches is missing here: {_unread_words(unread)}.")
+        return how
+    # The source still gives the shape, by name, but never as if that were all there is (1.342.3).
     read_source(root, graph, places)
-    return "by name, from the source (nothing built was found)"
+    graph.limits.append(f"The C# here was read by name from the source, because the {_assemblies(len(dlls))} could not be read: "
+                        f"{why}. Calls to properties, to the game and to other mods, fields used, overrides and patches are missing.")
+    return f"{BY_NAME} (the {_assemblies(len(dlls))} could not be read)"
+
+
+def _assemblies(count):
+    return f"{count} built assembl{'y' if count == 1 else 'ies'}"
+
+
+def _unread_words(unread):
+    named = [f"{name} ({_reason(error)})" for name, error in list(unread.items())[:NAMED_UNREAD]]
+    more = len(unread) - len(named)
+    return ", ".join(named) + (f" and {more} more" if more else "")
+
+
+def _reason(error):
+    """A failure in one line: a build's first error where it names one, else its first words."""
+    text = str(error).strip()
+    named = re.search(r"\berror\b[^:\n]*:[^\n]*", text)
+    said = named.group() if named else (text.splitlines() or [type(error).__name__])[0]
+    return said[:REASON_LENGTH].rstrip(" .:")
 
 
 def read_built(graph, call_records, patch_records, places):

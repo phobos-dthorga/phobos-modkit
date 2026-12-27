@@ -122,7 +122,7 @@ class Workspace:
         self.root = Path(root).resolve()
         self.environ = os.environ if environ is None else environ
         self.editor = editor
-        self.limits = []
+        self.limits, self.graph_limits = [], []
         listed = self._listed(games_file)
         self.listed = listed is not None
         self.repository = listed.name if listed else self.root.name
@@ -168,6 +168,7 @@ class Workspace:
             conn = self._open_graph(progress)
             try:
                 path = conn.execute("PRAGMA database_list").fetchone()[2]
+                self.graph_limits = connections.limits(conn)
             finally:
                 conn.close()
         except Exception as error:      # noqa: BLE001 - every failure is said in words, never a stopped server

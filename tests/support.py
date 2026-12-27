@@ -3,6 +3,7 @@ import atexit
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -31,6 +32,18 @@ def isolated_environ(tmp=None, **extra):
     return {"PHOBOS_HISTORY": str(folder / "history"), "PHOBOS_SETTINGS": str(folder / "settings.json"),
             "LOCALAPPDATA": str(folder / "local-app-data"), "XDG_DATA_HOME": str(folder / "data-home"),
             "PHOBOS_MODKIT_CACHE": str(folder / "modkit-cache"), **extra}
+
+
+def built_fixture(project):
+    """A C# fixture's assembly, built into a folder of this call's own, MSBuild's half-made files (obj) with it: the gate runs the tests
+    under two Pythons at once, and builds that shared a folder failed now and then ("used by another process", 1.342.3)."""
+    from phobos_modkit import native
+    folder = Path(tempfile.mkdtemp(prefix="fixture-", dir=_RUN_FOLDER))
+    result = subprocess.run(["dotnet", "build", str(project), "-c", "Release", "-o", str(folder / "out"), "--nologo", "-v", "q"],
+                            capture_output=True, text=True, check=False, env={**os.environ, native.BUILD_ENV: str(folder / "build")})
+    if result.returncode != 0:
+        raise AssertionError(f"{Path(project).stem} did not build:\n" + result.stdout[-3000:])
+    return folder / "out" / f"{Path(project).stem}.dll"
 
 
 def fixture_text(relative):

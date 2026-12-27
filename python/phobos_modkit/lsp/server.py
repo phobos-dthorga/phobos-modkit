@@ -111,7 +111,7 @@ class Link(LanguageServer):
             said = f"Ready: {workspace.repository} read in {time.monotonic() - started:.0f} s."
             self.window_log_message(t.LogMessageParams(t.MessageType.Info, said))
             self.tell_state(workspace, "ready", said)
-        for limit in workspace.limits:
+        for limit in [*workspace.limits, *workspace.graph_limits]:
             self.window_log_message(t.LogMessageParams(t.MessageType.Info, limit))
         self._refresh(workspace)
 

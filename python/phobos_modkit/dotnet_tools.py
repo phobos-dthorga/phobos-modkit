@@ -5,9 +5,12 @@ Each tool is one `DotnetTool`: the assembly reader (`assemblies`) and the heap r
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
+import os
 import shutil
 import subprocess
+import tempfile
 
 from . import __version__
 from . import file_lock
@@ -22,6 +25,14 @@ SDK_MISSING = "The .NET SDK is not installed; install .NET 10 from https://dotne
 
 class ToolBuildError(RuntimeError):
     """A C# tool could not be built."""
+
+
+def _own_objects(folder):
+    """The environment for a build that keeps MSBuild's half-made files (obj) under `folder` alone (1.342.3). `dotnet/Directory.Build.props`
+    puts them under PHOBOS_MODKIT_BUILD, one folder for every build of a project whatever its output folder and whichever copy of the
+    kit it is built from, so two builds that held different locks wrote the same files there and one failed (CS2012, "used by
+    another process")."""
+    return {**os.environ, native.BUILD_ENV: str(folder)}
 
 
 @dataclass(frozen=True)
@@ -58,18 +69,36 @@ class DotnetTool:
         self._sdk(run, which)
         command = ["dotnet", "publish", str(self.project_file), "-c", "Release", "-o", str(folder), "--nologo", "-v", "q",
                    "-p:DebugType=none"]
-        result = run(command, capture_output=True, text=True, check=False)
+        with tempfile.TemporaryDirectory(prefix="phobos-publish-", ignore_cleanup_errors=True) as objects:
+            result = run(command, capture_output=True, text=True, check=False, env=_own_objects(objects))
         if result.returncode != 0:
             raise self.error(f"Publishing {self.project} failed:\n{(result.stdout or '')[-2000:]}")
 
     def build(self, environ=None, run=subprocess.run, which=shutil.which):
-        """Build the tool into the kit's build folder."""
+        """Build the tool into the kit's build folder, whatever is there already."""
+        with self._building(environ):
+            self._build(environ, run, which)
+
+    @contextmanager
+    def _building(self, environ):
+        """Holds the lock of the tool's build folder, and so of everything a build of it writes, while the block runs."""
+        folder = self.build_folder(environ)
+        try:
+            with file_lock.held(folder.with_name(folder.name + ".lock"), BUILD_WAIT_S, BUILD_STALE_S):
+                yield
+        except file_lock.LockBusy:
+            raise self.error(f"Another run has been building {self.project} for over {BUILD_WAIT_S // 60} minutes; "
+                             "try again when it ends.") from None
+
+    def _build(self, environ, run, which=shutil.which):
         self._sdk(run, which)
-        command = ["dotnet", "build", str(self.project_file), "-c", "Release", "-o", str(self.build_folder(environ)), "--nologo",
-                   "-v", "q"]
-        result = run(command, capture_output=True, text=True, check=False)
+        folder = self.build_folder(environ)
+        command = ["dotnet", "build", str(self.project_file), "-c", "Release", "-o", str(folder), "--nologo", "-v", "q"]
+        result = run(command, capture_output=True, text=True, check=False, env=_own_objects(folder))
         if result.returncode != 0:
             raise self.error(f"Building {self.project} failed:\n{(result.stdout or '')[-2000:]}")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / STAMP).write_text(__version__, encoding="utf-8")
 
     def _current(self, environ):
         stamp = self.build_folder(environ) / STAMP
@@ -87,14 +116,7 @@ class DotnetTool:
         tool = self.built_path(environ)
         if self._current(environ):
             return tool
-        folder = self.build_folder(environ)
-        try:
-            with file_lock.held(folder.with_name(folder.name + ".lock"), BUILD_WAIT_S, BUILD_STALE_S):
-                if not self._current(environ):
-                    self.build(environ, run)
-                    (folder / STAMP).parent.mkdir(parents=True, exist_ok=True)
-                    (folder / STAMP).write_text(__version__, encoding="utf-8")
-        except file_lock.LockBusy:
-            raise self.error(f"Another run has been building {self.project} for over {BUILD_WAIT_S // 60} minutes; "
-                             "try again when it ends.") from None
+        with self._building(environ):
+            if not self._current(environ):
+                self._build(environ, run)
         return tool

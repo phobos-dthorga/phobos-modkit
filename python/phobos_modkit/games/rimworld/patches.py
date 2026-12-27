@@ -116,7 +116,7 @@ def refresh(index, found, environ=None, run=subprocess.run, rebuild=False):
         if wanted:
             tool = reader_path(environ)
             if not tool.is_file():
-                build_reader(environ, run)
+                ensure_reader(environ, run)
                 built = True
             for record in read_assemblies(tool, wanted, run):
                 path = record["path"]

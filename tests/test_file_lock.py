@@ -173,13 +173,14 @@ class ToolBuilds(unittest.TestCase):
         (base / "bundled").mkdir()
         self.environ = {native.BUILD_ENV: str(base / "build"), native.BUNDLED_ENV: str(base / "bundled")}
         self.tool = dotnet_tools.DotnetTool("Sample.Tool", "sample", "test the lock")
-        self.builds = []
+        self.builds, self.objects = [], []
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def run_build(self, command, **kwargs):
         self.builds.append(command)
+        self.objects.append(kwargs["env"][native.BUILD_ENV])
         time.sleep(0.3)     # long enough for a second run to arrive while this one builds
         folder = Path(command[command.index("-o") + 1])
         folder.mkdir(parents=True, exist_ok=True)
@@ -197,6 +198,12 @@ class ToolBuilds(unittest.TestCase):
         self.assertEqual(len(self.builds), 1)
         self.assertEqual(found, [self.tool.built_path(self.environ)] * 2)
         self.assertEqual((self.tool.build_folder(self.environ) / dotnet_tools.STAMP).read_text(encoding="utf-8"), __version__)
+
+    def test_each_build_keeps_its_half_made_files_where_its_own_lock_covers_them(self):
+        other = {**self.environ, native.BUILD_ENV: str(Path(self.tmp.name) / "another")}
+        for environ in (self.environ, other):
+            self.tool.ensure(environ, self.run_build)
+        self.assertEqual(self.objects, [str(self.tool.build_folder(e)) for e in (self.environ, other)])
 
     def test_a_current_build_is_not_built_again_and_takes_no_lock(self):
         self.tool.ensure(self.environ, self.run_build)
