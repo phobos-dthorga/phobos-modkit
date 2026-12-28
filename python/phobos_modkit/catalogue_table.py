@@ -7,7 +7,7 @@ does not serve. A thing in no group, or in two, stops the table being written, s
 
 Many things may offer one upgrade: a group with `fits` shows those with the same name, picture and line as one row, naming what each
 goes on (1.345.0). What a thing goes on is another thing in the files (`holders`: a fact of its own that names it, or a list by
-pattern), so its name is never typed either.
+pattern, which may give several things that share it: 1.351.0), so its name is never typed either.
 
 A picture may be named in the config where only a mod's code ties it to a thing (`pictures`), and a small part on a large see-through
 picture is cut out to be seen (`cuts`; catalogue_pictures.py). A group where nothing has a picture has no column for one (1.346.0).
@@ -88,6 +88,10 @@ def _chosen(options, option, things, problems):
     return chosen
 
 
+def _listed(value):
+    return [value] if isinstance(value, str) else list(value)
+
+
 def _fits(name, holders, source):
     """(the names of what one thing goes on, what is wrong or None)."""
     if isinstance(holders, str):
@@ -98,7 +102,7 @@ def _fits(name, holders, source):
     elif name not in holders:
         return [], "its group says what each goes on, and `holders` has no match for it"
     else:
-        on = [holders[name]]
+        on = _listed(holders[name])
     labels = [_text(source, o, "label") for o in on]
     unnamed = [o for o, label in zip(on, labels) if not label]
     return labels, f"it goes on `{unnamed[0]}`, which has no name in the files read" if unnamed else None
@@ -177,7 +181,7 @@ def _rows(group, held, options, source, chosen, found):
     """[{picture, label, note, line, fits}] of one group; with `fits`, things alike in all but what they go on are one row."""
     rows, order = {}, []
     if isinstance(options.get("holders"), dict):      # named in the order `holders` lists them, not the order the files were read
-        order = list(dict.fromkeys(_text(source, h, "label") for h in options["holders"].values()))
+        order = list(dict.fromkeys(_text(source, h, "label") for given in options["holders"].values() for h in _listed(given)))
     for name in held:
         label = _text(source, name, "label") or name
         own = name in chosen["lines"]

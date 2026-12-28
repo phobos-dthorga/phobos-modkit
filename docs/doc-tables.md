@@ -272,7 +272,7 @@ description does.
 | `pictures` | Thing -> a picture file in the repository, where only a mod's code ties one to it (1.346.0) |
 | `cuts` | `{"folder": "docs/images/kettles", "things": [...]}`: things whose picture is a small part on a large see-through canvas. It is cut to what is drawn, kept there and shown instead (1.346.0) |
 | `from` | Shows only things whose file is under these folders, when `folders` names another mod only for its pictures (1.345.0) |
-| `holders` | What each thing goes on, for a group with `fits`: thing -> the thing whose name is shown, or one fact to read from each (`"refs:buildings"`) (1.345.0) |
+| `holders` | What each thing goes on, for a group with `fits`: thing -> the thing whose name is shown (or a list of them, 1.351.0), or one fact to read from each (`"refs:buildings"`) (1.345.0) |
 | `heading`, `lineHeading`, `pictureHeading` | The columns' headings (default Name, What it does, Picture) |
 | `pictureWidth`, `level` | Pixels (default 48), and how deep a group's heading is (default 2, `##`) |
 

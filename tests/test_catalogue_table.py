@@ -166,6 +166,17 @@ class CatalogueTests(Made):
         self.assertEqual({k: data["tables"][0]["found"][k] for k in ("things", "rows", "noPicture")},
                          {"things": 5, "rows": 4, "noPicture": ["skirts", "tank"]})
 
+    def test_two_things_may_share_one_tree(self):
+        self.trees()
+        self.options["holders"] = {"Tanker_Tree.*": ["Tanker", "Tipper"], "Tipper_Tree.*": "Tipper"}
+        code, data = self.run_it("--write")
+        self.assertEqual(code, doc_tables.EXIT_OK, data["problems"])
+        text = self.page()
+        self.assertIn("| They show | Tanker truck, Tipper truck |", text)         # one tree on both trucks
+        self.assertIn("| Bullets stop at the cab | Tanker truck, Tipper truck |", text)     # joined with the other's, named once
+        self.options["holders"]["Tanker_Tree.*"] = ["Tanker", "Gone"]
+        self.assertIn("it goes on `Gone`, which has no name", " ".join(self.run_it()[1]["problems"]))
+
     def test_what_it_goes_on_may_be_a_fact_of_its_own(self):
         self.trees()
         self.options.update(holders="refs:goesOn", leave={"*.Cab": "another page", "*.Skirts": "another page"}, lines={}, notes={})

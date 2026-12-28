@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.351.0] - 2026-12-29
+
+### Added
+
+- **`doc-tables`' `catalogue`: one upgrade tree may belong to several vehicles.** `holders` takes a list, so a row's last column names
+  every model that shares it. phobos-rimworld's farm tractors and cultivators come in two models with one tree between them.
+  [docs/doc-tables.md](docs/doc-tables.md).
+
 ## [1.350.1] - 2026-12-28
 
 ### Fixed
