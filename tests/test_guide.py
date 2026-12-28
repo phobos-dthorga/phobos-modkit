@@ -153,14 +153,28 @@ class Reading(Fixture):
         self.assertEqual(again.blocks[0].links[0].as_data(), {"label": "the kettle", "page": "kettles",
                                                              "section": "read-this-first-gotchas"})
 
-    def test_a_column_of_pictures_alone_is_left_out_of_a_table(self):
+    def test_a_column_of_pictures_alone_becomes_each_rows_picture(self):
         self.write("docs/guide/beds.md", "# Beds\n\n## All\n\n| Picture | Bed | Use |\n| --- | --- | --- |\n"
                    '| <img src="../../a.png" width="48" alt=""> | **Low** | Herbs |\n| | High | |\n\n'
                    "| Bed | Look |\n| --- | --- |\n| Low | ![Rows of herbs](../../a.png) |\n")
         first, second = self.read()["beds"].sections[-1].blocks
         self.assertEqual(first.header, ["Bed", "Use"])
         self.assertEqual(first.rows, [[pages.BOLD_OPEN + "Low" + pages.BOLD_CLOSE, "Herbs"], ["High", ""]])
+        self.assertEqual(first.row_pictures, ["a.png", ""])
         self.assertEqual(second.rows, [["Low", "Rows of herbs"]])    # a picture with words keeps its column
+        self.assertEqual(second.row_pictures, [])
+        self.assertIn("rowPictures", first.as_data())
+        self.assertNotIn("rowPictures", second.as_data())
+
+    def test_only_the_first_column_of_pictures_is_shown_and_none_from_the_web(self):
+        self.write("docs/guide/beds.md", "# Beds\n\n| A | Bed | B |\n| --- | --- | --- |\n"
+                   "| ![](one.png) | Low | ![](two.png) |\n| ![](https://example.com/three.png) | High | ![](two.png) |\n")
+        page = self.read()["beds"]
+        table = page.sections[0].blocks[0]
+        self.assertEqual((table.header, table.rows), (["Bed"], [["Low"], ["High"]]))
+        self.assertEqual(table.row_pictures, ["docs/guide/one.png", ""])
+        self.assertEqual((page.pictures(), page.row_pictures()), ([], ["docs/guide/one.png"]))
+        self.assertTrue(any("one.png is missing" in f for f in pages.problems(self.root)))
 
     def test_covers_open_at_their_section_or_the_first_look(self):
         kettles = self.read()["kettles"]
@@ -215,6 +229,17 @@ class Rendering(Fixture):
         self.assertEqual((fuel.findtext("page"), fuel.findtext("mod")), ("beds", "Example Garden"))
         self.assertEqual(rimworld.guide_files("example-garden", found, self.root, "docs/guide").keys(), {rimworld.GUIDE_FILE})
         self.assertEqual(rimworld.guide_files("nobody", found, self.root, "docs/guide"), {})
+
+    def test_a_rows_picture_is_a_mods_own_texture_by_name_and_any_other_is_shipped(self):
+        self.write("docs/guide/kettles.md", "# Kettles\n\n| | Part |\n| --- | --- |\n"
+                   '| <img src="../../mods/Garden/Common/Textures/Example/Lid.png" alt=""> | Lid |\n'
+                   '| <img src="banners/kettles.png" alt=""> | Spout |\n| | Handle |\n')
+        self.write("mods/Garden/Common/Textures/Example/Lid.png", "not really a picture")
+        files = rimworld.guide_files("example-kitchen", pages.read(self.root), self.root, "docs/guide")
+        self.assertEqual(sorted(files), [rimworld.GUIDE_FILE, "Textures/PhobosGuide/banners/kettles.png"])
+        rows = ET.fromstring(files[rimworld.GUIDE_FILE]).findall(".//li[kind='Table']/rows/li")
+        self.assertEqual([r.findtext("picture") for r in rows], ["Example/Lid", "PhobosGuide/banners/kettles", None])
+        self.assertEqual([[c.text for c in r.find("cells")] for r in rows], [["Lid"], ["Spout"], ["Handle"]])
 
     def test_same_input_same_bytes(self):
         found = pages.read(self.root)

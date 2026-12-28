@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.352.0] - 2026-12-29
+
+**The in-game guide gets the pictures its tables show, one for each row** (the kit's half of slice fg-s5 of phobos-rimworld's fittings
+catalogue; the game draws them from D'thorga Framework 0.971.0).
+
+### Changed
+
+- **`guide`: a table's column of pictures alone gives each row its picture.** It was left out before, so a table of fittings came to the game
+  as words only. `list` counts them, and `check` names one whose file is missing. [docs/guide.md](docs/guide.md).
+- **RimWorld's guide names a mod's own texture instead of copying it.** Every other picture in a row ships with the page, as pictures did.
+
 ## [1.351.0] - 2026-12-29
 
 ### Added

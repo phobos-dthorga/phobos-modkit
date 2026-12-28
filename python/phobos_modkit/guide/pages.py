@@ -17,7 +17,7 @@ names or patterns (* for any run of letters), then the heading's anchor the guid
 
 What is read: headings (# is the page's title, ## and deeper its sections), paragraphs, lists (- and 1., with nesting), tables,
 pictures (![alt](path) and <img src>), links (inline and reference-style) and code. Mermaid diagrams and HTML comments are left
-out, as an in-game page cannot draw them. Text keeps **bold** as a marker the renderer turns into the game's own; every other
+out, as an in-game page cannot draw them. A table's column of pictures alone becomes each row's picture. Text keeps **bold** as a marker the renderer turns into the game's own; every other
 mark is taken away. Game-free.
 """
 from __future__ import annotations
@@ -84,6 +84,7 @@ class Block:
     items: list = field(default_factory=list)   # Item, for lists
     header: list = field(default_factory=list)  # a table's heading cells
     rows: list = field(default_factory=list)    # a table's rows, each a list of cells
+    row_pictures: list = field(default_factory=list)   # each row's picture, "" for none; empty for a table with none (1.352.0)
     picture: str = ""                           # a picture's path, relative to the repository
     links: list = field(default_factory=list)   # Link, in the order the block names them
 
@@ -97,6 +98,8 @@ class Block:
             data["header"] = self.header
         if self.rows:
             data["rows"] = self.rows
+        if self.row_pictures:
+            data["rowPictures"] = self.row_pictures
         if self.picture:
             data["picture"] = self.picture
         if self.links:
@@ -140,7 +143,12 @@ class Page:
         return found
 
     def pictures(self):
+        """The pictures the page shows by themselves."""
         return sorted({b.picture for s in self.sections for b in s.blocks if b.kind == "picture" and b.picture})
+
+    def row_pictures(self):
+        """The pictures its tables show at the start of a row."""
+        return sorted({p for s in self.sections for b in s.blocks for p in b.row_pictures if p})
 
     def links(self):
         return [link for s in self.sections for b in s.blocks for link in b.links]
@@ -313,9 +321,9 @@ class _Reader:
                 else:
                     target, alt = tag.group(1), ALT.search(line)
                     words = alt.group(1) if alt else ""
-                link = self.resolve(target, words)
-                if link and link.url and link.page == "" and not link.url.startswith("http"):
-                    current.blocks.append(Block("picture", text=html.unescape(words), picture=link.url))
+                file = self.picture_file(target)
+                if file:
+                    current.blocks.append(Block("picture", text=html.unescape(words), picture=file))
                 i += 1
                 continue
             if line.lstrip().startswith("|"):
@@ -338,13 +346,16 @@ class _Reader:
 
     def table(self, rows):
         header, body, links = [], [], []
-        pictured = set()    # columns with a picture in a cell
+        pictured, shown = set(), []     # columns with a picture in a cell; and for each row, {column: that picture's file}
         for number, line in enumerate(rows):
             if TABLE_RULE.match(line.strip()):
                 continue
-            cells = []
-            pictured |= {at for at, cell in enumerate(split_row(line)) if IMG_TAG.search(cell) or INLINE_PICTURE.search(cell)}
-            for cell in split_row(line):
+            cells, files = [], {}
+            for at, cell in enumerate(split_row(line)):
+                tag, picture = IMG_TAG.search(cell), INLINE_PICTURE.search(cell)
+                if tag or picture:
+                    pictured.add(at)
+                    files[at] = self.picture_file(tag.group(1) if tag else picture.group(2))
                 text, found = self.inline(cell)
                 cells.append(text)
                 links.extend(found)
@@ -352,12 +363,19 @@ class _Reader:
                 header = cells
             else:
                 body.append(cells)
-        # A column of pictures alone is left out (1.343.0): the game's tables show words, so it would be an empty strip.
-        for at in sorted(pictured, reverse=True):
-            if not any(at < len(cells) and cells[at] for cells in body):
-                for cells in [header, *body]:
-                    del cells[at:at + 1]
-        return Block("table", header=header, rows=body, links=links)
+                shown.append(files)
+        # A column of pictures alone holds no words, so it is no column of the game's (1.343.0): the first gives each row its picture (1.352.0).
+        alone = [at for at in sorted(pictured) if not any(at < len(cells) and cells[at] for cells in body)]
+        pictures = [files.get(alone[0], "") for files in shown] if alone else []
+        for at in reversed(alone):
+            for cells in [header, *body]:
+                del cells[at:at + 1]
+        return Block("table", header=header, rows=body, row_pictures=pictures if any(pictures) else [], links=links)
+
+    def picture_file(self, target):
+        """A picture's file, by its path in the repository; "" for one on the web, or for no picture."""
+        link = self.resolve(target, "")
+        return link.url if link and link.url and not link.page and not re.match(r"^[a-z][a-z0-9+.-]*:", link.url, re.I) else ""
 
     def listing(self, i, current):
         """Reads a list from line i; returns the line after it."""
@@ -534,7 +552,7 @@ def problems(root, config=None, products_list=None):
     root = Path(root)
     names = {p.name: p for p in found}
     for page in found:
-        for picture in page.pictures():
+        for picture in sorted({*page.pictures(), *page.row_pictures()}):
             if not (root / picture).is_file():
                 faults.append(f"{page.name}: its picture {picture} is missing")
         for link in page.links():

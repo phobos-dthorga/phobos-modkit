@@ -49,7 +49,7 @@ D'thorga Framework's, from 0.718.0. Its design is phobos-rimworld's `docs/develo
 | `##` and deeper | Sections, each with GitHub's anchor (a repeated heading gets `-1`, `-2`); an `<a id="...">` before a heading gives it that anchor too |
 | Paragraphs | Text, wrapped lines joined |
 | `-` and `1.` lists | Bullets and numbered steps, nested up to three deep |
-| Tables | A table, empty cells kept in place. A column of pictures alone is left out (1.343.0): the game's tables show words |
+| Tables | A table, empty cells kept in place. The first column of pictures alone gives each row its picture (1.352.0); any other such column is left out |
 | `![words](path)`, `<img src>` | A picture, shipped with the page |
 | `**bold**` | Bold; every other mark (italics, code spans, HTML) is taken away |
 | Links, inline and by reference | Buttons under the block |
@@ -57,7 +57,8 @@ D'thorga Framework's, from 0.718.0. Its design is phobos-rimworld's `docs/develo
 ## RimWorld
 
 `games/rimworld/guide.py` writes the pages a mod owns into `Defs/PhobosGuide.xml`, one `Phobos.Framework.Guide.PhobosGuideDef` a
-page (`PhobosGuide_<page>`), and each picture under `Textures/PhobosGuide/`, by its path in the guide's folder. Its words are
+page (`PhobosGuide_<page>`), and each picture under `Textures/PhobosGuide/`, by its path in the guide's folder. **A row's picture
+that is a mod's own texture is named, not copied**: the game shows the loaded mod's, and none without that mod. Its words are
 translated with DefInjected, like any Def's. The repository's `.gitignore` should leave out `mods/*/Defs/PhobosGuide.xml` and
 `mods/*/Textures/PhobosGuide/`.
 

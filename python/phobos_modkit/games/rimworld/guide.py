@@ -1,9 +1,10 @@
 """RimWorld's renderer for the in-game guide (1.265.0; docs/guide.md): one mod's pages of a player guide as D'thorga Framework's
-PhobosGuideDef, in one XML file at the mod's root Defs folder, and the pictures they show as textures.
+PhobosGuideDef, in one XML file at the mod's root Defs folder, and the pictures they show as textures. A table row's picture that
+is a mod's own texture is named, never copied (1.352.0): the game takes it from the mod that has it, and shows none without that mod.
 
 Format facts, in our own words: a Def's text is drawn with Unity's rich text, so bold is <b>, which the XML writer escapes; a
 texture is found by its path under a Textures folder of the mod, without the extension. The Def type and its fields are D'thorga
-Framework's own (Phobos.Framework.Guide, Framework 0.718.0).
+Framework's own (Phobos.Framework.Guide, Framework 0.718.0; a row's picture, 0.971.0).
 """
 from __future__ import annotations
 
@@ -41,6 +42,12 @@ def texture_path(picture, folder):
     return f"{TEXTURE_ROOT}/{path.with_suffix('').as_posix()}"
 
 
+def own_texture(picture):
+    """The path the game knows a mod's own texture by, for a picture that lies in a mod's Textures folder; None for any other."""
+    _, held, inside = picture.partition("/" + TEXTURES)
+    return PurePosixPath(inside).with_suffix("").as_posix() if held and inside else None
+
+
 def _add(parent, tag, text):
     if text in (None, ""):
         return None
@@ -72,8 +79,11 @@ def _block(parent, block, folder, owners):
     _list(entry, "header", [rich(c) for c in block.header])
     if block.rows:
         rows = ET.SubElement(entry, "rows")
-        for row in block.rows:
+        for number, row in enumerate(block.rows):
             li = ET.SubElement(rows, "li")
+            picture = block.row_pictures[number] if number < len(block.row_pictures) else ""
+            if picture:
+                _add(li, "picture", own_texture(picture) or texture_path(picture, folder))
             _list(li, "cells", [rich(c) for c in row])
     if block.picture:
         _add(entry, "picture", texture_path(block.picture, folder))
@@ -126,14 +136,14 @@ def guide_xml(pages, folder, every_page, source="the player guide"):
 
 
 def guide_files(product_id, pages, root, folder):
-    """{path in the mod: bytes} for the pages one product ships: its guide file and every picture they show. Empty when it ships
-    none. Raises OSError for a picture that cannot be read (the guide check names a missing one first)."""
+    """{path in the mod: bytes} for the pages one product ships: its guide file and every picture they show, but for a row's that is
+    a mod's own texture. Empty when it ships none. Raises OSError for a picture that cannot be read (the guide check names a missing one first)."""
     own = [p for p in pages if p.owner == product_id]
     if not own:
         return {}
     files = {GUIDE_FILE: guide_xml(own, folder, pages, f"{folder}, the pages it names for this mod")}
     for page in own:
-        for picture in page.pictures():
+        for picture in [*page.pictures(), *(p for p in page.row_pictures() if not own_texture(p))]:
             source = Path(root) / picture
             files[TEXTURES + texture_path(picture, folder) + source.suffix.lower()] = source.read_bytes()
     return files

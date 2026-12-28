@@ -69,7 +69,8 @@ def main(argv=None, out=None):
                 report.section("Pages", Table(
                     ["Page", "Ships with", "Sections", "Covers", "Pictures"],
                     [[p.name, p.owner_name, len([s for s in p.sections if s.heading]),
-                      "; ".join(f"{', '.join(c.names)} at #{c.section or 'top'}" for c in p.covers) or "-", len(p.pictures())]
+                      "; ".join(f"{', '.join(c.names)} at #{c.section or 'top'}" for c in p.covers) or "-",
+                      len({*p.pictures(), *p.row_pictures()})]
                      for p in found]))
                 left = [p.name for p in found if not p.covers]
                 if left:
