@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.350.0] - 2026-12-28
+
+**A shared rule for every game: a mod's own code lives in that mod, and a shared library takes only what two mods use today** (the owner's
+answer to phobos-rimworld's card fh-shared-rule, 28 Dec 2026: "Yes, every repository").
+
+### Added
+
+- **A shared rule, in a file of its own: new code starts in the mod it is for.** It moves to the game's shared library when a second mod of
+  ours uses it, in the change that adds that use; when in doubt, the mod. It is read before writing a mod's code, not in every session.
+  [rules/libraries.md](rules/libraries.md); the "Before" table of [rules/every-session.md](rules/every-session.md) names it.
+- **What another game needs for its check is written there too**: RimWorld's reads C#, so Project Zomboid's PhobosLib needs a reader of Lua
+  and Ostranauts' Framework one of its C# and data files, each written when that game is next worked on.
+
 ## [1.349.0] - 2026-12-28
 
 **A picture can no longer be refused unseen because another one was picked for the same folder.** Two sheets of different parts gave one folder

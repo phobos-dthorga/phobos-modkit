@@ -23,6 +23,7 @@ Read the file named before doing the work, even when no file of that kind is ope
 | Naming anything players or the public see, or writing a public page (a README's opening, a Workshop description) | [brand.md](brand.md) |
 | Writing a changelog entry | [changelogs.md](changelogs.md) |
 | Designing or building a new behaviour for a game or mod, designing or changing any screen (a tool's page too), adding or changing an upgrade or its picture, or changing anything that draws on a stored charge | [designs.md](designs.md) |
+| Writing new code for a mod in a game whose mods share a library, putting anything into such a library, or starting one | [libraries.md](libraries.md) |
 | Writing or changing a `LICENSE`, starting a repository, or preparing a mod's first public page | [licences.md](licences.md) |
 | Building or changing anything that measures a running game (a meter, a timer, a profiler's hook, a watch), or the report that shows its figures | [measuring.md](measuring.md) |
 | Gathering a repeated rule into one shared place, or writing a check the code may already have | [one-place.md](one-place.md) |
@@ -109,7 +110,7 @@ theirs by the agent that moved them, for the owner to revise.
   whatever is achievable can work across as many individual games and their mods from the get go, or with lesser follow-up at the
   very least"). A tool, a check or a Companion page is written game-free, in phobos-modkit or D'thorga Companion, and what one game
   needs is data: a row, a setting, or a small file. Code goes in one game's repository only when it is about that game's engine,
-  and code shared by one game's mods goes in that game's own library.
+  and code shared by one game's mods goes in that game's own library, once two of them use it ([libraries.md](libraries.md)).
 - **What cannot be generic yet says what a next game would need**, in its design record or changelog entry, so the follow-up is
   small and known rather than found later.
 
