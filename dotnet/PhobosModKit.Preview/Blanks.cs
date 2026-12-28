@@ -6,8 +6,9 @@ namespace Phobos.ModKit.Preview;
 
 /// <summary>
 /// Writes a blank for everything a mod names in the game's assemblies that the stand-ins do not have, so the mod's own file runs: a method
-/// that gives nothing back and says it was asked, a field with nothing in it, a type with only what the mod names. Shapes come from the
-/// reference assemblies the mod is built against, which hold no code; the mod and the stand-ins are read, never run, here.
+/// that gives nothing back and says it was asked, a field with nothing in it, a type with only what the mod names and the interfaces its
+/// shape declares. Shapes come from the reference assemblies the mod is built against, which hold no code; the mod and the stand-ins are
+/// read, never run, here.
 /// </summary>
 public static class Blanks
 {
@@ -37,6 +38,10 @@ public static class Blanks
         readonly IReadOnlyCollection<string> libraries;
         /// <summary>What to write: each type's members by name and signature, or a type alone.</summary>
         readonly SortedDictionary<string, SortedSet<string>> wanted = new(StringComparer.Ordinal);
+        /// <summary>The interfaces each written type carries, for code that uses it as one: a compiled foreach asks its enumerator to be IDisposable.</summary>
+        readonly Dictionary<string, List<Carried>> carries = new();
+        /// <summary>.NET's own types, whose interfaces the game's types carry.</summary>
+        readonly Lazy<Read> net = new(() => new Read(typeof(object).Assembly.Location));
         /// <summary>What stays missing, and why.</summary>
         internal List<string> Left { get; private set; } = new();
 
@@ -89,6 +94,156 @@ public static class Blanks
                 foreach (GenericParameterHandle p in shape.From.Reader.GetTypeDefinition(shape.Handle).GetGenericParameters()) Meet(Limits(shape.From.Reader, p), shape);
             }
             catch (CSharpNames.Unsaid) { }   // said when the type is written
+            if (Kind(shape) is "enum" or "delegate") return;
+            foreach (InterfaceImplementationHandle i in shape.From.Reader.GetTypeDefinition(shape.Handle).GetInterfaceImplementations()) Carry(shape, shape.From.Reader.GetInterfaceImplementation(i).Interface);
+        }
+
+        /// <summary>An interface a written type carries: its name, what C# calls it, what it is made with, and its shape where it leaves members to be answered.</summary>
+        sealed record Carried(string Name, string Written, string[] With, Read.Type? Open);
+
+        /// <summary>Gives a written type one of the interfaces its shape declares, whole or not at all.</summary>
+        void Carry(Read.Type shape, EntityHandle handle)
+        {
+            string name = PlainNames.Of(shape.From.Reader, handle)!;
+            Read.Type? open = have.GetValueOrDefault(name);
+            // One that is written here too answers for itself, so it leaves nothing open.
+            if (open == null && !real.ContainsKey(name) && !net.Value.Types.TryGetValue(name, out open))
+            {
+                Left.Add(shape.Name + ": without " + name + ", which is not in the reference assemblies");
+                return;
+            }
+            CSharpNames.One.Met.Clear();
+            try
+            {
+                string written = BaseWritten(shape.From.Reader, handle);
+                var carried = new Carried(name, written, handle.Kind == HandleKind.TypeSpecification ? CSharpNames.One.With : [], open);
+                if (Kind(shape) != "interface") Answers(shape, carried);
+                Meet(written, shape);
+                if (open != null && Kind(shape) != "interface") Match(shape, carried);
+                if (!carries.TryGetValue(shape.Name, out List<Carried>? all)) carries[shape.Name] = all = new List<Carried>();
+                all.Add(carried);
+            }
+            catch (CSharpNames.Unsaid)
+            {
+                CSharpNames.One.Met.Clear();
+                Left.Add(shape.Name + ": without " + name + ", which cannot be written in C#");
+            }
+        }
+
+        static IEnumerable<MethodDefinition> Asked(Carried it) => it.Open == null ? [] : it.Open.From.Reader.GetTypeDefinition(it.Open.Handle).GetMethods()
+            .Select(it.Open.From.Reader.GetMethodDefinition).Where(m => (m.Attributes & MethodAttributes.Abstract) != 0);
+
+        /// <summary>
+        /// Asks for the type's own public members that answer an interface's, so they are written and what a mod overrides is what is
+        /// reached. By what a thing equals is left out: a blank would say no to itself.
+        /// </summary>
+        void Match(Read.Type of, Carried it)
+        {
+            if (it.Name == "System.IEquatable`1") return;
+            foreach (MethodDefinition asked in Asked(it))
+            {
+                if (Own(of, it, asked) is ({ } at, { } member) && !have.ContainsKey(at.Name)) WantMember(at.Name, member);
+            }
+        }
+
+        /// <summary>The type's own public member, or one it descends to, with an interface member's name and shape.</summary>
+        (Read.Type At, string Member)? Own(Read.Type of, Carried it, MethodDefinition asked)
+        {
+            string name = it.Open!.From.Reader.GetString(asked.Name);
+            string shape = Spelled(asked.DecodeSignature(CSharpNames.One, it.With));
+            // A blank is given every "out" as "ref", which answers no interface.
+            if (shape.Contains("(ref ", StringComparison.Ordinal) || shape.Contains(", ref ", StringComparison.Ordinal)) return null;
+            for (string? at = of.Name; at != null; at = (have.GetValueOrDefault(at) ?? real.GetValueOrDefault(at))?.Base)
+            {
+                foreach (Read.Type? type in new[] { have.GetValueOrDefault(at), real.GetValueOrDefault(at) })
+                {
+                    if (type == null) continue;
+                    MetadataReader r = type.From.Reader;
+                    foreach ((string member, EntityHandle handle) in type.Members)
+                    {
+                        if (handle.Kind != HandleKind.MethodDefinition || !member.StartsWith(name + "(", StringComparison.Ordinal)) continue;
+                        MethodDefinition method = r.GetMethodDefinition((MethodDefinitionHandle)handle);
+                        if ((method.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public || (method.Attributes & MethodAttributes.Static) != 0) continue;
+                        // Only looked at: the types it is written with are not asked for.
+                        List<string> met = CSharpNames.One.Met.ToList();
+                        try
+                        {
+                            if (Spelled(method.DecodeSignature(CSharpNames.One, null)) == shape) return (type, member);
+                        }
+                        catch (CSharpNames.Unsaid) { }   // then it is not the one asked for
+                        CSharpNames.One.Met.IntersectWith(met);
+                    }
+                }
+            }
+            return null;
+        }
+
+        static string Spelled(MethodSignature<string> s) => "`" + s.GenericParameterCount + "(" + string.Join(", ", s.ParameterTypes) + ") : " + s.ReturnType;
+
+        /// <summary>What a type must say for itself to carry an interface: a blank for each member it has no public one for.</summary>
+        List<string> Answers(Read.Type of, Carried it)
+        {
+            var answers = new List<string>();
+            if (it.Open == null) return answers;
+            MetadataReader r = it.Open.From.Reader;
+            TypeDefinition d = r.GetTypeDefinition(it.Open.Handle);
+            if (Asked(it).Any(m => (m.Attributes & MethodAttributes.Static) != 0)) throw new CSharpNames.Unsaid();
+            string Say(string name) => "global::Phobos.ModKit.Preview.Surface.Blank(\"" + of.Name + "." + name + "\");";
+            // By hand: the stand-ins', which C# finds by itself. Written: a blank of ours.
+            (bool ByHand, bool Written) Has(MethodDefinition asked) => Own(of, it, asked) is not ({ } at, { } member) ? default
+                : have.GetValueOrDefault(at.Name) == at ? (true, false) : (false, wanted.TryGetValue(at.Name, out SortedSet<string>? members) && members.Contains(member));
+            var inside = new HashSet<string>();
+            foreach (PropertyDefinition p in d.GetProperties().Select(r.GetPropertyDefinition))
+            {
+                PropertyAccessors ways = p.GetAccessors();
+                List<MethodDefinition> open = new[] { ways.Getter, ways.Setter }.Where(h => !h.IsNil).Select(r.GetMethodDefinition).Where(m => (m.Attributes & MethodAttributes.Abstract) != 0).ToList();
+                foreach (MethodDefinition way in open) inside.Add(r.GetString(way.Name));
+                if (open.Count == 0 || open.All(w => Has(w).ByHand)) continue;
+                MethodSignature<string> s = p.DecodeSignature(CSharpNames.One, it.With);
+                string given = string.Join(", ", s.ParameterTypes.Select((t, i) => t + " a" + i)), passed = string.Join(", ", s.ParameterTypes.Select((_, i) => "a" + i));
+                string name = r.GetString(p.Name), body = "";
+                foreach (MethodDefinition way in open)
+                {
+                    string own = r.GetString(way.Name);
+                    bool gives = own.StartsWith("get_", StringComparison.Ordinal);
+                    string call = "this.@" + own + "(" + passed + (gives ? "" : (passed.Length == 0 ? "" : ", ") + "value") + ");";
+                    body += (gives ? " get { " : " set { ") + (Has(way).Written ? (gives ? "return " : "") + call : Say(own) + (gives ? " return " + Nothing(s.ReturnType) + ";" : "")) + " }";
+                }
+                answers.Add(s.ReturnType + " " + it.Written + "." + (given.Length == 0 ? "@" + name : "this[" + given + "]") + " {" + body + " }");
+            }
+            foreach (EventDefinition e in d.GetEvents().Select(r.GetEventDefinition))
+            {
+                EventAccessors ways = e.GetAccessors();
+                List<MethodDefinition> open = new[] { ways.Adder, ways.Remover }.Select(r.GetMethodDefinition).Where(m => (m.Attributes & MethodAttributes.Abstract) != 0).ToList();
+                foreach (MethodDefinition way in open) inside.Add(r.GetString(way.Name));
+                if (open.Count > 0 && !open.All(w => Has(w).ByHand)) answers.Add("event " + BaseWritten(r, e.Type, it.With) + " " + it.Written + ".@" + r.GetString(e.Name) + " { add { } remove { } }");
+            }
+            foreach (MethodDefinition method in Asked(it))
+            {
+                string name = r.GetString(method.Name);
+                if (inside.Contains(name)) continue;
+                MethodSignature<string> s = method.DecodeSignature(CSharpNames.One, it.With);
+                if (s.ReturnType.StartsWith("ref ", StringComparison.Ordinal)) throw new CSharpNames.Unsaid();
+                bool equals = it.Name == "System.IEquatable`1";
+                if (!equals && Has(method) is { ByHand: true } or { Written: true }) continue;
+                HashSet<int> outs = method.GetParameters().Select(r.GetParameter).Where(p => (p.Attributes & ParameterAttributes.Out) != 0).Select(p => p.SequenceNumber - 1).ToHashSet();
+                bool Out(int i) => outs.Contains(i) && s.ParameterTypes[i].StartsWith("ref ", StringComparison.Ordinal);
+                string given = string.Join(", ", s.ParameterTypes.Select((t, i) => (Out(i) ? "out " + t[4..] : t) + " a" + i));
+                string generic = s.GenericParameterCount == 0 ? "" : "<" + string.Join(", ", Enumerable.Range(0, s.GenericParameterCount).Select(i => "M" + i)) + ">";
+                // Two of a blank type are told apart by what .NET itself goes by, or one would not be found in a list it is in.
+                string body = equals ? "return ((object)this).Equals(a0);"
+                    : Say(name) + string.Concat(Enumerable.Range(0, s.ParameterTypes.Length).Where(Out).Select(i => " a" + i + " = default!;")) + (s.ReturnType == "void" ? "" : " return " + Nothing(s.ReturnType) + ";");
+                answers.Add(s.ReturnType + " " + it.Written + ".@" + name + generic + "(" + given + ") { " + body + " }");
+            }
+            return answers;
+        }
+
+        /// <summary>What a blank gives back: nothing, or a walk that ends at once where a foreach would ask it to begin.</summary>
+        static string Nothing(string type)
+        {
+            const string walk = "global::System.Collections.Generic.IEnumerator<";
+            return type.StartsWith(walk, StringComparison.Ordinal) ? "global::System.Linq.Enumerable.Empty<" + type[walk.Length..^1] + ">().GetEnumerator()"
+                : type == "global::System.Collections.IEnumerator" ? "global::System.Array.Empty<object>().GetEnumerator()" : "default!";
         }
 
         void WantMember(string type, string member)
@@ -213,7 +368,7 @@ public static class Blanks
             string limits = string.Concat(method.GetGenericParameters().Select(p => Limits(r, p)));
             bool fixedOne = (method.Attributes & MethodAttributes.Static) != 0;
             bool open = !fixedOne && !inInterface && (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 && Kind(of) == "class";
-            return reach + " " + (fixedOne ? "static " : open ? "virtual " : "") + s.ReturnType + " @" + name + generic + "(" + given + ")" + limits + " { " + say + (s.ReturnType == "void" ? "" : " return default!;") + " }";
+            return reach + " " + (fixedOne ? "static " : open ? "virtual " : "") + s.ReturnType + " @" + name + generic + "(" + given + ")" + limits + " { " + say + (s.ReturnType == "void" ? "" : " return " + Nothing(s.ReturnType) + ";") + " }";
         }
 
         static string Bare(string type) => type[(type.LastIndexOfAny(new[] { '.', '/' }) + 1)..].Split('`')[0];
@@ -290,7 +445,10 @@ public static class Blanks
                 bool still = (d.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) == (TypeAttributes.Abstract | TypeAttributes.Sealed);
                 // What descends from a stand-in with something left open cannot be whole here, so it is never made, only descended from.
                 string way = ours || kind != "class" ? "" : still ? "static " : (d.Attributes & TypeAttributes.Abstract) != 0 || LeavesOpen(type.Base) ? "abstract " : "";
-                string from = ours || kind != "class" || still || type.Base is null or "System.Object" ? "" : " : " + BaseWritten(r, d.BaseType);
+                List<Carried> carried = ours ? [] : carries.GetValueOrDefault(type.Name) ?? [];
+                List<string> above = ours || kind != "class" || still || type.Base is null or "System.Object" ? [] : [BaseWritten(r, d.BaseType)];
+                above.AddRange(carried.Select(c => c.Written));
+                string from = above.Count == 0 ? "" : " : " + string.Join(", ", above);
                 head = "public " + way + "partial " + kind + " " + bare + generic + from + limits;
                 foreach (string member in members)
                 {
@@ -298,16 +456,17 @@ public static class Blanks
                     string written = handle.Kind == HandleKind.FieldDefinition ? Field(type, (FieldDefinitionHandle)handle) : Method(type, (MethodDefinitionHandle)handle, kind == "interface");
                     body.Append("    ").Append(ours ? Renamed(written, type.Name) : written).Append('\n');
                 }
+                if (kind != "interface") foreach (string answer in carried.SelectMany(c => Answers(type, c))) body.Append("    ").Append(answer).Append('\n');
                 if (!ours && kind == "class" && !still && !members.Any(m => m.StartsWith(".ctor()", StringComparison.Ordinal))) body.Append("    protected internal ").Append(bare).Append("()").Append(BaseCall(type)).Append(" { }\n");
             }
             return Within(type, head + "\n{\n" + body + "}\n");
         }
 
-        static string BaseWritten(MetadataReader r, EntityHandle handle) => handle.Kind switch
+        static string BaseWritten(MetadataReader r, EntityHandle handle, string[]? with = null) => handle.Kind switch
         {
             HandleKind.TypeDefinition => CSharpNames.One.GetTypeFromDefinition(r, (TypeDefinitionHandle)handle, 0),
             HandleKind.TypeReference => CSharpNames.One.GetTypeFromReference(r, (TypeReferenceHandle)handle, 0),
-            _ => r.GetTypeSpecification((TypeSpecificationHandle)handle).DecodeSignature(CSharpNames.One, null),
+            _ => r.GetTypeSpecification((TypeSpecificationHandle)handle).DecodeSignature(CSharpNames.One, with),
         };
 
         bool LeavesOpen(string? type)

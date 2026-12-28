@@ -118,7 +118,7 @@ With `--json`, `data.folder` is where the pictures are and `data.scenes` holds e
 
 The stand-ins are hand-written C# in `dotnet/PhobosModKit.Preview.*`, with the game's names and shapes and our own, simpler, working.
 **What they lack is written by the tool**: it reads which of the game's members the mod names, takes their shapes from the reference
-assemblies the mod is built against, and makes each one blank. So a new window usually draws at once, and one that needs more fails with
+assemblies the mod is built against, and makes each one blank, with the interfaces it declares. A `foreach` over a blank ends at once. So a new window usually draws at once, and one that needs more fails with
 the name of what it came to. Give the stand-ins that one by hand when a scene deserves it.
 
 ## Effects

@@ -46,4 +46,30 @@ public class Window_Harbour : Window_Chart
     }
 }
 
+/// <summary>Overrides a member that only an interface asks for: what is reached through the interface must be this one.</summary>
+public class Buoy_Bell : Buoy { public int rung; public override void ExposeData() => rung++; }
+
+/// <summary>Uses what they do not have as the interfaces it carries.</summary>
+public class Window_Shoal : Window
+{
+    public override Vector2 InitialSize => new(400f, 200f);
+    public override void DoWindowContents(Rect inRect)
+    {
+        Shoal shoal = new() { width = 2 };
+        int walked = 0;
+        foreach (Tide _ in shoal) walked++;
+        var tides = new HashSet<Tide> { Tide.Low };
+        tides.UnionWith(shoal);
+        foreach (object _ in (System.Collections.IEnumerable)shoal) walked++;
+        bool found = new List<Shoal> { shoal }.Contains(new Shoal { width = 2 }) && !new List<Shoal> { shoal }.Contains(new Shoal { width = 3 });
+        var bell = new Buoy_Bell();
+        ((IExposable)bell).ExposeData();
+        bool reached = ((IMoored)bell).Reach(Tide.Low, out int depth), known = ((IDictionary<string, Tide>)bell).TryGetValue("bar", out Tide _);
+        foreach (KeyValuePair<string, Tide> _ in bell) walked++;
+        string said = $"walked {walked}, tides {tides.Count}, found {found}, rung {bell.rung}, ropes {((IMoored)bell).Ropes}, reached {reached} {depth}, known {known}";
+        if (said != "walked 0, tides 1, found True, rung 1, ropes 0, reached False 0, known False") throw new InvalidOperationException(said);
+        Widgets.Label(new Rect(0f, 0f, 360f, 60f), said);
+    }
+}
+
 public class Window_Broken : Window { public override void DoWindowContents(Rect inRect) => throw new InvalidOperationException("a rope came loose"); }

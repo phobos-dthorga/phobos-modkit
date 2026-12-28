@@ -59,6 +59,8 @@ sealed class CSharpNames : ISignatureTypeProvider<string, object?>
     internal static readonly CSharpNames One = new();
     /// <summary>The types met while writing, by their metadata names.</summary>
     internal readonly HashSet<string> Met = new();
+    /// <summary>What the generic type written last is made with: after a whole one is written, its own.</summary>
+    internal string[] With { get; private set; } = [];
 
     static string Spelled(string plain) => "global::" + plain.Replace('/', '.');
 
@@ -82,6 +84,7 @@ sealed class CSharpNames : ISignatureTypeProvider<string, object?>
 
     public string GetGenericInstantiation(string type, ImmutableArray<string> arguments)
     {
+        With = [.. arguments];
         // Outer`1.Inner`2 takes its own arguments at each step.
         int next = 0;
         return string.Join('.', type.Split('.').Select(step =>
@@ -101,7 +104,8 @@ sealed class CSharpNames : ISignatureTypeProvider<string, object?>
     public string GetPointerType(string type) => throw new Unsaid();
     public string GetPinnedType(string type) => throw new Unsaid();
     public string GetGenericMethodParameter(object? context, int index) => "M" + index;
-    public string GetGenericTypeParameter(object? context, int index) => "T" + index;
+    /// <summary>A type's own parameter, or what stands in its place where the context says what the type is made with.</summary>
+    public string GetGenericTypeParameter(object? context, int index) => context is string[] with ? with[index] : "T" + index;
     public string GetModifiedType(string modifier, string type, bool required) => required ? throw new Unsaid() : type;
     public string GetFunctionPointerType(MethodSignature<string> signature) => throw new Unsaid();
 }

@@ -230,6 +230,14 @@ class DrawingTests(unittest.TestCase):
         self.assertIn("Verse.Window_Chart.Tides", harbour["blanks"])
         self.assertIn("Verse.Harbour`1/Berth.Depth", harbour["blanks"])
 
+    def test_a_blank_carries_the_interfaces_its_shape_declares(self):
+        # A compiled foreach asks a struct's enumerator to be IDisposable: nine scenes of phobos-rimworld failed on it (28 Dec 2026).
+        # The window checks what it gets and fails with what it got, so a scene that was drawn had every answer right.
+        shoal = self.scenes["shoal"]
+        self.assertIsNone(shoal["failed"])
+        self.assertIn("Verse.Shoal/Enumerator.MoveNext", shoal["blanks"])
+        self.assertNotIn("Verse.Buoy.ExposeData", shoal["blanks"])
+
     def test_one_scene_that_fails_spoils_no_other(self):
         self.assertEqual(self.code, sp.EXIT_WRONG)
         self.assertIn("a rope came loose", self.scenes["broken"]["failed"])

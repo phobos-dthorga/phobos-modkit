@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.350.1] - 2026-12-28
+
+### Fixed
+
+- **`screen-preview`: a type of the game's written blank carries the interfaces the game's own declares.** A mod that walks one of the
+  game's own collections with `foreach` failed to draw with "Entry point was not found": nine of phobos-rimworld's 42 scenes, once a mod
+  walked a building's cells. The same goes for one handed over as something to walk, cast, or looked for in a list. A walk over a blank
+  ends at once, and a member that a mod overrides is the one reached. [docs/screen-preview.md](docs/screen-preview.md).
+
 ## [1.350.0] - 2026-12-28
 
 **A shared rule for every game: a mod's own code lives in that mod, and a shared library takes only what two mods use today** (the owner's

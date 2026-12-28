@@ -90,7 +90,7 @@ property of .NET's own `string`. Its names are made up.
 
 `dotnet/PreviewFixture/` is a game, an engine and a mod in miniature (1.342.0), written by hand for `tests/test_screen_preview.py`. The game
 and engine hold empty shapes under the assembly names RimWorld uses: a few the stand-ins have, and a few with made-up names that the tool
-must write blank. No file of a game is in it.
+must write blank, some to be used as the interfaces they declare (1.350.1). No file of a game is in it.
 
 `dotnet/OddFixture/` is odd but valid C# (1.309.0), written by hand for `tests/test_odd_csharp.py`: generic classes built on their plain
 namesakes and the other way about, types built on themselves, nested namesakes, partial types that call each other, and strings,
