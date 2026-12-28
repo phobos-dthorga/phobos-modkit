@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.349.0] - 2026-12-28
+
+**A picture can no longer be refused unseen because another one was picked for the same folder.** Two sheets of different parts gave one folder
+as the file they become, so the Picks page took them for one picture: picking one answered the other "none".
+
+### Fixed
+
+- **A pick's `slot` is one file with its ending.** `picks offer` refuses a folder and says what to give instead; `picks check`, so every gate,
+  refuses one already in the file ([picks](docs/picks.md)). None of the repositories on the owner's games list held one.
+- **A folder that an older tool wrote is read as no slot**, so each card stands alone and waits for its own answer.
+- **A test file ended at its time limit no longer hides the count of the whole run.** On a busy PC it could print "Ran 0 tests" of its own as
+  it was ended, and the gate read that line. `python-tests`.
+
 ### Added
 
 - **A trap in the list every session reads**: a free claim does not mean a free number, as the board forgets a test row or version once it is

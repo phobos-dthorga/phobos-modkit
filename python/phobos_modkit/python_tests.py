@@ -33,6 +33,7 @@ RAN = re.compile(r"^Ran (\d+) tests? in", re.MULTILINE)
 COUNTED = re.compile(r"(failures|errors|skipped|expected failures|unexpected successes)=(\d+)")
 BLOCK_START = re.compile(r"^={20,}\s*$", re.MULTILINE)
 BLOCK_END = re.compile(r"^-{20,}\s*\nRan \d+ tests? in", re.MULTILINE)
+OWN_SUMMARY = re.compile(r"^(?:Ran \d+ tests? in .*|FAILED \(.*\)|NO TESTS RAN)\s*$")
 DEFAULT_JOBS = max(1, min(8, os.cpu_count() or 1))
 TAIL_LINES = 30
 FILE_TIMEOUT = 600        # seconds: many times the slowest file of any repository so far, and under a gate step's own 1800
@@ -113,7 +114,9 @@ def summary(results, seconds):
             parts.append(blocks)
         if code == STOPPED or (code != 0 and not blocks):      # an import error, a crash before unittest's summary, or the limit
             totals["errors"] = totals.get("errors", 0) + 1
-            tail = "\n".join(output.strip().splitlines()[-TAIL_LINES:])
+            # A file ended at the limit can still print a summary of its own as it goes: a reader would take it for the whole run's.
+            said = [line for line in output.strip().splitlines() if not OWN_SUMMARY.match(line)]
+            tail = "\n".join(said[-TAIL_LINES:])
             parts.append(f"{'=' * 70}\nERROR: {Path(name).stem} (the test file itself)\n{'-' * 70}\n{tail}\n")
     bad = {k: v for k, v in totals.items() if k in ("failures", "errors", "unexpected successes") and v}
     notes = {k: v for k, v in totals.items() if k in ("skipped", "expected failures") and v}

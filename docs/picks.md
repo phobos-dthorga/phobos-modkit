@@ -20,6 +20,9 @@ them.
   ship variants yet says so and ships the top one. "none" is never ranked beside a try.
 - **Cards that ship as the same file are one pick** (1.125.0; the owner's choice "One pick per file"): give each the same `slot`,
   the file it ships as. Answering one answers the others of its slot with "none", saying which was picked.
+- **A slot is one file with its ending, never a folder** (1.349.0): two sheets given one folder counted as one pick, and picking
+  one refused the other unseen. `offer` and `check` refuse a folder. **Leave `slot` out for a sheet of several things**, or
+  anything a session has to put in. A folder already in the file is read as no slot, so each card stands alone.
 - **A pick already in the game settles by itself** (1.125.0; "Settle it by itself"): `picks settle --applied` removes every
   answered pick whose picked try is the file in use, byte for byte, with the other cards of its slot. D'thorga Companion's Picks
   page runs it when it reads.
@@ -90,7 +93,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `kind` | `picture` (any picture or DDS texture the Companion draws) or `sound` |
 | `inUse` | The file it would replace, or null for something new |
 | `also` | Optional, of a try (1.176.0): up to four other files to look at or hear beside it, each a `label` and a `path`. Never shipped: a sound's copy with the high notes moved down, its picture |
-| `slot` | Optional (1.125.0): the file it ships as, relative to the repository; cards with the same slot are one pick |
+| `slot` | Optional (1.125.0): the file it ships as, relative to the repository, never a folder; cards with the same slot are one pick |
 | `slices` | Optional (1.284.0): the design slices it blocks, as `["wi-s2"]`; `check` refuses one no list in `config/designs` holds (`docs/design-progress.md`) |
 | `tries` | Up to 40: `id`, `label`, `path`, and a `note` (an edge check's figures, a seed) |
 | `context`, `from`, `asked` | Why it was made, the request it came from, and when it was offered (today when left out) |

@@ -195,6 +195,31 @@ class RoundTwoTests(unittest.TestCase):
             with self.assertRaises(picks.PickError):
                 picks.check_pick(self.card("a", ["1"], slot=bad))
 
+    def test_a_folder_is_refused_as_a_slot_with_what_to_give_instead(self):
+        # 1.349.0: two sheets of different things named one folder, so picking one answered the other "none" unseen.
+        (self.root / "mods" / "Parts.v2").mkdir()
+        for bad in ("mods/Parts", "mods/Parts/", "mods\\Parts", "mods/Kettle.png/", "1.7/Textures", "mods/1.7", "mods/.png", "mods/Parts.v2"):
+            with self.subTest(slot=bad), self.assertRaises(picks.PickError) as caught:
+                picks.offer(self.root, self.card("a", ["1"], slot=bad))
+            self.assertIn("is a folder, not a file", str(caught.exception))
+            self.assertIn("/Name.png'; or leave slot out", str(caught.exception))
+        self.assertEqual(picks.read_file(self.root)[1], [], "nothing was written")
+        for good in ("mods/Purge.png", "mods\\Purge.png", "mods/1.7/Low hum.ogg", "mods/Parts.v2/Bolt.dds"):
+            self.assertEqual(picks.check_pick(self.card("a", ["1"], slot=good))["slot"], good.replace("\\", "/"))
+
+    def test_a_folder_an_older_tool_wrote_joins_no_cards_and_the_gate_says_so(self):
+        path = self.root / "config" / "picks.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"picks": [self.card("a", ["1", "2"], slot="mods/Parts"), self.card("b", ["1"], slot="mods/Parts")]}),
+                        encoding="utf-8")
+        self.assertEqual([p.get("slot") for p in picks.listed(self.root, self.environ)[1]], [None, None])
+        self.assertEqual(picks.answer(self.root, "a", "2", environ=self.environ)["alsoAnswered"], [])
+        waiting = [p["id"] for p in picks.listed(self.root, self.environ)[1] if p["answer"] is None]
+        self.assertEqual(waiting, ["b"], "the other sheet still waits for the owner")
+        out = io.StringIO()
+        self.assertEqual(picks.main(["check", "--root", str(self.root)], out, self.environ), picks.EXIT_FAILED)
+        self.assertIn("is a folder, not a file", out.getvalue())
+
     def test_a_picked_try_that_is_the_file_in_use_is_in_the_game_and_settles_by_itself(self):
         picks.offer(self.root, self.card("a", ["1", "2"]))
         picks.offer(self.root, self.card("b", ["1"]))

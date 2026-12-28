@@ -82,6 +82,16 @@ class PythonTests(unittest.TestCase):
         self.assertTrue(any("test_broken" in p for p in parsed.problems), parsed.problems)
         self.assertIn("FAILED (failures=1, errors=1, skipped=1)", text)
 
+    def test_a_stopped_files_own_summary_is_not_taken_for_the_whole_runs(self):
+        good = ("test_good.py", 0, f"{'-' * 70}\nRan 3 tests in 0.1s\n\nOK\n", 0.1)
+        stopped = ("test_hangs.py", python_tests.STOPPED,
+                   f"before\n\n{'-' * 70}\nRan 0 tests in 2.9s\n\nNO TESTS RAN\n\nstopped after 3 s, with everything it had started", 3.0)
+        text, _, bad = python_tests.summary([good, stopped], 3.0)
+        parsed = parsers.unittest(text, False)
+        self.assertTrue(bad)
+        self.assertEqual((parsed.counts["tests"], parsed.counts["failed"]), (3, 1), text)
+        self.assertTrue(any("test_hangs" in p and "stopped after 3 s" in p for p in parsed.problems), parsed.problems)
+
     def test_each_file_runs_on_its_own(self):
         (self.root / "tests" / "helper_only_imported_elsewhere.py").write_text("", encoding="utf-8")
         self.write(test_leans=LEANS_ON_ANOTHER)

@@ -91,9 +91,14 @@ class Limit(unittest.TestCase):
     def assert_grandchild_ended(self):
         beat = self.root / "beat.txt"
         self.assertTrue(beat.is_file(), "the grandchild never started, so nothing was shown")
-        before = beat.stat().st_size
-        time.sleep(0.5)
-        self.assertEqual(beat.stat().st_size, before)
+        # On a busy PC an ended process can still finish the write it was in. One left alive writes about 20 times a second, for 30.
+        sizes = [beat.stat().st_size]
+        while len(sizes) < 6:
+            time.sleep(1)
+            sizes.append(beat.stat().st_size)
+            if sizes[-1] == sizes[-2]:
+                return
+        self.fail(f"the grandchild is still writing: {sizes}")
 
     def test_a_run_inside_its_limit_is_an_ordinary_run(self):
         done = child_runs.run([sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"], timeout=60)

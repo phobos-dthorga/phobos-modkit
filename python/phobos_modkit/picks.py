@@ -9,7 +9,7 @@
     picks check --root REPO                                           the gate's step: refuses a file the reader would refuse (1.281.0)
 
 Round two (1.125.0; the owner's answers of 23 Nov 2026 on D'thorga Companion's Decisions page): cards that ship as the same file
-carry the same `slot` (that file, relative to the repository) and are **one pick**, so answering one answers them all; a pick
+carry the same `slot` (that file, relative to the repository, never a folder: 1.349.0) and are **one pick**, so answering one answers them all; a pick
 whose picked try is the file in use, byte for byte, is **in the game** and is settled by itself (`--applied`); `list` with no
 `--root` reads **every repository on the games list**, and says which; `settle` says what it settled and with which answer.
 
@@ -70,6 +70,8 @@ USES = (TOP, ALL)
 KINDS = ("picture", "sound")
 ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 COLOUR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+# A file's name with an ending. A folder such as Textures or a game version's 1.7 has none.
+ONE_FILE = re.compile(r"[^/]\.(?!\d+$)\w+$")
 MAX_TEXT = 2000
 MAX_WORDS = 4000
 MAX_TRIES = 40
@@ -110,17 +112,37 @@ def _also(found, where):
     return tidied
 
 
-def check_pick(item, where="a pick"):
-    """One pick, checked and tidied; raises PickError in words. Paths stay as written."""
+def _slot(pick_id, value, reading=False):
+    """The one file a pick ships as, checked; None without one. **Cards of one slot are one pick**, so a folder there makes unrelated
+    pictures answer each other (1.349.0; phobos-rimworld, 28 Dec 2026: two sheets for one folder, and picking one refused the other
+    unseen). It is refused where a card is written; in a file already written it is no slot, so each card stands alone and is seen."""
+    slot = _text(value, 400).replace("\\", "/")
+    if not slot:
+        return None
+    if slot.startswith("/") or ".." in slot.split("/") or ":" in slot:
+        raise PickError(f"{pick_id}: its slot is the file it ships as, inside the repository, not {slot!r}")
+    if ONE_FILE.search(slot):
+        return slot
+    if reading:
+        return None
+    raise _a_folder(pick_id, slot)
+
+
+def _a_folder(pick_id, slot):
+    return PickError(f"{pick_id}: its slot is a folder, not a file: {slot!r}. Give the one file the pick would become, with its ending, "
+                     f"such as '{slot.rstrip('/')}/Name.png'; or leave slot out when it becomes several files, or a session has to put it in")
+
+
+def check_pick(item, where="a pick", reading=False):
+    """One pick, checked and tidied; raises PickError in words. Paths stay as written. `reading` is for a file already written, where
+    a slot that is a folder is left out rather than refused (`_slot`)."""
     pick_id = item.get("id") if isinstance(item, dict) else None
     if not isinstance(pick_id, str) or not ID.match(pick_id):
         raise PickError(f"{where} needs an id of lower-case letters, digits, dots, hyphens and underscores: {item}")
     kind = item.get("kind")
     if kind not in KINDS:
         raise PickError(f"{pick_id}: kind is 'picture' or 'sound', not {kind!r}")
-    slot = _text(item.get("slot"), 400) or None
-    if slot is not None and (Path(slot).is_absolute() or ".." in Path(slot).parts or ":" in slot):
-        raise PickError(f"{pick_id}: its slot is the file it ships as, inside the repository, not {slot!r}")
+    slot = _slot(pick_id, item.get("slot"), reading)
     tries, seen = [], set()
     for found in item.get("tries") or []:
         try_id = found.get("id") if isinstance(found, dict) else None
@@ -148,7 +170,7 @@ def check_pick(item, where="a pick"):
         # 1.284.0 (phobos-rimworld's slice dp-s2, DP6): the design slices this pick blocks.
         picked["slices"] = slices
     if slot is not None:
-        picked["slot"] = slot.replace("\\", "/")
+        picked["slot"] = slot
     return picked
 
 
@@ -160,9 +182,9 @@ def read_file(root):
     return parse_file(path.read_text(encoding="utf-8"), path)
 
 
-def parse_file(text, where=CONFIG):
+def parse_file(text, where=CONFIG, reading=True):
     """(grounds, picks) in a config/picks.json's text, checked as read_file checks them; raises PickError with the reason (1.281.0:
-    split out so the gate can read what is staged, `check`)."""
+    split out so the gate can read what is staged, `check`, which also refuses a slot that is a folder: `reading` False)."""
     path = where
     try:
         data = json.loads(text)
@@ -176,7 +198,7 @@ def parse_file(text, where=CONFIG):
             grounds.append({"name": _text(ground["name"], 60), "colour": ground["colour"].upper()})
     picks, seen = [], set()
     for item in data.get("picks") or []:
-        pick = check_pick(item, f"{path}: a pick")
+        pick = check_pick(item, f"{path}: a pick", reading)
         if pick["id"] in seen:
             raise PickError(f"{path}: {pick['id']} is offered twice")
         seen.add(pick["id"])
@@ -186,11 +208,12 @@ def parse_file(text, where=CONFIG):
 
 def check(root, environ=None):
     """(the number of picks, the tree read) of config/picks.json read as the reader reads it, for the gate (1.281.0): the working
-    tree, or what is staged when the commit guard asks; (None, tree) without one. Raises PickError with the reason."""
+    tree, or what is staged when the commit guard asks; (None, tree) without one. Raises PickError with the reason, and for a slot
+    that is a folder too, which the reader only leaves out (1.349.0)."""
     text, kind = tree.one_text(root, CONFIG.as_posix(), environ)
     if text is None:
         return None, kind
-    found = parse_file(text, CONFIG.as_posix())[1]
+    found = parse_file(text, CONFIG.as_posix(), reading=False)[1]
     # 1.284.0 (DP6): a slice no design list holds is refused, read from the same tree.
     wrong = design_progress.unknown_slices(root, [(p["id"], s) for p in found for s in p.get("slices", [])], environ)
     if wrong:
@@ -365,8 +388,11 @@ def answer(root, pick_id, pick, words=None, environ=None, now=None, use=TOP):
 
 def offer(root, item, grounds=None, now=None):
     """Adds one waiting pick, or replaces the one with its id (tries made again); grounds, when given, replace the file's. For a
-    repository's art tools. Refuses to replace a pick of the other kind (a sound under a picture's id). Returns the pick as kept."""
+    repository's art tools. Refuses to replace a pick of the other kind (a sound under a picture's id), and a slot that is a folder
+    (1.349.0). Returns the pick as kept."""
     pick = check_pick(item)
+    if pick.get("slot") and (Path(root) / pick["slot"]).is_dir():
+        raise _a_folder(pick["id"], pick["slot"])
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     pick["asked"] = pick["asked"] or now.date().isoformat()
     pick["offered"] = now.isoformat(timespec="seconds")
@@ -464,8 +490,8 @@ def main(argv=None, out=None, environ=None):
         try:
             count, kind = check(args.root, environ)
         except (PickError, tree.TreeError, OSError, UnicodeDecodeError) as refused:
-            write(Report(f"Refused: {refused}", ["The kit reads this file for the Picks page and refuses the whole of it, so put it "
-                                                 "right before committing."]), {"ok": False, "refusal": str(refused)})
+            write(Report(f"Refused: {refused}", ["The Picks page can't show these picks as they were meant, so put the file right "
+                                                 "before committing."]), {"ok": False, "refusal": str(refused)})
             return EXIT_FAILED
         where = "as staged" if kind == tree.STAGED else "in the working tree"
         found = f"no {CONFIG.as_posix()}" if count is None else f"{count} picks read"
