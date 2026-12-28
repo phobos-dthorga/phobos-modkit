@@ -100,6 +100,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `data_names.py` | The names that cross between a game's data files and its code, read by a table of the game's adapter (`games/<game>/data-names.json`): things, rules, and the count every rule passes |
 | `plans.py` | Plans of attack and what each side knows, from a game-free snapshot (1.290.0; RimWorld's adapter `games/rimworld/save_plans.py`, from a repository's `config/operations.json`; [plans](plans.md)) |
 | `works.py`, `bill_tree.py` | What is built in stages: how far each work in a save is and what wears, and what one costs opened down to raw goods, each from a game-free snapshot (1.347.0; RimWorld's adapters `games/rimworld/save_works.py` and `bill_tree.py`, from a repository's `config/works.json`; [works](works.md)) |
+| `games/rimworld/save_lists.py` | Any list a repository's mods keep in a save, as a table, from its `config/save-lists.json` (1.353.0; [rimworld-save](rimworld-save.md#lists)). A second game's save index would take the file's shape as it is |
 | `effects.py`, `effects_cli.py` | What a repository's data declares a thing does, and whether anything reads it, by the repository's own `config/effects.json` ([effects](effects.md)) |
 | `gate/` | A repository's checks from `config/gate.json`: runner, output parsers, the passing-run stamp the commit guard checks |
 | `release/` | Changelogs in the Phobos form, version constants kept in step, the history screen before going public |

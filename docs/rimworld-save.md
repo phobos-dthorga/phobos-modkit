@@ -66,6 +66,8 @@ python -m phobos_modkit rimworld-save checks --checks config/checks.json   a rep
 python -m phobos_modkit rimworld-save places --history "PG*"          closed rooms and resting places followed save by save
 python -m phobos_modkit rimworld-save plans                          plans of attack afoot, and what each side knows
 python -m phobos_modkit rimworld-save works                          what is built in stages, what it waits for, what wears
+python -m phobos_modkit rimworld-save lists                          which lists a repository's mods keep, and how many each holds
+python -m phobos_modkit rimworld-save lists waits                    one of them, such as the letters that wait for something
 python -m phobos_modkit rimworld-save sql "SELECT def, COUNT(*) FROM thing GROUP BY def"
 ```
 
@@ -100,6 +102,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `places` | Places a repository puts away (closed rooms, resting places) followed through a series of saves: their states, and every thing they held. | reads only |
 | `plans` | Plans of attack a repository's mods keep, afoot and lately ended, and what each side knows: since when, how and how sure. | reads only |
 | `works` | What a repository's mods build in stages: each one's stage, its goods and what it waits for, and what wears and waits for a refit. | reads only |
+| `lists` | Any list a repository's mods keep, as a table: which there are, or one by name. | reads only |
 | `sql` | Any read-only SQL query over the index. | reads only |
 
 | Option | Reports | What it does | Default |
@@ -196,6 +199,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--history PATTERN` | `places` | the saves to follow, by name with \* and ? (default every save of the chosen save's world) | `*` |
 | `--operations VALUE` | `plans` | the operations file (default: config/operations.json here, else in RimWorld's repositories on the games list) |  |
 | `--works VALUE` | `works` | the works file (default: config/works.json here, else in RimWorld's repositories on the games list) |  |
+| `NAME` | `lists` | (optional) the list to show (default: which lists there are, and how many each holds) |  |
+| `--lists VALUE` | `lists` | the lists file (default: config/save-lists.json here, else in RimWorld's repositories on the games list) |  |
 | `QUERY` | `sql` | one read-only SQL statement, in quotes |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -256,7 +261,35 @@ one. That tie order is approximated, so names whose number moved are marked `(?)
 | `places` | The places a repository puts away (closed rooms, resting places) followed through every save of the chosen save's world, oldest first: each place's states, and every thing it held, with the faults of [place-trips](place-trips.md)' history (a count that disagrees, a thing in two places, a thing that left while away, a place gone with its things) and what was not seen after opening. Where a place's record sits is the repository's `config/place-trips.json`. Each save is indexed once, about a minute the first time | `--places FILE`, `--history PATTERN` |
 | `plans` | Plans of attack a repository's mods keep, afoot and lately ended, each with its stages by day, and what each side knows of the other: since when, by which way, how sure (1.290.0). Where they are saved is the repository's `config/operations.json`; the core is game-free: [plans](plans.md) | `--operations FILE` |
 | `works` | What a repository's mods build in stages (a hull on the blocks, a power station), each with its stage, its goods, its work and the one thing it waits for; and what wears and is due a refit (1.347.0). Where they are saved is the repository's `config/works.json`; the core is game-free: [works](works.md) | `--works FILE` |
+| `lists [NAME]` | Any list a repository's mods keep, as a table: which lists there are and how many each holds, or one by its name (1.353.0). A list is an entry of the repository's `config/save-lists.json`, never code: see [Lists](#lists) | `--lists FILE` |
 | `sql QUERY` | Any query; the index is opened read-only, so nothing can change it | |
+
+### Lists
+
+`config/save-lists.json` names the lists a repository's mods keep in a save, so a new one is a few lines of data (1.353.0):
+
+```json
+{"schemaVersion": 1,
+ "lists": {
+   "waits": {
+     "question": "Which letters wait for something, and since when?",
+     "select": {"component": "Example.GameComponent_Mail", "list": "Mail_Affairs"},
+     "where": {"AffairStage": ["Waits", "True"]},
+     "defaults": {"AffairStage": "None"},
+     "columns": [{"label": "Letter", "read": "AffairKind"},
+                 {"label": "Home", "read": "AffairHome", "as": "reference"},
+                 {"label": "Waits since", "read": "AffairSince", "as": "world-tick"}]}}}
+```
+
+- `select` names a component's class and the list in it, as a [save check](checks.md) does. `read`, and each key of `where` and `defaults`,
+  is a path inside an item.
+- `where` keeps the items whose value is one of those given. **RimWorld leaves out a value equal to its default**, so `defaults` says what a
+  missing one is.
+- `as` is `text` (the default), `reference` (a faction or a world object, shown by its name), `game-tick` (counted from the game's start) or
+  `world-tick` (from the world's clock, as a letter's date is); both ticks are shown as days ago.
+- `--json` gives every row under `data.lists.NAME.rows`, uncut by `--top`.
+
+A report with rules of its own (`plans`, `works`, `places`) keeps its own file.
 
 ### Mood
 

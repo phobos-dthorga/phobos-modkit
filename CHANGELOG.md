@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.353.0] - 2026-12-29
+
+### Added
+
+- **`rimworld-save lists`: any list a mod keeps in a save, as a table, from data alone.** A repository's `config/save-lists.json` says
+  where each list is saved, which of its items to keep and what each column reads, with days worked out from ticks and references shown by
+  name. With no name it says which lists there are and how many each holds; `lists waits` in phobos-rimworld shows the letters that wait for
+  something to come true (slice rw-s4 there). A new list is an entry in that file. [docs/rimworld-save.md](docs/rimworld-save.md#lists).
+
 ## [1.352.1] - 2026-12-29
 
 ### Fixed
