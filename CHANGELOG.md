@@ -4,6 +4,11 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+### Added
+
+- **A trap in the list every session reads**: a free claim does not mean a free number, as the board forgets a test row or version once it is
+  committed. rules/traps.md.
+
 ## [1.348.0] - 2026-12-28
 
 **An old answer is never shown as the answer to a new card that reuses its id.** phobos-rimworld's card yd-raid-aim showed as answered with an

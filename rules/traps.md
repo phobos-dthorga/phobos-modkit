@@ -71,3 +71,5 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   cards, before committing.
 - **Never reuse a decision card's id, even one long gone from the file** (three times, 28 Nov to 28 Dec 2026): the owner's old answer
   is kept by id and showed as the new card's. `git log --oneline -S'"the-id"' -- config/decisions.json` must print nothing first.
+- **A free claim does not mean a free number**: the board forgets a test row or version once it is committed and released (8 and 28 Dec
+  2026: three sessions claimed used rows). Before `claims take`, look for the number itself in the test list (`| 3260 |`) and in the changelog.
