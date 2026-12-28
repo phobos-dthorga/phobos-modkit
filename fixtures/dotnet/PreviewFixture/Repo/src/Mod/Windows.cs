@@ -16,7 +16,7 @@ public class Window_Boat : Window
     {
         Widgets.Label(new Rect(0f, 0f, 300f, 30f), boat.label + ", " + boat.masts + " masts, with " + string.Join(" and ", boat.crew) + ", beside " + boat.sister.label);
         if (Widgets.ButtonText(new Rect(0f, 40f, 100f, 30f), "Fixture_Press".Translate())) pressed++;
-        Widgets.Label(new Rect(0f, 80f, 300f, 30f), "pressed " + pressed);
+        Widgets.Label(new Rect(0f, 80f, 300f, 30f), "pressed " + pressed + (new ThingDef().graphicData == null ? "" : ", with a picture"));
     }
 }
 

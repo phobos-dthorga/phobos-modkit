@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.352.1] - 2026-12-29
+
+### Fixed
+
+- **`screen-preview`: a window that asks a thing for its picture is drawn.** The stand-in kept `graphicData` one class higher than the
+  game does, so .NET found no such field on a `ThingDef` and the scene failed with "Field not found". Found on phobos-rimworld's
+  Upgrades window.
+
 ## [1.352.0] - 2026-12-29
 
 **The in-game guide gets the pictures its tables show, one for each row** (the kit's half of slice fg-s5 of phobos-rimworld's fittings

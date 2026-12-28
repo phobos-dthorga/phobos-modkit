@@ -6,6 +6,9 @@ namespace Verse
 {
     // What the stand-ins have.
     public class Def { public string defName, label; }
+    public class GraphicData { public string texPath; }
+    public abstract class BuildableDef : Def { }
+    public class ThingDef : BuildableDef { public GraphicData graphicData; }  // On this class, as in the game: .NET looks for a field nowhere else.
     public static class DefDatabase<T> where T : Def { public static T GetNamed(string defName, bool errorOnFail = true) => null; }
     public interface IWindowDrawing { }
     public abstract class Window { protected Window(IWindowDrawing customWindowDrawing = null) { } public virtual Vector2 InitialSize => default; public abstract void DoWindowContents(Rect inRect); }

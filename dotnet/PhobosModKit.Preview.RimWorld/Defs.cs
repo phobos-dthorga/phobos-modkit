@@ -70,7 +70,8 @@ namespace Verse
     public abstract partial class BuildableDef : Def
     {
         public List<StatModifier> statBases = null!;
-        public GraphicData graphicData = null!;
+        /// <summary>The picture its icon comes from where it names none; the game keeps the field itself on a ThingDef.</summary>
+        internal virtual GraphicData Drawn => null!;
         public string uiIconPath = null!;
         public Texture2D uiIcon = null!;
         public Color uiIconColor = Color.white;
@@ -82,15 +83,17 @@ namespace Verse
         public override void ResolveReferences()
         {
             base.ResolveReferences();
-            string path = uiIconPath ?? graphicData?.texPath!;
+            string path = uiIconPath ?? Drawn?.texPath!;
             if (path == null) return;
             uiIcon = ContentFinder<Texture2D>.Get(path, false) ?? ContentFinder<Texture2D>.Get(path + "_south", false) ?? BaseContent.BadTex;
-            if (graphicData != null) uiIconColor = graphicData.color;
+            if (Drawn != null) uiIconColor = Drawn.color;
         }
     }
 
     public partial class ThingDef : BuildableDef
     {
+        public GraphicData graphicData = null!;
+        internal override GraphicData Drawn => graphicData;
         public Type thingClass = typeof(ThingWithComps);
         public List<CompProperties> comps = new();
         public bool useHitPoints = true;
