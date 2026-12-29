@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.354.1] - 2026-12-29
+
+### Fixed
+
+- **`test-pass apply` takes nothing back when something it needs could not be read**: a save, the save checks' file or the notes file, or
+  the saves under `--no-saves`. The report said so in one sentence and carried on, and `apply --apply` would then have taken five of
+  phobos-rimworld's rows back and one row's acceptance, though nothing had gone wrong. No row is newly accepted then either, since its
+  fault may be in what was not read. The report names the rows it holds; the JSON has `unread` and `held`. [docs/test-pass.md](docs/test-pass.md).
+- **One save that cannot be read no longer loses the others' notes.** It is named, and only its own are left out.
+- **Two runs can meet a new save at once.** Both made its copy and half-built index under the same names, and failed with "cannot move the
+  index into place ... (os error 32)" or "table meta already exists". Now one builds it and the other waits and uses it. An index another
+  program is still reading is replaced once the reading ends, within a minute.
+- **`cleanup` clears an index that a stopped run left half made**, and so does the next run that indexes that save.
+
+**When a repository's pin moves:** nothing to do. A kit from before this, such as the one inside D'thorga Companion, takes no lock, but no
+longer spoils a newer kit's index.
+
 ## [1.354.0] - 2026-12-29
 
 ### Added

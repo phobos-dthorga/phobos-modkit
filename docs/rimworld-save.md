@@ -9,7 +9,7 @@ instead of the 300 MB file.
   [rustup](https://rustup.rs)), built into `%LOCALAPPDATA%\phobos-modkit\target` on Windows or
   `~/.cache/phobos-modkit/target` elsewhere, never into a repository that might be cloud-synced.
   `PHOBOS_MODKIT_BUILD` chooses another folder; a `cargo build --release` in this repository is found too.
-- **The save is only ever read.** Each index is built from a copy, deleted straight afterwards, because the game
+- **The save is only ever read.** Each index is built by one run at a time (1.354.1), from a copy deleted straight afterwards, because the game
   may write the save while it is being read. If the save changes during the copy, the command says so; run it again.
 - **Indexes hold data from your saves**, so they live under the system's temp folder by default, which cloud-sync
   tools usually leave alone. Choose another place with `--cache`, `PHOBOS_MODKIT_CACHE` or `modkitCachePath`.

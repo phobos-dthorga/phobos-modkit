@@ -10,14 +10,17 @@ from pathlib import Path
 import shutil
 import sqlite3
 import stat
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import closing
 from types import SimpleNamespace
 
 from support import FIXTURES
-from phobos_modkit import native
+from phobos_modkit import cache as derived, native
 from phobos_modkit.games.rimworld import save as saves
 from phobos_modkit.games.rimworld import save_mods
 from phobos_modkit.games.rimworld import save_parts
@@ -123,7 +126,102 @@ class FailedBuilds(Folders):
 
         with self.assertRaisesRegex(saves.SaveError, "broken on purpose"):
             saves.build(self.save, self.cache, indexer=fake, run=run)
-        self.assertEqual(list(self.cache.glob("*.frozen.rws")), [])
+        self.assertEqual(list(self.cache.glob("*.frozen.rws*")), [])
+
+
+class TwoRuns(Folders):
+    """1.354.1: two test-pass runs met one new save at once, and one took the other's half-made index ("cannot move the index into
+    place ... os error 32", phobos-rimworld, 29 Dec 2026). The indexer is stood in for by one that takes a moment."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = Path(self.tmp.name) / "xml-index-fake"
+        self.fake.write_text("")
+        self.running, self.most, self.commands = 0, 0, []
+        self.guard = threading.Lock()
+
+    def index(self, command, capture_output=True, text=True):
+        with self.guard:
+            self.running += 1
+            self.most = max(self.most, self.running)
+            self.commands.append(command)
+        out, meta = Path(command[command.index("--out") + 1]), {}
+        for n, word in enumerate(command):
+            if word == "--meta":
+                key, _, value = command[n + 1].partition("=")
+                meta[key] = value
+        partial = out.with_suffix(".partial")
+        with closing(sqlite3.connect(partial)) as conn, conn:
+            derived.write_meta(conn, meta)
+            time.sleep(0.3)
+        self.assertTrue(Path(command[-1]).is_file(), "the copy is there until the index is built")
+        os.replace(partial, out)
+        with self.guard:
+            self.running -= 1
+        return SimpleNamespace(returncode=0, stdout='{"elements":1,"rows":{},"seconds":0.3}', stderr="")
+
+    def at_once(self, *steps):
+        found, wrong = [None] * len(steps), []
+
+        def one(n):
+            try:
+                found[n] = steps[n]()
+            except Exception as error:  # noqa: BLE001 - told by the test below
+                wrong.append(error)
+        threads = [threading.Thread(target=one, args=(n,)) for n in range(len(steps))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        self.assertEqual(wrong, [])
+        return found
+
+    def ensure(self, **more):
+        return saves.ensure(self.save, self.cache, self.fake, run=self.index, **more)
+
+    def test_the_second_waits_for_the_first_and_uses_its_index(self):
+        found = self.at_once(*[self.ensure] * 3)
+        self.assertEqual((len(self.commands), self.most), (1, 1))
+        self.assertEqual(sorted(built is None for _, built in found), [False, True, True])
+        self.assertTrue(saves.is_current(self.cache / "Example.sqlite", self.save))
+        self.assertEqual([p.name for p in self.cache.iterdir()], ["Example.sqlite"])
+
+    def test_a_rebuild_that_waited_for_another_uses_it_and_one_alone_builds(self):
+        self.ensure()
+        self.at_once(*[lambda: self.ensure(rebuild=True)] * 2)
+        self.assertEqual(len(self.commands), 2)
+
+    def test_runs_that_take_no_lock_still_make_their_files_apart(self):
+        """D'thorga Companion's own kit, or a pin from before the lock, may be indexing the same save."""
+        self.at_once(*[lambda: saves.build(self.save, self.cache, self.fake, run=self.index)] * 2)
+        self.assertEqual(self.most, 2)
+        self.assertEqual(len({c[c.index("--out") + 1] for c in self.commands} | {c[-1] for c in self.commands}), 4)
+        self.assertEqual([p.name for p in self.cache.iterdir()], ["Example.sqlite"])
+
+    def test_an_index_being_read_is_replaced_once_the_reading_ends(self):
+        self.ensure()
+        later = time.time() + 5
+        os.utime(self.save, (later, later))
+        reading = open(self.cache / "Example.sqlite", "rb")      # as SQLite holds one: another may read it, not move it
+        self.addCleanup(reading.close)
+        timer = threading.Timer(0.8, reading.close)
+        timer.start()
+        self.addCleanup(timer.join)
+        self.assertIsNotNone(self.ensure()[1])
+        self.assertTrue(saves.is_current(self.cache / "Example.sqlite", self.save))
+
+    def test_what_a_stopped_run_left_half_made_goes_and_a_running_ones_stays(self):
+        self.cache.mkdir()
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        gone = self.cache / f"Example.sqlite.{ended.pid}-7.partial"
+        others = [self.cache / f"Example.sqlite.{os.getpid()}-7.partial", self.cache / f"Example 2.sqlite.{ended.pid}-7.partial",
+                  self.cache / "Example.2-7.sqlite"]
+        for path in (gone, *others):
+            path.write_bytes(b"")
+        self.assertEqual([saves.stale_index(p) is not None for p in (gone, *others)], [True, False, True, False])
+        self.ensure()
+        self.assertEqual([p.exists() for p in (gone, *others)], [False, True, True, True])
 
 
 @needs_indexer

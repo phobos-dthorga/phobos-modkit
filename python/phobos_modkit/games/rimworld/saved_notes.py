@@ -20,6 +20,9 @@ figures are their own note: a figure is a state at a moment, so the same thing i
 **Each save's answer is kept** (1.147.1): what one save gave is kept beside its index in the kit's cache, with the save's size and
 time, the evidence map's saved section, the figure checks' file and the kit's version, and used again while all of them are as they
 were. Reading four saves took about ten seconds every time the test list was read, though a save changes only when the game saves.
+
+**A save that cannot be read leaves out only its own notes, and is named** (1.354.1): test-pass must know that something is missing, or
+it takes back what those notes had shown.
 """
 from __future__ import annotations
 
@@ -242,38 +245,38 @@ def _keep(cache, save, key, answer):
 
 
 def _read_save(save, cache, indexer, environ, sources, ledger_key, figure_checks):
-    index, _ = saves.ensure(save, cache, indexer, environ)
+    try:
+        return _read_indexed(save, cache, indexer, environ, sources, ledger_key, figure_checks)
+    except (save_thing.ThingError, sqlite3.Error):
+        # Saved again while it was being read, or its index replaced by a kit from before 1.354.1, which deletes it first: once more.
+        return _read_indexed(save, cache, indexer, environ, sources, ledger_key, figure_checks, True)
+
+
+def _read_indexed(save, cache, indexer, environ, sources, ledger_key, figure_checks, rebuild=False):
+    index, _ = saves.ensure(save, cache, indexer, environ, rebuild)
     with closing(saves.open_read_only(index)) as conn:
-        try:
-            return _read_one(conn, save, saves.read_meta(index), sources, ledger_key, figure_checks)
-        except save_thing.ThingError:
-            pass
-    index, _ = saves.ensure(save, cache, indexer, environ, True)     # saved again while it was being read: once more
-    with closing(saves.open_read_only(index)) as again:
-        return _read_one(again, save, saves.read_meta(index), sources, ledger_key, figure_checks)
+        return _read_one(conn, save, saves.read_meta(index), sources, ledger_key, figure_checks)
 
 
 def gather(saved, folder, cache, indexer=None, environ=None, progress=None, figure_checks=(), checks_sha=None):
-    """(notes, sources read): the notes from the newest saves the saved section names, each item once, from the oldest save
-    holding it, and each save's figures from the figure checks (1.129.0). sources read is one row per save: (name, notes, whether
-    it held a ledger). `checks_sha`, the figure checks' file's digest, lets each save's answer be kept (1.147.1); without it, figure
-    checks are read afresh every time."""
+    """(notes, saves read, what could not be read): the notes from the newest saves the saved section names, each item once, from the
+    oldest save holding it, and each save's figures from the figure checks (1.129.0). Saves read is one row per save: (name, notes, whether
+    it held a ledger); what could not be read, a reason in words for each save left out, or for finding none at all (1.354.1).
+    `checks_sha`, the figure checks' file's digest, lets each save's answer be kept (1.147.1); without it, figure checks are read afresh
+    every time."""
     sources, ledger_key, count = check_config(saved)
     chosen = list(reversed(saves.saves_in(folder)[:count]))     # oldest first, so an item keeps its first save
     rules = rules_digest(saved, checks_sha) if checks_sha is not None or not figure_checks else None
     seen, notes, read = set(), [], []
+    missing = [] if chosen else [f"there are no saves in {folder}"]
     for n, save in enumerate(chosen, 1):
         if progress:
             progress(f"Reading {save.name} for its saved histories", n, len(chosen))
-        key = _answer_key(save, rules) if rules else None
-        kept = _kept(cache, save, key) if key else None
-        if kept:
-            found, figures, has_ledger = kept
-        else:
-            found, figures, has_ledger = _read_save(save, cache, indexer, environ, sources, ledger_key, figure_checks)
-            # Kept only when the save did not change while it was read.
-            if key and _answer_key(save, rules) == key:
-                _keep(cache, save, key, [found, figures, has_ledger])
+        try:
+            found, figures, has_ledger = _answer(save, cache, indexer, environ, sources, ledger_key, figure_checks, rules)
+        except Exception as error:  # noqa: BLE001 - one save that cannot be read must not lose the others, nor stop the report
+            missing.append(f"{save.name}: {error}")
+            continue
         fresh = 0
         for note in found:
             identity = (note["on"], note["key"], note.get("variant", ""), note["tick"])
@@ -283,13 +286,24 @@ def gather(saved, folder, cache, indexer=None, environ=None, progress=None, figu
                 fresh += 1
         notes.extend(figures)
         read.append((save.name, fresh + len(figures), has_ledger))
-    return notes, read
+    return notes, read, missing
+
+
+def _answer(save, cache, indexer, environ, sources, ledger_key, figure_checks, rules):
+    """(found, figures, has_ledger) for one save: the answer kept of it, or read now and kept."""
+    key = _answer_key(save, rules) if rules else None
+    kept = _kept(cache, save, key) if key else None
+    if kept:
+        return kept
+    answer = _read_save(save, cache, indexer, environ, sources, ledger_key, figure_checks)
+    if key and _answer_key(save, rules) == key:      # kept only when the save did not change while it was read
+        _keep(cache, save, key, answer)
+    return answer
 
 
 def for_test_pass(saved, environ=None, settings_file=None, progress=None, figure_checks=(), checks_sha=None):
-    """What test-pass calls (testpass_cli): the notes from the player's own Saves folder and the kit's index cache, found as every
-    save tool finds them, with the figure checks' notes (1.129.0). Raises SavedError for a section that cannot be used,
-    saves.SaveError when there is no Saves folder."""
+    """What test-pass calls (testpass_cli): what `gather` gives from the player's own Saves folder and the kit's index cache, found as
+    every save tool finds them, with the figure checks' notes (1.129.0). Raises SavedError for a section that cannot be used."""
     folder = paths.saves_path(None, environ, settings_file)
     cache = derived.folder(saves.CACHE_FOLDER, None, environ, settings_file)
     return gather(saved, folder, cache, None, environ, progress, figure_checks, checks_sha)

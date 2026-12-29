@@ -32,7 +32,7 @@ by proof or as seen often, and a later fault takes it back: testpass_accept.py. 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from fnmatch import fnmatchcase
 import json
@@ -346,6 +346,7 @@ class Evidence:
     errors: list = field(default_factory=list)     # testpass_accept.OwnError no row's code explains
     taken_back: dict = field(default_factory=dict) # row id -> the owner's Verdict taking it back
     spot: object = None             # testpass_spot.Spot, the owner's spot check on accepted rows (1.334.0)
+    unread: tuple = ()              # what the map names and this reading could not read, in words (1.354.1)
 
     def accepted(self, row):
         """How the row is accepted (testpass_accept.Standing), or None (1.315.0)."""
@@ -381,7 +382,8 @@ class Evidence:
         return check.sightings if check else []
 
     def pending(self, row):
-        """The sentence apply would add to this row now, or None."""
+        """The sentence apply would add to this row now, or None. With something unread (1.354.1) no row is newly accepted, since what
+        was not read may hold its fault, and an accepted sentence is left as it stands."""
         verdict = self.verdicts.get(row.id)
         cell = row.cells[-1]
         if verdict is not None:
@@ -391,7 +393,9 @@ class Evidence:
         if taken is not None and row.status in ("open", "partial", "seen"):
             text = verdict_text(taken)
             return None if text in cell else text
-        accepted = self.accepted(row)
+        if self.unread and ACCEPTED_MARK.search(cell):
+            return None
+        accepted = None if self.unread else self.accepted(row)
         if accepted is not None:
             return None if accepted.written_in(cell) else accepted.text()
         check = self.checks.get(row.id)
@@ -404,14 +408,33 @@ class Evidence:
     def withdraws(self, row):
         """Whether apply takes back its own "seen working" sentence from this row (1.19.1): the row has no verdict, and no note read
         stands for it now (its notes are older than the row, miss its figures, or no longer fit its evidence). Never when no notes
-        were read at all, so a missing or moved notes file takes nothing back."""
+        were read at all, so a missing or moved notes file takes nothing back, nor when something the map names could not be read
+        (1.354.1): what stood for the row may be there."""
         cell = row.cells[-1] if row.cells else ""
+        if self.unread:
+            return False
         if self.notes and row.id not in self.verdicts and ACCEPTED_MARK.search(cell) and self.accepted(row) is None:
             return True
         if not self.notes or row.id in self.verdicts or not _SEEN_MARK.search(cell):
             return False
         check = self.checks.get(row.id)
         return check is None or not check.seen_parts
+
+    def held(self):
+        """(rows that would lose their sentence, rows that would be accepted), going only by what was read: what apply leaves for the
+        next reading when something could not be (1.354.1)."""
+        if not self.unread:
+            return [], []
+        read, back, fresh = replace(self, unread=()), [], []
+        for row in self.rows:
+            if row.id in self.verdicts or row.id in self.taken_back:
+                continue                             # the owner's word is written either way
+            sentence, accepted = read.pending(row), read.accepted(row)
+            if sentence and accepted:
+                fresh.append(row)
+            elif read.withdraws(row) or sentence and ACCEPTED_MARK.search(row.cells[-1]):
+                back.append(row)
+        return back, fresh
 
 
 # ---- Reading ----
@@ -899,12 +922,13 @@ def check_order(rules, notes):
     return problems, unchecked
 
 
-def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=(), kept=None, methods=None):
+def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=(), kept=None, methods=None, unread=()):
     """Everything the reports need. <given> are verdicts from the command line; each replaces the file's for its row.
     <extra_notes> are note objects from elsewhere than a file: a game's saved histories (1.121.0); one naming a `row` is a save check's
     fault against that row (1.315.0). <kept>, a testpass_tally.Kept for
     the first of <seen_paths>, lets only what was written there since the last look be read (1.313.0); the answer is the same.
-    <methods>, a function giving {method: rows it notes}, is asked only when a mod has noted an error of its own (1.315.0)."""
+    <methods>, a function giving {method: rows it notes}, is asked only when a mod has noted an error of its own (1.315.0). <unread> says
+    what the map names and could not be read, in words: with any, nothing is taken back (1.354.1)."""
     from . import testpass_accept, testpass_spot, testpass_tally
     config = config or load_config(root)
     doc = Path(root) / config["doc"]
@@ -943,7 +967,8 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
                       and not (k in decisions and decisions[k].decision == "no-row"))
     evidence = Evidence(rows, seen, verdicts, mapping, prefixes, found.unreadable + bad_verdicts + bad_decisions, unmapped, found.notes,
                         checks, order, unchecked, decisions, unrowed, versions_of, parse_bar(config), claims, taken_back=taken_back,
-                        spot=testpass_spot.Spot(testpass_spot.parse_spot(config), testpass_spot.read_answers(verdict_paths)))
+                        spot=testpass_spot.Spot(testpass_spot.parse_spot(config), testpass_spot.read_answers(verdict_paths)),
+                        unread=tuple(unread))
     testpass_accept.stand(evidence, found, shown, methods, [n for n in extra_notes if n.get("row")])
     return evidence
 

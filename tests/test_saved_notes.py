@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sqlite3
 import stat
 import tempfile
 import time
@@ -15,7 +16,7 @@ import unittest
 
 from support import FIXTURES
 from phobos_modkit import native, testpass, testpass_cli
-from phobos_modkit.games.rimworld import saved_notes
+from phobos_modkit.games.rimworld import save as saves, saved_notes
 
 FIXTURE = FIXTURES / "rimworld" / "Example.rws"
 INDEXER = native.tool_path("xml-index")
@@ -83,7 +84,8 @@ class FromSaves(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_each_item_once_with_its_version_tick_and_save(self):
-        notes, read = saved_notes.for_test_pass(SAVED, self.environ)
+        notes, read, missing = saved_notes.for_test_pass(SAVED, self.environ)
+        self.assertEqual(missing, [])
         self.assertEqual([(n["key"], n["tick"], n["version"], n["save"]) for n in notes],
                          [("saved.example.burning", 100, "1.0.0", "Older.rws"), ("saved.example.boiling", 200, "1.1.0", "Newer.rws")])
         self.assertEqual(notes[0]["on"], "Human200")
@@ -91,7 +93,7 @@ class FromSaves(unittest.TestCase):
         self.assertEqual(read, [("Older.rws", 1, True), ("Newer.rws", 1, True)])
 
     def test_without_a_ledger_every_note_is_version_nought(self):
-        notes, read = saved_notes.for_test_pass(dict(SAVED, ledger="Nothing_Saved"), self.environ)
+        notes, read, _ = saved_notes.for_test_pass(dict(SAVED, ledger="Nothing_Saved"), self.environ)
         self.assertEqual({n["version"] for n in notes}, {"0"})
         self.assertFalse(any(ledger for _, _, ledger in read))
 
@@ -124,13 +126,48 @@ class FromSaves(unittest.TestCase):
         """Without the check file's digest a changed check could not be told from the kept answer, so nothing is kept."""
         cache = self.cache / "rimworld-saves"
         original = saved_notes._read_save
-        saved_notes._read_save = lambda *a, **k: ([], [], False)
+        saved_notes._read_save = lambda *a, **k: ((), (), False)
         try:
             saved_notes.gather(SAVED, self.saves, cache, None, self.environ, None, figure_checks=["a stand-in check"],
                                checks_sha=None)
         finally:
             saved_notes._read_save = original
         self.assertEqual(list(cache.glob(f"*{saved_notes.ANSWER_SUFFIX}")), [])
+
+    def test_a_save_that_cannot_be_read_is_named_and_the_others_still_count(self):
+        """1.354.1: one unreadable save used to lose every save's notes."""
+        original = saved_notes._read_save
+        self.addCleanup(setattr, saved_notes, "_read_save", original)
+
+        def read(save, *rest):
+            if save == self.older:
+                raise saves.SaveError("Indexing Older.rws failed: held by another program")
+            return original(save, *rest)
+        saved_notes._read_save = read
+        notes, read_saves, missing = saved_notes.for_test_pass(SAVED, self.environ)
+        self.assertEqual([(n["key"], n["save"]) for n in notes],
+                         [("saved.example.burning", "Newer.rws"), ("saved.example.boiling", "Newer.rws")])
+        self.assertEqual([name for name, _, _ in read_saves], ["Newer.rws"])
+        self.assertEqual(missing, ["Older.rws: Indexing Older.rws failed: held by another program"])
+
+    def test_an_index_taken_away_while_it_is_read_is_built_and_read_once_more(self):
+        """A kit from before 1.354.1 deletes the index before it puts its own there."""
+        original, tries = saved_notes._read_one, []
+
+        def once(*rest):
+            tries.append(1)
+            if len(tries) == 1:
+                raise sqlite3.OperationalError("unable to open database file")
+            return original(*rest)
+        self.addCleanup(setattr, saved_notes, "_read_one", original)
+        saved_notes._read_one = once
+        notes, _, missing = saved_notes.for_test_pass(dict(SAVED, saves=1), self.environ)
+        self.assertEqual((len(notes), missing, len(tries)), (2, [], 2))
+
+    def test_no_saves_at_all_is_said(self):
+        empty = Path(self.tmp.name) / "Nothing"
+        _, read, missing = saved_notes.for_test_pass(SAVED, {**self.environ, "RIMWORLD_SAVES_PATH": str(empty)})
+        self.assertEqual((read, missing), ([], [f"there are no saves in {empty}"]))
 
     def test_test_pass_reads_them_judges_their_age_and_orders_them_by_tick(self):
         repo = Path(self.tmp.name) / "repo"
@@ -201,6 +238,106 @@ class FromSaves(unittest.TestCase):
         figures, problem = testpass_cli.figure_checks(repo, "rimworld")
         self.assertEqual(figures, [])
         self.assertIn("left out", problem)
+
+
+class Unread(unittest.TestCase):
+    """1.354.1: `apply` took back what the saves had shown whenever the saves could not be read (phobos-rimworld, 29 Dec 2026: five
+    rows' sentences and one row's acceptance would have gone). The saves are stood in for, so these run without xml-index."""
+    SAVED_KEY, LOG_KEY = "saved.example.boiling", "example.log"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name) / "repo"
+        (self.repo / "config").mkdir(parents=True)
+        (self.repo / "docs").mkdir()
+        self.doc = self.repo / "docs" / "tests.md"
+        self.doc.write_text("| # | What | What passes |\n| --- | --- | --- |\n"
+                            "| 1 | **Boils** (Widgets 1.1.0) | It boils |\n| 2 | **Runs** (Widgets 1.1.0) | It runs |\n"
+                            "| 3 | **Boils often** (Widgets 1.1.0) | It boils |\n", encoding="utf-8")
+        self.map({"1": [{"key": self.SAVED_KEY, "variant": "once"}], "2": [self.LOG_KEY], "3": [{"key": self.SAVED_KEY, "variant": "often"}]})
+        self.log = Path(self.tmp.name) / "seen.jsonl"
+        self.log.write_text(json.dumps(self.note(self.LOG_KEY, 1)) + "\n", encoding="utf-8")
+        self.saves = [self.note(self.SAVED_KEY, 1, variant="once")] + [self.note(self.SAVED_KEY, 1 + n % 4, variant="often", on=f"Pot{n}") for n in range(12)]
+        self.environ = {"PHOBOS_MODKIT_CACHE": str(Path(self.tmp.name) / "cache")}
+        original = saved_notes.for_test_pass
+        self.addCleanup(setattr, saved_notes, "for_test_pass", original)
+        saved_notes.for_test_pass = lambda *a, **k: self.answer()
+
+    def map(self, rows):
+        (self.repo / "config" / "test-evidence.json").write_text(json.dumps(
+            {"doc": "docs/tests.md", "game": "rimworld", "versionNames": {"Example Widgets": "Widgets"}, "rows": rows, "saved": SAVED}),
+            encoding="utf-8")
+
+    @staticmethod
+    def note(key, day, version="1.1.0", on="Pot1", **more):
+        return {"key": key, "time": f"2026-12-{day:02d}T10:00:00Z", "mod": "Example Widgets", "version": version, "detail": "it", "on": on, **more}
+
+    def answer(self, missing=()):
+        return list(self.saves), [("A.rws", len(self.saves), True)], list(missing)
+
+    def run_it(self, *args):
+        out = io.StringIO()
+        code = testpass_cli.main([args[0], "--root", str(self.repo), "--seen", str(self.log), "--verdicts", str(self.repo / "v.jsonl"),
+                                  "--decisions", str(self.repo / "d.jsonl"), *args[1:]], environ=self.environ, out=out)
+        self.assertEqual(code, 0)
+        return out.getvalue()
+
+    def written(self):
+        self.run_it("apply", "--apply")
+        text = self.doc.read_text(encoding="utf-8")
+        self.assertEqual((text.count("Seen working by the game"), text.count("Accepted, seen often")), (2, 1))
+        return text
+
+    def test_saves_that_could_not_be_read_take_nothing_back(self):
+        before = self.written()
+
+        def fails():
+            raise RuntimeError("xml-index: cannot move the index into place (os error 32)")
+        for how, answer in (("the reading fails", fails), ("no save is left", lambda: ([], [], ["there are no saves in Saves"])),
+                            ("one of them cannot be read", lambda: ([], [("A.rws", 0, True)], ["B.rws: in use"]))):
+            with self.subTest(how):
+                self.answer = answer
+                said = self.run_it("apply", "--apply")
+                self.assertEqual(self.doc.read_text(encoding="utf-8"), before)
+                self.assertIn("nothing is taken back", said)
+                self.assertIn("2 rows keep a sentence that nothing read stands for: 1, 3.", said)
+        with self.subTest("--no-saves"):
+            self.assertIn("nothing is taken back", self.run_it("apply", "--apply", "--no-saves"))
+            self.assertEqual(self.doc.read_text(encoding="utf-8"), before)
+
+    def test_nor_a_notes_file_that_is_gone_while_the_saves_still_answer(self):
+        before = self.written()
+        self.log.unlink()
+        self.assertIn("There is no notes file at", self.run_it("apply", "--apply"))
+        self.assertEqual(self.doc.read_text(encoding="utf-8"), before)
+
+    def test_no_row_is_newly_accepted_while_a_fault_may_be_in_what_was_not_read(self):
+        whole, self.answer = self.answer, lambda: whole(["B.rws: in use"])
+        said = json.loads(self.run_it("apply", "--apply", "--json"))["data"]
+        self.assertEqual((said["unread"], said["held"]),
+                         (["The saves' histories could not all be read (B.rws: in use)."], {"back": [], "accepted": ["3"]}))
+        text = self.doc.read_text(encoding="utf-8")
+        self.assertEqual((text.count("Seen working by the game"), text.count("Accepted")), (3, 0))
+        self.answer = whole                                      # read again whole: now it is accepted
+        self.run_it("apply", "--apply")
+        self.assertIn("Accepted, seen often", self.doc.read_text(encoding="utf-8"))
+
+    def test_the_owners_word_is_written_all_the_same(self):
+        self.written()
+        self.answer = lambda: ([], [], ["there are no saves in Saves"])
+        self.run_it("apply", "--apply", "--verdict", "1:passed", "--verdict", "3:taken-back:it never boiled")
+        text = self.doc.read_text(encoding="utf-8")
+        self.assertIn("**Passed: the owner", text)
+        self.assertIn("**Taken back: the owner", text)
+        self.assertNotIn("Accepted, seen often", text)
+
+    def test_with_everything_read_a_sentence_no_note_stands_for_still_goes(self):
+        self.written()
+        self.map({"1": [{"key": self.SAVED_KEY, "variant": "never"}], "2": [self.LOG_KEY], "3": [{"key": self.SAVED_KEY, "variant": "often"}]})
+        said = json.loads(self.run_it("apply", "--apply", "--json"))["data"]
+        self.assertEqual((said["unread"], said["held"]), ([], {"back": [], "accepted": []}))
+        self.assertEqual(self.doc.read_text(encoding="utf-8").count("Seen working by the game"), 1)
 
 
 class NotesFromObjects(unittest.TestCase):

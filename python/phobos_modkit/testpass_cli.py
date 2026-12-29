@@ -21,6 +21,7 @@ inside the test list.
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from importlib import import_module
 import os
@@ -304,38 +305,50 @@ def figure_checks(root, game):
         return [], f"The figure checks were left out: {error}"
 
 
+@dataclass
+class Saved:
+    """What the saves gave a test list: their notes, the saves read, sentences for the report, and what could not be read, each in
+    words. Anything unread keeps apply from taking a sentence back (1.354.1)."""
+    notes: list = field(default_factory=list)
+    read: list = field(default_factory=list)
+    sentences: list = field(default_factory=list)
+    unread: list = field(default_factory=list)
+
+
 def saved_notes(config, environ, settings, skip=False, root=None):
-    """(notes, saves read, sentences for the report): the saves' histories when the evidence map names them and the game's
-    adapter reads them (1.121.0), with the figures the repository's save checks note in the same saves (1.129.0). A missing Saves
-    folder or unreadable save is a sentence, not a failure: the game's own notes still count."""
+    """The saves' histories when the evidence map names them and the game's adapter reads them (1.121.0), with the figures the
+    repository's save checks note in the same saves (1.129.0): a Saved. A missing Saves folder or unreadable save is a sentence, not a
+    failure: the game's own notes still count, and nothing is taken back (1.354.1)."""
     saved, game = config.get("saved"), config.get("game")
     if not saved or not game:
-        return [], [], []
+        return Saved()
     if skip:
-        return [], [], ["The saves' histories and figures were left out (--no-saves)."]
+        return Saved(unread=["The saves' histories and figures were left out (--no-saves)."])
     try:
         adapter = import_module(f".games.{game}.saved_notes", __package__)
     except ImportError:
-        return [], [], [f"The game {game} has no reader for saved histories, so its saves were not read."]
+        return Saved(unread=[f"The game {game} has no reader for saved histories, so its saves were not read."])
     figures, problem = figure_checks(root, game) if root else ([], None)
-    sentences = [problem] if problem else []
+    unread = [problem] if problem else []
     # The check file's digest lets the adapter keep each save's answer while nothing it came from changed (1.147.1).
     check_file = Path(root) / check_engine.CHECK_FILE if root else None
     checks_sha = derived.digest(check_file) if check_file and check_file.is_file() else ("" if not figures else None)
     try:
-        notes, read = adapter.for_test_pass(saved, environ, settings, Progress(environ), figures, checks_sha)
+        notes, read, missing = adapter.for_test_pass(saved, environ, settings, Progress(environ), figures, checks_sha)
     except adapter.SavedError as error:
         raise testpass.TestPassError(f"{testpass.CONFIG}: {error}") from None
-    except Exception as error:  # noqa: BLE001 - a save that cannot be read must not stop the report
-        return [], [], sentences + [f"The saves' histories could not be read ({error})."]
+    except Exception as error:  # noqa: BLE001 - saves that cannot be read must not stop the report
+        return Saved(unread=unread + [f"The saves' histories could not be read ({error})."])
+    if missing:
+        unread.append("The saves' histories could not all be read (" + "; ".join(missing) + ").")
     with_ledger = sum(1 for _, _, ledger in read if ledger)
     from_checks = sum(1 for note in notes if note.get("source") == "check" and "row" not in note)
     noting = sum(1 for check in figures if check.note)
-    sentences.insert(0, f"{len(notes) - from_checks:,} notes read from the histories in the newest {len(read):,} saves"
-                     + (f", and {from_checks:,} figures noted by {noting:,} save checks" if noting else "")
-                     + (f"; {len(read) - with_ledger:,} of them hold no version ledger, so their notes count as stale for any row "
-                        "naming a version" if with_ledger < len(read) else "") + ".")
-    return notes, read, sentences
+    said = (f"{len(notes) - from_checks:,} notes read from the histories in the newest {len(read):,} saves"
+            + (f", and {from_checks:,} figures noted by {noting:,} save checks" if noting else "")
+            + (f"; {len(read) - with_ledger:,} of them hold no version ledger, so their notes count as stale for any row "
+               "naming a version" if with_ledger < len(read) else "") + ".")
+    return Saved(notes, read, [said] if read else [], unread)
 
 
 def build_report(evidence, changed=None, applied=False, everything=False, top=40, map_problems=(), row_problems=()):
@@ -463,6 +476,16 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
     return report
 
 
+def _unread_words(unread, back, fresh):
+    """What could not be read, and what apply leaves as it is for it (1.354.1)."""
+    if not unread:
+        return []
+    kept = f" {len(back):,} rows keep a sentence that nothing read stands for: {', '.join(r.id for r in back)}." if back else ""
+    waits = f" {len(fresh):,} rows wait to be accepted: {', '.join(r.id for r in fresh)}." if fresh else ""
+    return unread + ["**So nothing is taken back and no row is newly accepted this time**: what was not read may be what stands for a row, "
+                     f"or against it.{kept}{waits} Run this again once it can be read."]
+
+
 def _ids(given):
     return [part.strip() for text in given for part in text.split(",") if part.strip()]
 
@@ -541,10 +564,12 @@ def main(argv=None, environ=None, out=None, now=None):
         moment = now or datetime.now(timezone.utc)
         stamp = moment.isoformat()
         given = [testpass.parse_verdict(text, stamp) for text in args.verdict]
-        from_saves, saves_read, saves_sentences = saved_notes(config, environ, args.settings, args.no_saves, root)
-        evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], from_saves,
+        saved = saved_notes(config, environ, args.settings, args.no_saves, root)
+        # The saves' notes alone would otherwise stand for every note there is, and each row the game's own log had shown be taken back.
+        saved.unread += [f"There is no notes file at {path}." for path in seen if not path.is_file()]
+        evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], saved.notes,
                                    None if args.fresh or not seen else testpass_tally.Kept(root, seen[0], environ, args.settings),
-                                   lambda: _methods(root, config, environ))
+                                   lambda: _methods(root, config, environ), saved.unread)
         problems = testpass.map_problems(config) + testpass.repeated_evidence(root)
         row_problems = testpass.row_problems(evidence.rows)
     except (testpass.TestPassError, connections.ConnectionsError) as error:
@@ -561,14 +586,16 @@ def main(argv=None, environ=None, out=None, now=None):
             with open(doc, "w", encoding="utf-8", newline="") as fh:
                 fh.write(written)
     report = build_report(evidence, changed, bool(getattr(args, "apply", False)), args.all, args.top, problems, row_problems)
-    for n, sentence in enumerate(saves_sentences):
+    held_back, held_new = evidence.held()
+    for n, sentence in enumerate(saved.sentences + _unread_words(saved.unread, held_back, held_new)):
         report.lines.insert(2 + n, sentence)
     data = {"doc": config["doc"], "seen_files": [str(p) for p in seen], "verdicts_file": str(verdicts),
             "decisions_file": str(decisions), "rows": [_row_data(r, evidence) for r in evidence.rows],
             "order_problems": [_order_data(o) for o in evidence.order], "unchecked_order": evidence.unchecked_order,
             "unrowed": _unrowed_data(evidence), "map_problems": problems, "row_problems": row_problems,
             "accepted": accepted_counts(evidence), "spot_check": testpass_spot.data(evidence, moment), "own_errors": [_error_data(e) for e in evidence.errors],
-            "saves_read": [{"save": name, "notes": count, "ledger": ledger} for name, count, ledger in saves_read]}
+            "saves_read": [{"save": name, "notes": count, "ledger": ledger} for name, count, ledger in saved.read],
+            "unread": saved.unread, "held": {"back": [r.id for r in held_back], "accepted": [r.id for r in held_new]}}
     out.write((envelope_text("test-pass", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return EXIT_OK
 

@@ -10,7 +10,10 @@ What a repository's in-game test list is waiting for, from the game's seen-in-pl
   flag is "seen working, awaiting the owner's word" until the owner gives a verdict.
 - **`apply` previews unless given `--apply`**, and then writes only inside the test list. It never removes text, except the
   "awaiting the owner's word" note on a row that has just had its verdict, or that is written again naming more parts, or that
-  no note read stands for any more (1.19.1; never when no notes were read at all, so a missing notes file takes nothing back).
+  no note read stands for any more (1.19.1).
+- **When something could not be read, `apply` takes nothing back and accepts nothing new** (1.354.1): a save, the save checks' file, the
+  notes file, or all saves under `--no-saves`. The report says what, and which rows that holds (`unread` and `held` in the JSON).
+  Verdicts and new "seen working" sentences are still written.
 - **The repository says where its test list is**, in `config/test-evidence.json`. Without that file the tool stops and says so.
 - **Since 1.19.0 a sighting can be weaker than it looks, and the report says so**: notes whose figures miss what the row expects,
   notes older than the row, and notes out of the order a rule demands are listed apart and do not mark a row seen.
@@ -188,8 +191,8 @@ save's name), at the version the ledger says was running when the save was writt
 are their own note. A row takes them as any key, with `expect` for what each figure should be ([checks](checks.md#figures-for-a-test-list)).
 A check file that cannot be read leaves the figures out, with a sentence saying why.
 
-`report` and `apply` read them unless given `--no-saves`. A save that cannot be read leaves a sentence in the report, and the game's
-own notes still count. Reading a save for the first time indexes it (a few seconds for 450 MB); later runs reuse the index.
+`report` and `apply` read them unless given `--no-saves`. A save that cannot be read is named in the report and leaves out only its own
+notes (1.354.1). Two runs at once index a save once: the second waits. Reading a save for the first time indexes it (a few seconds for 450 MB); later runs reuse the index.
 
 ### The owner's decisions on notes no row names
 
