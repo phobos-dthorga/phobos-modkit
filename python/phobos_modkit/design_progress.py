@@ -106,11 +106,17 @@ def _words(item, key, where, required=True, limit=MAX_TEXT):
     return _text(value, limit)
 
 
+def _once(found):
+    """Each entry once, in the order written (1.360.1): a list is written by hand, and a record named twice left D'thorga Companion's
+    Designs page unable to draw."""
+    return [one for n, one in enumerate(found) if one not in found[:n]]
+
+
 def _list_of_words(item, key, where):
     value = item.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
         raise DesignError(f"{where}: {key!r} must be a list of words")
-    return [v.strip() for v in value]
+    return _once([v.strip() for v in value])
 
 
 def _tests(item, where):
@@ -186,7 +192,7 @@ def _built(item, where):
                 raise DesignError(f"{where}: the repository {repository!r} must be a folder's name, as phobos-modkit")
             entry["repository"] = repository
         found.append(entry)
-    return found
+    return _once(found)
 
 
 # ---------------------------------------------------------------- what a slice touches (1.289.0, phobos-rimworld's slice ho-s2, HO3)

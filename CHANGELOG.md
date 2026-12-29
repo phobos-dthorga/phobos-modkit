@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.360.1] - 2026-12-30
+
+### Fixed
+
+- **`design-progress` reads a thing a design list names twice once**, in the order written: a record, a design row, an `after`, a wait or a
+  build, as `touches` always was. Two of phobos-rimworld's lists named one record several times after its records were merged, and D'thorga
+  Companion's Designs page could not draw them (the owner's screen note of 30 Dec 2026). [docs/design-progress.md](docs/design-progress.md).
+
 ## [1.360.0] - 2026-12-30
 
 ### Added

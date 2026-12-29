@@ -77,7 +77,7 @@ dp-s1").
 | --- | --- |
 | `id` | Its fixed ID: lower-case letters and digits, with hyphens between (`wi`, `sub`, `sub-yd`). Unique across the repository, and the file's name |
 | `title` | Its name, for people |
-| `records` | The design records it spans, as paths in the repository |
+| `records` | The design records it spans, as paths in the repository. Here, as in every list, a thing named twice is read once (1.360.1) |
 | `since` | Optional. For each mod (any name its product goes by), the first version whose changelog the gate reads for this project, so older prose is never read. A mod it does not name is read in full. **A version a list marks built that is older than its `since` is taken on the list's word** (1.287.0): it must still be in the changelog, and `check` notes how many such marks each list has. This is how a record written before its list is converted (DP11): set `since` to the next version not yet written, and mark the old builds from what their changelogs say |
 
 ### A slice

@@ -155,6 +155,16 @@ class FormatTests(Base):
         self.refused(self.changed(**{"ab-s6": {"id": "ab-s6", "name": "x", "state": "merged", "into": "ab-s6"}}), "into itself")
         self.refused({**PROJECT, "project": {**PROJECT["project"], "since": {"ExampleMod": "soon"}}}, "'since'")
 
+    def test_a_thing_named_twice_is_read_once(self):
+        data = self.changed(**{"ab-s1": {**PROJECT["slices"][0], "rows": ["AB2", "AB1", "AB2"],
+                                         "built": PROJECT["slices"][0]["built"] * 2}})
+        data["project"]["records"] = ["docs/b.md", "docs/a.md", "docs/b.md", "docs/b.md"]
+        self.write(data)
+        project = dp.load(self.root)[0]
+        self.assertEqual(project["records"], ["docs/b.md", "docs/a.md"])
+        self.assertEqual(project["slices"][0]["rows"], ["AB2", "AB1"])
+        self.assertEqual(project["slices"][0]["built"], PROJECT["slices"][0]["built"])
+
     def test_a_sketch_is_never_built(self):
         self.refused(self.changed(**{"ab-s4": {"id": "ab-s4", "name": "x", "state": "sketch",
                                                "built": [{"mod": "M", "version": "1.0.0"}]}}), "a sketch can never")
