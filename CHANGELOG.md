@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.353.1] - 2026-12-29
+
+### Fixed
+
+- **`test-pass`: a row's versions are read from the bracket after its title, whatever bold words follow.** A title's closing `**` was taken for
+  an opening one, so "(Framework 0.785.0; the owner's card ...)" was cut out as if it were a verdict, or the row's own "seen working" sentence was
+  left in and read as its version. Notes were then judged by the wrong version: in phobos-rimworld, for 75 rows. A name in bold with its number
+  after the marks is read too. [docs/test-pass.md](docs/test-pass.md).
+
+**When a repository's pin moves:** the fingerprint of a row's words (`claims`) changes where such a bracket had been left out. The row's words did
+not change, so the new fingerprint from `test-pass claims --rows ID` is copied into `config/test-evidence.json` in the same commit.
+
 ## [1.353.0] - 2026-12-29
 
 ### Added

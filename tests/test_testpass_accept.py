@@ -77,6 +77,14 @@ class SeenOften(Case):
         repo.run("apply", "--apply")
         self.assertEqual(before, (testpass_accept.fingerprint(row_of(repo)), testpass.row_versions(row_of(repo), {MOD: "D'thorga Framework"})))
 
+    def test_the_bracket_after_a_title_is_in_the_fingerprint(self):
+        # "the owner's card" between a title's closing marks and a bold word took the bracket out of the words read (until 1.353.1).
+        title = "**Fault signs** (Framework 0.785.0; the owner's card; now **Building effects**)"
+        row, later = (testpass.Row("9", "", ["#", "What", "What passes"], ["9", words, "It smokes"], 0)
+                      for words in (title, title.replace("0.785.0", "0.786.0")))
+        self.assertEqual(testpass_accept.words_of(row), title + "\nIt smokes")
+        self.assertNotEqual(testpass_accept.fingerprint(row), testpass_accept.fingerprint(later))
+
     def test_a_row_asking_for_a_look_waits(self):
         self.assertIsNone(testpass_accept.LOOK.search("The tank stops"))
         for words in ("The picture is right", "You hear it", "with its flame", "say if it reads oddly", "you see it"):

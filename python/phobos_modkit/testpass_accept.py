@@ -73,13 +73,13 @@ def _column(row, word, fallback):
 
 def passes(row):
     """What the row says passes, without the sentences a verdict or this tool wrote in it."""
-    return testpass._STATUS_SENTENCE.sub("", _column(row, "pass", row.cells[-1] if len(row.cells) > 1 else "")).strip()
+    return testpass.without_status(_column(row, "pass", row.cells[-1] if len(row.cells) > 1 else "")).strip()
 
 
 def words_of(row):
     """What a row claims, as its fingerprint reads it: every cell but its number, its status sentences and its spacing. Its title is
     in, since it names the version the row is for."""
-    return "\n".join(" ".join(testpass._STATUS_SENTENCE.sub("", cell).split()) for cell in row.cells[1:]).strip()
+    return "\n".join(" ".join(testpass.without_status(cell).split()) for cell in row.cells[1:]).strip()
 
 
 def _digest(text):

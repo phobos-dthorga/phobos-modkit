@@ -59,7 +59,7 @@ def _steps(row):
     named = [n for n, heading in enumerate(row.columns or []) if "pass" in heading.lower() and n < len(row.cells)]
     filled = [cell for cell in row.cells[3:] if cell.strip()]
     passes = row.cells[named[-1]] if named and row.cells[named[-1]].strip() else (filled[-1] if filled else "")
-    return plain(todo, 140), plain(testpass._STATUS_SENTENCE.sub("", passes), 180)
+    return plain(todo, 140), plain(testpass.without_status(passes), 180)
 
 
 def _seen_line(row, evidence):

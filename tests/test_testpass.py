@@ -376,6 +376,32 @@ class Judging(unittest.TestCase):
         found = testpass.row_versions(row, {"D'thorga Framework": "Framework", "D'thorga Patches": ["Patches"]})
         self.assertEqual(found, {"D'thorga Framework": (0, 137, 3), "D'thorga Patches": (0, 21, 0)})
 
+    def test_a_titles_closing_marks_never_open_a_sentence(self):
+        # Until 1.353.1 they did, so the bracket after a title was cut out up to the next bold word, in its own cell or a later one.
+        names = {"D'thorga Framework": "Framework", "D'thorga Vehicles": "Vehicles"}
+        seen = "It smokes. **Seen working by the game, 18 Dec 2026 (D'thorga Framework 0.900.0); awaiting the owner's word.**"
+        for cells in (["**Fault signs** (Framework 0.785.0; the owner's card; now called **Building effects**)", "Turn it off", "It smokes"],
+                      ["**Fault signs** (Framework 0.785.0; the owner's card)", "Turn **Building effects** off", seen],
+                      ["**Fault signs** (Framework 0.785.0)", "Wait for the owner's go", "It smokes. **Closed: row 12 asks the same.**"],
+                      ["**Fault signs** (Framework 0.785.0)", "Turn it off", seen],
+                      ["**Fault signs** (Framework 0.785.0)", "Turn it off", "**The look passed: the owner, on Framework 0.800.0** " + seen]):
+            row = testpass.Row("9", "", [], ["9", *cells], 0)
+            self.assertEqual(testpass.row_versions(row, names), {"D'thorga Framework": (0, 785, 0)}, cells)
+        self.assertEqual(testpass.without_status(seen), "It smokes. ")
+        row = testpass.Row("9", "", [], ["9", "**Ramps** (Framework 0.905.0). **Needs D'thorga Vehicles** 0.177.0 or newer"], 0)
+        self.assertEqual(testpass.row_versions(row, names), {"D'thorga Framework": (0, 905, 0), "D'thorga Vehicles": (0, 177, 0)})
+
+    def test_an_old_note_is_stale_for_a_row_whose_bracket_names_the_owner(self):
+        repo = Repo(seen=[note("vehicles.track-thrown", "2026-11-17T10:00:00Z", version="0.114.0")],
+                    config={**CONFIG, "versionNames": {"D'thorga Framework": "Framework"}})
+        self.addCleanup(repo.close)
+        doc = repo.root / "docs" / "test-pass.md"
+        doc.write_text(DOC.replace("(Framework 0.115.0) | Destroy a track", "(Framework 0.115.0; the owner's card) | Destroy **a track**"),
+                       encoding="utf-8")
+        evidence = repo.evidence()
+        self.assertEqual(evidence.checks["1"].parts[0].state, "stale")
+        self.assertIsNone(evidence.pending(evidence.rows[0]))
+
     def test_another_mods_version_in_brackets_is_not_this_ones(self):
         # Until 1.177.0 the bracket hid the word before the name, and 540 radio rows were read as the Framework's.
         names = {"D'thorga Framework": "Framework", "D'thorga Radio Framework": ["Radio Framework", "Radio"]}

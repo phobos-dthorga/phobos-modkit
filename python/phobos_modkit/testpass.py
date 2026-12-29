@@ -54,8 +54,8 @@ _PARTS_MARK = re.compile(r"Seen working by the game[^*]*?: (\d+) of \d+ parts")
 _STATUS = [("partial", re.compile(r"Passed in part")), ("partial", re.compile(r"\bpassed[:,] the owner")),
            ("passed", re.compile(r"\bPassed\b")),
            ("failed", re.compile(r"\*\*Failed\b")), ("closed", re.compile(r"\*\*Closed[:,]")), ("seen", re.compile(re.escape(SEEN_TEXT)))]
-# A verdict or seen sentence in a row's cell: left out when reading which versions the row was written for.
-_STATUS_SENTENCE = re.compile(r"\*\*[^*]*(?:the owner|" + re.escape(SEEN_TEXT) + r")[^*]*\*\*|\*\*Accepted(?: by proof|, seen often)[^*]*\*\*|\*\*Closed[:,][^*]*\*\*")
+# What makes a cell's bold text a verdict, or a sentence of this tool's (`without_status`).
+_STATUS_WORDS = re.compile(r"the owner|" + re.escape(SEEN_TEXT) + r"|^Accepted(?: by proof|, seen often)|^Closed[:,]")
 _HEADING = re.compile(r"^(#{2,6})\s+(.*\S)\s*$")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -749,12 +749,19 @@ def repeated_evidence(root):
     return [f"{key} is written more than once in {CONFIG}, and only the last is read" for key in repeats]
 
 
+def without_status(cell):
+    """One cell without its verdicts and this tool's sentences: neither says which version the row is for, nor what it claims. The
+    bold marks are paired from the cell's start, and one cell at a time: until 1.353.1 a title's closing marks were taken for opening
+    ones, and "(Framework 0.785.0; the owner's card ...)" after it was cut out, version and all."""
+    return _BOLD.sub(lambda bold: "" if _STATUS_WORDS.search(bold.group(1)) else bold.group(0), cell)
+
+
 def row_versions(row, names):
     """The newest version of each mod the row names, {mod: version tuple}. <names> says how each mod is written in rows
     ({"D'thorga Framework": "Framework"}, or a list of ways). Verdict and seen sentences are left out, and a name straight after
     another capitalised word ("Vehicle Framework 1.7.2537") is someone else's, whatever bracket or mark that word starts with
-    ("(Radio Framework 0.97.0)", read as the Framework's until 1.177.0)."""
-    text = _STATUS_SENTENCE.sub("", " ".join(row.cells[1:]))
+    ("(Radio Framework 0.97.0)", read as the Framework's until 1.177.0). A name in bold with its number after the marks counts."""
+    text = " ".join(without_status(cell) for cell in row.cells[1:]).replace("**", "")
     found = {}
     for mod, aliases in names.items():
         for alias in [aliases] if isinstance(aliases, str) else list(aliases):

@@ -114,7 +114,8 @@ same thing since its last `then`; notes without `on` cannot be checked and are c
 names a key with nothing narrowing it that stands for several rows without a `shared` entry; `mapped_keys` gives every key the map
 names, for a repository's own checks.
 
-**Every row says the versions it names** (`versions`), with evidence mapped or not (1.177.0). `row_problems` (and "Left out") names a
+**Every row says the versions it names** (`versions`), with evidence mapped or not (1.177.0). Verdicts and this tool's sentences are left
+out: any bold text that says "the owner", so never name a row's version inside one. `row_problems` (and "Left out") names a
 number two rows share, and `map_problems` evidence written twice for one row, of which JSON keeps only the last. A verdict carries
 `versions`, what was installed when it was given, where D'thorga Companion kept it.
 
