@@ -4,6 +4,10 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+### Changed
+
+- **A trap for sessions: a mod's changelog takes no square brackets, not even in another mod's name** (words only; [rules/traps.md](rules/traps.md)).
+
 ## [1.360.1] - 2026-12-30
 
 ### Fixed

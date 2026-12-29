@@ -54,6 +54,9 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 - **Two checkouts of one Rust repository share a build folder, and Cargo takes the newer build for both** (23 Dec 2026: "no
   `held_answers` in the root", for a file plainly there): after another worktree's gate, `touch` the crate's `src/lib.rs` files
   before building, under the "PC heavy run" claim.
+- **A mod's changelog takes no square brackets (a web link aside), backticks, `<`, `>` or `|`** (in 29 session transcripts by 30 Dec 2026), though a mod may carry
+  them in its name ("[LTS]Furnishing"): write the name without. The gate refuses it only after two minutes, so first run the
+  repository's own changelog check (phobos-rimworld: `python scripts/release.py changelog mods/<Mod>/CHANGELOG.md`).
 
 ## Tool calls
 
