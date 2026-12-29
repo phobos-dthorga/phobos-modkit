@@ -5,8 +5,8 @@ member's source from the best copy kept, which assembly declares a type, and a d
     rimworld-code holder Vehicles.VehicleTurret --root REPO            which of the game's and active mods' assemblies declares it
     rimworld-code decompile --assembly PATH --root REPO                 decompile it once into the kit's cache (minutes for the game's)
 
-Where source is looked for, in order: the mods' public source clones (sourceClonesPath), the repository's .local/decompiled,
-and the decompiles this command made. Public source comes first: it has the author's own names and comments, while a decompile
+Where source is looked for, in order: the mods' public source clones (sourceClonesPath), the decompiles made by hand
+(decompiledPath, else the repository's .local/decompiled), and the decompiles this command made. Public source comes first: it has the author's own names and comments, while a decompile
 is the compiled file read back. Our own src/ is never searched: the Code map shows it. Decompiled code stays on this machine,
 in the kit's cache; it is never written into a repository.
 """
@@ -34,7 +34,8 @@ from .targets_cli import game_assemblies, read_members
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 CLONES = ("sourceClonesPath", "PHOBOS_SOURCE_CLONES")
 LOCAL_SETTINGS = Path(".local") / "install-settings.json"
-DECOMPILED = Path(".local") / "decompiled"
+DECOMPILED = ("decompiledPath", "PHOBOS_DECOMPILED")
+DEFAULT_DECOMPILED = Path(".local") / "decompiled"      # under the repository, when nothing names another folder
 SOURCE, DECOMPILE = "source", "decompiled"
 LINES_SHOWN = 400
 DECLARATIONS_SHOWN = 6
@@ -44,6 +45,8 @@ def _parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--root", default=".", help="the repository whose clones and decompiles are read (default: here)")
     common.add_argument("--clones", help="the source clones' folder (else PHOBOS_SOURCE_CLONES, sourceClonesPath in settings)")
+    common.add_argument("--decompiled", help="the folder of decompiles made by hand (else PHOBOS_DECOMPILED, decompiledPath in "
+                                             "settings, the repository's .local/decompiled)")
     common.add_argument("--cache", help="the kit's cache folder")
     common.add_argument("--settings", help="a JSON settings file (default: the repository's .local/install-settings.json)")
     common.add_argument("--game", help="the RimWorld folder (else RIMWORLD_PATH, the settings file, Steam's default)")
@@ -115,10 +118,15 @@ def made_decompiles(folder):
     return found
 
 
-def corpora(root, clones, decompiles):
+def by_hand_folder(root, given=None, environ=None, settings_file=None):
+    """Where decompiles made by hand are kept: named by argument, environment or settings, else in the repository's .local."""
+    return kit_paths.resolve(*DECOMPILED, Path(root) / DEFAULT_DECOMPILED, given, environ, settings_file)
+
+
+def corpora(clones, by_hand, decompiles):
     """Every place source may be kept, public clones first: (Corpus, kind)."""
     found = [(index.Corpus(c.name, c), SOURCE) for c in _children(clones)] if clones else []
-    found += [(index.Corpus(c.name, c), DECOMPILE) for c in _children(Path(root) / DECOMPILED)]
+    found += [(index.Corpus(c.name, c), DECOMPILE) for c in _children(by_hand)]
     found += made_decompiles(decompiles)
     return found
 
@@ -239,7 +247,8 @@ def main(argv=None, settings_file=None, environ=None, out=None, run=subprocess.r
         decompiles = decompile_folder(args.cache, environ, settings_file)
         if args.report == "show":
             clones = kit_paths.resolve(*CLONES, None, args.clones, environ, settings_file)
-            places = corpora(args.root, clones, decompiles)
+            by_hand = by_hand_folder(args.root, args.decompiled, environ, settings_file)
+            places = corpora(clones, by_hand, decompiles)
             cache = derived.folder(index.CACHE_FOLDER, args.cache, environ, settings_file)
             found = show(args.name, places, cache, args.lines, progress)
             data = {"name": plain_name(args.name), "found": found, "looked_in": len(places)}

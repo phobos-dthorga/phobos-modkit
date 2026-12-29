@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.357.0] - 2026-12-29
+
+### Added
+
+- **`rimworld-code` reads the decompiles made by hand from a setting, `decompiledPath`** (`PHOBOS_DECOMPILED`, or the new `--decompiled`), as it
+  already read the source clones from theirs. It looked only in the repository's `.local/decompiled`, so once those were moved to another drive
+  "their code" in D'thorga Companion no longer found them, and said nothing. With nothing set, `.local/decompiled` is still the folder.
+  phobos-rimworld declares the setting, and its `scripts/query-code.py` reads the same one.
+  [docs/rimworld-code.md](docs/rimworld-code.md#where-source-is-looked-for).
+
 ## [1.356.0] - 2026-12-29
 
 ### Added

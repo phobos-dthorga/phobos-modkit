@@ -41,6 +41,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- | --- |
 | `--root VALUE` | all | the repository whose clones and decompiles are read (default: here) | `.` |
 | `--clones VALUE` | all | the source clones' folder (else PHOBOS_SOURCE_CLONES, sourceClonesPath in settings) |  |
+| `--decompiled VALUE` | all | the folder of decompiles made by hand (else PHOBOS_DECOMPILED, decompiledPath in settings, the repository's .local/decompiled) |  |
 | `--cache VALUE` | all | the kit's cache folder |  |
 | `--settings VALUE` | all | a JSON settings file (default: the repository's .local/install-settings.json) |  |
 | `--game VALUE` | all | the RimWorld folder (else RIMWORLD_PATH, the settings file, Steam's default) |  |
@@ -64,11 +65,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Order | Place | Kind |
 | --- | --- | --- |
 | 1 | Each folder in the source clones folder (`sourceClonesPath`, `PHOBOS_SOURCE_CLONES` or `--clones`; [rimworld-sources](rimworld-sources.md) clones there) | Public source |
-| 2 | Each folder or `.cs` file in the repository's `.local/decompiled` | A decompile made by hand |
+| 2 | Each folder or `.cs` file in the decompiles' folder (`decompiledPath`, `PHOBOS_DECOMPILED` or `--decompiled`; else the repository's `.local/decompiled`) | A decompile made by hand |
 | 3 | Each finished decompile in the kit's cache, named for its assembly | A decompile made by `decompile` |
 
 The repository's own `.local/install-settings.json` is the settings file unless `--settings` names another, so a repository's
-clones folder is found without arguments. Our own `src/` is never searched: the connections graph shows it.
+clones and decompiles are found without arguments. Our own `src/` is never searched: the connections graph shows it.
 
 ## Outputs
 
