@@ -72,7 +72,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Record | From |
 | --- | --- |
 | Everything in the Companion's folder but the browser cache | test verdicts and decisions, the history log, "looked at" marks, screen notes, shortcuts, the central settings file |
-| `elsewhere-history`, `elsewhere-test-verdicts`, `elsewhere-test-key-decisions` | where `historyPath` or the verdict settings keep them outside that folder |
+| `elsewhere-history`, `elsewhere-test-verdicts`, `elsewhere-test-key-decisions`, `elsewhere-test-saved-notes` | where `historyPath`, the verdict settings or `companionSavedNotesPath` keep them outside that folder |
 | `elsewhere-settings.json` | the central settings file, when `PHOBOS_SETTINGS` names one elsewhere |
 
 ## Outputs

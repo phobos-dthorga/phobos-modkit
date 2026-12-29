@@ -4,6 +4,31 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.355.0] - 2026-12-29
+
+### Added
+
+- **`test-pass` remembers what a save showed once newer saves have replaced it** (the owner's card of 29 Dec 2026, "Remember them"). It read the
+  newest few saves only, so a "seen working" sentence or an acceptance was taken back when the save behind it was gone, though nothing had failed.
+  Every note a save gives is now kept, good and bad alike, and counts with those of the saves there now. A sentence goes only for a fault, a newer
+  version named in the row, or evidence written differently. [docs/test-pass.md](docs/test-pass.md#what-the-saves-showed-is-remembered).
+- **`test-pass --saves N`** reads the newest N saves this once, so what older ones show is remembered too.
+- **The setting `companionSavedNotesPath`** (`PHOBOS_SAVED_NOTES`): where they are kept. By default that is D'thorga Companion's folder, beside the
+  verdicts, one small file a month, so `records` copies them. They are not in the kit's cache, which may be emptied.
+
+### Changed
+
+- **What a save check finds wrong stands after that save is gone**, until a newer version works. It went with its save before, so a fault could
+  fade by itself.
+- **A sentence from before anything was remembered stays though no note stands for it**, and the report names its row. A fault or a newer version
+  in the row still takes it back.
+- **An order rule does not judge a thing's first event after a gap between two saves**, since the one that should come before it may have been
+  trimmed from the list. Two saved sources with one name are refused.
+
+**When a repository's pin moves:** run `test-pass apply --saves 60` once, without `--apply`, while the older saves are still there: it reads and
+remembers them all. Rows can gain parts and days, so look at what it says before writing. A repository's own words on when a finding goes may need
+changing.
+
 ## [1.354.1] - 2026-12-29
 
 ### Fixed

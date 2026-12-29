@@ -45,6 +45,7 @@ from .manifest import READS, WRITES
 from .paths import CENTRAL_VARIABLE, central_settings_file, companion_data, resolve, where
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 from .testpass_cli import DECISIONS, VERDICTS
+from .testpass_saved import FOLDER as SAVED_NOTES
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
 BACKUP = ("recordsBackupPath", "PHOBOS_RECORDS_BACKUP")
@@ -101,7 +102,7 @@ def sources(environ=None):
             if child.name not in LEFT_OUT and not child.name.endswith(PARTIAL):
                 found.append((child.name, child))
     elsewhere = [("history", where(*HISTORY, environ=environ)), ("test-verdicts", where(*VERDICTS, environ=environ)),
-                 ("test-key-decisions", where(*DECISIONS, environ=environ))]
+                 ("test-key-decisions", where(*DECISIONS, environ=environ)), ("test-saved-notes", where(*SAVED_NOTES, environ=environ))]
     if environ.get(CENTRAL_VARIABLE):
         elsewhere.append(("settings.json", ("environment", str(central_settings_file(environ)))))
     for name, layer in elsewhere:

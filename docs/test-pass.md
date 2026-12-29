@@ -10,10 +10,12 @@ What a repository's in-game test list is waiting for, from the game's seen-in-pl
   flag is "seen working, awaiting the owner's word" until the owner gives a verdict.
 - **`apply` previews unless given `--apply`**, and then writes only inside the test list. It never removes text, except the
   "awaiting the owner's word" note on a row that has just had its verdict, or that is written again naming more parts, or that
-  no note read stands for any more (1.19.1).
+  no note stands for any more (1.19.1).
 - **When something could not be read, `apply` takes nothing back and accepts nothing new** (1.354.1): a save, the save checks' file, the
   notes file, or all saves under `--no-saves`. The report says what, and which rows that holds (`unread` and `held` in the JSON).
   Verdicts and new "seen working" sentences are still written.
+- **What a save showed is remembered once newer saves have replaced it** (1.355.0), the good and the bad alike, so a sentence no longer goes
+  because its save did, and a fault found in a save stands until a newer version works. See [What the saves showed](#what-the-saves-showed-is-remembered).
 - **The repository says where its test list is**, in `config/test-evidence.json`. Without that file the tool stops and says so.
 - **Since 1.19.0 a sighting can be weaker than it looks, and the report says so**: notes whose figures miss what the row expects,
   notes older than the row, and notes out of the order a rule demands are listed apart and do not mark a row seen.
@@ -63,6 +65,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--settings VALUE` | all but `claims`, `code` | a JSON settings file naming paths |  |
 | `--verdict ROW:WORD[:NOTE]` | all but `claims`, `code` | a verdict the owner gave in conversation (WORD passed, partial, failed or taken-back; repeatable) |  |
 | `--no-saves` | all but `claims`, `code` | leave out the saves' histories, when the evidence map names them (1.121.0); faster |  |
+| `--saves N` | all but `claims`, `code` | read the newest N saves this time, not the map's number, so what older ones show is remembered too (1.355.0) |  |
 | `--fresh` | all but `claims`, `code` | read the whole notes file again, whatever is kept of it (1.313.0); slower, the same answer |  |
 | `--all` | `report`, `apply` | list every row, not only those waiting |  |
 | `--top N` | `report`, `apply` | rows per table (default 40) | `40` |
@@ -173,7 +176,7 @@ every occurrence where the game's notes are once a session per thing and case. R
 
 | Field | What it holds |
 | --- | --- |
-| `saves` | How many of the newest saves to read (default 4) |
+| `saves` | How many of the newest saves to read each time (default 4); older ones are remembered |
 | `ledger` | The mod's version ledger, by the name its save gives the list: lines `tick\|mod name\|version`, one each time a version began running |
 | `sources` | Each list to read: `name`; `mod` (as notes name it); `select` (which things keep it, as for [save checks](checks.md)); `list` (its name in the thing's saved data, items `li[N]`); `tick` (the item's field holding its tick) |
 | a source's `key` | The note's key, with `{field}` filled from the item (and `{thing}`, `{thingDef}`); or `keyBy`, a field, and `keys`, a template for each of its values (an item whose value has none is left out) |
@@ -193,6 +196,26 @@ A check file that cannot be read leaves the figures out, with a sentence saying 
 
 `report` and `apply` read them unless given `--no-saves`. A save that cannot be read is named in the report and leaves out only its own
 notes (1.354.1). Two runs at once index a save once: the second waits. Reading a save for the first time indexes it (a few seconds for 450 MB); later runs reuse the index.
+
+### What the saves showed is remembered
+
+Since 1.355.0 (the owner's card of 29 Dec 2026, "Remember them"): a player's saves replace one another, and a sentence was taken back when
+the save that showed it was gone, though nothing had failed.
+
+- **Every note a save gives is kept**, good or bad, by the first `report`, `apply` or `brief` that reads the save, and counts with those
+  of the saves there now. So a row's parts, days and saves add up over time. The report says how many are remembered (`remembered` in the JSON).
+- **A sentence goes only for** a fault, a newer version named in the row, or evidence written differently.
+- **`--saves N` reads the newest N once**, to remember more than the map's number. A save replaced between two runs is never seen, so run it
+  after a long time away.
+- **A note counts only while its source or check is written as it was** when it was read. A check's `title`, `why` and `says`, and the
+  `row` of one with a `note`, may change; anything else asks it afresh of the saves there now. Give a source another `name` and it is a new one.
+- **A sentence from before its evidence was remembered stays**, though no note stands for it: its save may be long gone. The report names
+  those rows (`held.back`). A fault or a newer version still takes it back; if its evidence was mended since, take it out by hand.
+- **After a gap** (a save holding none of a thing's remembered events, since old ones are trimmed), an order rule does not judge the first one.
+
+They are kept in D'thorga Companion's folder, beside the owner's verdicts, one small file a month for each folder of saves
+(`test-saved-notes`, or `PHOBOS_SAVED_NOTES`, or `companionSavedNotesPath`), so [records](records.md) copies them. **Never delete them to tidy up**:
+nothing can read them again.
 
 ### The owner's decisions on notes no row names
 
@@ -290,8 +313,8 @@ words and the claims with their evidence. Change either and the row's claims are
 
 **A fault** is a `must` missed, a note that says it failed, an order rule broken, a save check's finding, or an error of the mod's own through the
 row's code. It counts from the version the row names on. **Only notes from a newer version of the mod that failed count after it**, so a fix
-proves itself afresh, and another mod's notes only where they went on after it; a fault that names no version (a save check with no note) is answered by a version first seen after it. A save
-check is read from the newest saves, so its finding goes when no save there shows it. A row that was accepted, or would be but for the
+proves itself afresh, and another mod's notes only where they went on after it; a fault that names no version (a save check with no note) is answered by a version first seen after it. **What a save
+check found stands when that save is gone** (1.355.0); a check that was wrong is mended, and asked afresh. A row that was accepted, or would be but for the
 fault, is **taken back**: it heads the report as a session's work, and `brief --taken-back` lists only those, printing nothing when there are none.
 
 **The owner takes a row back** with the verdict word `taken-back` (in their verdicts file, or `--verdict ROW:taken-back:NOTE`). It then waits for
@@ -330,7 +353,8 @@ not the notes**, in its cache (`test-pass/tally-<repository>-<tag>.sqlite`, 3.5 
 - **All of it is read again** when the log is shorter than what was read, or the first or last 64 KB of what was read differ. **An edit
   by hand in the middle of the log is not noticed**: use `--fresh`.
 - A last line still being written counts in that answer and is not kept.
-- The notes read from saves, live checks and any `--seen` file after the first are read whole each time.
+- The notes from saves, [remembered ones](#what-the-saves-showed-is-remembered) too, live checks and any `--seen` file after the first are read
+  whole each time. A year of saves, 135,000 notes, took 3 s.
 - Two runs at once cannot mix what they keep: the one that finishes second leaves the other's in place.
 
 For programs: `testpass_tally.Bucket` holds sets, so versions can be added together, and `PartCheck.off_newest` gives the time and

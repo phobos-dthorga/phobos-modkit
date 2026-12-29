@@ -11,7 +11,8 @@ it is stale for any row naming a version.
 
 **The same item in several saves is one note**, kept from the oldest save holding it (its time is that save's), with its tick, so
 order rules sort by tick within one save's time. The mapping lives in the repository's evidence map, under `saved`
-(`docs/test-pass.md`).
+(`docs/test-pass.md`). This module reads each save by itself; testpass_saved.py puts them together, and with what saves that have been
+replaced since had shown (1.355.0).
 
 **Figures from save checks** (1.129.0): a save check with a `note` (`checks.py`) gives one note per thing it applies to, in each save
 read, with the save's time and the version its ledger says was running when it was saved. Unlike a history's items, each save's
@@ -35,7 +36,7 @@ import re
 import sqlite3
 
 from ... import __version__
-from ... import cache as derived, file_lock
+from ... import cache as derived, file_lock, testpass_saved
 from ...checks import findings_of, notes_of
 from . import paths
 from . import save as saves
@@ -77,6 +78,10 @@ def check_config(saved):
             raise SavedError(f"{where} needs \"key\", or \"keyBy\" and \"keys\"")
         if isinstance(source.get("keys"), dict) and not isinstance(source.get("keyBy"), str):
             raise SavedError(f"{where}: \"keys\" needs \"keyBy\", the field that chooses among them")
+    names = [source["name"] for source in sources]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        raise SavedError(f"two saved sources are both named {twice[0]}; what each showed is remembered by its name")
     count = saved.get("saves", DEFAULT_SAVES)
     if not isinstance(count, int) or count < 1:
         raise SavedError("\"saves\" is how many of the newest saves to read, at least 1")
@@ -153,7 +158,7 @@ def notes_from_save(conn, save, meta, sources, ledger_key):
                     template = source["key"]
                 note = {"format": FORMAT, "time": time, "tick": tick, "key": _fill(template, fields), "mod": source["mod"],
                         "version": version_at(ledger, source["mod"], tick), "on": thing[1], "kind": thing[2],
-                        "source": "save", "save": save.name}
+                        "source": "save", "save": save.name, "list": source["name"]}
                 said = (_fill(source["detail"], fields) if source.get("detail")
                         else ", ".join(f"{k} {v}" for k, v in item.items() if k != source["tick"] and v))
                 note["detail"] = f"{thing[2]}: {said}"
@@ -258,35 +263,25 @@ def _read_indexed(save, cache, indexer, environ, sources, ledger_key, figure_che
         return _read_one(conn, save, saves.read_meta(index), sources, ledger_key, figure_checks)
 
 
-def gather(saved, folder, cache, indexer=None, environ=None, progress=None, figure_checks=(), checks_sha=None):
-    """(notes, saves read, what could not be read): the notes from the newest saves the saved section names, each item once, from the
-    oldest save holding it, and each save's figures from the figure checks (1.129.0). Saves read is one row per save: (name, notes, whether
-    it held a ledger); what could not be read, a reason in words for each save left out, or for finding none at all (1.354.1).
+def gather(saved, folder, cache, indexer=None, environ=None, progress=None, figure_checks=(), checks_sha=None, count=None):
+    """What the newest saves the saved section names hold, oldest first, a testpass_saved.Answers: each save's list items and its
+    figures from the figure checks (1.129.0), and a reason in words for each save left out, or for finding none at all (1.354.1).
     `checks_sha`, the figure checks' file's digest, lets each save's answer be kept (1.147.1); without it, figure checks are read afresh
-    every time."""
-    sources, ledger_key, count = check_config(saved)
+    every time. `count` reads that many saves instead of the section's number (1.355.0)."""
+    sources, ledger_key, named = check_config(saved)
+    count = count or named
     chosen = list(reversed(saves.saves_in(folder)[:count]))     # oldest first, so an item keeps its first save
     rules = rules_digest(saved, checks_sha) if checks_sha is not None or not figure_checks else None
-    seen, notes, read = set(), [], []
-    missing = [] if chosen else [f"there are no saves in {folder}"]
+    answers = testpass_saved.Answers(str(folder), missing=[] if chosen else [f"there are no saves in {folder}"])
     for n, save in enumerate(chosen, 1):
         if progress:
             progress(f"Reading {save.name} for its saved histories", n, len(chosen))
         try:
-            found, figures, has_ledger = _answer(save, cache, indexer, environ, sources, ledger_key, figure_checks, rules)
+            answers.saves.append(testpass_saved.Answer(
+                save.name, *_answer(save, cache, indexer, environ, sources, ledger_key, figure_checks, rules)))
         except Exception as error:  # noqa: BLE001 - one save that cannot be read must not lose the others, nor stop the report
-            missing.append(f"{save.name}: {error}")
-            continue
-        fresh = 0
-        for note in found:
-            identity = (note["on"], note["key"], note.get("variant", ""), note["tick"])
-            if identity not in seen:
-                seen.add(identity)
-                notes.append(note)
-                fresh += 1
-        notes.extend(figures)
-        read.append((save.name, fresh + len(figures), has_ledger))
-    return notes, read, missing
+            answers.missing.append(f"{save.name}: {error}")
+    return answers
 
 
 def _answer(save, cache, indexer, environ, sources, ledger_key, figure_checks, rules):
@@ -301,9 +296,9 @@ def _answer(save, cache, indexer, environ, sources, ledger_key, figure_checks, r
     return answer
 
 
-def for_test_pass(saved, environ=None, settings_file=None, progress=None, figure_checks=(), checks_sha=None):
+def for_test_pass(saved, environ=None, settings_file=None, progress=None, figure_checks=(), checks_sha=None, count=None):
     """What test-pass calls (testpass_cli): what `gather` gives from the player's own Saves folder and the kit's index cache, found as
     every save tool finds them, with the figure checks' notes (1.129.0). Raises SavedError for a section that cannot be used."""
     folder = paths.saves_path(None, environ, settings_file)
     cache = derived.folder(saves.CACHE_FOLDER, None, environ, settings_file)
-    return gather(saved, folder, cache, None, environ, progress, figure_checks, checks_sha)
+    return gather(saved, folder, cache, None, environ, progress, figure_checks, checks_sha, count)

@@ -58,6 +58,9 @@ _STATUS = [("partial", re.compile(r"Passed in part")), ("partial", re.compile(r"
 _STATUS_WORDS = re.compile(r"the owner|" + re.escape(SEEN_TEXT) + r"|^Accepted(?: by proof|, seen often)|^Closed[:,]")
 _HEADING = re.compile(r"^(#{2,6})\s+(.*\S)\s*$")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
+# The mod and version a sentence of this tool's names, and the day it says the row was last seen.
+_MADE = re.compile(r"\(([^()]*?) v?(\d+(?:\.\d+)*)\)")
+_DAY = re.compile(r"\b(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})\b")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _CHECK = re.compile(r"^\s*(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)\s*$")
 _RANGE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*\.\.\s*(-?\d+(?:\.\d+)?)\s*$")
@@ -133,6 +136,7 @@ class Note:
     save: str = ""                  # the save a note from a save came from (1.293.0 reads it)
     failed: bool = False            # the note says the thing went wrong (1.315.0)
     through: tuple = ()             # an error's own methods, the one it came from first (1.315.0)
+    run: str = ""                   # "list@tick": the unbroken stretch of a saved list the event stands in (1.355.0)
 
 
 @dataclass(frozen=True)
@@ -347,6 +351,7 @@ class Evidence:
     taken_back: dict = field(default_factory=dict) # row id -> the owner's Verdict taking it back
     spot: object = None             # testpass_spot.Spot, the owner's spot check on accepted rows (1.334.0)
     unread: tuple = ()              # what the map names and this reading could not read, in words (1.354.1)
+    began: dict = field(default_factory=dict)      # row id -> since when all that saves show of it is remembered (1.355.0)
 
     def accepted(self, row):
         """How the row is accepted (testpass_accept.Standing), or None (1.315.0)."""
@@ -383,7 +388,7 @@ class Evidence:
 
     def pending(self, row):
         """The sentence apply would add to this row now, or None. With something unread (1.354.1) no row is newly accepted, since what
-        was not read may hold its fault, and an accepted sentence is left as it stands."""
+        was not read may hold its fault. An accepted sentence this reading may not speak against is left as it stands (`keeps`)."""
         verdict = self.verdicts.get(row.id)
         cell = row.cells[-1]
         if verdict is not None:
@@ -393,11 +398,11 @@ class Evidence:
         if taken is not None and row.status in ("open", "partial", "seen"):
             text = verdict_text(taken)
             return None if text in cell else text
-        if self.unread and ACCEPTED_MARK.search(cell):
-            return None
         accepted = None if self.unread else self.accepted(row)
         if accepted is not None:
             return None if accepted.written_in(cell) else accepted.text()
+        if ACCEPTED_MARK.search(cell) and self.keeps(row):
+            return None
         check = self.checks.get(row.id)
         if check is None or not check.seen_parts or row.status not in ("open", "partial", "seen"):
             return None
@@ -405,13 +410,29 @@ class Evidence:
             return seen_text(self.sightings(row.id), check)
         return None
 
+    def keeps(self, row):
+        """Whether finding no note is no reason to take back this row's sentence: something could not be read (1.354.1), or the sentence
+        is from before what its saves showed was remembered, so what stood for it may have been in a save that has been replaced
+        (1.355.0). A fault, or a newer version named by the row than by the sentence, is always reason enough for the latter."""
+        if self.unread:
+            return True
+        began, cell = self.began.get(row.id), row.cells[-1] if row.cells else ""
+        mark = ACCEPTED_MARK.search(cell) or _SEEN_MARK.search(cell)
+        if not began or not mark:
+            return False
+        standing, made = self.standing.get(row.line), _MADE.search(mark.group(0))
+        if standing is not None and standing.faults or made and is_stale(made.group(1), made.group(2), self.versions.get(row.line, {})):
+            return False
+        written = _iso_day(mark.group(0))
+        return not written or written <= began[:10]
+
     def withdraws(self, row):
         """Whether apply takes back its own "seen working" sentence from this row (1.19.1): the row has no verdict, and no note read
         stands for it now (its notes are older than the row, miss its figures, or no longer fit its evidence). Never when no notes
-        were read at all, so a missing or moved notes file takes nothing back, nor when something the map names could not be read
-        (1.354.1): what stood for the row may be there."""
+        were read at all, so a missing or moved notes file takes nothing back, nor when what stood for the row may be where this reading
+        could not look (`keeps`)."""
         cell = row.cells[-1] if row.cells else ""
-        if self.unread:
+        if self.keeps(row):
             return False
         if self.notes and row.id not in self.verdicts and ACCEPTED_MARK.search(cell) and self.accepted(row) is None:
             return True
@@ -421,18 +442,18 @@ class Evidence:
         return check is None or not check.seen_parts
 
     def held(self):
-        """(rows that would lose their sentence, rows that would be accepted), going only by what was read: what apply leaves for the
-        next reading when something could not be (1.354.1)."""
-        if not self.unread:
+        """(rows that would lose their sentence, rows that would be accepted), going only by what was read: what apply leaves as it is
+        because something could not be read (1.354.1), or because the sentence is older than what is remembered (1.355.0)."""
+        if not self.unread and not self.began:
             return [], []
-        read, back, fresh = replace(self, unread=()), [], []
+        read, back, fresh = replace(self, unread=(), began={}), [], []
         for row in self.rows:
             if row.id in self.verdicts or row.id in self.taken_back:
                 continue                             # the owner's word is written either way
             sentence, accepted = read.pending(row), read.accepted(row)
             if sentence and accepted:
-                fresh.append(row)
-            elif read.withdraws(row) or sentence and ACCEPTED_MARK.search(row.cells[-1]):
+                fresh += [row] if self.unread else []
+            elif self.keeps(row) and (read.withdraws(row) or sentence and ACCEPTED_MARK.search(row.cells[-1])):
                 back.append(row)
         return back, fresh
 
@@ -678,7 +699,7 @@ def note_from(line):
     return Note(key, time, str(line.get("mod") or ""), str(line.get("version") or ""), str(line.get("detail") or ""),
                 str(line.get("on") or ""), str(line.get("kind") or ""), str(line.get("variant") or ""), _figures(line.get("values")),
                 tick if isinstance(tick, int) and not isinstance(tick, bool) else None, str(line.get("source") or ""),
-                str(line.get("save") or ""), line.get("failed") is True, _names(line.get("through")))
+                str(line.get("save") or ""), line.get("failed") is True, _names(line.get("through")), str(line.get("run") or ""))
 
 
 def read_verdicts(paths):
@@ -904,14 +925,16 @@ def check_order(rules, notes):
                     continue
                 by_thing.setdefault(note.on, []).append(note)
         for on in sorted(by_thing):
-            warned, saved_before = False, False
+            warned, runs = False, {}
             # Within one time, a saved history's tick says which came first (1.121.0): its notes share their save's time.
             for note in sorted(by_thing[on], key=lambda n: (n.time, n.tick if n.tick is not None else -1)):
                 # A saved history is trimmed from its oldest end (1.218.1): a `then` that is the first of the rule's notes the
-                # saves kept on a thing may have lost its `first` to the trimming, so it is not judged.
-                head = note.source == "save" and not saved_before
+                # saves kept on a thing may have lost its `first` to the trimming, so it is not judged. Nor is the first after a gap
+                # between two saves that were read (1.355.0): each unbroken stretch of a list is a run of its own.
+                name = note.run.rpartition("@")[0]
+                head = note.source == "save" and runs.get(name) != note.run
                 if note.source == "save":
-                    saved_before = True
+                    runs[name] = note.run
                 if rule.first.matches(note):
                     warned = True
                 if rule.then.matches(note):
@@ -922,14 +945,15 @@ def check_order(rules, notes):
     return problems, unchecked
 
 
-def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=(), kept=None, methods=None, unread=()):
+def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_paths=(), extra_notes=(), kept=None, methods=None, unread=(), began=None):
     """Everything the reports need. <given> are verdicts from the command line; each replaces the file's for its row.
     <extra_notes> are note objects from elsewhere than a file: a game's saved histories (1.121.0); one naming a `row` is a save check's
     fault against that row (1.315.0). <kept>, a testpass_tally.Kept for
     the first of <seen_paths>, lets only what was written there since the last look be read (1.313.0); the answer is the same.
     <methods>, a function giving {method: rows it notes}, is asked only when a mod has noted an error of its own (1.315.0). <unread> says
-    what the map names and could not be read, in words: with any, nothing is taken back (1.354.1)."""
-    from . import testpass_accept, testpass_spot, testpass_tally
+    what the map names and could not be read, in words: with any, nothing is taken back (1.354.1). <began> says since when what saves
+    showed of each key is remembered, {wildcard: time} (1.355.0)."""
+    from . import testpass_accept, testpass_saved, testpass_spot, testpass_tally
     config = config or load_config(root)
     doc = Path(root) / config["doc"]
     try:
@@ -968,7 +992,8 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
     evidence = Evidence(rows, seen, verdicts, mapping, prefixes, found.unreadable + bad_verdicts + bad_decisions, unmapped, found.notes,
                         checks, order, unchecked, decisions, unrowed, versions_of, parse_bar(config), claims, taken_back=taken_back,
                         spot=testpass_spot.Spot(testpass_spot.parse_spot(config), testpass_spot.read_answers(verdict_paths)),
-                        unread=tuple(unread))
+                        unread=tuple(unread), began={row: since for row, parts in mapping.items() if (since := testpass_saved.began_for(
+                            {item.key for part in parts for item in part.items}, began or {}))})
     testpass_accept.stand(evidence, found, shown, methods, [n for n in extra_notes if n.get("row")])
     return evidence
 
@@ -982,6 +1007,14 @@ def day(time):
     except ValueError:
         return time
     return f"{moment.day} {_MONTHS[moment.month - 1]} {moment.year}"
+
+
+def _iso_day(text):
+    """"2026-11-17" from the day a sentence names ("17 Nov 2026"), or "" when it names none."""
+    found = _DAY.search(text)
+    if not found or found.group(2) not in _MONTHS:
+        return ""
+    return f"{found.group(3)}-{_MONTHS.index(found.group(2)) + 1:02d}-{int(found.group(1)):02d}"
 
 
 def _clean(text):

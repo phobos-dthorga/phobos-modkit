@@ -4,18 +4,21 @@ tick 200); the tests plant a version ledger in the game's components.
 
 Tests that index a save need the compiled xml-index program and skip when it is not built, as test_rimworld_save's do.
 """
+from datetime import datetime, timezone
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import stat
 import tempfile
 import time
 import unittest
 
+import support
 from support import FIXTURES
-from phobos_modkit import native, testpass, testpass_cli
+from phobos_modkit import native, testpass, testpass_cli, testpass_saved
 from phobos_modkit.games.rimworld import save as saves, saved_notes
 
 FIXTURE = FIXTURES / "rimworld" / "Example.rws"
@@ -35,6 +38,10 @@ SOURCE = {"name": "history", "mod": "Example Widgets", "select": {"def": "Human"
 SAVED = {"saves": 2, "ledger": "Example_VersionLedger", "sources": [SOURCE]}
 
 
+def together(answers, saved=SAVED, memory=None, now=""):
+    return testpass_saved.together(answers, testpass_saved.makers(saved), memory, now)
+
+
 class Pieces(unittest.TestCase):
     def test_a_lists_items_by_field_in_save_order(self):
         rows = [("H/li[1]/tick", "200"), ("H/li[0]/tick", "100"), ("H/li[0]/stage", "burning"), ("Other/li[0]/tick", "5")]
@@ -50,7 +57,7 @@ class Pieces(unittest.TestCase):
         for broken, words in (({"sources": []}, "sources"), ({"sources": [dict(SOURCE, select={})]}, "select"),
                               ({"sources": [{k: v for k, v in SOURCE.items() if k != "key"}]}, "key"),
                               ({"sources": [dict(SOURCE, keys={"a": "b"})]}, "keyBy"),
-                              ({"sources": [SOURCE], "saves": 0}, "saves")):
+                              ({"sources": [SOURCE], "saves": 0}, "saves"), ({"sources": [SOURCE, SOURCE]}, "both named")):
             with self.assertRaises(saved_notes.SavedError, msg=broken) as raised:
                 saved_notes.check_config(broken)
             self.assertIn(words, str(raised.exception))
@@ -84,8 +91,10 @@ class FromSaves(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_each_item_once_with_its_version_tick_and_save(self):
-        notes, read, missing = saved_notes.for_test_pass(SAVED, self.environ)
-        self.assertEqual(missing, [])
+        answers = saved_notes.for_test_pass(SAVED, self.environ)
+        self.assertEqual((answers.missing, answers.folder), ([], str(self.saves)))
+        found = together(answers)
+        notes, read = found.notes, found.read
         self.assertEqual([(n["key"], n["tick"], n["version"], n["save"]) for n in notes],
                          [("saved.example.burning", 100, "1.0.0", "Older.rws"), ("saved.example.boiling", 200, "1.1.0", "Newer.rws")])
         self.assertEqual(notes[0]["on"], "Human200")
@@ -93,9 +102,14 @@ class FromSaves(unittest.TestCase):
         self.assertEqual(read, [("Older.rws", 1, True), ("Newer.rws", 1, True)])
 
     def test_without_a_ledger_every_note_is_version_nought(self):
-        notes, read, _ = saved_notes.for_test_pass(dict(SAVED, ledger="Nothing_Saved"), self.environ)
-        self.assertEqual({n["version"] for n in notes}, {"0"})
-        self.assertFalse(any(ledger for _, _, ledger in read))
+        found = together(saved_notes.for_test_pass(dict(SAVED, ledger="Nothing_Saved"), self.environ))
+        self.assertEqual({n["version"] for n in found.notes}, {"0"})
+        self.assertFalse(any(ledger for _, _, ledger in found.read))
+
+    def test_more_saves_than_the_map_names_when_asked(self):
+        for count, names in ((None, ["Newer.rws"]), (2, ["Older.rws", "Newer.rws"])):
+            answers = saved_notes.for_test_pass(dict(SAVED, saves=1), self.environ, count=count)
+            self.assertEqual([a.save for a in answers.saves], names)
 
     def test_each_saves_answer_is_kept_and_used_again_until_something_changes(self):
         """1.147.1: a save's answer is kept beside its index; the same save and rules give it back without reading the save."""
@@ -144,11 +158,11 @@ class FromSaves(unittest.TestCase):
                 raise saves.SaveError("Indexing Older.rws failed: held by another program")
             return original(save, *rest)
         saved_notes._read_save = read
-        notes, read_saves, missing = saved_notes.for_test_pass(SAVED, self.environ)
-        self.assertEqual([(n["key"], n["save"]) for n in notes],
+        answers = saved_notes.for_test_pass(SAVED, self.environ)
+        self.assertEqual([(n["key"], n["save"]) for n in together(answers).notes],
                          [("saved.example.burning", "Newer.rws"), ("saved.example.boiling", "Newer.rws")])
-        self.assertEqual([name for name, _, _ in read_saves], ["Newer.rws"])
-        self.assertEqual(missing, ["Older.rws: Indexing Older.rws failed: held by another program"])
+        self.assertEqual([a.save for a in answers.saves], ["Newer.rws"])
+        self.assertEqual(answers.missing, ["Older.rws: Indexing Older.rws failed: held by another program"])
 
     def test_an_index_taken_away_while_it_is_read_is_built_and_read_once_more(self):
         """A kit from before 1.354.1 deletes the index before it puts its own there."""
@@ -161,13 +175,13 @@ class FromSaves(unittest.TestCase):
             return original(*rest)
         self.addCleanup(setattr, saved_notes, "_read_one", original)
         saved_notes._read_one = once
-        notes, _, missing = saved_notes.for_test_pass(dict(SAVED, saves=1), self.environ)
-        self.assertEqual((len(notes), missing, len(tries)), (2, [], 2))
+        answers = saved_notes.for_test_pass(dict(SAVED, saves=1), self.environ)
+        self.assertEqual((len(answers.saves[0].found), answers.missing, len(tries)), (2, [], 2))
 
     def test_no_saves_at_all_is_said(self):
         empty = Path(self.tmp.name) / "Nothing"
-        _, read, missing = saved_notes.for_test_pass(SAVED, {**self.environ, "RIMWORLD_SAVES_PATH": str(empty)})
-        self.assertEqual((read, missing), ([], [f"there are no saves in {empty}"]))
+        answers = saved_notes.for_test_pass(SAVED, {**self.environ, "RIMWORLD_SAVES_PATH": str(empty)})
+        self.assertEqual((answers.saves, answers.missing), ([], [f"there are no saves in {empty}"]))
 
     def test_test_pass_reads_them_judges_their_age_and_orders_them_by_tick(self):
         repo = Path(self.tmp.name) / "repo"
@@ -259,7 +273,8 @@ class Unread(unittest.TestCase):
         self.log = Path(self.tmp.name) / "seen.jsonl"
         self.log.write_text(json.dumps(self.note(self.LOG_KEY, 1)) + "\n", encoding="utf-8")
         self.saves = [self.note(self.SAVED_KEY, 1, variant="once")] + [self.note(self.SAVED_KEY, 1 + n % 4, variant="often", on=f"Pot{n}") for n in range(12)]
-        self.environ = {"PHOBOS_MODKIT_CACHE": str(Path(self.tmp.name) / "cache")}
+        self.memory = Path(self.tmp.name) / "remembered"
+        self.environ = support.isolated_environ(self.tmp.name, PHOBOS_SAVED_NOTES=str(self.memory))
         original = saved_notes.for_test_pass
         self.addCleanup(setattr, saved_notes, "for_test_pass", original)
         saved_notes.for_test_pass = lambda *a, **k: self.answer()
@@ -271,15 +286,17 @@ class Unread(unittest.TestCase):
 
     @staticmethod
     def note(key, day, version="1.1.0", on="Pot1", **more):
-        return {"key": key, "time": f"2026-12-{day:02d}T10:00:00Z", "mod": "Example Widgets", "version": version, "detail": "it", "on": on, **more}
+        return {"key": key, "time": f"2026-12-{day:02d}T10:00:00Z", "tick": day * 60000, "mod": "Example Widgets", "version": version,
+                "detail": "it", "on": on, "source": "save", "save": f"{day}.rws", "list": "history", **more}
 
     def answer(self, missing=()):
-        return list(self.saves), [("A.rws", len(self.saves), True)], list(missing)
+        return testpass_saved.Answers("Saves", [testpass_saved.Answer("A.rws", list(self.saves), [], True)], list(missing))
 
     def run_it(self, *args):
         out = io.StringIO()
         code = testpass_cli.main([args[0], "--root", str(self.repo), "--seen", str(self.log), "--verdicts", str(self.repo / "v.jsonl"),
-                                  "--decisions", str(self.repo / "d.jsonl"), *args[1:]], environ=self.environ, out=out)
+                                  "--decisions", str(self.repo / "d.jsonl"), *args[1:]], environ=self.environ, out=out,
+                                 now=datetime(2026, 11, 1, tzinfo=timezone.utc))      # remembered from before every note here
         self.assertEqual(code, 0)
         return out.getvalue()
 
@@ -294,14 +311,27 @@ class Unread(unittest.TestCase):
 
         def fails():
             raise RuntimeError("xml-index: cannot move the index into place (os error 32)")
-        for how, answer in (("the reading fails", fails), ("no save is left", lambda: ([], [], ["there are no saves in Saves"])),
-                            ("one of them cannot be read", lambda: ([], [("A.rws", 0, True)], ["B.rws: in use"]))):
+        whole = self.answer
+        for how, answer in (("the reading fails", fails),
+                            ("no save is left", lambda: testpass_saved.Answers("Saves", [], ["there are no saves in Saves"])),
+                            ("one of them cannot be read", lambda: testpass_saved.Answers(
+                                "Saves", [testpass_saved.Answer("A.rws", [], [], True)], ["B.rws: in use"]))):
             with self.subTest(how):
                 self.answer = answer
+                shutil.rmtree(self.memory, ignore_errors=True)       # what was remembered would stand in for them
                 said = self.run_it("apply", "--apply")
                 self.assertEqual(self.doc.read_text(encoding="utf-8"), before)
                 self.assertIn("nothing is taken back", said)
                 self.assertIn("2 rows keep a sentence that nothing read stands for: 1, 3.", said)
+        with self.subTest("what was remembered cannot be read"):
+            self.answer = lambda: testpass_saved.Answers("Saves", [testpass_saved.Answer("A.rws", [], [], True)])
+            self.memory.mkdir(parents=True, exist_ok=True)
+            for month in list(self.memory.iterdir()) or [testpass_saved.Memory("rimworld", "Saves", self.environ).path("2026-12")]:
+                month.write_bytes(b"not a database, though long enough to be taken for one" * 40)
+            self.assertIn("What earlier saves showed could not be read", self.run_it("apply", "--apply"))
+            self.assertEqual(self.doc.read_text(encoding="utf-8"), before)
+            shutil.rmtree(self.memory)
+        self.answer = whole
         with self.subTest("--no-saves"):
             self.assertIn("nothing is taken back", self.run_it("apply", "--apply", "--no-saves"))
             self.assertEqual(self.doc.read_text(encoding="utf-8"), before)
@@ -325,7 +355,7 @@ class Unread(unittest.TestCase):
 
     def test_the_owners_word_is_written_all_the_same(self):
         self.written()
-        self.answer = lambda: ([], [], ["there are no saves in Saves"])
+        self.answer = lambda: testpass_saved.Answers("Saves", [], ["there are no saves in Saves"])
         self.run_it("apply", "--apply", "--verdict", "1:passed", "--verdict", "3:taken-back:it never boiled")
         text = self.doc.read_text(encoding="utf-8")
         self.assertIn("**Passed: the owner", text)

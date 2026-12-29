@@ -57,6 +57,7 @@ NAMES = {
     "modkitCachePath": "What the tools work out (cache)",
     "ffmpegPath": "FFmpeg for gallery pictures",
     "companionTestVerdictsPath": "Your test verdicts",
+    "companionSavedNotesPath": "What your saves showed the test list",
     "companionTestKeyDecisionsPath": "Your word on notes no test names",
     "assemblyArchivePath": "Kept versions of assemblies",
     "ilspycmdPath": "The decompiler (ilspycmd)",
@@ -93,7 +94,7 @@ def _known():
 def _declared_by_kit():
     """The settings the kit itself reads, each from the module that owns it."""
     from . import assembly_archive, cache, claims, companion_speed, decisions, game_files, game_folders, history, installs_committed, mod_list
-    from . import records, safe_copies
+    from . import records, safe_copies, testpass_saved
     from . import safe_copies_daily
     from .code import compare
     from .games.rimworld import paths as rimworld
@@ -136,6 +137,8 @@ def _declared_by_kit():
                 default=lambda environ: paths.companion_data(environ) / "test-verdicts"),
         Setting(*DECISIONS, "Where your word on notes no test row names is kept", "folder",
                 default=lambda environ: paths.companion_data(environ) / "test-key-decisions"),
+        Setting(*testpass_saved.FOLDER, "Where what your saves showed the test list is remembered once newer saves have replaced them",
+                "folder", default=lambda environ: paths.companion_data(environ) / "test-saved-notes"),
         Setting(*assembly_archive.ARCHIVE, "Where every kept version of the game's and tied mods' assemblies is stored", "folder"),
         Setting(*compare.DECOMPILER, "The decompiler used to compare two builds (ilspycmd)", "file"),
         Setting(*rimworld.GAME, "The RimWorld folder", "folder", "rimworld", default_of(rimworld.default_game)),
