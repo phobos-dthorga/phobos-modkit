@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.358.0] - 2026-12-29
+
+### Added
+
+- **A shared rule: sessions offered together are sorted and merged in the first offer** (owner, 29 Dec 2026: "so that all future session
+  propositions are done just likewise"). The small ones that read the same files or rules become one session, and the offer says which can
+  run side by side, which must follow one another and what each may wait on. Six sessions offered one for each slice had to be asked about
+  and offered again as four. [rules/every-session.md](rules/every-session.md), under "Sharing the machine with other sessions"; the wording
+  is the agent's, for the owner to revise.
+
 ## [1.357.0] - 2026-12-29
 
 ### Added

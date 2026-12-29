@@ -147,5 +147,11 @@ theirs by the agent that moved them, for the owner to revise.
   D'thorga Companion): a version number, a test row, a file being reworked. `python -m phobos_modkit claims list` shows who holds
   what; `claims take "phobos-modkit 1.44.0" --by <your session's name>` takes it, and is refused while another session holds it.
   **Release it once committed** (`claims release ... --by ...`, or `--all`). The Companion's Home shows the board.
+- **Sessions offered together are sorted and merged in the first offer** (owner, 29 Dec 2026, after six were offered, one for each
+  slice: "Which of these sessions can be run in unison and are there any that are relatively small and would benefit from being
+  merged with others?", then "so that all future session propositions are done just likewise"). Merge the small ones that read the
+  same files or rules into one session, and keep apart one that is large or needs sources of its own. **Say which can run side by
+  side** (none changes another's files), which must follow one another, and what each may wait on: a claim another session holds,
+  the gate's one run at a time. The wording is the agent's, for the owner to revise.
 - **A refused claim is a question for its holder**, sent as a message, never a reason to pick around it silently. A claim more than
   a day old is shown as old; take it over with `--force` only once its session has ended or agreed.
