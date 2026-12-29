@@ -22,6 +22,23 @@ Allowed kit-wide for pictures by the owner's choice by card (14 December 2026), 
 | --- | --- | --- |
 | [Pillow](https://pypi.org/project/pillow/) 12.3.0 ([python-pillow/Pillow](https://github.com/python-pillow/Pillow)) | MIT-CMU | Opens, tints, scales and composes pictures, lays words on them in a font, and writes PNG and JPEG (`workshop-cards`); draws surfaces that repeat (`patterns`); cuts small parts out of pictures (`doc-tables`) |
 
+## The chemistry libraries (substance-estimate)
+
+Allowed for `substance-estimate` alone by the owner's answers by card in phobos-rimworld (24 December 2026, "Estimated by named
+methods", through a kit tool; 30 December 2026, "Install pgradd and use it now"). The person installs them (`python -m pip install
+rdkit thermo chemicals pgradd`); nothing of them is in this repository, only `substance_methods.py` imports them, and the kit and
+its tests run without them. The versions are those the tool was written against on 30 December 2026. **A licence covers the
+software, not the figures it works out**, which are the user's own. Values the chemicals library holds come from sources with
+terms of their own (the CRC handbook and Yaws' collection among them): the tool marks those, and they are to be read at their
+source before one is shipped.
+
+| Package | Licence | Why it is used |
+| --- | --- | --- |
+| [RDKit](https://www.rdkit.org/) 2026.09.3 ([rdkit/rdkit](https://github.com/rdkit/rdkit)) | BSD-3-Clause, by its package's own description | Reads a structure written as SMILES |
+| [thermo](https://pypi.org/project/thermo/) 0.6.1 ([CalebBell/thermo](https://github.com/CalebBell/thermo)) | MIT, © Caleb Bell and contributors | Joback's group method |
+| [chemicals](https://pypi.org/project/chemicals/) 1.5.2 ([CalebBell/chemicals](https://github.com/CalebBell/chemicals)) | MIT, © Caleb Bell and contributors | Looks up published values for a molecule |
+| [pgradd](https://pypi.org/project/pgradd/) 2.9.14 ([VlachosGroup/PythonGroupAdditivity](https://github.com/VlachosGroup/PythonGroupAdditivity)) | MIT, © 2016 Vlachos Research Group | Benson's group additivity. Its authors ask that work using it cite Wittreich and Vlachos, Computer Physics Communications 273 (2022) 108277, which the tool writes beside every Benson figure |
+
 ## The heap reader's package (dotnet/PhobosModKit.Heap)
 
 The kit's one C# package reference (owner's yes, 20 November 2026), restored from NuGet when the reader is built; nothing of it is

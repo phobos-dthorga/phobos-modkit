@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.360.0] - 2026-12-30
+
+### Added
+
+- **`substance-estimate`: where each figure of a substance came from, and figures for a molecule nobody has measured.** For a chemistry mod
+  whose substances carry real figures. Every figure says one of three words: measured (and cites it), estimated (by a named method and the
+  library that worked it out) or authored. `check` holds a repository's substances to that, for its gate, and works every estimated figure
+  out again; `list` shows each substance's words; `estimate` gives a molecule's heat of formation, entropy and heat capacity by Joback's
+  method (thermo) and Benson's (pgradd), beside any published value, and how far each method misses on measured molecules like it.
+  **A method answers only when its groups account for every atom**: thermo's Joback returns a confident figure for a boron cage from one
+  carbon, and this refuses instead. A published value that is really Joback's estimate under another name is never shown as published.
+  The chemistry libraries are installed by the person and are no part of the kit; without them `check` holds the three words, says what
+  it could not work out again, and passes. For phobos-rimworld's fine chemicals works (its slice `fc-s1`); the estimator names no game.
+  [docs/substance-estimate.md](docs/substance-estimate.md).
+
 ## [1.359.0] - 2026-12-30
 
 ### Added

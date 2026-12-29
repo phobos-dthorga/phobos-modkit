@@ -143,6 +143,11 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
   **And Pillow, kit-wide for pictures** (the owner's choice by card, 14 Dec 2026, "Yes, kit-wide", for the Workshop card drawer): any
   tool that draws, scales or writes pictures may import it, and CI installs it at the version `THIRD_PARTY_NOTICES.md` names. A tool
   that only reads a PNG still uses `png.py` where it can, so it runs without Pillow.
+  **And the chemistry libraries, for `substance-estimate` alone** (the owner's answers by card in phobos-rimworld, 24 and 30 Dec
+  2026: figures "estimated by named methods" through a kit tool, and "Install pgradd and use it now"): RDKit, thermo, chemicals and
+  pgradd. Only `substance_methods.py` imports them, each behind words for when it is missing, and nothing else imports that file
+  but the command at its run. The tests use stand-ins, so the kit and CI run without them; the tests of the real libraries run
+  only where `PHOBOS_CHEMISTRY_LIBRARIES` is set, since those libraries warn as they load.
 - **Programs the server starts never inherit the editor's pipes**: `lsp serve` keeps standard input and output for itself and points
   them at nothing first (on Windows a git that shared the input pipe waited for ever, 5 Dec 2026).
 - **The editor add-ons** (`editors/`) build outside the repository, as Rust and C# do: `python editors/vscode/build.py`, and
