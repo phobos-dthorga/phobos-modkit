@@ -69,6 +69,7 @@ _ITEM_FIELDS = {"key", "variant", "detail", "expect", "must"}
 PROOFS = ("figure", "result", "saved", "absence")
 CLEAN = "clean"                     # nothing red from the row's own code: settled by the errors and session starts a mod notes
 OWNERS = ("look", "sound", "words", "feel")
+NAMED = ": "                        # what stands between the name of the thing a note was seen on and what was seen, in its detail
 _ROW_FIELDS = {"parts", "claims", "read", "checked"}
 # The bar for "seen often" (1.293.0): an agent default, for the owner to revise (card rv-seen-often-bar); a repository's map may set
 # its own under "seenOften". `spread` is the saves the notes came from, or, for notes that name no save, the things they were seen on;
@@ -217,9 +218,18 @@ class Item:
         apart, and a wildcard fits only a note that names a case: "*" is any case, never none."""
         return note.variant == self.variant or bool(note.variant) and fnmatchcase(note.variant, self.variant)
 
-    def matches(self, note):
+    def _fits(self, note, detail):
         return (note.key == self.key and (self.variant is None or self._of_case(note))
-                and (self.detail is None or fnmatchcase(note.detail.lower(), self.detail.lower())))
+                and (self.detail is None or fnmatchcase(detail.lower(), self.detail.lower())))
+
+    def matches(self, note):
+        return self._fits(note, note.detail)
+
+    def nearly(self, note):
+        """Whether the words this piece asks for fit a note only past the name its detail opens with (1.356.0): "track*" and
+        "M1A2: track lost". Asked of a note it does not match."""
+        _, named, said = note.detail.partition(NAMED)
+        return bool(named) and self._fits(note, said)
 
     def meets(self, note):
         return all(check.holds(note.values) for check in self.expect)
@@ -244,6 +254,22 @@ class Part:
     name: str
     items: tuple
     proof: str = ""                 # how it is settled, where the row's claims are written (1.315.0)
+
+
+@dataclass(frozen=True)
+class Nameless:
+    """A piece of a row's evidence no note has ever fitted, though `count` notes would but for the name their detail opens with
+    (1.356.0): it leaves the thing's name out, so it can never count. `example` is the newest one's detail."""
+    row: str
+    part: str
+    item: Item
+    count: int
+    example: str
+
+    @property
+    def mend(self):
+        """The detail to ask for instead: the same words after any name."""
+        return f"*{NAMED}{self.item.detail}"
 
 
 @dataclass(frozen=True)
@@ -352,6 +378,7 @@ class Evidence:
     spot: object = None             # testpass_spot.Spot, the owner's spot check on accepted rows (1.334.0)
     unread: tuple = ()              # what the map names and this reading could not read, in words (1.354.1)
     began: dict = field(default_factory=dict)      # row id -> since when all that saves show of it is remembered (1.355.0)
+    nameless: list = field(default_factory=list)   # Nameless: evidence no note can fit, in the map's order (1.356.0)
 
     def accepted(self, row):
         """How the row is accepted (testpass_accept.Standing), or None (1.315.0)."""
@@ -993,7 +1020,9 @@ def gather(root, seen_paths, verdict_paths, config=None, given=(), decision_path
                         checks, order, unchecked, decisions, unrowed, versions_of, parse_bar(config), claims, taken_back=taken_back,
                         spot=testpass_spot.Spot(testpass_spot.parse_spot(config), testpass_spot.read_answers(verdict_paths)),
                         unread=tuple(unread), began={row: since for row, parts in mapping.items() if (since := testpass_saved.began_for(
-                            {item.key for part in parts for item in part.items}, began or {}))})
+                            {item.key for part in parts for item in part.items}, began or {}))},
+                        nameless=[Nameless(row, part.name, item, asked.near, asked.example)
+                                  for row in mapping for part, item, asked in found.rows[row].nameless()])
     testpass_accept.stand(evidence, found, shown, methods, [n for n in extra_notes if n.get("row")])
     return evidence
 

@@ -19,13 +19,16 @@ DOC = """# Tests
 | 2 | **A pump** (Framework 0.3.0) | It draws. **Seen working by the game, 1 Nov 2026; awaiting the owner's word.** |
 | 3 | **In parts** | All of it |
 | 4 | **A radio** | It speaks |
+| 5 | **Words after a name** | They are read |
 """
 CONFIG = {"doc": "doc.md", "versionNames": {"D'thorga Framework": "Framework"}, "prefixes": {},
           "watch": {"errors": "err", "sessions": "start"},
           "rows": {"1": ["track", {"key": "radio", "expect": {"V": "> 0"}, "must": {"W": ">= 300"}}], "2": [{"key": "pump", "expect": {"W": ">= 300"}}],
                    "3": {"parts": {"hot": [{"key": "stage", "variant": "hot"}, "pump"], "any": ["stage", {"key": "pump", "detail": "a*"}],
                                "a case": [{"key": "stage", "variant": "*o*"}]}},
-                   "4": ["odd \u00e9 key", {"key": "radio", "detail": "*Lilien*"}]},
+                   "4": ["odd \u00e9 key", {"key": "radio", "detail": "*Lilien*"}],
+                   "5": {"parts": {"never": [{"key": "stage", "detail": "x"}, {"key": "odd \u00e9 key", "variant": "hot", "detail": "\u706b"}],
+                                   "once": [{"key": "track", "detail": "*b"}]}}},
           "shared": {"stage": "x", "pump": "x"},
           "order": [{"name": "hot first", "row": "3", "first": {"key": "stage", "variant": "hot"},
                      "then": {"key": "stage", "variant": "cold"}, "since": "0.2.0"}]}

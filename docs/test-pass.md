@@ -120,6 +120,10 @@ same thing since its last `then`; notes without `on` cannot be checked and are c
 names a key with nothing narrowing it that stands for several rows without a `shared` entry; `mapped_keys` gives every key the map
 names, for a repository's own checks.
 
+**Evidence that leaves out a name is listed** (1.356.0, `nameless_evidence` in the JSON). Where notes open with the name of what they were
+seen on ("fuel tank: leaks"), a row asking for `"leaks*"` can never be shown. `report` names it once a note fits past its first `": "` and none
+has ever fitted whole, with the detail to ask for instead: `"*: leaks*"`. With no such note it says nothing. Order rules are not looked at.
+
 **Every row says the versions it names** (`versions`), with evidence mapped or not (1.177.0). Verdicts and this tool's sentences are left
 out: any bold text that says "the owner", so never name a row's version inside one. `row_problems` (and "Left out") names a
 number two rows share, and `map_problems` evidence written twice for one row, of which JSON keeps only the last. A verdict carries
@@ -344,7 +348,7 @@ not the notes**, in its cache (`test-pass/tally-<repository>-<tag>.sqlite`, 3.5 
 
 | Kept | Read again from the log's start when |
 | --- | --- |
-| Each row's tally: by part, and by the mod, version and source that wrote the notes; how many count, how many are off and how many are faults, with their first and last time, days, saves, things and kinds, and the last three | the row's own words in the evidence map change; the other rows stand |
+| Each row's tally: by part, and by the mod, version and source that wrote the notes; how many count, how many are off and how many are faults, with their first and last time, days, saves, things and kinds, and the last three; whether any note fitted each detail asked for | the row's own words in the evidence map change; the other rows stand |
 | A mod's own errors and session starts (1.315.0): by mod, version and method | the key the map gives them changes |
 | The notes each order rule names, whole | the rule's `first` or `then` changes |
 | Each key's notes taken together | never alone |

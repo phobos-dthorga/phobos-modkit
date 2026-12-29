@@ -244,6 +244,12 @@ def _fault_data(fault):
     return {"kind": fault.kind, "mod": fault.mod, "version": fault.version, "time": fault.time, "text": fault.text}
 
 
+def _nameless_data(found):
+    """Evidence no note can fit (1.356.0), with the detail to write instead."""
+    return {"row": found.row, "part": found.part, "key": found.item.key, "variant": found.item.variant, "detail": found.item.detail,
+            "count": found.count, "example": found.example, "mend": found.mend}
+
+
 def _error_data(error):
     return {"mod": error.mod, "version": error.version, "method": error.method, "count": error.count, "last": error.last,
             "text": error.text, "through": list(error.through)}
@@ -427,6 +433,11 @@ def build_report(evidence, changed=None, applied=False, everything=False, top=40
             ["Method", "Error", "In", "Notes", "Last"],
             [[e.method, e.text, f"{e.mod} {e.version}".strip(), f"{e.count:,}", testpass.day(e.last)] for e in evidence.errors[:top]],
             total=len(evidence.errors)))
+    if evidence.nameless:
+        report.section("Evidence no note can fit: it leaves out the name before the words", Table(
+            ["#", "Part", "Key", "Asks for", "Notes it misses", "The newest says", "Ask for this instead"],
+            [[n.row, n.part or "the row", n.item.key, f"`{n.item.detail}`", f"{n.count:,}", n.example, f"`{n.mend}`"]
+             for n in evidence.nameless[:top]], total=len(evidence.nameless)))
     for way, heading in ((testpass_accept.PROOF, "Accepted by proof"), (testpass_accept.OFTEN, "Accepted, seen often: weaker than proof")):
         shelf = [(r, s) for r, s in stands if s.way == way]
         if shelf:
@@ -617,6 +628,7 @@ def main(argv=None, environ=None, out=None, now=None):
             "order_problems": [_order_data(o) for o in evidence.order], "unchecked_order": evidence.unchecked_order,
             "unrowed": _unrowed_data(evidence), "map_problems": problems, "row_problems": row_problems,
             "accepted": accepted_counts(evidence), "spot_check": testpass_spot.data(evidence, moment), "own_errors": [_error_data(e) for e in evidence.errors],
+            "nameless_evidence": [_nameless_data(n) for n in evidence.nameless],
             "saves_read": [{"save": name, "notes": count, "ledger": ledger} for name, count, ledger in saved.all.read],
             "remembered": {"notes": saved.all.earlier, "since": saved.all.since},
             "unread": saved.unread, "held": {"back": [r.id for r in held_back], "accepted": [r.id for r in held_new]}}

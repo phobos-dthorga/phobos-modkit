@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.356.0] - 2026-12-29
+
+### Added
+
+- **`test-pass report` names evidence no note can fit because it leaves out the thing's name.** A note's detail often opens with what it was seen on
+  ("fuel tank: leaks"), so a row asking for `leaks` could never be shown, and nothing said so: 26 pieces of evidence in 21 rows of phobos-rimworld,
+  one with 567 notes waiting. The report now gives the row, the part, the newest note it misses, how many there are, and the detail to ask for
+  instead (`*: leaks`); the JSON has them under `nameless_evidence`. A row that has merely not been seen yet is not named.
+  [docs/test-pass.md](docs/test-pass.md#the-repositorys-evidence-map-configtest-evidencejson).
+
+The notes kept between runs are read once more from the log's start (`testpass_tally.WAY` 4), as the old ones do not say this.
+
 ## [1.355.0] - 2026-12-29
 
 ### Added

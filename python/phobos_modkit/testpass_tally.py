@@ -33,7 +33,8 @@ from .remembered import BUSY_TIMEOUT_S, SAFE_NAME, digest
 # the kept file's name, as in filepieces.py: two pins of the kit in use at once each keep their own, and neither throws out the other's.
 # 2 (1.315.0): a note that shows a fault is kept apart, and a mod's own errors and session starts have tallies.
 # 3 (1.354.0): a case takes a wildcard, so the same words of the map can count notes they left out before.
-WAY = 3
+# 4 (1.356.0): each detail a row asks for says whether a note ever fitted it, and which would but for the name before it.
+WAY = 4
 FORMAT = "1"
 NAMESPACE = "test-pass"
 DIGEST_BYTES = 64 * 1024
@@ -114,23 +115,56 @@ class Group:
     keys: dict = field(default_factory=dict)         # key -> Seen
 
 
+@dataclass
+class Asked:
+    """Whether any note ever fitted the detail one piece of evidence asks for (1.356.0). Until one does, `near` counts the notes that
+    would but for the name before their words, and `rank` and `example` are the newest one's."""
+    fitted: bool = False
+    near: int = 0
+    rank: tuple = ()
+    example: str = ""
+
+    def take(self, item, note, word, position):
+        """Whether this note, judged as `word`, changed what is kept here."""
+        if self.fitted or not word and not item.nearly(note):
+            return False
+        if word:
+            self.fitted, self.near, self.rank, self.example = True, 0, (), ""
+            return True
+        self.near += 1
+        if (note.time, position) >= self.rank:
+            self.rank, self.example = (note.time, position), note.detail
+        return True
+
+
 class RowTally:
     """One row's notes. `parts` are testpass.Part."""
 
     def __init__(self, parts):
         self.parts = parts
         self.groups = {}                             # (mod, version, source) -> Group, in the order first seen
-        self.by_key = {}
+        self.asked = {}                              # (part number, place in it) -> Asked, for evidence that asks for a detail
+        self.by_key = {}                             # key -> {part number: [(Item, its Asked or None)]}
         for number, part in enumerate(parts):
-            for item in part.items:
-                self.by_key.setdefault(item.key, {}).setdefault(number, []).append(item)
+            for place, item in enumerate(part.items):
+                asked = None if item.detail is None else self.asked.setdefault((number, place), Asked())
+                self.by_key.setdefault(item.key, {}).setdefault(number, []).append((item, asked))
         self.wanted = set(self.by_key)
 
+    def nameless(self):
+        """(Part, Item, Asked) of each piece no note can fit, since it leaves out the name every note opens with."""
+        return [(self.parts[number], self.parts[number].items[place], asked) for (number, place), asked in self.asked.items() if asked.near]
+
     def add(self, note, position):
-        group, counted = None, None
+        group, counted, changed = None, None, False
         for number, items in self.by_key[note.key].items():
-            said = [(item, item.judge(note)) for item in items]
-            said = [(item, word) for item, word in said if word]
+            said = []
+            for item, asked in items:
+                word = item.judge(note)
+                if word:
+                    said.append((item, word))
+                if asked is not None and asked.take(item, note, word, position):
+                    changed = True
             if not said:
                 continue
             words = {word for _, word in said}
@@ -143,16 +177,22 @@ class RowTally:
                 counted = number
         if counted is not None:
             _see(group.keys, note, (note.time, counted, position))
-        return group is not None
+        return changed or group is not None
 
     def pack(self, things):
+        return [self._pack_groups(things), [[*at, a.fitted, a.near, list(a.rank), a.example] for at, a in self.asked.items()]]
+
+    def _pack_groups(self, things):
         return [[*key, [[number, name, [b.count, b.first, b.last, sorted(b.days), sorted(b.saves), things.pack(b.things),
                                         sorted(b.kinds), b.figures, [[at, _pack_note(n)] for at, n in b.newest]]]
                         for number, buckets in group.parts.items() for name, b in buckets.items()],
                  [[k, _pack_seen(s)] for k, s in group.keys.items()]] for key, group in self.groups.items()]
 
     def unpack(self, value, things):
-        for mod, version, source, buckets, keys in value:
+        groups, asked = value
+        for number, place, fitted, near, rank, example in asked:
+            self.asked[(number, place)].__dict__.update(fitted=fitted, near=near, rank=tuple(rank), example=example)
+        for mod, version, source, buckets, keys in groups:
             group = self.groups[(mod, version, source)] = Group()
             for number, name, (count, first, last, days, saves, on, kinds, figures, newest) in buckets:
                 group.parts.setdefault(number, {})[name] = Bucket(
