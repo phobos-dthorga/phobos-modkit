@@ -5,7 +5,7 @@
 
 The table is the repository's own config/trade-stock.json (docs/trade-stock.md): for each good, the trader kinds that sell it, or why
 nobody does, or that it is not decided yet. Its "game" names the adapter that finds the goods and reads the traders; without the game
-installed only the rows are checked. It only reads.
+installed only the rows are checked. "traderMods" names another author's mod whose traders are read too, where it is installed. It only reads.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ def _parser():
         s.add_argument("--root", help="the repository (default: the current folder)")
         s.add_argument("--config", help="the table (default: config/trade-stock.json in the repository)")
         s.add_argument("--game", help="the game's folder (else its environment variable, the settings file, Steam's default)")
+        s.add_argument("--mods-folder", help="where the game's downloaded mods lie, for the mods the table's traderMods names (else found as the game's folder is)")
         s.add_argument("--settings", help="a JSON settings file with the game's path")
         s.add_argument("--no-game", action="store_true", help="read only the repository, as where the game is not installed")
         s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
@@ -73,6 +74,8 @@ def build(root: Path, reading, table, everything=False):
         report.section("Problems", Table(columns, [_row(r) for r in bad]))
     if judged.gone:
         report.section("In the table, found nowhere", Bullets([f"{g} (take it out of the table)" for g in judged.gone]))
+    if judged.faults:
+        report.section("Another mod's traders", Bullets(judged.faults))
     if everything:
         report.section("Every good", Table(columns, [_row(r) for r in judged.rows]))
     report.lines.append("Can stock it: the trader kinds whose stock lists can hold it, the game's own and ours; a visit draws its "
@@ -82,7 +85,7 @@ def build(root: Path, reading, table, everything=False):
                        "tech": r.good.tech, "groups": r.good.groups, "tags": r.good.tags,
                        "table": r.form, "entry": r.entry, "reachedBy": r.good.reached_by, "tradeable": r.good.tradeable,
                        "problems": r.problems} for r in judged.rows],
-            "gone": judged.gone, "waiting": judged.count("undecided") + len(problems)}
+            "gone": judged.gone, "faults": judged.faults, "waiting": judged.count("undecided") + len(problems)}
     return report, data, bool(problems)
 
 
@@ -102,7 +105,9 @@ def main(argv=None, environ=None, settings_file=None, out=None):
             raise trade_stock.TradeStockError(f"the kit has no trade-stock adapter for the game {table.get('game')!r} "
                                               "(name one under \"game\"; its game tools may not be installed)")
         game = None if args.no_game else module.game_folder(args.game, environ, args.settings or settings_file)
-        reading = module.read(root, table, game)
+        downloaded = None if game is None or not hasattr(module, "mods_folder") else \
+            module.mods_folder(game, args.mods_folder, environ, args.settings or settings_file)
+        reading = module.read(root, table, game, downloaded)
         report, data, failed = build(root, reading, table, everything=args.report == "list")
     except trade_stock.TradeStockError as fault:
         report = Report("Trade stock: the table cannot be used")

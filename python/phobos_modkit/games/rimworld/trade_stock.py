@@ -10,8 +10,11 @@ and inheritance followed, as the game would at load; each TraderKindDef's stock 
 
 each skipping its `excludedThingDefs` and `excludedCategories`, and a good above its `maxTechLevelGenerate`. Buy-only generators
 (`StockGenerator_Buy*`) never sell, and the rest (animals, slaves, techprints, tomes) never hold a ThingDef of ours. A trader can
-sell a good only with `tradeability` All or Buyable (All when unwritten). Other mods' trader kinds are not read: what the table
-promises holds for the game's own traders and ours.
+sell a good only with `tradeability` All or Buyable (All when unwritten).
+
+Other mods' trader kinds are read only for the mods the table names (`traderMods`, by package ID, 1.359.0): their Defs, for the game
+version read, with the repository's patches applied to them. Their own patches are not read. Every trader kind of theirs then counts
+as one that can stock a good; the kinds listed beside the package ID are those a row may name where the mod is not installed.
 """
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ import xml.etree.ElementTree as ET
 
 from ...trade_stock import Good, Reading
 from .def_check_cli import OurMod, installed_mods
-from . import paths
+from . import loading, paths
 from .mod_xml import ModXml, items, resolve_defs, text
 from .xml_patches import Patcher
 
@@ -82,18 +85,43 @@ def game_folder(explicit=None, environ=None, settings_file=None):
     return paths.game_path(explicit, environ, settings_file)
 
 
+def mods_folder(game, explicit=None, environ=None, settings_file=None):
+    """The Workshop folder: an argument, RIMWORLD_WORKSHOP_PATH, the settings file, the one beside the game's own folder."""
+    return paths.workshop_path(game, explicit, environ, settings_file)
+
+
+def _named_mods(config, installed, version):
+    """The mods the table's traderMods names: (their files read, the trader kinds taken on the table's word, one note for each)."""
+    read_from, on_word, notes = [], set(), []
+    active = set(installed)
+    for package, kinds in sorted((config.get("traderMods") or {}).items()):
+        found = installed.get(loading.bare_id(package))
+        if found is None:
+            on_word |= set(kinds)
+            notes.append(f"{package} is not installed here, so what its traders can stock is taken on the table's word.")
+            continue
+        folder, _ = found
+        read_from.append((ModXml(folder, loading.bare_id(package), loading.load_folders(folder, version, active), lines=False), kinds))
+        notes.append(f"{package}'s traders are read too, as it is installed here.")
+    return read_from, on_word, notes
+
+
 def read(root, config, game=None, workshop=None) -> Reading:
     """The repository's goods; with the game's Data folder, which trader kinds can stock each."""
     root = Path(root)
     mods = [OurMod(folder, config.get("version")) for folder in sorted(root.glob(config.get("mods", "mods/*")))
             if (folder / "About" / "About.xml").is_file()]
     mods = [m for m in mods if m.xml is not None]
-    others = []
+    others, named, on_word, notes = [], [], set(), []
     game_read = game is not None and Path(game, "Data").is_dir()
     if game_read:
-        for package, (folder, source) in sorted(installed_mods(game, None).items()):
+        installed = installed_mods(game, workshop if config.get("traderMods") else None)
+        for package, (folder, source) in sorted(installed.items()):
             if source == "Ludeon":
                 others.append(ModXml(folder, package, [folder], lines=False))
+        newest = config.get("version") or max((m.version for m in mods), key=loading.version_key, default=None)
+        named, on_word, notes = _named_mods(config, installed, newest)
+        others += [files for files, _ in named]
     document, owner_of, mod_of, source_of = ET.Element("Defs"), {}, {}, {}
     for files in others + [m.xml for m in mods]:
         for node, source in files.defs:
@@ -136,7 +164,10 @@ def read(root, config, game=None, workshop=None) -> Reading:
             good.reached_by = sorted(t for t, generators in traders if any(_holds(g, node, categories) for g in generators))
         goods.append(good)
     if game_read:
-        return Reading(goods, traders=len(traders), game_read=True)
+        kinds_read = {name for name, _ in traders}
+        faults = [f"{files.label} has no trader kind {kind}: take it out of traderMods, and out of the rows that name it"
+                  for files, kinds in named for kind in kinds if kind not in kinds_read]
+        return Reading(goods, traders=len(traders), game_read=True, notes=notes, on_word=on_word, table_faults=faults)
     # Without the game, a ThingDef of ours under a parent the game defines cannot be told an item, so it is not listed as a good;
     # its row still names a ThingDef of ours, and is not found nowhere.
     known = {text(node, "defName") for m in mods for node, _ in m.xml.defs if node.tag == "ThingDef" and text(node, "defName")}

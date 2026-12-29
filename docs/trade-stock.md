@@ -23,6 +23,7 @@ by traders across the world, as a regular part of making each item; only a handf
 | `game` | The game whose adapter finds the goods and reads the traders: `rimworld` |
 | `description` | One line shown under the report's title |
 | `mods`, `version` | For RimWorld: the glob of the repository's mod folders (default `mods/*`) and the game version read |
+| `traderMods` | Another author's mods whose traders the table may name (1.359.0): each mod's ID, and the trader kinds of its that rows name ([below](#another-authors-traders)) |
 | `entries` | One row per good, by its name (a RimWorld `defName`) |
 
 Each row holds exactly one of:
@@ -53,15 +54,32 @@ is followed, as at load. Each TraderKindDef's stock generators are matched as th
 
 each skipping its `excludedThingDefs` and `excludedCategories`, and a good whose `techLevel` is above its `maxTechLevelGenerate`.
 Buy-only generators (`StockGenerator_Buy*`) never sell; the rest (animals, slaves, techprints, tomes) hold no ThingDef of ours. A
-trader sells a good only with `tradeability` All or Buyable (All when unwritten). **Other mods' trader kinds are not read**, so a
-promise holds for the game's own traders and the repository's.
+trader sells a good only with `tradeability` All or Buyable (All when unwritten). **Other mods' trader kinds are read only for the mods
+the table names**, so any other promise holds for the game's own traders and the repository's.
 
 **A good with no `techLevel` passes every trader's tech limit, tribal ones included**: the game compares the field as written and
 fills in none (RimWorld 1.7). The list's Tech column shows it, beside Groups (`thingCategories`) and Tags (`tradeTags`).
 
+## Another author's traders
+
+A repository that adds stock lines to another mod's traders says so in the table, and may then name those traders in its rows:
+
+```json
+"traderMods": { "cjessop.hardburnoverhaul": ["HB_Station_Shipyard"] }
+```
+
+- **Where that mod is installed**, every trader kind of its is read with the game's: its Defs for the game version read, with the
+  repository's own patches applied. Its own patches are not read. A row that says nobody sells a good fails if one of them can stock
+  it, and a kind listed here that the mod no longer has fails too, so an update of theirs is noticed.
+- **Where it is not**, a row naming one of the listed kinds is taken on its word, and the report says so. A CI runner and a player's
+  machine without the mod pass what a machine with it has shown.
+
+The mods are looked for in the game's own Mods folder and its Workshop folder (`--mods-folder`, else found as the game's folder is).
+
 ## A next game
 
-Only an adapter, `games/<game>/trade_stock.py` with `game_folder` and `read` returning a `trade_stock.Reading`: Project Zomboid's
+Only an adapter, `games/<game>/trade_stock.py` with `game_folder` and `read` returning a `trade_stock.Reading`, and `mods_folder` where its
+players' mods lie apart from the game: Project Zomboid's
 would read loot and trader distributions, Kenshi's its traders' inventories.
 
 ## Reports and options
@@ -79,6 +97,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | all | the repository (default: the current folder) |  |
 | `--config VALUE` | all | the table (default: config/trade-stock.json in the repository) |  |
 | `--game VALUE` | all | the game's folder (else its environment variable, the settings file, Steam's default) |  |
+| `--mods-folder VALUE` | all | where the game's downloaded mods lie, for the mods the table's traderMods names (else found as the game's folder is) |  |
 | `--settings VALUE` | all | a JSON settings file with the game's path |  |
 | `--no-game` | all | read only the repository, as where the game is not installed |  |
 

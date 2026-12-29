@@ -4,6 +4,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.359.0] - 2026-12-30
+
+### Added
+
+- **`trade-stock` reads another author's traders, where the table names their mod.** `traderMods` gives a mod's ID and the trader kinds of its that
+  rows may name. Installed, its traders are read with the game's, so a row is held to what they can really stock and a kind the mod dropped is
+  a problem; not installed, a row naming one is taken on its word and the report says so. `--mods-folder` names where the game's downloaded mods lie.
+  For phobos-rimworld's goods at the stations of Hard Burn (its slice `hb-s4`), which no row could name before. A table without the key reads as it
+  did. [docs/trade-stock.md](docs/trade-stock.md#another-authors-traders).
+
 ## [1.358.0] - 2026-12-29
 
 ### Added

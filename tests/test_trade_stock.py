@@ -64,7 +64,7 @@ class TradeStockTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         base = Path(self.temp.name)
-        self.game, self.repo = base / "game", base / "repo"
+        self.game, self.repo, self.mods = base / "game", base / "repo", base / "downloaded"
         write(self.game / "Data/Core/About/About.xml", "<ModMetaData><packageId>Ludeon.RimWorld</packageId></ModMetaData>")
         write(self.game / "Data/Core/Defs/Things.xml", GAME_DEFS)
         mod = self.repo / "mods/MyMod"
@@ -137,6 +137,40 @@ class TradeStockTests(unittest.TestCase):
             write(self.repo / "config/trade-stock.json", json.dumps(self.table({"X": entry})))
             with self.assertRaises(trade_stock.TradeStockError):
                 trade_stock.load_table(self.repo)
+        for trader_mods in (["their.stations"], {"their.stations": []}, {"their.stations": "Station"}):
+            write(self.repo / "config/trade-stock.json", json.dumps(dict(self.table({}), traderMods=trader_mods)))
+            with self.assertRaises(trade_stock.TradeStockError):
+                trade_stock.load_table(self.repo)
+
+    STATION = {"their.stations": ["Station"]}
+
+    def test_a_trader_of_a_mod_that_is_not_installed_is_taken_on_the_tables_word(self):
+        table = dict(self.table({"My_Pill": {"sellers": ["Bulk", "Station"]}, "My_Radio": {"sellers": ["Orbital", "Sation"]}}),
+                     traderMods=self.STATION)
+        reading = rimworld.read(self.repo, table, self.game, self.mods)
+        self.assertIn("not installed here", reading.notes[0])
+        problems = {r.good.name: p for r, p in trade_stock.judge(reading, table).problems if r and r.form == "sellers"}
+        self.assertNotIn("My_Pill", problems)
+        self.assertEqual(problems["My_Radio"], "Sation cannot stock it")     # a name nobody has said is a mod's
+
+    def test_a_named_mods_traders_are_read_where_it_is_installed(self):
+        write(self.mods / "123/About/About.xml", "<ModMetaData><packageId>Their.Stations</packageId></ModMetaData>")
+        write(self.mods / "123/1.7/Defs/Traders.xml", """<Defs><TraderKindDef><defName>Station</defName><stockGenerators>
+          <li Class="StockGenerator_Category"><categoryDef>Drugs</categoryDef></li></stockGenerators></TraderKindDef></Defs>""")
+        write(self.repo / "mods/MyMod/Patches/Station.xml", MY_PATCH.replace("Tribal", "Station"))
+        write(self.repo / "mods/MyMod/1.7/Defs/None.xml", "<Defs />")     # a version of its own, which theirs are then read for
+        entries = {"My_Pill": {"sellers": ["Station"]}, "My_Seed": {"sellers": ["Station"]}, "My_Radio": {"sellers": ["Station"]},
+                   "My_Excluded": {"nobody": "made only"}}
+        table = dict(self.table(entries), traderMods={"their.stations": ["Station", "Closed"]})
+        reading = rimworld.read(self.repo, table, self.game, self.mods)
+        judged = trade_stock.judge(reading, table)
+        problems = {r.good.name: p for r, p in judged.problems if r and r.form != "missing"}
+        self.assertEqual(problems, {"My_Radio": "Station cannot stock it", "My_Excluded": "the table says nobody sells it, but Station can"})
+        self.assertEqual(len(judged.faults), 1)
+        self.assertIn("no trader kind Closed", judged.faults[0])
+        # Without the table naming it, that mod's traders are not read, installed or not
+        plain = {g.name: g for g in rimworld.read(self.repo, self.table(entries), self.game, self.mods).goods}
+        self.assertEqual(plain["My_Excluded"].reached_by, [])
 
     def run_cli(self, entries, report="check"):
         write(self.repo / "config/trade-stock.json", json.dumps(self.table(entries)))

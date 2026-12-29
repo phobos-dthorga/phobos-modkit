@@ -11,7 +11,12 @@ The repository's table, `config/trade-stock.json`, holds that answer for each go
 - `{"nobody": "why"}`: no trader sells it, and why (a story item, a part only made). No trader may be able to stock it.
 - `{"undecided": true}`: not decided yet. It passes, and the report lists it as waiting.
 
-Each may carry a `note`. The table's `game` names the game whose adapter (`games/<game>/trade_stock.py`, its `read`) finds the goods
+Each may carry a `note`. **Another author's traders** (1.359.0): `traderMods` names a mod by the ID the game knows it by, and the trader
+kinds of its that the table may name. They are read where that mod is installed; where it is not, a row naming one is taken on its
+word, so a machine without the mod passes what one with it has shown. A seller that is neither the game's, the repository's nor
+named there still fails.
+
+The table's `game` names the game whose adapter (`games/<game>/trade_stock.py`, its `read`) finds the goods
 and what each trader kind can stock; `description` is shown in the report. A good with no row fails, as does a row naming a good found
 nowhere. What a trader *can* stock is not what one carries on a given visit: stock is drawn at random from what it can.
 
@@ -57,6 +62,10 @@ class Reading:
     # Where the goods cannot all be found (no game, so parents the game defines are missing), every name of the repository's that
     # could be one: a row is found nowhere only when it names none of these.
     known: set[str] | None = None
+    # Trader kinds of a mod the table names that is not installed here: nothing was read of them, so a row is taken on its word.
+    on_word: set[str] = field(default_factory=set)
+    # What the table says of another mod that is not so: a trader kind it no longer has.
+    table_faults: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -71,11 +80,12 @@ class Row:
 class Judgement:
     rows: list[Row]
     gone: list[str]           # names in the table found nowhere
+    faults: list[str] = field(default_factory=list)  # what the table says of another mod's traders that is not so
 
     @property
     def problems(self):
         return [(r, p) for r in self.rows for p in r.problems] + [(None, f"{g} is in the table but is no good of ours")
-                                                                 for g in self.gone]
+                                                                 for g in self.gone] + [(None, fault) for fault in self.faults]
 
     def count(self, form):
         return sum(1 for r in self.rows if r.form == form)
@@ -100,6 +110,10 @@ def load_table(root: Path, path: Path | None = None) -> dict:
             raise TradeStockError(f"{name}: \"sellers\" must list at least one trader kind")
         if forms[0] == "nobody" and not str(entry["nobody"]).strip():
             raise TradeStockError(f"{name}: \"nobody\" must say why")
+    trader_mods = table.get("traderMods", {})
+    if not isinstance(trader_mods, dict) or not all(isinstance(kinds, list) and kinds and all(isinstance(k, str) and k for k in kinds)
+                                                    for kinds in trader_mods.values()):
+        raise TradeStockError("\"traderMods\" must give each mod's ID a list of its trader kinds the table may name")
     return table
 
 
@@ -118,7 +132,7 @@ def judge(reading: Reading, table: dict) -> Judgement:
                 row.problems.append(f"the table names sellers, but no trader can sell it ({good.why_not})")
             elif reading.game_read:
                 for seller in entry["sellers"]:
-                    if seller not in good.reached_by:
+                    if seller not in good.reached_by and seller not in reading.on_word:
                         row.problems.append(f"{seller} cannot stock it")
         elif form == "nobody" and reading.game_read and good.tradeable and good.reached_by:
             row.problems.append(f"the table says nobody sells it, but {', '.join(good.reached_by)} can")
@@ -129,4 +143,4 @@ def judge(reading: Reading, table: dict) -> Judgement:
             row.problems.append("no tech level: it passes every trader's tech limit, tribal ones included")
         rows.append(row)
     found = {g.name for g in reading.goods} | (reading.known or set())
-    return Judgement(rows, sorted(set(entries) - found))
+    return Judgement(rows, sorted(set(entries) - found), list(reading.table_faults))
