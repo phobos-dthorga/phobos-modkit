@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.354.0] - 2026-12-29
+
+### Added
+
+- **`test-pass`: a piece of evidence's `variant` takes a wildcard, as its `detail` does.** `"*Findings"` counts notes of the case "Findings" and
+  of "PhobosRadio_PaperFindings". Such a wildcard was compared letter by letter before, so it matched nothing and said nothing: six of
+  phobos-rimworld's rows asked for one, and one of them, already accepted, was about to be taken back though its notes were there. Upper and lower
+  case still differ, and a note that names no case never fits a wildcard. [docs/test-pass.md](docs/test-pass.md).
+
+**When a repository's pin moves:** the first report reads the whole notes file once more, and a row asking for a case with a wildcard counts notes
+it left out before. Its standing can rise, so look at `test-pass apply` before writing it.
+
 ## [1.353.1] - 2026-12-29
 
 ### Fixed

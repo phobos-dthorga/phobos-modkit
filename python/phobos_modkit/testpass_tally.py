@@ -32,7 +32,8 @@ from .remembered import BUSY_TIMEOUT_S, SAFE_NAME, digest
 # How the tallies are worked out: raised whenever that changes, never with the kit's version (remembered.py, 1.279.0). It is part of
 # the kept file's name, as in filepieces.py: two pins of the kit in use at once each keep their own, and neither throws out the other's.
 # 2 (1.315.0): a note that shows a fault is kept apart, and a mod's own errors and session starts have tallies.
-WAY = 2
+# 3 (1.354.0): a case takes a wildcard, so the same words of the map can count notes they left out before.
+WAY = 3
 FORMAT = "1"
 NAMESPACE = "test-pass"
 DIGEST_BYTES = 64 * 1024

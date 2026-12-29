@@ -197,7 +197,7 @@ class Check:
 
 @dataclass(frozen=True)
 class Item:
-    """One piece of a row's evidence: a key, narrowed by a case and a wildcard on the detail, with the figures it should show."""
+    """One piece of a row's evidence: a key, narrowed by a case and the detail (each a wildcard), with the figures it should show."""
     key: str
     variant: str | None = None
     detail: str | None = None
@@ -208,8 +208,13 @@ class Item:
     def narrowed(self):
         return self.variant is not None or self.detail is not None
 
+    def _of_case(self, note):
+        """Whether a note is of the case asked for: that very case, or one its wildcard fits (1.354.0). Upper and lower case are kept
+        apart, and a wildcard fits only a note that names a case: "*" is any case, never none."""
+        return note.variant == self.variant or bool(note.variant) and fnmatchcase(note.variant, self.variant)
+
     def matches(self, note):
-        return (note.key == self.key and (self.variant is None or note.variant == self.variant)
+        return (note.key == self.key and (self.variant is None or self._of_case(note))
                 and (self.detail is None or fnmatchcase(note.detail.lower(), self.detail.lower())))
 
     def meets(self, note):

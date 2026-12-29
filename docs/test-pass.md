@@ -102,7 +102,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Field | Meaning |
 | --- | --- |
 | `key` | The note's key |
-| `variant` | Only notes of this case (a stage's label) |
+| `variant` | Only notes of this case (a stage's label), or of any case this wildcard fits (`"*Findings"`, 1.354.0). Upper and lower case differ here, and a note that names no case never fits a wildcard, not even `"*"` |
 | `detail` | Only notes whose detail fits this wildcard, ignoring case (`"*track*"`) |
 | `expect` | The figures it should show: `{"W": ">= 300", "loadsA": "> 0"}`; forms `>= N`, `> N`, `<= N`, `< N`, `= N`, `A..B`. A note without them is about another case, never a fault |
 | `must` | Figures that hold **every** time, in the same forms (1.315.0). `expect`, a case or a detail picks the notes; `must` judges each of them, and **a miss is a fault**. A note that lacks the figure shows nothing either way |

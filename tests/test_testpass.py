@@ -344,6 +344,18 @@ class Judging(unittest.TestCase):
                                            rich("stage", "2026-11-19T10:00:00Z", variant="too weak")])
         self.assertEqual([evidence.checks[r].parts[0].state for r in ("1", "2")], ["seen", "seen"])
 
+    def test_a_case_takes_a_wildcard(self):
+        """1.354.0: phobos-rimworld's row 1075 asks for "*Findings", noted as "Findings" and later as "PhobosRadio_PaperFindings"."""
+        def fits(asked, *cases):
+            item = testpass.parse_item({"key": "paper", "variant": asked})
+            return [c for c in cases if item.matches(testpass.note_from(json.loads(rich("paper", "2026-12-29T10:00:00Z", variant=c))))]
+        self.assertEqual(fits("*Findings", "Findings", "Mod_PaperFindings", "Method", "findings", "FindingsKept", ""),
+                         ["Findings", "Mod_PaperFindings"])
+        self.assertEqual(fits("Mod_Gas*", "Mod_Gas", "Mod_GasHolder", "Mod_Tank"), ["Mod_Gas", "Mod_GasHolder"])
+        self.assertEqual(fits("*", "open", "shut", ""), ["open", "shut"])           # any case, never a note that names none
+        self.assertEqual(fits("", "open", ""), [""])                                # no case asked for in so many words
+        self.assertEqual(fits("hull [1]", "hull [1]", "hull 1"), ["hull [1]", "hull 1"])     # a case written with brackets still fits itself
+
     def test_a_row_in_parts_says_how_many_were_seen_and_grows(self):
         rows = {"1": {"parts": {"wet brakes": ["wet"], "air filter": ["filter"], "a service": ["service"]}}}
         repo, evidence = self.evidence(rows, [rich("wet", "2026-11-19T10:00:00Z")])
