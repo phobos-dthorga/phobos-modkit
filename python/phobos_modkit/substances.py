@@ -43,6 +43,17 @@ WEIGHTS = {"H": 1.0080, "He": 4.0026, "Li": 6.94, "Be": 9.0122, "B": 10.81, "C":
            "Ni": 58.693, "Cu": 63.546, "Zn": 65.38, "Br": 79.904, "Ag": 107.87, "Sn": 118.71, "I": 126.90, "Ba": 137.33,
            "Pt": 195.08, "Au": 196.97, "Hg": 200.59, "Pb": 207.2, "U": 238.03}
 
+# One kind of atom of an element, where a formula names it ("[2H]2O"): its protons, its protons and neutrons together, grams a mole
+# of the neutral atom, and its share of the element as nature has it. Only what the owner's mods use; add a line to name another.
+# Weights: the Ame2026 atomic mass evaluation, Huang, Chakma, Wang, Kondev and Naimi, Chinese Physics C 50, 120003 (2026), by the
+# Atomic Mass Data Center's file mass_1.mas26. Shares: NIST, Atomic Weights and Isotopic Compositions (version 4.1).
+NUCLIDES = {"1H": (1, 1, 1.00782503191, 0.999885), "2H": (1, 2, 2.01410177784, 0.000115), "3H": (1, 3, 3.01604928140, 0.0),
+            "3He": (2, 3, 3.01602932199, 0.00000134), "4He": (2, 4, 4.00260325465, 0.99999866),
+            "6Li": (3, 6, 6.01512288740, 0.0759), "7Li": (3, 7, 7.01600343429, 0.9241),
+            "10B": (5, 10, 10.012936861, 0.199), "11B": (5, 11, 11.009305166, 0.801),
+            "12C": (6, 12, 12.0, 0.9893), "13C": (6, 13, 13.00335483522, 0.0107), "14C": (6, 14, 14.00324198852, 0.0),
+            "14N": (7, 14, 14.00307400414, 0.99636), "15N": (7, 15, 15.00010889826, 0.00364), "16O": (8, 16, 15.99491461902, 0.99757)}
+
 # Standard entropies of the elements for each mole of atoms, J/(mol K) at 298.15 K and 1 bar: CODATA Key Values for Thermodynamics
 # (Cox, Wagman and Medvedev, 1989). They turn a method's free energy of formation into an entropy.
 ELEMENT_ENTROPY = {"H": 130.680 / 2, "C": 5.74, "N": 191.609 / 2, "O": 205.152 / 2, "F": 202.791 / 2, "S": 32.054,
@@ -60,7 +71,11 @@ class NotCovered(Exception):
 # --- formulas ---------------------------------------------------------------------------------------------------------------
 
 def parse_formula(formula: str) -> dict[str, int]:
-    """A formula's atoms, read as chemists write it: "NH3", "Ca(OH)2", "CO(NH2)2". Any element symbol is taken; brackets nest."""
+    """A formula's atoms, read as chemists write it: "NH3", "Ca(OH)2", "CO(NH2)2". Any element symbol is taken; brackets nest.
+
+    A square bracket names one kind of atom: "[2H]2O" is heavy water. It is counted as its own kind, "2H", apart from the
+    element's natural mix, since no chemistry turns one into the other. The kinds known are `NUCLIDES`.
+    """
     stack: list[dict[str, int]] = [{}]
     i = 0
     while i < len(formula):
@@ -74,6 +89,15 @@ def parse_formula(formula: str) -> dict[str, int]:
                 raise SubstanceError(f"a bracket closes that was never opened in {formula}")
             group = stack.pop()
             i += 1
+        elif c == "[":
+            end = formula.find("]", i)
+            if end < 0:
+                raise SubstanceError(f"a square bracket is never closed in {formula}")
+            nuclide = formula[i + 1:end]
+            if nuclide not in NUCLIDES:
+                raise SubstanceError(f"no nuclide called [{nuclide}] is known, in {formula} (known: {', '.join(NUCLIDES)})")
+            group = {nuclide: 1}
+            i = end + 1
         elif c.isascii() and c.isupper():
             end = i + 1
             while end < len(formula) and formula[end].isascii() and formula[end].islower():
@@ -96,18 +120,23 @@ def parse_formula(formula: str) -> dict[str, int]:
     return stack[0]
 
 
+def named(atom: str) -> bool:
+    """Whether a formula named this atom's nuclide ("2H"), rather than the element as nature mixes it ("H")."""
+    return atom[0].isdigit()
+
+
 def hill(atoms: dict[str, int]) -> str:
     """The atoms in Hill order (carbon, hydrogen, then by letter), as a formula."""
     order = [e for e in ("C", "H") if e in atoms] if "C" in atoms else []
-    order += sorted(e for e in atoms if e not in order)
-    return "".join(e + (str(atoms[e]) if atoms[e] != 1 else "") for e in order)
+    order += sorted((e for e in atoms if e not in order), key=lambda e: (e.lstrip("0123456789"), len(e), e))
+    return "".join((f"[{e}]" if named(e) else e) + (str(atoms[e]) if atoms[e] != 1 else "") for e in order)
 
 
 def weight(atoms: dict[str, int]) -> float | None:
     """Grams a mole, or None where an element is not in the kit's table."""
-    if any(e not in WEIGHTS for e in atoms):
+    if any(e not in WEIGHTS and e not in NUCLIDES for e in atoms):
         return None
-    return sum(WEIGHTS[e] * n for e, n in atoms.items())
+    return sum((NUCLIDES[e][2] if e in NUCLIDES else WEIGHTS[e]) * n for e, n in atoms.items())
 
 
 # --- what a game's adapter reads ----------------------------------------------------------------------------------------------
@@ -233,11 +262,14 @@ def condensed(estimate: Estimate, phase: str, boiling: Estimate | None) -> tuple
 
 
 def run_method(tools: Tools, name: str, smiles: str) -> Estimate:
-    """One method's estimate, or NotCovered: no such method on this machine, or atoms it has no group for."""
+    """One method's estimate, or NotCovered: no such method on this machine, atoms it has no group for, or a nuclide named."""
     method = tools.methods.get(name.strip().lower())
     if method is None:
         known = ", ".join(sorted(m.name for m in tools.methods.values())) or "none"
         raise NotCovered(f"no method called {name} is loaded here (loaded: {known})")
+    nuclides = [atom for atom in tools.read(smiles).atoms if named(atom)] if tools.read is not None else []
+    if nuclides:
+        raise NotCovered(f"no group method tells one kind of an element's atoms from another, and it names {', '.join(nuclides)}")
     return method.estimate(smiles)
 
 

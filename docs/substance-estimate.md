@@ -55,7 +55,9 @@ python -m phobos_modkit substance-estimate estimate --smiles "C1CN2CCC1CC2" --re
 
 ### What `check` asks of each substance
 
-1. Its formula reads, and its name is written once.
+1. Its formula reads, and its name is written once. A square bracket names one kind of atom, as chemists write it: `[2H]2O` is
+   heavy water, `[10B]` boron-10. The kinds known are the few our mods use (`NUCLIDES` in `substances.py`), with their weights from the
+   Atomic Mass Evaluation of 2026.
 2. Every source's word is one of the three; a measured figure cites something; an estimated one names its method and library.
 3. **An invented substance** writes its formation, entropy and heat capacity (and a density, unless a gas), each with a source.
 4. **Every estimated figure is worked out again.** Coverage comes first: a figure said to be estimated by a method that cannot
@@ -93,6 +95,7 @@ formula given, or no adapter for the game; 2 for a wrong command line.
 ## Limits
 
 - **Group methods are rough**: tens of kilojoules a mole is an ordinary miss. The promise is honesty about how a figure was got.
+- **No method tells one kind of an element's atoms from another**, so a structure that names one (`[2H]`) is refused.
 - **A molecule SMILES cannot write** (a boron cage, whose bonds are shared between three atoms) cannot be estimated at all.
 - The methods cover carbon, hydrogen, nitrogen, oxygen, sulphur and the halogens, and Benson's library fewer groups than Joback's.
 - **A next game** needs only an adapter, `games/<game>/substances.py`, with `read` returning a `substances.Reading` and `paste`

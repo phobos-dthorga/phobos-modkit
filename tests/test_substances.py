@@ -82,6 +82,31 @@ class Formulas(unittest.TestCase):
             with self.assertRaises(substances.SubstanceError):
                 substances.parse_formula(bad)
 
+    def test_a_square_bracket_names_one_kind_of_atom(self):
+        heavy = substances.parse_formula("[2H]2O")
+        self.assertEqual(heavy, {"2H": 2, "O": 1})
+        self.assertAlmostEqual(substances.weight(heavy), 20.027, places=3)
+        self.assertEqual(substances.hill({"O": 1, "2H": 1, "H": 1}), "H[2H]O")
+        self.assertEqual(substances.hill(substances.parse_formula("[14C]O2")), "[14C]O2")
+        for bad in ("[2H", "[5H]2O", "[n]", "[H]2O", "2HO"):
+            with self.assertRaises(substances.SubstanceError):
+                substances.parse_formula(bad)
+
+    def test_the_nuclides_are_the_elements_the_weights_say(self):
+        # Each element whose natural kinds are all here comes out at its standard weight, by the shares nature mixes them in.
+        for element in ("H", "He", "Li", "B", "C", "N"):
+            kinds = [n for name, n in substances.NUCLIDES.items() if name.lstrip("0123456789") == element]
+            self.assertAlmostEqual(sum(n[3] for n in kinds), 1, places=6)
+            self.assertAlmostEqual(sum(n[2] * n[3] for n in kinds), substances.WEIGHTS[element], delta=0.002)
+        for name, (protons, nucleons, weight, _) in substances.NUCLIDES.items():
+            self.assertEqual(name, f"{nucleons}{name.lstrip('0123456789')}")
+            self.assertLess(protons, nucleons + 1)
+            self.assertAlmostEqual(weight, nucleons, delta=0.02)
+
+    def test_no_group_method_answers_for_a_named_nuclide(self):
+        with self.assertRaisesRegex(NotCovered, "it names 2H"):
+            substances.run_method(stand_ins(), "Joback", "C2H5[2H]O")
+
     def test_an_entropy_follows_from_a_free_energy(self):
         # Ethanol by Joback's own figures: -236.84 and -170.86 kJ/mol give about 285 J/(mol K); the measured value is 281.6.
         found = substances.entropy_from_free_energy(-236.84, -170.86, {"C": 2, "H": 6, "O": 1})
@@ -278,6 +303,10 @@ class RealLibraries(unittest.TestCase):
         for name in ("joback", "benson"):
             with self.assertRaises(NotCovered):
                 substances.run_method(self.tools, name, "C1BBBBBBBBBBBBB1")
+
+    def test_the_reader_tells_a_named_nuclide_from_its_element(self):
+        self.assertEqual(self.tools.read("[2H]O[2H]").atoms, {"2H": 2, "O": 1})
+        self.assertEqual(self.tools.read("O").atoms, {"H": 2, "O": 1})
 
     def test_an_estimate_under_another_name_is_not_a_published_value(self):
         found, formula, _ = self.tools.measured(self.tools.read("NC12CC3CC(CC(C3)C1)C2"))   # 1-aminoadamantane: only Joback's

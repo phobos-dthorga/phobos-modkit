@@ -56,7 +56,8 @@ class _Reader:
         mol = self.mol(smiles)
         atoms: dict[str, int] = {}
         for atom in self.chem.AddHs(mol).GetAtoms():
-            atoms[atom.GetSymbol()] = atoms.get(atom.GetSymbol(), 0) + 1
+            kind = f"{atom.GetIsotope() or ''}{atom.GetSymbol()}"      # "2H" where the structure names the nuclide, else "H"
+            atoms[kind] = atoms.get(kind, 0) + 1
         try:
             key = _quiet(self.chem.MolToInchiKey, mol) or ""
         except Exception:    # a build of RDKit without InChI

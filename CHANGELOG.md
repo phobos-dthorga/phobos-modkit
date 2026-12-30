@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.368.0] - 2026-12-30
+
+**A formula may name one kind of atom** (for slice fc-s18 of phobos-rimworld's fine chemicals works, row FC53; the owner's go of
+30 Dec 2026).
+
+### Added
+
+- **`substance-estimate` reads an isotope in square brackets**, as chemists write it: `[2H]2O` is heavy water, `[10B]` boron-10. It is
+  counted apart from the element's natural mix and has its own weight. Fifteen kinds are known, with weights from the Atomic Mass
+  Evaluation of 2026 and natural shares from NIST. Every formula that read before reads the same.
+- **An estimate is refused for a structure that names an isotope**: no group method can tell one from its element.
+  [docs/substance-estimate.md](docs/substance-estimate.md).
+
 ## [1.367.0] - 2026-12-30
 
 **A new material is never a nuisance: a shared rule for every game** (the owner's card of 30 Dec 2026, after a mod's factory floors, which
