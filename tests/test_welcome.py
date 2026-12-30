@@ -232,6 +232,10 @@ class Features(unittest.TestCase):
     def test_no_section(self):
         self.assertIsNone(features.features("[h1]Example[/h1]\n[h2]Requirements[/h2]\n"))
 
+    def test_a_counter_is_no_feature(self):
+        page = "[h2]What it does[/h2]\n[*][b]Kettles[/b] boil water.\n[*][b]9[/b] working machines.\n[*][b]1,200+[/b] cups.\n[*][b]4 kinds of tea[/b] to pick."
+        self.assertEqual([f.label for f in features.features(page)], ["Kettles", "4 kinds of tea"])
+
 
 class Renderer(unittest.TestCase):
     def test_news_xml(self):

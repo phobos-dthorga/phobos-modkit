@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.380.0] - 2026-12-31
+
+**Whether a player guide is whole, and which of its pages have fallen behind** (slice wz-s6 of phobos-rimworld's list; the owner's cards of 31 Dec
+2026). On phobos-rimworld the first run found 174 things with no page, of 731.
+
+### Added
+
+- **`guide coverage`** lists every machine, item, vehicle, research project, work type, floor and named window of a repository's mods that no page
+  covers, and fails while there is one, for a gate. `config/guide.json` names those that need no page, each with why. It also lists covers lines that
+  name nothing of ours.
+- **`guide stale`** lists the pages with commits, since the page last changed, to what they tell about. A page read again and still true is marked
+  with its day.
+
+### Changed
+
+- **A setup card's features leave out a page's counters** ("9 working machines"): the card showed a bare number as a feature's name.
+
 ## [1.377.3] - 2026-12-31
 
 ### Fixed

@@ -5,6 +5,7 @@ Every page, index and product here is written by hand; nothing is a real mod's."
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -13,7 +14,7 @@ import support  # noqa: F401
 from phobos_modkit import guide_cli
 from phobos_modkit.games import publish_adapters
 from phobos_modkit.games.rimworld import guide as rimworld
-from phobos_modkit.guide import pages
+from phobos_modkit.guide import coverage, pages
 from phobos_modkit.steam.publish import welcome_files
 from phobos_modkit.steam.publish.project import Project, PublishError
 
@@ -311,6 +312,109 @@ class Command(Fixture):
         self.assertEqual(code, 0)
         self.assertEqual([p["name"] for p in json.loads(text)["data"]["pages"]], ["kettles", "beds"])
         self.assertEqual(self.run_guide("show", "nowhere")[0], 2)
+
+
+class Coverage(Fixture):
+    """1.380.0: the things a player meets against the covers lines, and the pages older than what they tell about."""
+
+    ABOUT = "<ModMetaData><packageId>example.kitchen</packageId><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>"
+    DEFS = """<Defs>
+  <ThingDef Name="Base" Abstract="True"><category>Building</category></ThingDef>
+  <ThingDef ParentName="Base"><defName>ExampleKettle</defName><label>kettle</label></ThingDef>
+  <ThingDef ParentName="Base"><defName>ExampleToaster</defName><label>toaster</label></ThingDef>
+  <ThingDef><defName>ExampleSteam</defName><label>steam</label><category>Mote</category></ThingDef>
+  <ThingDef ParentName="Base"><defName>ExampleTestRig</defName><label>test rig</label></ThingDef>
+  <ResearchProjectDef><defName>ExampleBoiling</defName><label>boiling</label></ResearchProjectDef>
+  <Vehicles.VehicleDef><defName>ExampleTeaVan</defName><label>tea van</label></Vehicles.VehicleDef>
+</Defs>"""
+
+    def setUp(self):
+        super().setUp()
+        self.write("mods/Kitchen/About/About.xml", self.ABOUT)
+        self.write("mods/Kitchen/Defs/Things.xml", self.DEFS)
+        self.write("src/Kitchen/Window_Kettle.cs", 'protected override string GuideName => "kettle-window";')
+        self.configure()
+
+    def configure(self, **more):
+        data = json.loads((self.root / "config/guide.json").read_text(encoding="utf-8"))
+        data["coverage"] = {"game": "rimworld", "mods": "mods/*", "leaveOut": {"ExampleTestRig": "a test stand"},
+                            "windows": {"files": "src/**/*.cs", "name": 'GuideName => "([^"]+)"'}}
+        data.update(more)
+        self.write("config/guide.json", json.dumps(data))
+
+    def ask(self, *args):
+        out = io.StringIO()
+        code = guide_cli.main([*args, "--root", str(self.root), "--no-redact", "--no-game", "--json"], out)
+        return code, json.loads(out.getvalue())["data"]
+
+    def test_coverage_names_what_has_no_page(self):
+        code, data = self.ask("coverage")
+        self.assertEqual(code, 1)
+        self.assertEqual({(m["kind"], m["name"]) for m in data["missing"]},
+                         {("building", "ExampleToaster"), ("research", "ExampleBoiling"), ("vehicle", "ExampleTeaVan"),
+                          ("window", "window kettle-window")})
+        self.assertEqual((data["covered"], data["leftOut"]), (1, 1))
+        self.assertIn({"page": "kettles", "name": "ExampleStove"}, data["unknown"])
+
+    def test_coverage_whole(self):
+        page = self.root / "docs/guide/beds.md"
+        page.write_text(page.read_text(encoding="utf-8")
+                        + "\n<!-- guide covers: ExampleToaster, ExampleTeaVan, ExampleBoiling, window kettle-window -->\n", encoding="utf-8")
+        code, data = self.ask("coverage")
+        self.assertEqual((code, data["missing"], data["faults"]), (0, [], []))
+
+    def test_a_row_that_leaves_out_nothing_fails(self):
+        thing = coverage.Thing("ExampleKettle", "kettle", "building", "Kitchen", "a.xml")
+        page = pages.read(self.root)[0]
+        result = coverage.judge([page], [thing], {"ExampleKettle": "why", "ExampleGone": "why", "ExampleKettl*": " "})
+        self.assertEqual(len(result.faults), 3)
+
+    def test_a_bracket_in_a_covers_line_is_a_plain_letter(self):
+        self.assertFalse(coverage.matches("Example[AB]", "ExampleA"))
+        self.assertTrue(coverage.matches("Example_*", "Example_Large"))
+
+    def test_without_the_coverage_key(self):
+        self.configure(coverage=None)
+        self.assertEqual(guide_cli.main(["coverage", "--root", str(self.root)], io.StringIO()), 1)
+
+    def test_stale_counts_from_the_pages_own_last_change(self):
+        found = pages.read(self.root)
+        wanted = {"kettles": {"src/Kettles", "mods/*/Defs/Kettle*.xml"}, "beds": {"src/Beds"}}
+        commit = lambda n, day: coverage.Commit(str(n), day, f"change {n}")
+        commits = [(commit(5, "2026-12-05"), ["src/Kettles/Boil.cs"]), (commit(4, "2026-12-04"), ["mods/A/Defs/KettleBig.xml", "x"]),
+                   (commit(3, "2026-12-03"), ["src/Kettlesmith.cs"]), (commit(2, "2026-12-02"), ["docs/guide/kettles.md", "src/Kettles/Boil.cs"]),
+                   (commit(1, "2026-12-01"), ["src/Beds/a.cs", "docs/guide/beds.md"])]
+        late = coverage.stale(found, wanted, commits, {})
+        self.assertEqual([(s.page, s.since, [c.hash for c in s.commits]) for s in late], [("kettles", "2026-12-02", ["5", "4"])])
+        late = coverage.stale(found, wanted, commits, {"kettles": "2026-12-04"})
+        self.assertEqual([(s.since, len(s.commits)) for s in late], [("2026-12-04", 1)])
+
+    def test_a_sweep_over_the_pages_does_not_bring_one_up_to_date(self):
+        four = [pages.Page(n, f"docs/guide/{n}.md", n, "", "k", "Kitchen", 1, [], [], "r") for n in "abcd"]
+        commit = lambda n: coverage.Commit(str(n), f"2026-12-0{n}", "words")
+        commits = [(commit(3), [p.file for p in four[:3]]), (commit(2), ["src/a.cs"]), (commit(1), ["docs/guide/a.md"])]
+        late = coverage.stale(four, {p.name: {"src/a.cs"} if p.name == "a" else set() for p in four}, commits, {})
+        self.assertEqual([(s.page, s.since) for s in late], [("a", "2026-12-01")])
+
+    def test_stale_reads_a_repositorys_history(self):
+        def git(*words):
+            subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "core.fsmonitor=false",
+                            "-C", str(self.root), *words], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "Everything")
+        self.write("mods/Kitchen/Defs/Things.xml", self.DEFS + "\n")
+        git("add", ".")
+        git("commit", "-qm", "A better kettle")
+        code, data = self.ask("stale")
+        self.assertEqual(code, 0)
+        self.assertEqual([(p["page"], [c["subject"] for c in p["commits"]]) for p in data["pages"]], [("kettles", ["A better kettle"])])
+        self.assertEqual(data["unwatched"], ["beds"])
+
+    def test_stale_refuses_a_page_or_path_that_is_not_there(self):
+        self.configure(code={"nowhere": ["src"], "beds": ["src/Gone"]}, readAgain={"beds": "yesterday"})
+        faults = coverage.check_config(pages.load_config(self.root).raw, pages.read(self.root), self.root)
+        self.assertEqual(len(faults), 3)
 
 
 if __name__ == "__main__":

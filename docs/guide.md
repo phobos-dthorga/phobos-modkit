@@ -41,6 +41,27 @@ D'thorga Framework's, from 0.718.0. Its design is phobos-rimworld's `docs/develo
 | `exclude` | Pages the game does not get (the index itself, pages about installing or testing) | none |
 | `web` | Where the repository's files are on the web, for links to anything outside the guide | none: such links are left out |
 
+## Whole and up to date
+
+Two reports say what the guide lacks (1.380.0), each from keys of `config/guide.json`'s own:
+
+```json
+"coverage": {"game": "rimworld", "mods": "mods/*", "leaveOut": {"ExampleTest_*": "a test stand"},
+             "windows": {"files": "src/**/*.cs", "name": "GuideName => \"([^\"]+)\""}},
+"code": {"kettles": ["src/Kettles", "mods/**/Kettle*.xml"]},
+"readAgain": {"kettles": "2026-12-31"}
+```
+
+- **`guide coverage` lists every thing a player meets that no covers line names**, and fails while there is one, for a gate. `leaveOut`
+  names those that need no page, each with why; a row that leaves out nothing fails too. `windows` finds the names windows give, where the
+  game's guide opens from a window's title. It also lists covers lines that name nothing of ours.
+- **`guide stale` lists the pages with commits, since the page last changed, to what they tell about**: the files of the things their covers
+  lines name, and whatever `code` adds. It never fails. **For a page that still holds, write the day under `readAgain`.** A commit that
+  changed more than half the pages at once is a sweep, and does not count as bringing a page up to date.
+- **RimWorld's things** are buildings, items, plants, vehicles, research, work types and floors with a label
+  (`games/rimworld/guide_things.py`). Patches are not read, and without the game installed, neither are things under the game's own parents.
+- **Another game needs** `games/<game>/guide_things.py`, with `game_folder` and a `read` that returns a `coverage.Reading`.
+
 ## What is read
 
 | Markdown | In the game |
@@ -70,13 +91,20 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `list` | Every page the game gets, with its mod, sections, covers and pictures. | reads only |
 | `show` | One page as the game gets it. | reads only |
 | `check` | What stops the guide being read or shipped. Fails when the guide cannot be read or a picture it names is missing; for a gate. | reads only |
+| `coverage` | The things a player meets that no page covers. Fails while a thing a player meets has no page and no reason for having none; for a gate. | reads only |
+| `stale` | The pages older than what they tell about. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | all | the repository (default: the current folder) | `.` |
 | `PAGE` | `show` | the page, by its file's name without .md |  |
+| `--game VALUE` | `coverage`, `stale` | the game's folder (else its environment variable, the settings file, its usual place) |  |
+| `--settings VALUE` | `coverage`, `stale` | a JSON settings file with the game's path |  |
+| `--no-game` | `coverage`, `stale` | read only the repository, as where the game is not installed |  |
+| `--commits N` | `stale` | how many commits to name for a page (default 3) | `3` |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
-- [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
+- A path left out is looked for in the order [settings](settings.md) explains: an environment variable, the repository's own settings file, the central settings file, then the default.
+- [Common options](common-options.md) explains `--root`, `--game`, `--settings`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->

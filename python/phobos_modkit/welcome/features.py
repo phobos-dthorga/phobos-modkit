@@ -2,6 +2,7 @@
 
 The section runs from its [h2] heading to the next [h2] or [h1]. Each [*] bullet in it is a feature: its bold lead (a trailing
 colon dropped) is the label, the rest its text; a bullet with no bold lead is detail, not a feature, and is left out (1.247.2).
+So is one whose bold lead is a bare number, a counter for the page alone ("9 working machines"; 1.380.0).
 An [h3] heading names the group the
 bullets after it belong to. Pictures, links' addresses and other tags are left out; a link keeps its words. Game-free.
 """
@@ -14,6 +15,7 @@ WHAT_IT_DOES = "What it does"
 TAG = re.compile(r"\[/?(?:b|i|u|url(?:=[^\]]*)?|h3|list|img)\]")
 IMAGE = re.compile(r"\[img\][^\[]*\[/img\]")
 LEAD = re.compile(r"^\[b\](.+?)\[/b\]\s*(.*)$")
+COUNTER = re.compile(r"^[\d.,+%\s]+$")
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,6 @@ def features(page, heading=WHAT_IT_DOES):
             if not match:
                 continue
             label, rest = _plain(match[1]).rstrip(":").strip(), match[2]
-            if label:
+            if label and not COUNTER.match(label):
                 found.append(Feature(group, label, _plain(rest)))
     return found

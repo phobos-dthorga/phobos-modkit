@@ -168,6 +168,7 @@ class Config:
     columns: dict
     exclude: tuple
     web: str
+    raw: dict = field(default_factory=dict)     # the whole file, for the reports with keys of their own (coverage.py)
 
 
 def load_config(root):
@@ -188,7 +189,7 @@ def load_config(root):
     if web and not web.endswith("/"):
         web += "/"
     return Config(data["folder"].strip("/"), str(data.get("index") or "README.md"), columns,
-                  tuple(data.get("exclude") or ()), web)
+                  tuple(data.get("exclude") or ()), web, data)
 
 
 def anchor(heading):
