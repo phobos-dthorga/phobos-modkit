@@ -405,12 +405,21 @@ def first_commit(root, changelog, text):
     return None
 
 
+_WRAPPED = re.compile(r"^\+[ \t]+(?![-*+][ \t]|\d+[.)][ \t])\S")     # an added line indented under an entry, and no point of its own
+
+
 def entries_written(diff_text):
-    """The openings of the changelog entries a commit's diff of the changelog added."""
-    found = []
+    """The changelog entries a commit's diff of the changelog added, each whole on one line: the lines indented under its first one
+    are its own (1.377.2). Points indented beneath it are not, and an entry of which only a later line is new is not listed."""
+    found, going_on = [], False
     for line in diff_text.splitlines():
-        if line.startswith(("+- ", "+* ")) and not line.startswith("+++"):
+        if line.startswith(("+- ", "+* ")):
             found.append(" ".join(line[3:].split()))
+            going_on = True
+        elif going_on and _WRAPPED.match(line):
+            found[-1] += " " + " ".join(line[1:].split())
+        else:
+            going_on = False
     return found
 
 

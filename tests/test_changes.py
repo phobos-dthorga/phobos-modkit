@@ -242,6 +242,13 @@ class EntryTests(unittest.TestCase):
             self.assertIn({"kind": "+", "old": None, "new": 4, "text": "    void Spin() { }"}, lines)
             self.assertTrue(found.files[3].binary)
 
+    def test_the_entries_a_commit_wrote_are_whole_however_they_are_wrapped(self):
+        diff = "\n".join(["+++ b/CHANGELOG.md", "@@ -4,0 +5,8 @@", "+### Added", "+", "+- **Sails.** Boats have sails, and",
+                          "+  can be steered", "+\tby anyone.", "+  - A small sail", "+  that is small.", "+* Oars", "+", "+  Words of their own.",
+                          "@@ -20 +28 @@", "-  old end.", "+  new end.", "@@ -30,0 +39 @@", "+- Add dark mode"])
+        self.assertEqual(changes.entries_written(diff),
+                         ["**Sails.** Boats have sails, and can be steered by anyone.", "Oars", "Add dark mode"])
+
     def test_an_older_entry_shows_its_own_commit_not_a_later_one_that_moved_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             found = changes.entry_code(repository(tmp), "mods/Thing/CHANGELOG.md", "**Wheels turn.** As they should.")

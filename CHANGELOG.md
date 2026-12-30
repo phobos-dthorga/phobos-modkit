@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.377.2] - 2026-12-31
+
+### Fixed
+
+- **The entries written with a change were cut at the end of their first line**: `changes entry` and `connections history` gave only that line, so
+  D'thorga Companion showed them stopping in the middle of a sentence. Each is given whole now.
+
 ## [1.377.1] - 2026-12-31
 
 ### Fixed

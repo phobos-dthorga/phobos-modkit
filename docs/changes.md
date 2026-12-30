@@ -95,7 +95,7 @@ versions share them; each kind of answer names its own way of working out in wha
 | Field | What it holds |
 | --- | --- |
 | `commit` | `hash`, `time`, `author`, `subject`; null when the entry is in no commit yet. In `changes list`, each entry's `commit` is its hash's first 12 characters, or null |
-| `writtenWith` | The other entries the same commit wrote into this changelog, as written |
+| `writtenWith` | The other entries the same commit wrote into this changelog, each whole on one line (1.377.2; its first line only before) |
 | `files` | Each file but the changelog itself: `path`, `oldPath` (a rename), `change` (added, changed, removed, renamed), `kind` (code, data, words, other), `language`, `binary`, `additions`, `deletions`, `hunks`, `truncated`, and for a binary file `media`, `sizeBefore` and `sizeAfter` |
 | `hunks` | `header` (the function or section git names) and `lines`: `kind` (`+`, `-` or a space), `old` and `new` line numbers, `text` |
 
