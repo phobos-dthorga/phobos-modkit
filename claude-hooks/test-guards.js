@@ -17,6 +17,25 @@ for (const [c, want] of [
   ['cat x.py | python -', true],
   ['python script.py </dev/null', false],
   ['echo "python -"', false],
+  // An empty input and nothing else: it ends at once.
+  ['python - </dev/null', false],
+  ['cd x; python - </dev/null 2>/dev/null; grep -n a b', false],
+  ['python - 2>&1 </dev/null && ls', false],
+  ['python3 -u - < /dev/null | head', false],
+  ['x=$(python - </dev/null)', false],
+  // Anything that could still wait or be fed.
+  ['python -', true],
+  ['python - 2>/dev/null', true],
+  ['python - > out.log', true],
+  ['python - </dev/null <<EOF\nprint(1)\nEOF', true],
+  ['python - </dev/null 2>&1 <<EOF\nprint(1)\nEOF', true],
+  ['python - <<EOF </dev/null\nprint(1)\nEOF', true],
+  ['python - </dev/null \\\n < big.log', true],
+  ['python - < script.py', true],
+  ['python - </dev/nullx', true],
+  ['python -; cat </dev/null', true],
+  ['python - | cat </dev/null', true],
+  ['python - </dev/null; python -', true],
 ]) expect('lone dash', isLoneDash(c), want, c);
 
 for (const [c, want] of [

@@ -21,7 +21,7 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 
 - **Never run Python with a lone dash as its script** (`python -`, `python - <<EOF`, `cat x | python -`): the owner's guard
   refuses it (440 refusals), because it once filled C: with an 89 GB log. Write the script to a file in the scratchpad with the
-  Write tool, then `python path/to/script.py </dev/null`.
+  Write tool, then `python path/to/script.py </dev/null`. An empty `python - </dev/null` is let through since 30 Dec 2026, as it does nothing: leave it out.
 - **Never chain a commit on a pipe** (`gate | tail && git commit`): `&&` sees `tail`'s exit code, and a failed gate's commit has
   gone through. Write the output to a file and chain on the gate itself: `gate > out.txt 2>&1 && git commit ...; tail out.txt`.
   The same holds for `claims take`: run it alone and act on its exit code.
@@ -37,6 +37,8 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 - **A gate or test with no CPU use, whose last child is `git add -A` in a Temp folder, is stuck on git's file watcher** (at least four
   times, 23 and 24 Dec 2026): it will wait for ever. Run `git fsmonitor--daemon stop` in that Temp folder; if it stays stuck, end that
   one daemon and nothing else, and only when the gate is yours. From kit 1.321.0 `gate` and `python-tests` switch the watcher off.
+- **`git worktree add` can hang for ever on the same file watcher** (30 Dec 2026: the new folder holds only `.git`, and a `git reset --hard`
+  waits on it). Make every worktree with the watcher off: `git -c core.fsmonitor=false worktree add --detach PATH origin/main`.
 - **Windows Python prints in the console's old code page**: a script printing arrows or other non-Latin text fails with
   `UnicodeEncodeError` at its first such line. Start it with `sys.stdout.reconfigure(encoding="utf-8")`.
 
