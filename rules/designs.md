@@ -1,9 +1,9 @@
 # Rules for designing a new behaviour, in every Phobos and D'thorga repository
 
 Read before designing or building a new behaviour for any game or mod (something a player can newly do, or that newly happens to
-them), before adding or changing an upgrade or its picture, and **before designing or changing any screen**. The four questions a
+them), before adding or changing an upgrade or its picture, before adding a material or part that things are built from, and **before designing or changing any screen**. The four questions a
 behaviour answers, the setting a riskier one has, an upgrade that agrees with the picture of what it is fitted to, what is possible
-staying in view, a screen that reads clearly, honest data rather than dice, and stored charge that is never flattened by surprise. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
+staying in view, a screen that reads clearly, honest data rather than dice, a new material that is never a nuisance, and stored charge that is never flattened by surprise. The rules for every session are in [every-session.md](every-session.md); how this folder works is in [README.md](README.md).
 
 ## A new behaviour answers for itself
 
@@ -96,6 +96,21 @@ staying in view, a screen that reads clearly, honest data rather than dice, and 
   the world under them stays honest.
 - **Existing dice follow the rule when next touched**, not in a sweep (the agent's default, after the other rules here). Another
   author's dice are theirs; a tie-in may stand in for them with measured data where the owner chooses it.
+
+## A new material is never a nuisance
+
+- **A new material, part or step passes the five lines below before it is built** (owner, 30 Dec 2026, of cement in the RimWorld designs:
+  "It'd be a genuinely good gameplay loop in my mind as long as we handle it correctly and without making it a nuisance material. Right
+  now, factory floors from VFE - Factory IS an example of what nuisance steps could be. I fucking hate having to build factory
+  floors."; for every game, by card, the same day: "A shared rule for every game but as per the usual, I still believe in exceptions,
+  however rare"). The five lines are the agent's wording, for the owner to revise.
+  1. **It is in the thing's own bill**, never a step laid down first.
+  2. **It replaces a good on that bill**, and never makes the bill longer.
+  3. **Only big things ask for it, in round amounts.**
+  4. **It can be bought, or made in a simple way, from the first day** it is asked for.
+  5. **Nothing to babysit**: no drying, spoiling or topping up for its own sake.
+- **An exception is rare, and its reason stands beside it** in the design record.
+- **Existing materials follow the rule when next touched**, not in a sweep (the agent's default, after the other rules here).
 
 ## Stored charge is never flattened by surprise
 

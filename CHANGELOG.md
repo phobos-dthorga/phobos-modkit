@@ -4,6 +4,17 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.367.0] - 2026-12-30
+
+**A new material is never a nuisance: a shared rule for every game** (the owner's card of 30 Dec 2026, after a mod's factory floors, which
+must be laid before anything useful can stand).
+
+### Added
+
+- **Five lines a new material, part or step passes before it is built**: it is in the thing's own bill, it replaces a good there, only big
+  things ask for it, it can be had from the first day, and it needs no babysitting. A rare exception gives its reason.
+  [rules/designs.md](rules/designs.md#a-new-material-is-never-a-nuisance).
+
 ## [1.366.0] - 2026-12-30
 
 **Whose is this change? `claims files` answers for every changed file of a shared checkout** (slice sc-s4 of phobos-rimworld's list; the

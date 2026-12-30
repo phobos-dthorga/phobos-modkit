@@ -22,7 +22,7 @@ Read the file named before doing the work, even when no file of that kind is ope
 | Setting up or changing how a repository builds code, or adding a project or a build script | [builds.md](builds.md) |
 | Naming anything players or the public see, or writing a public page (a README's opening, a Workshop description) | [brand.md](brand.md) |
 | Writing a changelog entry | [changelogs.md](changelogs.md) |
-| Designing or building a new behaviour for a game or mod, designing or changing any screen (a tool's page too), adding or changing an upgrade or its picture, or changing anything that draws on a stored charge | [designs.md](designs.md) |
+| Designing or building a new behaviour for a game or mod, designing or changing any screen (a tool's page too), adding or changing an upgrade or its picture, adding a material things are built from, or changing anything that draws on a stored charge | [designs.md](designs.md) |
 | Writing new code for a mod in a game whose mods share a library, putting anything into such a library, or starting one | [libraries.md](libraries.md) |
 | Writing or changing a `LICENSE`, starting a repository, or preparing a mod's first public page | [licences.md](licences.md) |
 | Building or changing anything that measures a running game (a meter, a timer, a profiler's hook, a watch), or the report that shows its figures | [measuring.md](measuring.md) |
