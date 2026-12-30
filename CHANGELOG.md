@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.370.0] - 2026-12-30
+
+**While you are away, agents' questions are turned back and their requests for permission answered no** (slice sc-s5.1 of phobos-rimworld's
+list; the owner's go of 30 Dec 2026). The design is phobos-companion's `docs/session-coordination.md`, SC43 to SC49.
+
+### Added
+
+- **`away`**: you count as away after 30 minutes with no key or mouse, or at once by a press. The next key ends the first; the press lasts
+  through a bumped mouse, until you say you are here or the first key after a night. Only how long ago a key was pressed is read, never
+  which. [docs/away.md](docs/away.md).
+- **A hook, `claude-hooks/while-away.js`**: a question card or a plan is turned back with words that say where to write it, so the session goes
+  on with the rest. A request for permission is answered no, **never yes**. What was turned back is kept a week: when, whose and where, none
+  of its words.
+- **A setting: "When I count as away"** (`awayAfter`): after 30 minutes (the default), 15, 60, or never by the clock.
+- The shared rules say what a session does with a question that was turned back.
+
 ## [1.369.0] - 2026-12-30
 
 **Finished work goes to `main` with one command: `land`** (slice sc-s6 of phobos-rimworld's list; the owner's go of 30 Dec 2026: "I want to

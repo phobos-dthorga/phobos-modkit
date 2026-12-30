@@ -220,5 +220,15 @@ expect('decisions', decisionsProblem('D:/r/config/decisions.json', fake(0)), nul
 expect('decisions', decisionsProblem('D:/r/config/other.json', fake(1)), null, 'other file');
 expect('decisions', ran[0]?.endsWith('--root ' + require('path').resolve('D:/r')), true, 'root is the repository');
 
+// The words are the kit's (tests/test_away.py); here only that nothing but a refusal is ever passed on.
+const { answerTo } = require('./while-away.js');
+const kit = (said, status = 0) => () => ({ status, stdout: said && JSON.stringify({ hookSpecificOutput: said }) });
+const no = { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'm' } };
+expect('while away', answerTo({}, kit(no)), JSON.stringify({ hookSpecificOutput: no }), 'a refusal');
+expect('while away', answerTo({}, kit('')), null, 'nothing to say');
+expect('while away', answerTo({}, kit(no, 1)), null, 'a fault');
+expect('while away', answerTo({}, kit({ decision: { behavior: 'allow' } })), null, 'never a yes');
+expect('while away', answerTo({}, kit({ permissionDecision: 'allow' })), null, 'never a yes');
+
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

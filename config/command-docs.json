@@ -49,6 +49,7 @@
     "screen-notes": "docs/screen-notes.md",
     "claims": "docs/claims.md",
     "land": "docs/landing.md",
+    "away": "docs/away.md",
     "decisions": "docs/decisions.md",
     "design-progress": "docs/design-progress.md",
     "patterns": "docs/patterns.md",

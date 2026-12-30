@@ -15,8 +15,8 @@ HOOKS = Path(__file__).resolve().parent.parent / "claude-hooks"
 NODE = shutil.which("node")
 
 
-def run(hook, stdin):
-    env = {**os.environ, "PHOBOS_HOOK_PYTHON": sys.executable}
+def run(hook, stdin, **more):
+    env = {**os.environ, "PHOBOS_HOOK_PYTHON": sys.executable, **more}
     done = subprocess.run([NODE, str(HOOKS / hook)], input=stdin, capture_output=True, text=True, timeout=30, env=env)
     return done.returncode, done.stdout
 
@@ -108,9 +108,21 @@ class TheGuards(unittest.TestCase):
             other = config / "other.json"
             self.assertEqual(run("check-decisions-file.js", json.dumps({"tool_input": {"file_path": str(other)}})), (0, ""))
 
+    def test_a_card_is_turned_back_only_while_they_are_away(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            where = {"PHOBOS_CLAIMS": str(Path(tmp) / "claims.json"), "PHOBOS_AWAY_AFTER": "never"}
+            card = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "session_id": "s-1", "cwd": tmp})
+            asked = json.dumps({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "session_id": "s-1", "cwd": tmp})
+            self.assertEqual(run("while-away.js", card, **where), (0, ""))
+            at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            (Path(tmp) / "away.json").write_text(json.dumps({"pressed": at, "lastKey": at, "turned": []}), encoding="utf-8")
+            self.assertEqual(json.loads(run("while-away.js", card, **where)[1])["hookSpecificOutput"]["permissionDecision"], "deny")
+            self.assertEqual(json.loads(run("while-away.js", asked, **where)[1])["hookSpecificOutput"]["decision"]["behavior"], "deny")
+
     def test_a_fault_in_the_input_lets_the_tool_run(self):
         for hook in ("shell-guards.js", "no-python-dash.js", "no-commit-on-pipe.js", "no-shared-checkout.js",
-                     "no-history-rewrite.js", "no-home-made-line.js", "paths-as-written.js", "ask-before-stopping-a-gate.js", "check-decisions-file.js"):
+                     "no-history-rewrite.js", "no-home-made-line.js", "paths-as-written.js", "ask-before-stopping-a-gate.js", "check-decisions-file.js",
+                     "while-away.js"):
             with self.subTest(hook=hook):
                 self.assertEqual(run(hook, "not json"), (0, ""))
                 self.assertEqual(run(hook, json.dumps({"tool_input": {}})), (0, ""))

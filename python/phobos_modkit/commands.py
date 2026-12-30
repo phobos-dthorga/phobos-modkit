@@ -39,6 +39,7 @@ _REST = {
     "screen-notes": (".screen_notes", "what the owner flagged or asked about in D'thorga Companion; marks a note dealt with"),
     "claims": (".claims", "who is working on what: agent sessions take and release version numbers, test rows and files"),
     "land": (".landing", "a session's finished work checked, committed and pushed to main as one command, from a clean copy when others have work there"),
+    "away": (".away", "whether the person is at this PC; turns agents' questions back and answers permissions no while they are not"),
     "decisions": (".decisions", "the questions waiting for the owner, with options and the agent's lean; records answers"),
     "design-progress": (".design_progress", "how far along each design project is, slice by slice, and what each slice waits on"),
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),

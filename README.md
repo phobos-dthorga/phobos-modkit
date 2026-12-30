@@ -58,6 +58,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | Command | Game | What it is for |
 | --- | --- | --- |
 | [`art-audit`](docs/art-audit.md) | any | every shipped image with its record and how it was made, and every borrowed picture |
+| [`away`](docs/away.md) | any | whether the person is at this PC; turns agents' questions back and answers permissions no while they are not |
 | [`bills`](docs/works.md) | any | what a work built in stages really costs: its goods opened down to raw goods and days at each bench |
 | [`bundle`](docs/bundle.md) | any | a script and the kit modules it imports as one file that runs with Python alone, for people without the kit |
 | [`changes`](docs/changes.md) | any | what the changelogs say changed lately, and the code behind any one entry |

@@ -71,6 +71,9 @@ theirs by the agent that moved them, for the owner to revise.
   where `.claude/` is not ignored, an ignored `.claude/settings.local.json` (the hook is in the kit's `docs/decisions.md`), and any
   session acts on what it lists. **A repository gets the hook in the commit that gives it its first `config/decisions.json`**
   (owner, 15 Dec 2026): before then it has nothing to report.
+- **While the owner is away, a question card is turned back and a permission is answered no** (their go of 30 Dec 2026, after a card
+  waited all night: "infinitely waiting for the end-user to do something yet I'm asleep"; kit 1.370.0, its `docs/away.md`). Write the
+  question in `config/decisions.json`, with every option and your lean, go on with what does not depend on it, and never guess the answer.
 - **Every session hears of the owner's open screen notes as it starts** (owner, 15 Dec 2026, by card: "Yes, make it a shared
   rule", after their note on Companion's Mods page reached no session). On the owner's PC one start-up hook in their own Claude
   settings runs `screen-notes brief --session-start` for every repository in their GitHub folder (their choice the same day: "One

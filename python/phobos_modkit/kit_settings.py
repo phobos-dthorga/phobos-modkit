@@ -54,6 +54,7 @@ NAMES = {
     "modListPath": "Mod-list memory and list backups",
     "claimsPath": "Agent sessions' claims board",
     "claimsAfterFailure": "When an agent's check fails",
+    "awayAfter": "When I count as away",
     "cleanCopiesPath": "Clean copies for installing",
     "companionDecisionsPath": "Your answers to decisions",
     "steamPath": "Steam's own folder",
@@ -96,7 +97,7 @@ def _known():
 
 def _declared_by_kit():
     """The settings the kit itself reads, each from the module that owns it."""
-    from . import assembly_archive, cache, claims, claims_run, companion_speed, decisions, game_files, game_folders, history, installs_committed, mod_list
+    from . import assembly_archive, away, cache, claims, claims_run, companion_speed, decisions, game_files, game_folders, history, installs_committed, mod_list
     from . import records, safe_copies, testpass_saved
     from . import safe_copies_daily
     from .code import compare
@@ -126,6 +127,9 @@ def _declared_by_kit():
                 default=lambda environ: paths.companion_data(environ) / "claims.json"),
         Setting(*claims_run.FAILED, "What a session's heavy run does when its check fails, while others wait in line for the PC", CHOICE,
                 default=lambda environ: claims_run.LET_GO, choices=claims_run.AFTER_FAILURE),
+        Setting(*away.AFTER, "When agents' questions are turned back and their requests for permission answered no, because you are not at this "
+                "PC. Where the system cannot tell when a key was last pressed, only the button I'm off to sleep works", CHOICE,
+                default=lambda environ: away.CHOICES[0][0], choices=away.CHOICES),
         Setting(*installs_committed.CLEAN, "Where clean copies of your repositories are kept, to build and install only what is "
                 "committed and on GitHub: a local disk with room for one copy of each repository's files", "folder",
                 default=lambda environ: cache.folder(installs_committed.CLEAN_FOLDER, environ=environ)),
