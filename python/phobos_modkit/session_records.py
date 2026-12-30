@@ -1,11 +1,12 @@
 """What an agent program's own records say of a stretch of time: which sessions worked, when, on what, and what stopped them (1.373.0;
-phobos-companion's docs/night-story.md). `story` is its reader.
+phobos-companion's docs/night-story.md); and, only when a person presses for it, one session's last words. `story` is its reader.
 
 Claude Code writes each session into a file of its own, one JSON object a line. These are the person's own conversations, so:
 
 - **None of their words are kept or handed on**, but for the title the program gives a session. What is taken from a line is its time, its
   kind, the paths of files edited, the short names of commits a command made, and which kind of fault stopped an answer. Lines a session
   wrote in commands and files are kept in memory as numbers alone, so a commit's own subject can be found among them (`wrote`).
+  **The one exception is `last_words`** (1.375.0; the owner's yes of 30 Dec 2026, by card: "Yes, on a press, never kept").
 - **They are not a promise**: their shape may change with any version. A line that does not read is passed over, and nothing is ever
   decided by them. `story` says when none could be read.
 
@@ -180,6 +181,50 @@ def claude_code(since, until, environ=None, earlier=0):
         if told:
             found.append(told)
     return found, max(0, lately - MAX_FILES)
+
+
+BRIEF, MOST_WORDS, MOST_MESSAGES = 300, 40_000, 3
+
+
+def last_words(identity, until=None, environ=None):
+    """What one session said last to the person, up to a moment: {"finished", "cut", "messages": [{"at", "text"}]}, oldest first, or None where
+    no record of it is here. A short last message is often only "nothing more to do", so those before it come too, up to three."""
+    from . import sessions_report
+    if not re.fullmatch(r"[\w-]{1,200}", identity):
+        return None
+    folder = sessions_report.own_folder(environ).with_name("projects")
+    file = next((f for f in folder.glob(f"*/{identity}.jsonl")), None)
+    if not file:
+        return None
+    ended, going = {}, None                                     # {an answer's ID: what it said}: one answer is a line for each of its parts
+    with open(file, "rb") as lines:
+        for raw in lines:
+            if raw.startswith(HEAVY) or b'"assistant"' not in raw:
+                continue
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            message = line.get("message") if isinstance(line, dict) and line.get("type") == "assistant" else None
+            at = agent_programs.seconds(line.get("timestamp")) if isinstance(message, dict) else None
+            if at is None or (until is not None and at > until) or line.get("isSidechain") or line.get("isApiErrorMessage") or message.get("model") == NOBODY:
+                continue
+            text = "\n\n".join(p["text"] for p in message.get("content") or () if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str))
+            if not text.strip():
+                continue
+            if message.get("stop_reason") in ("end_turn", "stop_sequence"):
+                one = ended.setdefault(message.get("id") or at, {"at": _stamp(at), "text": ""})
+                one["text"] = f"{one['text']}\n\n{text}".strip()
+                going = None
+            else:
+                going = {"at": _stamp(at), "text": text.strip()}
+    said = []
+    for one in reversed(list(ended.values()) or ([going] if going else [])):
+        said.insert(0, one)
+        if len(said) == MOST_MESSAGES or len(one["text"]) >= BRIEF:
+            break
+    cut = any(len(one["text"]) > MOST_WORDS for one in said)
+    return {"finished": bool(ended) and going is None, "cut": cut, "messages": [{**one, "text": one["text"][:MOST_WORDS]} for one in said]}
 
 
 READERS = {"claude-code": claude_code}

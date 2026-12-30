@@ -5,6 +5,7 @@ phobos-companion's docs/night-story.md). D'thorga Companion's page The night's s
     story show --hours 24      the last so many hours
     story show --night FROM    one of the last week's times away, by its beginning, as `story nights` lists them
     story nights               the times away that are kept
+    story last-words --session ID    what one session said last, only when the person presses for it: read then, kept nowhere
 
 It gathers what others keep, and changes nothing. Each source may be missing, and the story is told from the rest:
 
@@ -476,6 +477,23 @@ def _show(args, environ, idle, say):
     return report, data
 
 
+class NoWords(ValueError):
+    """There is nothing of that session's to read."""
+
+
+def _last_words(args, environ):
+    until = _at(args.until) if args.until else None
+    if args.until and until is None:
+        raise NoWords("--until is not a moment")
+    told = session_records.last_words(args.session, until, environ)
+    if not told:
+        raise NoWords("no agent program here keeps a record of that session that can be read")
+    report = Report("Its last words" if told["messages"] else "It said nothing by then")
+    for one in told["messages"]:
+        report.section(_local(one["at"], True), one["text"])
+    return report, told
+
+
 def _nights(environ, idle):
     now = claims._now()
     away.look(environ, now, idle)                               # as show does, so both say the same of a time away that has just ended
@@ -500,10 +518,13 @@ def _parser():
     sub = p.add_subparsers(dest="report", required=True)
     s = sub.add_parser("show", help="what every agent session did, landed, failed at and had turned back, in order, and what is left for the person")
     n = sub.add_parser("nights", help="the times away kept from the last week, each of which show can tell")
+    w = sub.add_parser("last-words", help="what one session said last to the person, read from its program's own record and kept nowhere; only for a person who asks")
+    w.add_argument("--session", required=True, metavar="ID", help="the session, by its agent program's own ID, as show --json gives it")
+    w.add_argument("--until", metavar="WHEN", help="only what was said by this moment, as show --json writes one")
     which = s.add_mutually_exclusive_group()
     which.add_argument("--hours", type=_hours, metavar="N", help="the last N hours, whether they were away or not")
     which.add_argument("--night", metavar="FROM", help="one time away, by its beginning as nights gives it")
-    for parser in (s, n):
+    for parser in (s, n, w):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -517,9 +538,10 @@ def main(argv=None, out=None, environ=None, idle=away.idle_seconds):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact else home_redactor()
     try:
-        report, data = _nights(environ, idle) if args.report == "nights" else _show(args, environ, idle, Progress(environ))
+        report, data = (_nights(environ, idle) if args.report == "nights" else _last_words(args, environ) if args.report == "last-words"
+                        else _show(args, environ, idle, Progress(environ)))
         code = EXIT_OK
-    except (claims.ClaimError, NoSuchNight) as refused:
+    except (claims.ClaimError, NoSuchNight, NoWords) as refused:
         report, data, code = Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)}, EXIT_REFUSED
     out.write((envelope_text("story", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return code
@@ -527,7 +549,9 @@ def main(argv=None, out=None, environ=None, idle=away.idle_seconds):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"show": {"question": "What did the agent sessions do while I was away, and what is left for me?"},
-                        "nights": {"question": "Which of the last week's times away can be told again?"}}}
+                        "nights": {"question": "Which of the last week's times away can be told again?"},
+                        # Never offered to an AI program: these are the words of a conversation, for the person who presses.
+                        "last-words": {"offered": False, "note": "the only report that shows words of a conversation; they are kept nowhere"}}}
 
 if __name__ == "__main__":
     sys.exit(main())

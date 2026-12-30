@@ -433,6 +433,48 @@ class WhichNight(StoryTests):
             night_story.window(self.environ, NOW, night="2020-01-01T00:00:00+00:00")
 
 
+class ItsLastWords(StoryTests):
+    def said(self, minutes, text, stop="end_turn", **more):
+        return minutes, "assistant", {"message": {"content": [{"type": "text", "text": text}], "stop_reason": stop, **more}}
+
+    def ask(self, *words):
+        out = io.StringIO()
+        code = night_story.main(["last-words", "--session", "id-one", "--json", *words], out, self.environ, lambda: 0)
+        return code, json.loads(out.getvalue())["data"]
+
+    def words(self, *words):
+        return [one["text"] for one in self.ask(*words)[1]["messages"]]
+
+    def test_the_last_message_and_those_before_a_short_one(self):
+        whole = "The sword glows now. " * 20
+        self.record("one", self.said(300, "Long ago"), self.said(90, whole.strip(), id="m1"), self.said(80, "Looking.", "tool_use"), self.said(70, "Nothing more to do."),
+                    opened_again(60), fault(50))
+        self.assertEqual(self.words(), [whole.strip(), "Nothing more to do."])
+        self.assertTrue(self.ask()[1]["finished"])
+        self.assertEqual(self.words("--until", at(85)), [whole.strip()])
+        self.assertEqual(self.words("--until", at(400)), [])
+
+    def test_an_answer_of_several_parts_is_one_and_one_going_on_is_said(self):
+        self.record("one", self.said(90, "First part.", id="m1"), self.said(90, "Second part.", id="m1"), self.said(40, "On my way", "tool_use"))
+        self.assertEqual(self.words(), ["First part.\n\nSecond part."])
+        self.assertFalse(self.ask()[1]["finished"])
+        self.record("one", self.said(40, "On my way", "tool_use"))
+        self.assertEqual((self.words(), self.ask()[1]["finished"]), (["On my way"], False))
+
+    def test_what_is_refused(self):
+        self.assertEqual(self.ask()[0], 3)
+        for wrong in ("../id-one", "*"):
+            self.assertEqual(night_story.main(["last-words", "--session", wrong], io.StringIO(), self.environ, lambda: 0), 3)
+        self.record("one", self.said(90, "x"))
+        self.assertEqual(self.ask("--until", "yesterday")[0], 3)
+
+    def test_no_ai_program_is_offered_it(self):
+        from phobos_modkit import mcp
+        offered = [(e["command"], e["report"]) for e in mcp.catalogue(online=True)]
+        self.assertIn(("story", "show"), offered)
+        self.assertNotIn(("story", "last-words"), offered)
+
+
 class RunsAreKept(StoryTests):
     def run_ends(self, number, minutes):
         with claims_run.change(self.board) as books:

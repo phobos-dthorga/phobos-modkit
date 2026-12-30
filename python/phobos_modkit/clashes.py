@@ -4,6 +4,7 @@ phobos-companion's docs/coordinator.md).
     clashes show                    every place, in every repository on the games list and every one a session at work stands in
     clashes show --root REPO        one repository
     clashes show --mine             only what this session is one side of
+    clashes at-edit                 what a hook asks after an edit (claude-hooks/note-edit.js), never typed
 
 It joins every piece of unfinished work with every other one by the rules `land` joins files by (landing_join.py), in memory alone. A piece
 is what one checkout or worktree holds that main does not, or a landing that is kept and not done. Three things come of it:
@@ -18,8 +19,8 @@ Rules, fixed and the same each time: no AI decides anything here.
 - **Who changes theirs**: never the one whose work a landing has taken already; of two landings the later; else whoever changed the file
   last. One whose session is known not to run is not asked while the other's runs. Of a session that only claims the file, no more is said.
 - **Work nobody touched for seven days is left out**, and counted. So are the clean copies `land` and the installs make for themselves.
-- **It only reads**: it fetches nothing, writes nothing and stops nobody. A session is told what it is one side of by the commands it runs
-  itself: `land start` and `land look`, and `claims mine` as it starts.
+- **It only reads**: it fetches nothing and stops nobody. A session is told what it is one side of by the commands it runs itself,
+  `land start` and `land look`, by `claims mine` as it starts, and once for each place right after an edit (`at-edit`, which keeps what it said).
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
+import json
 import os
 from pathlib import Path
 import re
@@ -35,7 +37,7 @@ import sys
 
 from . import agent_programs, checkout_state, claims, claims_run, file_lock, games_list, landing, sessions_report
 from .landing_join import Clash, Rules
-from .manifest import READS
+from .manifest import READS, WRITES
 from .report import Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
@@ -457,10 +459,51 @@ def told(root, board, environ=None, session=None, by=None, landed=None, begun=No
         found = look(root, board, None, environ, begun=begun)["clashes"]
         landed = THIS if begun else landed
         mine = [c for c in found if (any(s["where"] == "landing" and s["name"] == landed for s in c["sides"]) if landed else of_session(c, session, by))]
-        said = [f"{names_of(c)}: {' and '.join(side_words(s) for s in c['sides'])}. {place_words(c)}. {next_words(c)}." for c in mine[:TOLD]]
+        return sentences(mine)
     except Exception:
         return []
-    return said + ([f"And {len(mine) - TOLD} more: clashes show --mine"] if len(mine) > TOLD else [])
+
+
+def sentences(found):
+    """A sentence for each place, the first few of them."""
+    return ([f"{names_of(c)}: {' and '.join(side_words(s) for s in c['sides'])}. {place_words(c)}. {next_words(c)}." for c in found[:TOLD]]
+            + ([f"And {len(found) - TOLD} more: clashes show --mine"] if len(found) > TOLD else []))
+
+
+# ---------------------------------------------------------------- right after an edit
+
+TOLD_FILE = ".told.json"        # beside a session's edit notes; note-edit.js asks again only when it is some minutes old, and takes old ones away
+
+
+def _said_before(clash, root, identity):
+    """What makes one clash the one already told: the file, the kind of it and who stands there besides. Its lines move with every edit."""
+    others = sorted({_key(w) for side in clash["sides"] for w in side["who"]} - {identity}) or sorted(s["name"] for s in clash["sides"])
+    return "|".join([str(root), clash["kind"], clash["path"], *others])
+
+
+def at_edit(data, environ=None, now=None):
+    """What a session is to hear right after an edit, or None (the owner's yes of 30 Dec 2026, by card: "Yes, a warning"): what it is one side
+    of in that repository and has not been told here. The edit stands, whatever is said."""
+    given = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    file, identity = given.get("file_path") or given.get("notebook_path"), str(data.get("session_id") or "")
+    if not isinstance(file, str) or not re.fullmatch(r"[\w-]{1,200}", identity):
+        return None
+    board = claims.board_file(environ)
+    memory = checkout_state.notes_folder(board) / f"{identity}{TOLD_FILE}"
+    try:
+        before = [str(x) for x in json.loads(memory.read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError):
+        before = []
+    memory.parent.mkdir(parents=True, exist_ok=True)
+    memory.write_text(json.dumps(before), encoding="utf-8")     # asked now, whatever comes of it
+    found = look((Path(str(data.get("cwd") or ".")) / file).parent, board, now, environ)
+    new = {_said_before(c, found["root"], identity): c for c in found["clashes"] if of_session(c, {"id": identity})}
+    new = {key: c for key, c in new.items() if key not in before}
+    if not new:
+        return None
+    memory.write_text(json.dumps([*before, *new]), encoding="utf-8")
+    return ("Your unfinished work here would clash once it reaches main. Your edit stands and nothing is stopped; it is easier to settle now than "
+            "after the wait. This is said once for each:\n- " + "\n- ".join(sentences(list(new.values()))))
 
 
 # ---------------------------------------------------------------- the words
@@ -544,6 +587,7 @@ def _parser():
     s.add_argument("--by", metavar="SESSION", help="only what this session is one side of, by its name")
     s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    sub.add_parser("at-edit", help="what claude-hooks/note-edit.js asks after an edit: the hook's input on standard input, its answer on standard output")
     return p
 
 
@@ -583,6 +627,14 @@ def main(argv=None, out=None, environ=None):
         args = _parser().parse_args(argv)
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
+    if args.report == "at-edit":
+        try:
+            words = at_edit(json.loads(sys.stdin.buffer.read().decode("utf-8")), environ)
+        except (claims.ClaimError, landing.Stopped, OSError, ValueError, KeyError, AttributeError):
+            words = None                                        # a hook has nobody to tell of a fault
+        if words:
+            out.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": words}}))
+        return EXIT_OK
     redact = keep if args.no_redact else home_redactor()
     try:
         (report, data), code = _show(args, environ), EXIT_OK
@@ -593,7 +645,8 @@ def main(argv=None, out=None, environ=None):
 
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
-            "reports": {"show": {"question": "Would any two sessions' unfinished work clash once both land, and who changes theirs?"}}}
+            "reports": {"show": {"question": "Would any two sessions' unfinished work clash once both land, and who changes theirs?"},
+                        "at-edit": {"effect": WRITES, "note": "notes which clashes a session was told of, so each is said once"}}}
 
 if __name__ == "__main__":
     sys.exit(main())

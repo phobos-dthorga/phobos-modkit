@@ -7,7 +7,7 @@ the commands they run anyway. The design is phobos-companion's `docs/coordinator
 
 - **It rehearses**: each piece of unfinished work is joined with every other one, in memory, by the rules [`land`](landing.md) joins files by.
   What `land` would stop at later is named now, with the file, the place and both sessions.
-- **It only reads.** It fetches nothing and stops nobody. No AI decides anything: the same work always gives the same answer.
+- **It only reads**, but for a small note of what a session was told after an edit. It fetches nothing and stops nobody. No AI decides anything: the same work always gives the same answer.
 - **A repository with no main on a remote is not looked at**, and the first line says how many were not.
 - **It needs only git.** With no claims, no notes and no `config/landing.json`, sessions are told apart by their worktrees' folders.
 - **It cannot see** what a session means to do and has not written yet, or two changes that join as text and are wrong together. The gate
@@ -41,6 +41,9 @@ The first of these that settles it:
   go on all the same.
 - **`claims mine`**, which a hook runs as a session starts, adds a part for it, and stays silent when there is nothing. It looks in the folder
   the session works in (`CLAUDE_PROJECT_DIR`), wherever the hook itself runs.
+- **Right after an edit**, where another session noted the same file in the last two days: `claude-hooks/note-edit.js` asks `clashes at-edit`, and
+  the session reads what it is one side of there. **The edit stands.** Each file is said once for each other session, and the kit is asked at
+  most every three minutes, some seconds each time. An edit made by a script is not seen, nor another agent program's.
 - **Only of its own**: a session hears what it is one side of, five places at most.
 
 ## Examples
@@ -61,13 +64,15 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `show` | Every place where two sessions' unfinished work would clash, whose it is, and who changes theirs. | reads only |
+| `at-edit` | What claude-hooks/note-edit.js asks after an edit: the hook's input on standard input, its answer on standard output. Notes which clashes a session was told of, so each is said once. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--root FOLDER` | all | only this repository, by any folder in it (repeatable; default: those on the games list and those sessions stand in) |  |
-| `--mine` | all | only what the session running this is one side of |  |
-| `--by SESSION` | all | only what this session is one side of, by its name |  |
+| `--root FOLDER` | `show` | only this repository, by any folder in it (repeatable; default: those on the games list and those sessions stand in) |  |
+| `--mine` | `show` | only what the session running this is one side of |  |
+| `--by SESSION` | `show` | only what this session is one side of, by its name |  |
+| `--json` | `show` | print JSON instead of Markdown |  |
+| `--no-redact` | `show` | show the home folder instead of ~ |  |
 
-- Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
-- [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
+[Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->

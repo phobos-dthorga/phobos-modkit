@@ -230,5 +230,30 @@ expect('while away', answerTo({}, kit(no, 1)), null, 'a fault');
 expect('while away', answerTo({}, kit({ decision: { behavior: 'allow' } })), null, 'never a yes');
 expect('while away', answerTo({}, kit({ permissionDecision: 'allow' })), null, 'never a yes');
 
+// What is told is the kit's (tests/test_claude_hooks.py runs both); here only when it is asked at all.
+const { worthAsking, warning } = require('./note-edit.js');
+{
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const where = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-'));
+  const now = Date.now(), at = new Date(now - 60000).toISOString();
+  const mine = { file: path.resolve('/r/tree/src/a.txt'), top: path.resolve('/r/tree'), id: 'me', where };
+  const wrote = (who, file, when = at) => fs.writeFileSync(path.join(where, `${who}.jsonl`), JSON.stringify({ path: path.resolve(file), at: when }) + '\n{ cut');
+  wrote('me', '/r/tree/src/a.txt');
+  expect('clash', worthAsking(mine, now), false, 'nobody else was there');
+  wrote('other', '/r/main/src/b.txt');
+  expect('clash', worthAsking(mine, now), false, 'another file');
+  wrote('other', '/r/main/src/a.txt', new Date(now - 3 * 86400000).toISOString());
+  expect('clash', worthAsking(mine, now), false, 'days ago');
+  wrote('other', '/r/main/src/a.txt');
+  expect('clash', worthAsking(mine, now), true, 'the same file elsewhere');
+  fs.writeFileSync(path.join(where, 'me.told.json'), '[]');
+  expect('clash', worthAsking(mine, now), false, 'asked just now');
+  expect('clash', worthAsking(mine, now + 4 * 60000), true, 'some minutes later');
+  fs.rmSync(where, { recursive: true });
+  expect('clash', warning({}, kit({ additionalContext: 'w' })), JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'w' } }), 'words');
+  expect('clash', warning({}, kit({ permissionDecision: 'deny' })), null, 'nothing but words');
+  expect('clash', warning({}, kit({ additionalContext: 'w' }, 1)), null, 'a fault');
+}
+
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

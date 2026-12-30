@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.375.0] - 2026-12-30
+
+**A session hears of a clash the moment it edits a file another session has changed, and one session's last words can be read on a press** (slices
+cc-s9 and cc-s8.1 of phobos-rimworld's list; the owner's answers by card, 30 Dec 2026: "Yes, a warning" and "Yes, on a press, never kept").
+
+### Added
+
+- **A warning right after an edit.** Where another session noted the same file in the last two days, the hook that notes edits asks
+  `clashes at-edit` whether the two would clash, and the session reads the file, the place, both sessions and who changes theirs. The edit stands.
+  Each file is said once for each other session, and the kit is asked at most every three minutes. It uses the hook the settings name already
+  (`claude-hooks/note-edit.js`), so nothing is added to them.
+- **`story last-words --session ID`**: what one session said last to the person, read from its program's own record as it is asked for, and kept
+  nowhere. A short last message brings those before it, up to three. It is the only report that shows words of a conversation, and it is never
+  offered to an AI program that asks the kit's reports.
+
 ## [1.374.2] - 2026-12-30
 
 **What the clash report tells you to do can now be followed to the end, and the night's story misses no session that waits for you** (toward

@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+import support
+
 HOOKS = Path(__file__).resolve().parent.parent / "claude-hooks"
 NODE = shutil.which("node")
 
@@ -119,10 +121,45 @@ class TheGuards(unittest.TestCase):
             self.assertEqual(json.loads(run("while-away.js", card, **where)[1])["hookSpecificOutput"]["permissionDecision"], "deny")
             self.assertEqual(json.loads(run("while-away.js", asked, **where)[1])["hookSpecificOutput"]["decision"]["behavior"], "deny")
 
+    def test_a_session_hears_of_a_clash_right_after_its_edit_and_once(self):
+        """Two sessions, a worktree each, and one line of one file: the second to edit it is told, not the first, and not twice."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp).resolve()
+            where = {**support.isolated_environ(base), "PHOBOS_CLAIMS": str(base / "claims.json"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            repo, trees = base / "my-mods", {name: base / name for name in ("one", "two")}
+            git = lambda folder, *words: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.fsmonitor=false", "-C", str(folder),
+                                                         *words], check=True, capture_output=True)
+            git(base, "init", "-q", "--bare", "-b", "main", "origin.git")
+            git(base, "init", "-q", "-b", "main", str(repo))
+            (repo / "a.txt").write_text("sword\n", encoding="utf-8")
+            git(repo, "add", ".")
+            git(repo, "commit", "-qm", "first")
+            git(repo, "remote", "add", "origin", str(base / "origin.git"))
+            git(repo, "push", "-q", "origin", "main")
+
+            def edits(who, text):
+                (trees[who] / "a.txt").write_text(text, encoding="utf-8")
+                code, out = run("note-edit.js", json.dumps({"hook_event_name": "PostToolUse", "session_id": f"s-{who}", "cwd": str(trees[who]),
+                                                            "tool_input": {"file_path": "a.txt"}}), **where)
+                self.assertEqual(code, 0)
+                return out
+            for tree in trees.values():
+                git(repo, "worktree", "add", "-q", "--detach", str(tree), "main")
+            self.assertEqual(edits("one", "a sharp sword\n"), "")
+            said = json.loads(edits("two", "a blunt sword\n"))["hookSpecificOutput"]
+            self.assertEqual(said["hookEventName"], "PostToolUse")
+            self.assertIn("a.txt: ", said["additionalContext"])
+            self.assertIn("Your edit stands", said["additionalContext"])
+            told = base / "edit-notes" / "s-two.told.json"
+            self.assertEqual(edits("two", "a very blunt sword\n"), "")        # asked just now
+            os.utime(told, (1_700_000_000, 1_700_000_000))
+            self.assertEqual(edits("two", "the bluntest sword\n"), "")       # asked again, and told already
+            self.assertGreater(told.stat().st_mtime, 1_700_000_000)
+
     def test_a_fault_in_the_input_lets_the_tool_run(self):
         for hook in ("shell-guards.js", "no-python-dash.js", "no-commit-on-pipe.js", "no-shared-checkout.js",
                      "no-history-rewrite.js", "no-home-made-line.js", "paths-as-written.js", "ask-before-stopping-a-gate.js", "check-decisions-file.js",
-                     "while-away.js"):
+                     "while-away.js", "note-edit.js"):
             with self.subTest(hook=hook):
                 self.assertEqual(run(hook, "not json"), (0, ""))
                 self.assertEqual(run(hook, json.dumps({"tool_input": {}})), (0, ""))

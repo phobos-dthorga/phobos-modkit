@@ -7,7 +7,7 @@ The design is phobos-companion's `docs/night-story.md`.
 
 - **It gathers and changes nothing**, and no AI writes it: the same records always give the same story.
 - **Each source may be missing**, and the story is told from the rest. With one agent program and git, and nothing else of ours, it works.
-- **None of the words of your conversations are read out or kept.** Of an agent program's own records it takes times, the title of a session,
+- **None of the words of your conversations are read out or kept**, but for `last-words`, when you ask for one session's yourself. Of an agent program's own records it takes times, the title of a session,
   the paths of files edited, the short names of commits, and which kind of fault stopped an answer.
 - **"Landed" means it reached main.** A commit elsewhere says so: pushed but not on main, or on this PC only.
 
@@ -21,6 +21,15 @@ The design is phobos-companion's `docs/night-story.md`.
 | Questions and requests turned back, and when you were away | [away](away.md) | a week |
 | Which sessions worked and when, and what interrupted one | each agent program's own records (Claude Code's today) | as long as that program keeps them |
 | When the PC was started | the system | the last start only |
+
+## A session's last words
+
+**`story last-words --session ID` shows what one session said last**, from its program's own record. It is read as you ask, and kept nowhere.
+D'thorga Companion runs it when you press **Its last words**, and only then.
+
+- **It is never offered to an AI program** that asks the kit's reports ([mcp](mcp.md)).
+- **A short last message brings those before it**, up to three, since it often says only that nothing is left to do.
+- `--until` gives what was said by a moment, such as the end of the night told. Where the session went on working after it, that is said.
 
 ## The rules
 
@@ -44,6 +53,7 @@ The design is phobos-companion's `docs/night-story.md`.
 python -m phobos_modkit story show                 the last time you were away
 python -m phobos_modkit story show --hours 24      the last day, away or not
 python -m phobos_modkit story nights               the times away that can still be told
+python -m phobos_modkit story last-words --session ID      one session's last message
 ```
 
 It reads the session records of the time asked for: some seconds for a night, longer for a week.
@@ -62,11 +72,14 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `show` | What every agent session did, landed, failed at and had turned back, in order, and what is left for the person. | reads only |
 | `nights` | The times away kept from the last week, each of which show can tell. | reads only |
+| `last-words` | What one session said last to the person, read from its program's own record and kept nowhere; only for a person who asks. The only report that shows words of a conversation; they are kept nowhere. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--hours N` | `show` | the last N hours, whether they were away or not |  |
 | `--night FROM` | `show` | one time away, by its beginning as nights gives it |  |
+| `--session ID` | `last-words` | the session, by its agent program's own ID, as show `--json` gives it. Required. |  |
+| `--until WHEN` | `last-words` | only what was said by this moment, as show `--json` writes one |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--json` and `--no-redact`, which many commands share.
