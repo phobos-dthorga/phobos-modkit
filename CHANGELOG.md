@@ -8,8 +8,8 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ### Added
 
-- **`game-runs`: the largest picture a game takes, and what each size holds in the graphics card's own memory** (phobos-rimworld's slice
-  hm-s15.2, huge pictures HM78 to HM81). A kind of run may list `pictures`: the tools draw test pictures of the sizes it names, as a PNG,
+- **`game-runs`: the largest picture a game takes, and what each size holds in the graphics card's own memory** (toward slice hm-s15.2
+  of phobos-rimworld, huge pictures HM78 to HM81). A kind of run may list `pictures`: the tools draw test pictures of the sizes it names, as a PNG,
   packed and unpacked, in folders of their own outside every mod; the game holds one at a time and says what it came to, and
   `game-runs pictures` shows each beside the size reckoned for it. [docs/game-runs.md](docs/game-runs.md#test-pictures-the-largest-a-game-takes-and-what-each-holds-13620).
 - **`graphics_memory`: a program's graphics memory read from outside**, by Windows' own counter of each program, with nothing attached to
