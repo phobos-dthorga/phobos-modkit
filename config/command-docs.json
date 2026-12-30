@@ -51,6 +51,7 @@
     "land": "docs/landing.md",
     "away": "docs/away.md",
     "sessions": "docs/sessions.md",
+    "story": "docs/story.md",
     "decisions": "docs/decisions.md",
     "design-progress": "docs/design-progress.md",
     "patterns": "docs/patterns.md",

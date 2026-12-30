@@ -43,6 +43,7 @@ FETCH_S = 120.0
 SETTLE_LOOKS_S = 6.0            # after a damaged line file, so every waiting run is back in it before anybody goes
 FAILED_KEPT, CLOSED_KEPT = timedelta(hours=1), timedelta(days=1)
 RUNS_KEPT, USUAL_OF, STUCK_TIMES = 50, 5, 3
+RUNS_KEPT_FOR = timedelta(days=8)   # in the kept file beside the line, which `story` reads back (1.373.0)
 SHOWN_COMMAND = 300
 INSIDE = "PHOBOS_CLAIMS_RUN"    # in a command's environment: the runs around it, {thing: run}
 NEEDS = "PHOBOS_CLAIMS_NEEDS"   # in a command's environment: the file where a check states whose work it needs, one JSON object a line
@@ -102,6 +103,58 @@ def _write_line(board, line):
     file_lock.patiently(lambda: atomic_write(line_file(board), data))
 
 
+def runs_file(board):
+    """Every run that ended in the last days, one JSON object a line, beside the line: the line itself keeps only the newest (1.373.0)."""
+    return Path(board).with_name(Path(board).stem + "-runs.jsonl")
+
+
+def kept_runs(board, since=None):
+    """The runs that ended after `since`, oldest first, from the kept file and the line together: an older kit writes only the line."""
+    found = {}
+    try:
+        lines = file_lock.patiently(runs_file(board).read_bytes).decode("utf-8", "replace").splitlines()
+    except OSError:
+        lines = []
+    for text in lines:
+        try:
+            run = json.loads(text)
+        except ValueError:
+            continue                                            # a line cut short by a crash
+        if isinstance(run, dict) and run.get("id"):
+            found[run["id"], run.get("began")] = run
+    try:
+        found.update({(r["id"], r.get("began")): r for r in read_line(board)["runs"] if isinstance(r, dict) and r.get("id")})
+    except (LineUnreadable, claims.ClaimError):
+        pass
+    floor = since.timestamp() if since else 0
+    return sorted((r for r in found.values() if (agent_programs.seconds(r.get("ended")) or 0) > floor),
+                  key=lambda r: agent_programs.seconds(r["ended"]))
+
+
+def _keep_runs(board, runs):
+    """Adds runs to the kept file, under the board's lock. It is only a record: a disk that refuses it stops no run."""
+    file = runs_file(board)
+    try:
+        old = kept_runs(board, claims._now() - RUNS_KEPT_FOR) if not file.exists() or _oldest(file) else None
+        if old is None:
+            with open(file, "ab") as out:
+                out.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs).encode("utf-8"))
+        else:                                                   # the first time, and once a day when its oldest have had their time
+            atomic_write(file, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in old).encode("utf-8"))
+    except OSError:
+        pass
+
+
+def _oldest(file):
+    """Whether the kept file begins with a run whose time is over by a day."""
+    with open(file, "rb") as told:
+        try:
+            ended = json.loads(told.readline()).get("ended")
+        except (ValueError, AttributeError):
+            return True
+    return (_since(ended) or 0) > (RUNS_KEPT_FOR + timedelta(days=1)).total_seconds()
+
+
 class Books:
     """The board and the line while both are held under the board's lock: what is changed here is written as the block ends."""
 
@@ -124,12 +177,16 @@ def change(board):
             _write_line(board, line)
         books = Books(held, line)
         was = (json.dumps(held), json.dumps(line))
+        ended = {(r.get("id"), r.get("began")) for r in line["runs"]}
         yield books
+        new = [r for r in books.line["runs"] if (r.get("id"), r.get("began")) not in ended]
         # The line first: a claim whose place is still in the line would be given twice, one whose place is gone is only a turn.
         if json.dumps(books.line) != was[1]:
             _write_line(board, books.line)
         if json.dumps(books.claims) != was[0]:
             claims._write_board(board, books.claims)
+        if new:
+            _keep_runs(board, new)
 
 
 def _stamp(now=None):

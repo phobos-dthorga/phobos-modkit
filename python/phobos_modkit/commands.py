@@ -42,6 +42,7 @@ _REST = {
     "away": (".away", "whether the person is at this PC; turns agents' questions back and answers permissions no while they are not"),
     "sessions": (".sessions_report", "every agent session at work on this PC: who has it, who waits, what each one does and holds, "
                  "and whose each unfinished file is"),
+    "story": (".night_story", "what every agent session did, landed, failed at and had turned back while the person was away, in order"),
     "decisions": (".decisions", "the questions waiting for the owner, with options and the agent's lean; records answers"),
     "design-progress": (".design_progress", "how far along each design project is, slice by slice, and what each slice waits on"),
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),

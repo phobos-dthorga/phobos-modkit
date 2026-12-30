@@ -138,7 +138,7 @@ def _told(one, others, now):
         doing, words = UNKNOWN, "typed by hand, or by an older kit" if not one["session"] else "its program gives no process number"
     typed = list(one["names"].values())
     since = own["since"] if own and own["mood"] == doing else (one["session"] or {}).get("seen") if doing == OFF else None
-    return {"name": (own or {}).get("name") or (typed[-1] if typed else "A session with no name"), "typed": typed,
+    return {"id": (own or one["session"] or {}).get("id"), "name": (own or {}).get("name") or (typed[-1] if typed else "A session with no name"), "typed": typed,
             "program": agent_programs.name_of(own or one["session"]), "folder": (own or {}).get("folder"), "state": state, "doing": doing,
             "words": words, "since": since, "holds": one["holds"], "place": place["place"] if place else None}
 

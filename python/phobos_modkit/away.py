@@ -13,6 +13,8 @@ phobos-companion's docs/session-coordination.md, SC43 to SC49).
 - **Only how long ago a key was last pressed is read**, from the system's own count. No key is read, and nothing of a question is kept:
   only that there was one, when, in which folder and whose.
 - **Where the system cannot tell**, only the press works.
+- **Each spell of being away is kept a week** (1.373.0): from when, until when and how it began, so `story` can tell what happened in it.
+  The end is the first key anybody looked after: exact while something looks each minute, else no more than "some time after" the last look.
 """
 from __future__ import annotations
 
@@ -38,7 +40,9 @@ NEVER = "never"
 CHOICES = (("30", "After 30 minutes with no key or mouse"), ("15", "After 15 minutes"), ("60", "After 60 minutes"),
            (NEVER, "Never by the clock: only when I press I'm off to sleep"))
 WOKEN_S = 4 * 60 * 60           # a key this long after the one before ends a press
-KEPT, KEPT_FOR = 50, timedelta(days=7)
+KEPT, KEPT_FOR = 200, timedelta(days=7)
+SPELLS_FOR = timedelta(days=8)
+SEEN_EVERY_S = 300              # an open spell is written again no more often than this
 LOCK_WAIT_S, LOCK_STALE_S = 3.0, 30.0
 HOOK = "while-away.js"
 PRESS, CLOCK = "press", "clock"
@@ -102,8 +106,9 @@ def _read(path):
     except (OSError, ValueError):
         data = {}                                                # a damaged record is nobody's work: away by the clock goes on without it
     data = data if isinstance(data, dict) else {}
-    turned = data.get("turned")
+    turned, spells = data.get("turned"), data.get("spells")
     return {"format": 1, "pressed": data.get("pressed"), "lastKey": data.get("lastKey"),
+            "spells": [s for s in spells if isinstance(s, dict) and s.get("from")] if isinstance(spells, list) else [],
             "turned": [t for t in turned if isinstance(t, dict) and t.get("at") and t.get("kind")] if isinstance(turned, list) else []}
 
 
@@ -119,6 +124,8 @@ def _change(environ, now):
             if json.dumps(data) != was:
                 old = (now - KEPT_FOR).timestamp()
                 data["turned"] = [t for t in data["turned"] if (agent_programs.seconds(t["at"]) or 0) > old][-KEPT:]
+                old = (now - SPELLS_FOR).timestamp()
+                data["spells"] = [s for s in data["spells"] if (agent_programs.seconds(s.get("until") or s.get("seen")) or 0) > old]
                 file_lock.patiently(lambda: atomic_write(path, (json.dumps(data, indent=2) + "\n").encode("utf-8")))
     except file_lock.LockBusy:
         raise claims.ClaimError("the record of who is here is busy; try again in a moment") from None
@@ -135,10 +142,44 @@ def after_minutes(environ=None):
     return None if value == NEVER else int(value)
 
 
+def _spell(data, state, key, now):
+    """Brings the last spell up to what a look found. `key` is when the last key was pressed, in seconds, or None."""
+    last = data["spells"][-1] if data["spells"] and not data["spells"][-1].get("until") else None
+    began = agent_programs.seconds(state["since"]) if state["away"] else None
+    if last and state["by"] != PRESS:
+        seen = agent_programs.seconds(last.get("seen")) or 0
+        if not state["away"] or began > max(seen, agent_programs.seconds(last["from"]) or 0) + 1:
+            # They were back: by the key that began this new quiet, or by the newest one.
+            back = began if state["away"] else key if key is not None else now.timestamp()
+            last["until"] = _stamp(datetime.fromtimestamp(back, timezone.utc))
+            last = None
+    if state["away"] and last is None:
+        data["spells"].append({"from": state["since"], "by": state["by"], "seen": _stamp(now)})
+    elif state["away"]:
+        if state["by"] == PRESS:
+            last["by"] = PRESS
+        if now.timestamp() - (agent_programs.seconds(last.get("seen")) or 0) >= SEEN_EVERY_S:
+            last["seen"] = _stamp(now)
+
+
 def look(environ=None, now=None, idle=idle_seconds):
+    """As `_look`, and the spell it belongs to is kept: only written when one is open or begins."""
+    now = now or datetime.now(timezone.utc)
+    state = _look(environ, now, idle)
+    spells = _read(record_file(environ))["spells"]
+    if state["away"] or (spells and not spells[-1].get("until")):
+        key = None if state["idleSeconds"] is None else now.timestamp() - state["idleSeconds"]
+        try:
+            with _change(environ, now) as data:
+                _spell(data, state, key, now)
+        except (OSError, claims.ClaimError):
+            pass                                                # who is here is known all the same
+    return state
+
+
+def _look(environ, now, idle):
     """Whether they are away now: {"away", "by", "since", "idleSeconds", "afterMinutes"}. While a press stands, the newest key seen is
     written down, which is how the first key of the morning is told from a bumped mouse."""
-    now = now or datetime.now(timezone.utc)
     quiet = idle()
     minutes = after_minutes(environ)
     found = {"away": False, "by": None, "since": None, "idleSeconds": None if quiet is None else round(quiet), "afterMinutes": minutes}
@@ -161,6 +202,16 @@ def press(asleep, environ=None, now=None):
     now = now or datetime.now(timezone.utc)
     with _change(environ, now) as data:
         data["pressed"] = data["lastKey"] = _stamp(now) if asleep else None
+        last = data["spells"][-1] if data["spells"] and not data["spells"][-1].get("until") else None
+        if asleep and not last:
+            data["spells"].append({"from": _stamp(now), "by": PRESS, "seen": _stamp(now)})
+        elif last:
+            last.update({"by": PRESS} if asleep else {"until": _stamp(now)})
+
+
+def spells(environ=None):
+    """Every spell of being away that is kept, oldest first: {"from", "by", "seen", "until" once it ended}."""
+    return _read(record_file(environ))["spells"]
 
 
 # ---------------------------------------------------------------- what a session is told

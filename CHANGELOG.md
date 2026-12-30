@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.373.0] - 2026-12-30
+
+**What every agent session did while you were away, told in order** (slice cc-s1.1 of phobos-rimworld's list; the owner's go of 30 Dec 2026:
+"As far as the time allows"). The design is phobos-companion's `docs/night-story.md`. Tried over one real day of the owner's: 41 sessions,
+95 commits in four repositories, and 14 failed checks, each put right later. It names no game, and works with one agent program and git alone.
+
+### Added
+
+- **`story show`**: the last time away (or `--hours`, or one `--night`), with what is left for the person first, each session once, and every
+  commit, failed check, stopped landing, turned-back question and interruption in order. No word of a conversation is read out or kept.
+- **`story nights`**: the times away of the last week that can be told again.
+- **The runs of the line are kept eight days**, in `claims-runs.jsonl` beside the board. The line itself keeps 50, which one busy evening fills.
+- **`away` keeps each time away for a week**: from when, until when, and whether it began by a press.
+
+### Changed
+
+- `sessions show --json` gives each session's own ID. `away` keeps up to 200 of the week's turned-back questions, where it kept 50.
+
 ## [1.372.1] - 2026-12-30
 
 **Queueing two runs of one session no longer puts it ahead of the others in the line** (toward phobos-rimworld's sc-s3, SC32).

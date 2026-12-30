@@ -1,0 +1,154 @@
+"""What an agent program's own records say of a stretch of time: which sessions worked, when, on what, and what stopped them (1.373.0;
+phobos-companion's docs/night-story.md). `story` is its reader.
+
+Claude Code writes each session into a file of its own, one JSON object a line. These are the person's own conversations, so:
+
+- **None of their words are kept or handed on**, but for the title the program gives a session. What is taken from a line is its time, its
+  kind, the paths of files edited, the short names of commits a command made, and which kind of fault stopped an answer.
+- **They are not a promise**: their shape may change with any version. A line that does not read is passed over, and nothing is ever
+  decided by them. `story` says when none could be read.
+
+Another agent program is a reader here, under its ID of agent-programs.json.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+
+from . import agent_programs
+
+BRIDGED_S = 15 * 60             # a quiet of no more than this is one stretch of work: a check runs so long
+MAX_FILES = 400
+HEAVY = (b'{"type":"api-request', b'{"type":"data-flow', b'{"type":"attachment')     # large lines that hold nothing asked for here
+COMMIT = re.compile(r"^\[[^\]\n]{1,200}? ([0-9a-f]{7,40})\] ", re.M)
+LIMIT, OFFLINE, REFUSED, FAULT = "limit", "offline", "refused", "fault"
+MODEL = "model"
+STOPS = {"rate_limit": LIMIT, "billing_error": LIMIT, "credit_balance": LIMIT, "overloaded": FAULT}
+
+
+def _stamp(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds")
+
+
+def _why(line):
+    """Which kind of fault an answer ended with, in place of an answer."""
+    if line.get("refusingModel") or line.get("error") == "refusal":
+        return REFUSED
+    if line.get("apiError") == "connection_failed":
+        return OFFLINE
+    return STOPS.get(line.get("error"), FAULT)
+
+
+def _text(content):
+    """The text of a tool's answer, whichever of its two shapes it has."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(str(part.get("text") or "") for part in content if isinstance(part, dict)) if isinstance(content, list) else ""
+
+
+def _claude_file(file, since, until):
+    """One session's file, between two moments, or None when it did nothing then."""
+    found = {"program": "claude-code", "id": file.stem, "name": None, "cwd": None, "edits": set(), "commits": {}, "stops": [], "asked": 0,
+             "turns": 0}
+    first, times, mid, given = None, [], None, None
+    with open(file, "rb") as lines:
+        for raw in lines:
+            if raw.startswith(HEAVY):
+                continue
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(line, dict):
+                continue
+            kind = line.get("type")
+            if kind == "ai-title":
+                found["name"] = line.get("aiTitle") or found["name"]
+            elif kind == "custom-title":
+                given = line.get("customTitle") or given
+            at = agent_programs.seconds(line.get("timestamp"))
+            if at is None:
+                continue
+            first = at if first is None else min(first, at)
+            if not since <= at <= until:
+                continue
+            if kind == "file-history-delta" and isinstance(line.get("trackingPath"), str):
+                found["edits"].add(line["trackingPath"])
+            if kind not in ("user", "assistant", "system") or line.get("isSidechain"):
+                continue
+            found["cwd"] = line.get("cwd") or found["cwd"]
+            if line.get("isApiErrorMessage"):
+                found["stops"].append({"at": _stamp(at), "kind": _why(line), "again": None})
+                mid = False
+                continue
+            if kind == "system":
+                if line.get("subtype") == "model_refusal_fallback":
+                    found["stops"].append({"at": _stamp(at), "kind": MODEL, "again": _stamp(at), "to": str(line.get("fallbackModel") or "")[:80]})
+                continue
+            times.append(at)
+            message = line.get("message") if isinstance(line.get("message"), dict) else {}
+            if kind == "assistant":
+                for stop in found["stops"]:
+                    stop["again"] = stop["again"] or _stamp(at)
+                ended = message.get("stop_reason") in ("end_turn", "stop_sequence")
+                found["turns"] += ended
+                mid = not ended
+                continue
+            parts = message.get("content")
+            answers = [p for p in parts if isinstance(p, dict) and p.get("type") == "tool_result"] if isinstance(parts, list) else []
+            if b"] " in raw:
+                for part in answers:
+                    for short in COMMIT.findall(_text(part.get("content"))):
+                        found["commits"].setdefault(short, _stamp(at))
+            origin = line.get("origin") if isinstance(line.get("origin"), dict) else {}
+            if not answers:
+                mid = True
+                found["asked"] += origin.get("kind") == "human"
+    if not times and not found["stops"]:
+        return None
+    times.sort()
+    spans = []
+    for at in times:
+        if spans and at - spans[-1][1] <= BRIDGED_S:
+            spans[-1][1] = at
+        else:
+            spans.append([at, at])
+    name = " ".join(str(given or found["name"] or "").split())[:120]
+    return {**found, "name": name or None, "edits": sorted(found["edits"]), "began": first is not None and first >= since,
+            "spans": [[_stamp(a), _stamp(b)] for a, b in spans], "midway": bool(mid)}
+
+
+def claude_code(since, until, environ=None):
+    from . import sessions_report
+    folder = sessions_report.own_folder(environ).with_name("projects")
+    try:
+        files = [(f.stat().st_mtime, f) for project in folder.iterdir() if project.is_dir() for f in project.glob("*.jsonl")]
+    except OSError:
+        return None, 0
+    files = [f for changed, f in sorted(files, key=lambda x: x[0], reverse=True) if changed >= since]
+    found = []
+    for file in files[:MAX_FILES]:
+        try:
+            told = _claude_file(Path(file), since, until)
+        except OSError:
+            continue
+        if told:
+            found.append(told)
+    return found, max(0, len(files) - MAX_FILES)
+
+
+READERS = {"claude-code": claude_code}
+
+
+def read(since, until, environ=None):
+    """(every session that did something between two moments, the programs whose records are here, how many files were left out)."""
+    found, programs, left = [], [], 0
+    for program, reader in READERS.items():
+        told, over = reader(since.timestamp(), until.timestamp(), environ)
+        if told is not None:
+            programs.append(program)
+            found += told
+            left += over
+    return found, programs, left

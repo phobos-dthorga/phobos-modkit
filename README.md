@@ -135,6 +135,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`steam-publish`](docs/workshop-publishing.md) | any | release notes, staging and the owner-run Workshop uploader |
 | [`steam-reviews`](docs/steam-reviews.md) | any | what players say about a game or one of its DLCs on Steam: how many recommend it, and the newest reviews |
 | [`steam-workshop`](docs/workshop.md) | any | what players report about Workshop items lately, by ID or URL |
+| [`story`](docs/story.md) | any | what every agent session did, landed, failed at and had turned back while the person was away, in order |
 | [`substance-estimate`](docs/substance-estimate.md) | any | where each figure of a repository's substances came from, and figures for a molecule nobody has measured |
 | [`test-pass`](docs/test-pass.md) | any | what a repository's in-game test list is waiting for, from the game's notes and the owner's verdicts |
 | [`timing`](docs/timing.md) | any | the timing blocks a game's own dev-mode timing wrote to its log, as a cost line for each section |
