@@ -13,9 +13,11 @@ The claims board, with its rule in `rules/every-session.md`. D'thorga Companion'
   the repository's top, so two sessions writing it differently hold one claim. Inside a submodule's checkout
   (`external/phobos-modkit/python`) the repository is the one that holds it; in a worktree, its repository. A bare path claimed
   before still clashes with the same path in any repository, and is let go by its own words.
-- **A session names itself as other sessions address it** (`phobos-rimworld-11`), so a refused claim tells you whom to ask.
-- **Nothing expires by itself.** A claim older than a day is shown as old; `--force` takes it over or lets it go once its session
-  has ended or agreed.
+- **A session names itself as other sessions address it** (`phobos-rimworld-11`), so a refused claim tells you whom to ask. **A name
+  another running session uses is refused** (1.364.0).
+- **Nothing expires by itself.** A claim older than a day is shown as old, and the board says whether its session runs; `--force` takes
+  it over or lets it go once that session is not running and will not come back to it, or has agreed.
+- **"Not running" is never "ended"**: a closed session can be [resumed](#whether-a-session-runs) days later.
 - **A board that cannot be read is never an empty one** (1.333.0): see [A damaged board](#a-damaged-board).
 
 ## Examples
@@ -25,6 +27,7 @@ python -m phobos_modkit claims list
 python -m phobos_modkit claims take "phobos-modkit 1.44.0" --by phobos-rimworld-11 --note "claims board"
 python -m phobos_modkit claims release "phobos-modkit 1.44.0" --by phobos-rimworld-11
 python -m phobos_modkit claims release --all --by phobos-rimworld-11
+python -m phobos_modkit claims mine                   what this session still holds
 ```
 
 ## Reports and options
@@ -37,6 +40,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `list` | Every claim, oldest first, with its age. | reads only |
 | `take` | Holds a thing for a session. Adds or refreshes one claim on the board, putting a damaged board's last good copy back first. | writes |
 | `release` | Lets a thing go. Removes a session's claims from the board, putting a damaged board's last good copy back first. | writes |
+| `mine` | What this session still holds. Writes down on this session's claims that it runs again, in this process. | writes, with `--session-start` |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -48,6 +52,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--by VALUE` | `release` | the session letting go. Required. |  |
 | `--all` | `release` | everything the session holds |  |
 | `--force` | `release` | let go of a claim another session left behind |  |
+| `--by VALUE` | `mine` | the session's name, where its agent program gives no ID of its own |  |
+| `--session-start` | `mine` | for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
@@ -57,7 +63,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 ## Outputs
 
 With `--json` ([common options](common-options.md)), `list`'s `data.claims` holds each claim's `what`, `by`, `taken` (UTC), `note`
-when given, `hours` and `old`; `data.board` is the file. `take` and `release` answer `data.ok`, with `refusal` when refused. A
+when given, `hours`, `old`, `state` (`running`, `notRunning` or `unknown`) and `session`; `data.board` is the file. `mine` gives `data.claims`. `take` and `release` answer `data.ok`, with `refusal` when refused. A
 damaged board adds `data.unreadable` to `list`, and `data.mended` to the `take` or `release` that put it right.
 
 ## Effects
@@ -68,6 +74,23 @@ One file, `claims.json` in D'thorga Companion's folder (`claimsPath`, `PHOBOS_CL
 change holds `claims.json.lock` (made with exclusive create, waited on for up to ten seconds, broken when a crashed run left it more
 than a minute old) and writes the board whole, on the disk before it takes the old one's place (`files.atomic_write`). The board as
 it was before that change stays beside it as `claims.json.last-good`.
+
+### Whether a session runs
+
+Each claim keeps its `session`: the agent program, the session's own ID, its process number and when it was last seen. Which programs, and
+which environment variables say so, are rows of `python/phobos_modkit/agent-programs.json`: a new program is a new row.
+
+| The board says | When |
+| --- | --- |
+| running | Its process is there, and began before the session was last seen, so a number given to another program is told apart |
+| not running; it may be resumed | The process has gone, or was later seen with another session (`/clear` does that) |
+| cannot tell | The program gives no process number, or an older kit took the claim. It works by name, as before |
+
+Two claims are one session's when their IDs match, else when their names do. Every `take` and `release` writes down that the session was seen.
+macOS does not say when a process began, so a reused number is taken for the session there.
+
+**At a session's start**, one hook in the owner's own Claude settings says what it still holds, and nothing when it holds nothing:
+`claims mine --session-start`.
 
 ### A damaged board
 

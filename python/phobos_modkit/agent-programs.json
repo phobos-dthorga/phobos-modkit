@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "description": "The agent programs whose sessions the claims board can tell apart: which environment variable holds a session's own ID, and which its process number. A program with no row works as before, by the name a session gives itself. Read by agent_programs.py; docs/claims.md explains it.",
+  "programs": [
+    {"id": "claude-code", "name": "Claude Code", "session": "CLAUDE_CODE_SESSION_ID", "process": "CLAUDE_PID",
+     "source": "https://code.claude.com/docs/en/env-vars"},
+    {"id": "codex", "name": "Codex", "session": "CODEX_THREAD_ID",
+     "source": "Seen in a Codex session's own environment; it gives no process number"}
+  ]
+}

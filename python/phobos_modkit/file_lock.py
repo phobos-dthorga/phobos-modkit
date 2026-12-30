@@ -73,7 +73,8 @@ def abandoned(path, stale_s, now=time.time):
     return now() - since > stale_s
 
 
-def _running_windows(pid, since):
+def _look_windows(pid):
+    """(whether the process is there, when it began in seconds or None)."""
     import ctypes
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -85,34 +86,55 @@ def _running_windows(pid, since):
     limited_information, no_such_process, still_active = 0x1000, 87, 259
     handle = kernel.OpenProcess(limited_information, False, pid)
     if not handle:
-        return ctypes.get_last_error() != no_such_process          # there, but not ours to ask: it runs
+        return ctypes.get_last_error() != no_such_process, None    # there, but not ours to ask: it runs
     try:
         code = wintypes.DWORD()
         if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != still_active:
-            return False
+            return False, None
         times = [wintypes.FILETIME() for _ in range(4)]
-        if since is not None and kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-            began = ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600
-            return began <= since + 1                              # begun after the lock: another process was given its number
-        return True
+        if kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return True, ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600
+        return True, None
     finally:
         kernel.CloseHandle(handle)
 
 
+def _began_linux(pid, proc=Path("/proc")):
+    """When a process began, from Linux's own files; None without them (macOS)."""
+    try:
+        since_boot = int((proc / str(pid) / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()[19])
+        boot = next(int(line.split()[1]) for line in (proc / "stat").read_text(encoding="utf-8").splitlines() if line.startswith("btime "))
+        return boot + since_boot / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration, AttributeError):
+        return None
+
+
+def _look(pid):
+    """(whether the process is there, when it began in seconds, or None where that cannot be told)."""
+    try:
+        if sys.platform == "win32":
+            return _look_windows(pid)
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False, None
+    except (OSError, AttributeError, ValueError, OverflowError):
+        return True, None
+    return True, _began_linux(pid)
+
+
+def began(pid):
+    """When a running process began, in seconds, or None when it has gone or cannot be told (1.364.0)."""
+    return _look(pid)[1]
+
+
 def running(pid, since=None):
-    """Whether the process is still there; on Windows, also that it began before `since` (seconds), since numbers are used again.
+    """Whether the process is still there and, on Windows and Linux, began before `since` (seconds), since numbers are used again.
     True whenever that cannot be told."""
     if pid == os.getpid():
         return True
-    try:
-        if sys.platform == "win32":
-            return _running_windows(pid, since)
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except (OSError, AttributeError, ValueError, OverflowError):
-        return True
+    there, start = _look(pid)
+    # Begun after `since`: another process was given its number. Linux counts its boot time in whole seconds, so two are allowed.
+    return there and (since is None or start is None or start <= since + 2)
 
 
 def _left_behind(lock):

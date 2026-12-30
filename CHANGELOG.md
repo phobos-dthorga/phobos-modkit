@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.364.0] - 2026-12-30
+
+**The claims board says whether the session holding a claim is running** (slice sc-s2 of phobos-rimworld's list; the owner's go of 30 Dec
+2026). The design is phobos-companion's `docs/session-coordination.md`, SC12 to SC19.
+
+### Added
+
+- **`claims`: a claim knows its agent session.** `claims list` says of each whether its session is running, is not running and when it was last
+  seen, or cannot be told. A session that is not running may be resumed, so it is never said to have ended. Which programs, and
+  where each says who it is, are rows of a table, `agent-programs.json`: Claude Code and Codex now. [docs/claims.md](docs/claims.md).
+- **`claims mine`: what this session still holds.** With `--session-start`, for a hook as a session starts or resumes, it says nothing when the
+  session holds nothing.
+
+### Changed
+
+- **A name another running session uses is refused**, so two sessions never let go of each other's claims. One session under two names is
+  known as one.
+- **`running` in `file_lock` tells a reused process number apart on Linux too**, as it did on Windows.
+
 ## [1.363.0] - 2026-12-30
 
 ### Changed

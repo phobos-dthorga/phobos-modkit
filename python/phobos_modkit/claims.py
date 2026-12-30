@@ -4,6 +4,7 @@
     claims take WHAT --by SESSION [--note TEXT]         holds WHAT for a session; refused while another session holds it
     claims release WHAT --by SESSION [--force]          lets it go (--force: one another session left behind)
     claims release --all --by SESSION                   lets go of everything a session holds
+    claims mine [--by SESSION] [--session-start]        what this session still holds; silent at a session's start when it holds nothing
 
 WHAT is a few plain words naming the thing: "phobos-modkit 1.44.0", "phobos-rimworld row 237", "D'thorga Framework 0.174.0".
 Two claims are the same thing when their words match, ignoring case and spacing. Since 1.232.0 (the owner's word of 11 Dec 2026,
@@ -18,7 +19,10 @@ the same thing worded differently:
   config/decisions.json" were both held at once): `take` and `release`, run inside a repository, turn a path into the repository's
   name and the path from its top, so both spellings are one claim. A submodule's checkout counts as inside the repository that holds
   it, and a worktree as its repository. A claim taken before, with a bare path, still clashes with the same path in any repository.
-A session names itself as other sessions address it (phobos-rimworld-11). A claim never expires by itself: one older than a day
+A session names itself as other sessions address it (phobos-rimworld-11). Since 1.364.0 a claim also keeps which agent session took it
+(agent_programs.py: its program, its own ID, its process number and when it was last seen), so the board can say whether that session
+runs now, and a name already in use by another running session is refused. Two claims are one session's when their IDs match, else
+when their names do. A claim never expires by itself: one older than a day
 is shown as old, so a session that ended without letting go is easy to see, and --force lets another session take it over.
 
 The board is one file, claims.json in D'thorga Companion's folder (claimsPath, PHOBOS_CLAIMS), changed under a lock file and
@@ -43,7 +47,7 @@ import re
 import shutil
 import sys
 
-from . import file_lock
+from . import agent_programs, file_lock
 from .files import atomic_write
 from .manifest import READS, WRITES
 from .paths import companion_data, resolve
@@ -440,6 +444,53 @@ def meanings(path, known=None, now=None):
     return found
 
 
+def sessions_on(claims):
+    """Every agent session a board's claims were taken by, as each was last seen."""
+    return [c["session"] for c in claims if isinstance(c.get("session"), dict)]
+
+
+def state_of(claim, claims=()):
+    """Whether the session holding a claim runs now: agent_programs' running, notRunning or unknown."""
+    return agent_programs.state(claim.get("session"), sessions_on(claims))
+
+
+def state_words(state, session=None, now=None):
+    """A session's state as the board says it. A session that is not running may be resumed, so it is never said to have ended."""
+    if state == agent_programs.RUNNING:
+        return "running"
+    if state != agent_programs.NOT_RUNNING:
+        return "cannot tell"
+    hours = _hours((session or {}).get("seen"), _now(now))
+    return ("not running" + (f", last seen {_age(hours)} ago" if hours is not None else "") + "; it may be resumed")
+
+
+def _of_session(claim, by, session):
+    """Whether a claim is this session's: by the agent sessions' own IDs where both have one that matches, else by the name. A name
+    in use by another running session is refused before this is asked (_name_is_free)."""
+    return agent_programs.same(claim.get("session"), session) is True or claim["by"] == by
+
+
+def _name_is_free(claims, by, session):
+    """Refuses a name another agent session uses while it runs: two sessions under one name could take and let go of each other's
+    claims."""
+    if session is None:
+        return
+    for claim in claims:
+        if (claim["by"] == by and agent_programs.same(claim.get("session"), session) is False
+                and state_of(claim, [*claims, {"session": session}]) == agent_programs.RUNNING):
+            start = file_lock.began(claim["session"]["pid"])
+            since = _now(datetime.fromtimestamp(start, timezone.utc)).isoformat(timespec="seconds") if start else "?"
+            raise ClaimError(f"the name {by} is in use by another session, running since {since}, which holds {claim['what']}; "
+                             "give this session a name of its own")
+
+
+def _seen(claims, session):
+    """Writes down on every claim of a session that it was seen now, in this process: a resumed one has a new process number."""
+    if session is None:
+        return claims
+    return [{**c, "session": session} if agent_programs.same(c.get("session"), session) else c for c in claims]
+
+
 def _check_words(what, by):
     what, by = " ".join(str(what or "").split()), " ".join(str(by or "").split())
     if not what or len(what) > MAX_WORDS:
@@ -449,48 +500,80 @@ def _check_words(what, by):
     return what, by
 
 
-def take(path, what, by, note=None, now=None, force=False, known=None):
+def take(path, what, by, note=None, now=None, force=False, known=None, session=None):
     """Holds a thing for a session; the same session taking it again refreshes it. Refused while another session holds the same thing
-    or one that clashes with it (clash, with what known says of names). Returns the claim."""
+    or one that clashes with it (clash, with what known says of names). `session` is the agent session asking, as
+    agent_programs.current gives it. Returns the claim."""
     what, by = _check_words(what, by)
     note = " ".join(str(note or "").split())[:MAX_NOTE] or None
     with _locked(path):
         claims = read_board(path)
+        _name_is_free(claims, by, session)
         key = same_thing(what)
         held = next((c for c in claims if same_thing(c["what"]) == key), None)
-        if (held is None or held["by"] == by) and not force:
-            held = next((c for c in claims if c["by"] != by and clash(c["what"], what, known)), held)
-        if held and held["by"] != by and not force:
+        if (held is None or _of_session(held, by, session)) and not force:
+            held = next((c for c in claims if not _of_session(c, by, session) and clash(c["what"], what, known)), held)
+        if held and not _of_session(held, by, session) and not force:
             same = "" if same_thing(held["what"]) == key else f", which is {what} worded another way"
-            raise ClaimError(f"{held['what']} is held by {held['by']} since {held.get('taken', '?')}{same}; ask them, or use --force "
-                             "if that session has ended")
-        claims = [c for c in claims if same_thing(c["what"]) != key]
+            raise ClaimError(f"{held['what']} is held by {held['by']} since {held.get('taken', '?')}{same}{_whether_running(held, claims, now)}; "
+                             "ask them, or use --force if that session is not running and will not come back to it")
+        claims = _seen([c for c in claims if same_thing(c["what"]) != key], session)
         claim = {"what": what, "by": by, "taken": _now(now).isoformat(timespec="seconds")}
         if note:
             claim["note"] = note
+        if session:
+            claim["session"] = session
         claims.append(claim)
         _write_board(path, claims)
     return claim
 
 
-def release(path, what, by, force=False, everything=False):
+def _whether_running(claim, claims, now=None):
+    """", whose session is ..." for a refusal, or nothing when that cannot be told."""
+    state = state_of(claim, claims)
+    return "" if state == agent_programs.UNKNOWN else f", whose session is {state_words(state, claim.get('session'), now)}"
+
+
+def held_by(claims, by=None, session=None):
+    """The claims a session holds: those under its name, and those its own ID took under any name. A name that only another session
+    has used brings that session's claims alone."""
+    named = [c for c in claims if c["by"] == by] if by else []
+    if named and session and not any(agent_programs.same(c.get("session"), session) is True for c in named):
+        return named
+    return [c for c in claims if c in named or agent_programs.same(c.get("session"), session) is True]
+
+
+def release(path, what, by, force=False, everything=False, session=None):
     """Lets a thing go, or everything a session holds; returns the claims let go."""
     by = " ".join(str(by or "").split())
     if not by:
         raise ClaimError("name the session with --by")
     with _locked(path):
         claims = read_board(path)
+        if not force:
+            _name_is_free(claims, by, session)
         if everything:
-            gone = [c for c in claims if c["by"] == by]
+            gone = held_by(claims, by, session)
         else:
             what, by = _check_words(what, by)
             gone = [c for c in claims if same_thing(c["what"]) == same_thing(what)]
             if not gone:
                 raise ClaimError(f"nobody holds {what}")
-            if gone[0]["by"] != by and not force:
-                raise ClaimError(f"{gone[0]['what']} is held by {gone[0]['by']}, not {by}; use --force if that session has ended")
-        _write_board(path, [c for c in claims if c not in gone])
+            if not _of_session(gone[0], by, session) and not force:
+                raise ClaimError(f"{gone[0]['what']} is held by {gone[0]['by']}, not {by}{_whether_running(gone[0], claims)}; use --force "
+                                 "if that session is not running and will not come back to it")
+        _write_board(path, _seen([c for c in claims if c not in gone], session))
     return gone
+
+
+def mine(path, by=None, session=None, refresh=False):
+    """What a session holds, oldest first (1.364.0). With `refresh`, a session that holds something is written down as seen now, so a
+    resumed one is not shown as not running until its next claim."""
+    found = held_by(read_board(path), by, session)
+    if refresh and session and any(agent_programs.same(c.get("session"), session) for c in found):
+        with _locked(path):
+            _write_board(path, _seen(read_board(path), session))
+    return found
 
 
 def _parser():
@@ -508,7 +591,11 @@ def _parser():
     r.add_argument("--by", required=True, help="the session letting go")
     r.add_argument("--all", action="store_true", help="everything the session holds")
     r.add_argument("--force", action="store_true", help="let go of a claim another session left behind")
-    for parser in (s, t, r):
+    m = sub.add_parser("mine", help="what this session still holds")
+    m.add_argument("--by", help="the session's name, where its agent program gives no ID of its own")
+    m.add_argument("--session-start", action="store_true",
+                   help="for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again")
+    for parser in (s, t, r, m):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -526,6 +613,25 @@ def _mended_line(mended):
             f"{aside}A change made just before the damage may be missing: check that what you hold is still listed.")
 
 
+def _mine(args, path, session, answer):
+    """`claims mine`: what this session holds."""
+    if session is None and not args.by:
+        if args.session_start:
+            return EXIT_OK
+        raise ClaimError("this agent program gives no session ID here, so name the session with --by")
+    found = _aged(mine(path, args.by, session, refresh=args.session_start))
+    if not found and args.session_start:
+        return EXIT_OK
+    report = Report(f"This session holds {_held(found)}" if found else "This session holds nothing")
+    if found:
+        report.section("Held", Table(["What", "By", "For", "Note"],
+                                     [[c["what"], c["by"], _age(c["hours"]), c.get("note", "")] for c in found]))
+        report.section("How", Bullets(["Let go of what is committed or no longer needed: claims release WHAT --by SESSION.",
+                                       "Keep using the same name with --by, so other sessions know whom to ask."]))
+    answer(report, {"claims": found})
+    return EXIT_OK
+
+
 def main(argv=None, out=None, environ=None, cwd=None):
     out = out or sys.stdout
     try:
@@ -534,6 +640,7 @@ def main(argv=None, out=None, environ=None, cwd=None):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact else home_redactor()
     path = board_file(environ)
+    session = agent_programs.current(environ)
     mended = None
 
     def answer(report, data):
@@ -546,7 +653,8 @@ def main(argv=None, out=None, environ=None, cwd=None):
         if args.report in ("take", "release"):
             mended = mend(path)
         if args.report == "take":
-            claim = take(path, in_repository(args.what, cwd), args.by, args.note, force=args.force, known=known_names(environ))
+            claim = take(path, in_repository(args.what, cwd), args.by, args.note, force=args.force, known=known_names(environ),
+                         session=session)
             answer(Report(f"Claimed: {claim['what']}, by {claim['by']}"), {"ok": True, "claim": claim})
             return EXIT_OK
         if args.report == "release":
@@ -554,23 +662,26 @@ def main(argv=None, out=None, environ=None, cwd=None):
                 raise ClaimError("name the thing to let go, or --all")
             named = in_repository(args.what, cwd) if args.what else args.what
             try:
-                gone = release(path, named, args.by, args.force, args.all)
+                gone = release(path, named, args.by, args.force, args.all, session)
             except ClaimError:
                 # A claim taken before 1.281.0 with a bare path is let go by its own words.
                 if args.all or same_thing(named) == same_thing(args.what) or any(
                         same_thing(c["what"]) == same_thing(named) for c in read_board(path)):
                     raise
-                gone = release(path, args.what, args.by, args.force, args.all)
+                gone = release(path, args.what, args.by, args.force, args.all, session)
             report = Report(f"Released: {len(gone)}")
             if gone:
                 report.section("Let go", Bullets([c["what"] for c in gone]))
             answer(report, {"ok": True, "released": gone})
             return EXIT_OK
+        if args.report == "mine":
+            return _mine(args, path, session, answer)
     except ClaimError as refused:
         answer(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED
     held, trouble = board_or_copy(path)
-    found = _aged(held)
+    now = _now()
+    found = [{**c, "state": state_of(c, held)} for c in _aged(held, now)]
     data = {"board": str(path), "oldHours": OLD_HOURS, "claims": found}
     if trouble:
         data["unreadable"] = {"why": trouble.why, "damaged": trouble.damaged, "asOf": trouble.copied}
@@ -582,9 +693,9 @@ def main(argv=None, out=None, environ=None, cwd=None):
     else:
         report = Report(f"Claims: {len(found)} held" if found else "Claims: nothing held")
     if found:
-        report.section("Held", Table(["What", "By", "For", "Note"],
-                                     [[c["what"], c["by"], _age(c["hours"]) + (" (old)" if c["old"] else ""), c.get("note", "")]
-                                      for c in found]))
+        report.section("Held", Table(["What", "By", "For", "Its session", "Note"],
+                                     [[c["what"], c["by"], _age(c["hours"]) + (" (old)" if c["old"] else ""),
+                                       state_words(c["state"], c.get("session"), now), c.get("note", "")] for c in found]))
     report.section("How", Bullets(["Before using a shared version number, test row or file: claims take WHAT --by SESSION.",
                                    "When it is committed: claims release WHAT --by SESSION."]))
     answer(report, data)
@@ -593,5 +704,7 @@ def main(argv=None, out=None, environ=None, cwd=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which agent session is working on what?"},
+                        "mine": {"effect": WRITES, "when": "--session-start",
+                                 "note": "writes down on this session's claims that it runs again, in this process"},
                         "take": {"effect": WRITES, "note": "adds or refreshes one claim on the board, putting a damaged board's last good copy back first"},
                         "release": {"effect": WRITES, "note": "removes a session's claims from the board, putting a damaged board's last good copy back first"}}}
