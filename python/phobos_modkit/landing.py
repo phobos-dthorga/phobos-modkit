@@ -502,7 +502,14 @@ def run_step(landing, step, folder, output):
 
 # ---------------------------------------------------------------- one try
 
-def join_all(rules, folder, sides, commit):
+def brought_forward(main="origin/main", ahead=False):
+    """What is to be done in a checkout whose change and main's cannot be joined, in a sentence. `land forward` refuses such a file, and one
+    with commits of its own altogether, so the change is set aside first; `clashes` says it too."""
+    reads, moves = ("its last commit has it (git show HEAD:FILE)", f"git merge {main}") if ahead else (f"main has it (git show {main}:FILE)", "land forward")
+    return f"Keep a copy of the change, make the file there read as {reads}, then {moves}, and put the change back so that it holds both"
+
+
+def join_all(rules, folder, sides, commit, ahead=False):
     """{path: how each named file will be on `commit`}; Stopped at the first place both changed."""
     found = {}
     for path, (mine, base) in sides.items():
@@ -513,8 +520,7 @@ def join_all(rules, folder, sides, commit):
         try:
             found[path] = rules.join(path, mine, base, theirs)
         except Clash as clash:
-            raise Stopped(f"main changed the same place meanwhile. {clash}. Bring your checkout forward (land forward), mend it there, then "
-                          "land resume") from None
+            raise Stopped(f"main changed the same place meanwhile. {clash}. {brought_forward(ahead=ahead)}. Then land resume") from None
     return found
 
 
@@ -594,7 +600,7 @@ def attempt(landing, config, top, whose, environ):
     else:
         folder = clean_copy(landing, top, environ)
         behind = True
-        joined = join_all(config.rules, folder, sides, "origin/main")
+        joined = join_all(config.rules, folder, sides, "origin/main", not is_ancestor(top, line(top, "rev-parse", "HEAD"), "origin/main"))
         lay(folder, joined)
         get_ready(landing, config, folder, top)
     if behind and config.prepare:                               # what is written from the whole repository is written again on the joined one

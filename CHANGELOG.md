@@ -4,6 +4,34 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.374.2] - 2026-12-30
+
+**What the clash report tells you to do can now be followed to the end, and the night's story misses no session that waits for you** (toward
+slices cc-s1 and cc-s4). A second review tried 1.374.1 the same way; every fault it could prove is mended, with a test for each.
+
+### Fixed
+
+- **A session that asked before you left was missing from "Left for you"** in `story`, where it did nothing since: the story said that nothing
+  waits. Every session whose program says it waits is told of now. Where no program says it, the story says that it could not be told.
+- **What to do where main went past a landing did not work**, in `clashes` and where `land` itself stops: mending the file alone was stopped
+  again. The words give the steps that do, each tried to the end; a worktree with commits of its own has steps of its own.
+- **Each session in a shared checkout hears of its own files** that main went past, not only the one whose file comes first by name; and every
+  such file is named, not the first alone. The first line counts pieces of work.
+- **Two worktrees where one was made from the other**: what one of them took in of main is no longer told as its session's work, the false clash
+  after both took main in is gone, and files both hold alike are asked of git once (300 of them took 12 seconds).
+- **After a landing of only some rows** of a file, the other session still hears of its own clash there.
+- **A session that only holds a claim is no longer said to have changed the file last.**
+- **`story` names nobody where a later session only quoted a commit's message**: nobody else may have written it, however long before. A message
+  may now be written 24 hours before its commit, as when a landing waits all night, even by a session that did nothing since.
+- **`story` gives the same answer from any folder**, and knows a session that worked in a worktree outside its repository.
+- **A cut-off session that was only opened again is no longer said to have gone on.**
+- **`story` gives the day with a time before the stretch it tells of.**
+- **main is called by its own name** (`origin/main`) where a checkout only says `origin/HEAD`.
+
+### Added
+
+- `story show --json` gives `waitingKnown`, and the `name` of each session that waits.
+
 ## [1.374.1] - 2026-12-30
 
 **The clash report and the night's story say what is true in the cases they got wrong** (toward slices cc-s1 and cc-s4). A review of 1.373.0 and

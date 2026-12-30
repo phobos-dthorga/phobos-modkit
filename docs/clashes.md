@@ -18,11 +18,12 @@ the commands they run anyway. The design is phobos-companion's `docs/coordinator
 | Kind | It means | What next |
 | --- | --- | --- |
 | `clash` | Two pieces cannot be joined, or gave different things one number (a version, a test row) | One of the two changes theirs, by the rule below |
-| `main` | main changed the same place since the piece was begun. One row for a piece, with its files | Make the file read as main has it, `land forward`, and put the change back. A worktree with commits of its own merges main |
+| `main` | main changed the same place since the piece was begun. One row for each session's files of a piece | Keep a copy, make the file read as main has it, `land forward`, put the change back holding both; of a landing, then `land resume`. A worktree with commits of its own commits what is unfinished, and merges main |
 | `shared` | Two sessions changed one file of one checkout, or one changed it and another holds a claim on it. Nothing but they can tell their lines apart | `land start --rows` or `--own`, or both agree |
 
 A **piece** is what a checkout or a worktree holds that main does not, its own commits too, or a landing that is kept and not done. A landing
-and the checkout it came from are one piece of work, told once. What two worktrees both hold already is no difference between them.
+and the checkout it came from are one piece of work, told once; a landing that took only some rows of a file speaks for nobody else's. What two
+worktrees both hold already is no difference between them, and what one took in of main is not its session's work.
 
 ## Who changes theirs
 
@@ -30,7 +31,8 @@ The first of these that settles it:
 
 1. **A landing that has its files already stands**; the other changes. Of two landings, the later one changes.
 2. **One whose session is known not to run is not asked** while the other's runs.
-3. **Whoever changed the file last** changes it again. Nobody can say it of a file that was taken away.
+3. **Whoever changed the file last** changes it again. Nobody can say it of a file that was taken away. A session that only holds a claim on
+   the file is named as that, since nothing shows that it wrote there.
 4. Otherwise nobody is named: they agree, by a message.
 
 ## When a session hears of it

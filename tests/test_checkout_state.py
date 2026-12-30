@@ -20,8 +20,11 @@ def when(**ago):
     return (datetime.now(timezone.utc) - timedelta(**ago)).isoformat(timespec="seconds")
 
 
+SEEN = when()                   # one time for all: of two sessions of one process, the one seen later is the one that runs
+
+
 def session(name, pid=None):
-    return {"program": "claude-code", "id": name, "pid": pid or os.getpid(), "seen": when()}
+    return {"program": "claude-code", "id": name, "pid": pid or os.getpid(), "seen": SEEN}
 
 
 class CheckoutTests(unittest.TestCase):

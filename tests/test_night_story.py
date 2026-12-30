@@ -101,6 +101,11 @@ def answers(minutes, stop="end_turn"):
     return minutes, "assistant", {"message": {"content": [{"type": "text", "text": PRIVATE}], "stop_reason": stop}}
 
 
+def opened_again(minutes):
+    """The line Claude Code writes itself when a session is opened again."""
+    return minutes, "assistant", {"message": {"model": "<synthetic>", "content": [{"type": "text", "text": "No response requested."}], "stop_reason": "stop_sequence"}}
+
+
 def fault(minutes, **more):
     return minutes, "assistant", {"isApiErrorMessage": True, "message": {"content": [{"type": "text", "text": PRIVATE}]}, **more}
 
@@ -217,6 +222,44 @@ class WhatEachSourceSays(StoryTests):
                     cwd=one)
         self.assertEqual(self.names(self.tell()), [("one-repo", "one"), ("two-repo", None), ("two-repo", None), ("two-repo", None)])
 
+    def test_a_later_quoter_is_not_named_for_the_author(self):
+        """A landing can wait all night, so its message is written long before its commit. Nobody else may have written it, however long ago."""
+        top = self.repository()
+        self.commit(top, "Written a night before it was made", 10)
+        self.commit(top, "Written two days before it was made", 5)
+        self.listed(top)
+        lines = [types(10 + 14 * 60, "Write", content="Written a night before it was made"), types(48 * 60, "Write", content="Written two days before it was made")]
+        self.record("one", *lines)
+        self.assertEqual([who for _, who in self.names(self.tell())], ["one", None])
+        self.record("two", types(60, "Write", content="Written a night before it was made\nWritten two days before it was made"))
+        self.assertEqual([who for _, who in self.names(self.tell())], [None, None])
+
+    def two_repositories(self):
+        """One subject committed in both, the first from a worktree that lies outside it."""
+        one, two, tree = self.repository("one-repo"), self.repository("two-repo"), self.base / "elsewhere"
+        git(one, "worktree", "add", "-q", "--detach", str(tree))
+        self.commit(tree, "Bump the shared kit to 1.2.3", 60)
+        self.commit(two, "Bump the shared kit to 1.2.3", 50)
+        self.listed(one, two)
+        return one, two, tree
+
+    def test_a_session_in_a_worktree_worked_in_that_repository(self):
+        one, _, tree = self.two_repositories()
+        self.record("one", types(61, "Write", content="Bump the shared kit to 1.2.3"), cwd=tree)
+        self.assertEqual(self.names(self.tell()), [("one-repo", "one"), ("two-repo", None)])
+        self.record("two", types(62, "Write", content="Bump the shared kit to 1.2.3"), cwd=one)
+        self.assertEqual(self.names(self.tell()), [("one-repo", None), ("two-repo", None)])
+
+    def test_a_short_path_is_read_from_the_sessions_own_folder(self):
+        """Not from the folder this command runs in: the same records give the same story everywhere."""
+        one, two, _ = self.two_repositories()
+        self.record("one", types(61, "Write", content="Bump the shared kit to 1.2.3"), (60, "file-history-delta", {"trackingPath": "src/a.txt"}), cwd=one)
+        self.addCleanup(os.chdir, os.getcwd())
+        for folder in (self.base, one, two):
+            os.chdir(folder)
+            self.assertEqual(self.names(self.tell()), [("one-repo", "one"), ("two-repo", None)], folder)
+        os.chdir(self.base)
+
     def test_every_commit_of_a_long_stretch_is_told(self):
         with mock.patch.object(night_story.checkout_state, "_git", side_effect=lambda top, *words, **more: (
                 "".join(f"\x1e{n:040x}\x1f{n:07x}\x1f{int(NOW.timestamp())}\x1fme@example.org\x1f\x1fSubject {n}\x1f\n" for n in range(450))
@@ -229,6 +272,36 @@ class WhatEachSourceSays(StoryTests):
         away.press(False, self.environ, NOW - timedelta(minutes=200))
         told = self.tell()
         self.assertEqual((self.of(told, "stop")[0]["again"], told["needs"], told["sessions"][0]["last"]), (at(100), [], at(320)))
+
+    def test_a_session_only_opened_again_has_not_gone_on(self):
+        self.record("one", asks(330), fault(320, error="rate_limit", message={"model": "<synthetic>", "content": []}), opened_again(300), opened_again(100))
+        away.press(True, self.environ, NOW - timedelta(minutes=400))
+        away.press(False, self.environ, NOW - timedelta(minutes=200))
+        told = self.tell()
+        self.assertEqual(([n["kind"] for n in told["needs"]], told["sessions"][0]["turns"]), (["stop"], 0))
+
+    def waiting(self, name, since):
+        """A session that runs now and waits for an answer, as its own program says."""
+        own = self.base / "claude" / "sessions"
+        own.mkdir(exist_ok=True)
+        (own / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": f"id-{name}", "cwd": str(self.base), "name": name, "status": "waiting",
+                                                               "statusUpdatedAt": (NOW - timedelta(minutes=since)).timestamp() * 1000}), encoding="utf-8")
+
+    def test_one_that_asked_before_the_time_told_of_still_waits(self):
+        self.record("early", asks(700), answers(690))
+        self.waiting("early", 690)
+        away.press(True, self.environ, NOW - timedelta(minutes=540))
+        away.press(False, self.environ, NOW - timedelta(minutes=60))
+        told = self.tell()
+        self.assertEqual((told["sessions"], told["waitingKnown"]), ([], True))
+        self.assertEqual(told["needs"], [{"kind": "waits", "session": None, "name": "early", "at": at(690)}])
+        out = io.StringIO()
+        with mock.patch.object(claims, "_now", lambda now=None: now or NOW):
+            night_story.main(["show"], out, self.environ, lambda: 0)
+        self.assertIn("early: waits for your answer", out.getvalue())
+
+    def test_where_no_program_says_which_waits_it_is_said(self):
+        self.assertFalse(self.tell()["waitingKnown"])
 
     def test_what_does_not_read_is_passed_over(self):
         self.record("one", asks(90), fault(80, error={"type": "new"}), (70, "assistant", {"cwd": 7, "message": {"content": "x"}}), answers(60))
@@ -247,6 +320,13 @@ class WhatEachSourceSays(StoryTests):
         with mock.patch.object(claims, "_now", lambda now=None: now or NOW):
             night_story.main(["show", "--hours", "120"], out, self.environ, lambda: 0)
         self.assertRegex(out.getvalue(), r"\| one in full \| \w{3} \d+ Dec, ")
+
+    def test_a_time_before_the_stretch_has_its_day_too(self):
+        self.runs(("one", "a", 24 * 60 + 200, 24 * 60 - 30, True))
+        out = io.StringIO()
+        with mock.patch.object(claims, "_now", lambda now=None: now or NOW):
+            night_story.main(["show", "--hours", "24"], out, self.environ, lambda: 0)
+        self.assertRegex(out.getvalue(), r"\| one \| \w{3} \d+ Dec, [^|]+ \| \d+:\d+ [ap]m \|")
 
     def test_a_landing_says_whose(self):
         top = self.repository()

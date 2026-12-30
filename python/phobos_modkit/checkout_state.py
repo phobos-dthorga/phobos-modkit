@@ -175,10 +175,10 @@ def _count(folder, words):
 
 
 def main_branch(top):
-    """What the checkout calls its remote's main branch, or None."""
+    """What the checkout calls its remote's main branch, by its own name where it has one, or None."""
     for name in ("origin/HEAD", "origin/main", "origin/master"):
         if _git(top, "rev-parse", "--verify", "--quiet", name):
-            return name
+            return (_git(top, "rev-parse", "--abbrev-ref", name) or "").strip() or name
     return None
 
 

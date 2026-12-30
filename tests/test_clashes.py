@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest import mock
 
-from landing_case import ME, OTHER, LandingTests as Case, rows
+from landing_case import ME, OTHER, SEEN, LandingTests as Case, rows
 from phobos_modkit import agent_programs, checkout_state, claims, clashes, landing
 
 BETWEEN = "between\n" * 6
@@ -29,7 +29,7 @@ class Clashes(Case):
     def named(self, *names):
         for name in names:
             claims.take(self.board, f"phobos-example {name}.txt", name, session={"program": "claude-code", "id": f"s-{name}", "pid": os.getpid(),
-                                                                                  "seen": claims._now().isoformat(timespec="seconds")})
+                                                                                  "seen": SEEN})
 
     def ask(self, *words):
         out = io.StringIO()
@@ -105,7 +105,30 @@ class WhatClashes(Clashes):
         self.git(self.repo, "fetch", "-q")
         clash, = self.look()["clashes"]
         self.assertEqual((clash["kind"], clash["files"]), ("main", ["a.txt", "b.txt"]))
-        self.assertIn("a.txt, and 1 more", self.ask("show", "--root", str(self.repo))[1])
+        said = self.ask("show", "--root", str(self.repo))[1]
+        self.assertIn("| a.txt, and also b.txt |", said)
+        self.assertIn("so that it holds both |", said)          # the way out is never cut short
+
+    def test_with_main_each_session_hears_of_its_own_files(self):
+        """Two sessions in one checkout, and main went past a file of each."""
+        self.edit("a.txt", "mine\n")
+        self.edit("b.txt", "theirs\n", OTHER)
+        for file in ("a.txt", "b.txt"):
+            self.main_gets(file, "main's\n")
+        self.git(self.repo, "fetch", "-q")
+        for who, file in ((ME, "a.txt"), (OTHER, "b.txt")):
+            said, = clashes.told(self.repo, self.board, self.environ, {"program": "claude-code", "id": f"s-{who}"})
+            self.assertTrue(said.startswith(f"{file}: "), said)
+            self.assertIn("until the other session's files here join too", said)
+        self.assertIn("# 1 piece would clash with main", self.ask("show", "--root", str(self.repo))[1])
+
+    def test_a_landing_hears_of_every_file_main_went_past(self):
+        for file in ("a.txt", "b.txt", "gone.txt"):
+            self.edit(file, "mine\n")
+            self.main_gets(file, "theirs\n")
+        self.git(self.repo, "fetch", "-q")
+        said, = json.loads(self.land("look", "--by", ME, "--root", str(self.repo), "--json", "--", "a.txt", "b.txt", "gone.txt")[1])["data"]["clashes"]
+        self.assertTrue(said.startswith("a.txt, and also b.txt, gone.txt: "), said)
 
     def test_two_in_one_file_of_one_checkout(self):
         self.edit("a.txt", "mine\n")
@@ -179,6 +202,60 @@ class WhatHidOne(Clashes):
         self.write("a.txt", "step one, again\n", one)
         self.two()
 
+    def stacked(self):
+        """Two worktrees with commits of their own, the second made from the first's, and main gone on in the same file since."""
+        lines = [f"line {n}\n" for n in range(1, 21)]
+        self.main_gets("a.txt", "".join(lines))
+        self.land("forward", "--root", str(self.repo))
+        one, two = self.tree("one"), self.base / "two"
+        self.write("b.txt", "step one\n", one)
+        self.git(one, "commit", "-qam", "one")
+        self.git(one, "worktree", "add", "-q", "--detach", str(two), "HEAD")
+        return one, two, lines
+
+    def change(self, tree, lines, **at):
+        self.write("a.txt", "".join(at.get(f"l{n}", text) for n, text in enumerate(lines, 1)), tree)
+        self.git(tree, "commit", "-qam", "more")
+
+    def test_what_one_of_them_took_in_of_main_is_not_that_sessions_work(self):
+        one, two, lines = self.stacked()
+        self.change(one, lines, l1="ONE\n")
+        self.main_gets("a.txt", "".join(["MAIN\n", *lines[1:]]))
+        self.git(two, "fetch", "-q")
+        self.git(two, "merge", "-q", "origin/main")
+        self.write("b.txt", "step two\n", two)
+        self.assertEqual([f[:2] for f in self.found()], [("main", "a.txt")])
+        self.change(one, lines, l1="ONE\n", l15="FIRST\n")
+        self.change(two, ["MAIN\n", *lines[1:]], l15="SECOND\n")
+        clash = next(c for c in self.look()["clashes"] if c["kind"] == "clash")
+        self.assertIn("line 15", clash["place"])
+        self.assertNotIn("MAIN", clash["place"])
+
+    def test_both_took_main_in(self):
+        one, two, lines = self.stacked()
+        self.write("b.txt", "step one, and two\n", two)
+        self.git(two, "commit", "-qam", "two")
+        self.main_gets("a.txt", "".join(["MAIN\n", *lines[1:]]))
+        for tree in (one, two):
+            self.git(tree, "fetch", "-q")
+            self.git(tree, "merge", "-q", "origin/main")
+        self.assertEqual(self.found(), [])
+
+    def test_much_held_by_both_is_asked_of_git_once(self):
+        one = self.tree("one")
+        for number in range(40):
+            self.write(f"many/{number}.txt", "same\n", one)
+        self.git(one, "add", "-A")
+        self.git(one, "commit", "-qm", "many")
+        two = self.base / "two"
+        self.git(one, "worktree", "add", "-q", "--detach", str(two), "HEAD")
+        self.write("b.txt", "more\n", two)
+        self.git(two, "commit", "-qam", "two")
+        with mock.patch.object(landing, "tree_side", side_effect=AssertionError("a file at a time")), mock.patch.object(
+                clashes, "_asked", side_effect=lambda top, wanted: {w: None for w in wanted}) as asked:
+            self.assertEqual(self.found(), [])
+        self.assertLessEqual(asked.call_count, 2)
+
     def test_what_was_not_looked_at_is_said_in_the_first_line(self):
         self.git(self.second, "remote", "remove", "origin")
         self.assertIn("1 repository not looked at", self.ask("show", "--root", str(self.repo), "--root", str(self.second))[1].splitlines()[0])
@@ -195,6 +272,7 @@ class WhatHidOne(Clashes):
         self.main_gets("a.txt", "theirs\n")
         self.git(self.repo, "fetch", "-q")
         clash, = self.look()["clashes"]
+        self.assertEqual(self.look()["main"], "origin/main")    # by its own name, whatever the checkout calls it by
         self.assertIn("make the file there read as main has it (git show origin/main:FILE), then land forward", clashes.next_words(clash))
         self.assertEqual(self.land("forward", "--root", str(self.repo))[0], 3)
         self.write("a.txt", self.git(self.repo, "show", "origin/main:a.txt"))
@@ -243,6 +321,26 @@ class WhoChangesTheirs(Clashes):
         self.assertEqual(clash["sides"][clash["changes"]]["who"][0]["name"], OTHER)
         self.assertIn("the other's landing has its files already", clashes.next_words(clash))
 
+    def test_a_landing_of_some_rows_speaks_for_nobody_elses(self):
+        """One checkout's list.md holds a row of each session; the landing takes one, and a third session gave both numbers again."""
+        self.patched(mock.patch.object(landing, "_in_the_line", lambda *given: 0))
+        self.edit("list.md", rows(1, 2, 3, 4, r3="mine", r4="theirs"))
+        self.note("list.md", OTHER)
+        self.write("list.md", rows(1, 2, 3, 4, r3="third", r4="third"), self.tree())
+        hears = lambda: [said for said in clashes.told(self.repo, self.board, self.environ, {"program": "claude-code", "id": f"s-{OTHER}"}) if "worktree tree" in said]
+        self.assertEqual(len(hears()), 1)
+        self.assertEqual(self.start("list.md", options=("--rows", "3"))[0], 0)
+        self.assertEqual(len(hears()), 1)
+
+    def test_a_claim_alone_is_not_said_to_have_changed_it(self):
+        self.write("a.txt", "a script's\n")
+        claims.take(self.board, "phobos-example a.txt", OTHER, session={"program": "claude-code", "id": "s-other", "pid": os.getpid(), "seen": SEEN})
+        self.write("a.txt", "theirs\n", self.tree())
+        now = claims._now().timestamp()
+        self.times(now, now - 100)
+        clash, = self.look()["clashes"]
+        self.assertEqual(clashes.next_words(clash), f"{OTHER} changes it: it holds a claim on the file, and nobody knows who changed it last")
+
     def test_where_nobody_is_known_nobody_is_said_not_to_run(self):
         self.named(ME)
         self.edit("a.txt", "mine\n")
@@ -255,7 +353,7 @@ class WhoChangesTheirs(Clashes):
     def test_a_file_only_claimed_is_not_said_to_be_changed(self):
         self.edit("a.txt", "mine\n")
         claims.take(self.board, "phobos-example a.txt", OTHER, session={"program": "claude-code", "id": "s-other", "pid": os.getpid(),
-                                                                          "seen": claims._now().isoformat(timespec="seconds")})
+                                                                          "seen": SEEN})
         clash, = self.look()["clashes"]
         self.assertEqual(clash["kind"], "shared")
         self.assertIn("other holds a claim on it, and nothing shows", clashes.place_words(clash))
@@ -264,7 +362,7 @@ class WhoChangesTheirs(Clashes):
         self.pair()
         claims.release(self.board, "phobos-example me.txt", ME)
         claims.take(self.board, "phobos-example a.txt", OTHER, session={"program": "claude-code", "id": "s-other", "pid": os.getpid(),
-                                                                          "seen": claims._now().isoformat(timespec="seconds")})
+                                                                          "seen": SEEN})
         for file in checkout_state.notes_folder(self.board).glob("s-me*"):
             file.unlink()
         self.assertIn(("clash", "a.txt", ["the shared checkout", OTHER]), [f[:3] for f in self.found()])
@@ -335,7 +433,51 @@ class Told(Clashes):
         self.main_gets("a.txt", "theirs\n")
         self.git(self.repo, "fetch", "-q")
         said, = json.loads(self.land("look", "--by", ME, "--root", str(self.repo), "--json", "--", "a.txt")[1])["data"]["clashes"]
-        self.assertIn("main changed it too: both sides changed line 1. This work: \"mine\". Main's: \"theirs\". Mend the file in its checkout", said)
+        self.assertIn("main changed it too: both sides changed line 1. This work: \"mine\". Main's: \"theirs\". Keep a copy of the change", said)
+
+    def test_the_way_out_of_that_can_be_followed_to_the_end(self):
+        """The same words where `land` stops, each step tried: the mended file alone would be stopped again."""
+        self.edit("a.txt", "mine\n")
+        self.theirs()
+        self.main_gets("a.txt", "theirs\n")
+        code, said = self.start("a.txt")
+        self.assertEqual(code, 1)
+        self.assertIn(landing.brought_forward(), said)
+        self.write("a.txt", "mine and theirs\n")
+        self.assertEqual(self.resume()[0], 1)
+        self.write("a.txt", self.git(self.repo, "show", "origin/main:a.txt"))
+        self.assertEqual(self.land("forward", "--root", str(self.repo))[0], 0)
+        self.write("a.txt", "mine and theirs\n")
+        self.assertEqual(self.resume()[0], 0)
+        self.assertEqual(self.on_main("a.txt"), "mine and theirs\n")
+
+    def test_and_from_a_worktree_with_commits_of_its_own(self):
+        tree = self.tree()
+        self.write("b.txt", "a commit of its own\n", tree)
+        self.git(tree, "commit", "-qam", "own")
+        self.write("a.txt", "mine\n", tree)
+        self.main_gets("a.txt", "theirs\n")
+        go = lambda *words, more=(): self.land(*words, "--by", ME, "--root", str(tree), *more)
+        code, said = go("start", more=("-F", str(self.message), "--", "a.txt"))
+        self.assertEqual(code, 1)
+        self.assertIn(landing.brought_forward(ahead=True), said)
+        self.assertIn("git show HEAD:FILE", clashes.next_words(next(c for c in self.look()["clashes"] if c["sides"][0]["where"] == "landing")))
+        self.write("a.txt", self.git(tree, "show", "HEAD:a.txt"), tree)
+        self.git(tree, "merge", "-q", "origin/main")
+        self.write("a.txt", "mine and theirs\n", tree)
+        self.assertEqual(go("resume")[0], 0)
+        self.assertEqual(self.on_main("a.txt"), "mine and theirs\n")
+
+    def test_a_worktree_with_commits_and_more_unfinished(self):
+        """`git merge` refuses while an unfinished file stands in its way, so it is committed first."""
+        tree = self.tree()
+        self.write("b.txt", "a commit of its own\n", tree)
+        self.git(tree, "commit", "-qam", "own")
+        self.write("a.txt", "mine\n", tree)
+        self.main_gets("a.txt", "theirs\n")
+        self.git(self.repo, "fetch", "-q")
+        clash, = self.look()["clashes"]
+        self.assertIn("Commit there what is unfinished in the files main changed too, then merge origin/main into it", clashes.next_words(clash))
 
     def test_no_fault_of_it_stops_the_command_around_it(self):
         with mock.patch.object(checkout_state, "main_branch", side_effect=OSError("gone")):

@@ -44,7 +44,7 @@ BRIEFLY = timedelta(minutes=30)                 # back for no longer than this: 
 UNSURE = timedelta(minutes=15)                  # nobody looked for so long before the first key: the end is said as "some time after"
 RECENT = timedelta(hours=24)
 AT_ONCE, SHOWN = 6, 60
-WROTE_S = 12 * 3600                             # a subject written longer before its commit was written for something else
+WROTE_S = 24 * 3600                             # a subject written longer before its commit was written for something else
 BEFORE_S, SLACK_S = 120, 30                     # a commit chained on a check is made as its run ends: so long before, or after, at most
 LANDED, BRANCH, HERE = "main", "branch", "here"
 WHERE = {LANDED: "on main", BRANCH: "pushed, not on main", HERE: "on this PC only"}
@@ -118,13 +118,14 @@ def _reached(top, since, *refs):
 
 
 def _commits(top, since, until):
-    """({hash: its commit}, how many another person made) in one repository, by the time each was committed."""
-    heads = [line[5:] for line in (checkout_state._git(top, "worktree", "list", "--porcelain") or "").splitlines() if line.startswith("HEAD ")]
-    heads = [h for h in heads if h.strip("0")]
+    """(its commits, how many another person made, each folder it is checked out in) of one repository, by the time each was committed."""
+    trees = (checkout_state._git(top, "worktree", "list", "--porcelain") or "").splitlines()
+    folders = [top, *(line.removeprefix("worktree ") for line in trees if line.startswith("worktree "))]
+    heads = [line[5:] for line in trees if line.startswith("HEAD ") and line[5:].strip("0")]
     told = checkout_state._git(top, "log", "--branches", "--remotes", *heads, f"--since=@{int(since)}", f"--until=@{int(until)}", "--no-merges",
                                "--shortstat", f"--format={MARK}%H{FIELD}%h{FIELD}%ct{FIELD}%ce{FIELD}%D{FIELD}%s{FIELD}")
     if not told:
-        return [], 0
+        return [], 0, folders
     mine = (checkout_state._git(top, "config", "user.email") or "").strip().casefold()
     main = checkout_state.main_branch(top)
     if main is None:                                            # nowhere to push to: what is on the checkout's own branch has arrived
@@ -139,7 +140,7 @@ def _commits(top, since, until):
         found.append({"hash": full, "short": short, "at": _utc(int(at)), "subject": subject[:400], "line": session_records.written(subject), "files": numbers[0], "added": numbers[1],
                       "removed": numbers[2], "tags": [n.strip()[5:] for n in names.split(",") if n.strip().startswith("tag: ")],
                       "where": LANDED if full in on_main else BRANCH if full in pushed else HERE})
-    return found, others
+    return found, others, folders
 
 
 # ---------------------------------------------------------------- the PC itself
@@ -191,10 +192,12 @@ class _Cast:
         return one["key"]
 
 
-def _worked_in(record, top):
-    """Whether a session stood in a repository, or edited a file of it."""
-    start = checkout_state._key(top)
-    return any(key == start or key.startswith(start + os.sep) for key in map(checkout_state._key, [*([record["cwd"]] if record["cwd"] else []), *record["edits"]]))
+def _worked_in(record, folders):
+    """Whether a session stood in one of a repository's checkouts, or edited a file there. A path nobody can place is passed over: it would
+    be read from the folder this command runs in."""
+    starts = [checkout_state._key(f) for f in folders]
+    paths = [checkout_state._key(p) for p in (record["cwd"], *record["edits"]) if p and Path(p).is_absolute()]
+    return any(p == start or p.startswith(start + os.sep) for p in paths for start in starts)
 
 
 def _whole(records, *names):
@@ -217,7 +220,8 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
     inside = lambda when: since <= (_at(when) or 0) <= until
 
     say("Reading what each session kept")
-    records, programs, left_out = session_records.read(datetime.fromtimestamp(since, timezone.utc), datetime.fromtimestamp(until, timezone.utc), environ)
+    everyone, programs, left_out = session_records.read(datetime.fromtimestamp(since, timezone.utc), datetime.fromtimestamp(until, timezone.utc), environ, WROTE_S)
+    records = [r for r in everyone if not r["quiet"]]           # the others did nothing in this time, but one may have written a commit's message before it
     board = claims.board_file(environ)
     every_run = _whole(claims_run.kept_runs(board, datetime.fromtimestamp(since, timezone.utc)), "by", "what", "began", "ended")
     runs = [r for r in every_run if inside(r["ended"])]
@@ -255,10 +259,10 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
         for short in record["commits"]:
             shown.setdefault(short[:7], []).append((short, record))
     where = {}                                                  # a commit's subject: every repository it was committed in
-    for top, (commits, _) in zip(tops, gits):
+    for top, (commits, _, _) in zip(tops, gits):
         for commit in commits:
             where.setdefault(commit["line"], set()).add(top)
-    for top, (commits, others) in zip(tops, gits):
+    for top, (commits, others, checkouts) in zip(tops, gits):
         name = claims._repository_of(top)[0] if (top / ".git").exists() else top.name
         if commits or others:
             repositories.append({"name": name, "root": str(top), "commits": len(commits), "landed": sum(c["where"] == LANDED for c in commits),
@@ -274,11 +278,14 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
                     session, how = cast.of(record), "record"
             if session is None and len(commit["subject"]) >= session_records.SUBJECT:
                 # git's times are whole seconds, so what was written within the commit's own second was written before it
-                wrote = [r for r in records if any(at - WROTE_S <= w < at + 1 for w in r.get("wrote", {}).get(commit["line"], ()))]
+                before = lambda r: [w for w in r.get("wrote", {}).get(commit["line"], ()) if w < at + 1]
+                wrote = [r for r in everyone if before(r)]
                 if len(where[commit["line"]]) > 1:              # one subject in several repositories: only of one that worked in this one
-                    wrote = [r for r in wrote if _worked_in(r, top)]
-                if len(wrote) == 1:
+                    wrote = [r for r in wrote if _worked_in(r, checkouts)]
+                if len(wrote) == 1 and max(before(wrote[0])) >= at - WROTE_S:       # nobody else ever wrote it, however long ago
                     session, how = cast.of(wrote[0]), "words"
+                    one = next(s for s in cast.all if s["key"] == session)
+                    one["record"] = one["record"] or {k: wrote[0][k] for k in ("name", "cwd")}      # a quiet one: its name alone
             if session is None:
                 run = next((r for r in every_run if claims.same_thing(r.get("repository") or "") == claims.same_thing(name)
                             and r.get("passed") and max(_at(r["began"]), _at(r["ended"]) - BEFORE_S) < at <= _at(r["ended"]) + SLACK_S), None)
@@ -311,7 +318,8 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
         events.append({"kind": "pc", "at": _utc(began), "session": None, "repository": None})
     events.sort(key=lambda e: _at(e["at"]))
 
-    sessions = _sessions(cast, events, environ, now, idle)
+    standing, known = _standing(environ, now, idle)
+    sessions = _sessions(cast, events, {s["id"]: s for s in standing if s.get("id")})
     counts = {"landed": sum(e["kind"] == "commit" and e["where"] == LANDED for e in events),
               "elsewhere": sum(e["kind"] == "commit" and e["where"] != LANDED for e in events),
               "passed": sum(e["kind"] == "run" and e["passed"] is True for e in events),
@@ -320,7 +328,7 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
               "turned": sum(e["kind"] == "turned" for e in events),
               "sessions": len(sessions)}
     return {"window": told, "nights": nights(environ, now), "counts": counts, "events": events, "sessions": sessions,
-            "needs": _needs(events, sessions), "repositories": sorted(repositories, key=lambda r: (-r["commits"], r["name"].casefold())),
+            "needs": _needs(events, sessions, standing), "waitingKnown": known, "repositories": sorted(repositories, key=lambda r: (-r["commits"], r["name"].casefold())),
             "programs": [agent_programs.name_of({"program": p}) for p in programs], "leftOut": left_out, "at": _utc(now.timestamp())}
 
 
@@ -336,13 +344,18 @@ def _joined(stops):
     return found
 
 
-def _sessions(cast, events, environ, now, idle):
-    """Every session that did something, in the order each began, with how it stands now."""
+def _standing(environ, now, idle):
+    """(how every session stands now, whether it can be told which of them waits for an answer: only their own program knows)."""
     from . import sessions_report
     try:
-        standing = {s["id"]: s for s in sessions_report.show(environ, now, idle=idle)["sessions"] if s.get("id")}
+        told = sessions_report.show(environ, now, idle=idle)
     except (claims.ClaimError, OSError):
-        standing = {}
+        return [], False
+    return told["sessions"], not told["namesOnlyAsTyped"]
+
+
+def _sessions(cast, events, standing):
+    """Every session that did something, in the order each began, with how it stands now."""
     found = []
     for one in cast.all:
         its, record = [e for e in events if e["session"] == one["key"]], one["record"] or {}
@@ -365,9 +378,12 @@ def _sessions(cast, events, environ, now, idle):
     return sorted(found, key=lambda s: (_at(s["first"]), s["name"].casefold()))
 
 
-def _needs(events, sessions):
-    """What is left for the person, what can be answered first at the top."""
-    found = [{"kind": "waits", "session": s["key"], "at": s["last"]} for s in sessions if (s["now"] or {}).get("doing") == "you"]
+def _needs(events, sessions, standing):
+    """What is left for the person, what can be answered first at the top. A session that asked before they left waits all the same, though it
+    did nothing in the time told of and is not among its sessions."""
+    told = {s["id"]: s for s in sessions if s["id"]}
+    found = [{"kind": "waits", "session": one["key"] if one else None, "name": one["name"] if one else s["name"], "at": s.get("since") or (one["last"] if one else None)}
+             for s in standing if s["doing"] == "you" for one in [told.get(s.get("id"))]]
     asked = [e for e in events if e["kind"] == "turned"]
     if asked:
         found.append({"kind": "turned", "count": len(asked), "at": asked[-1]["at"], "repositories": sorted({e["repository"] for e in asked if e["repository"]})})
@@ -436,14 +452,17 @@ def _show(args, environ, idle, say):
     if data["leftOut"]:
         report.lines.append(f"The records of {_many(data['leftOut'], 'older session')} were not read.")
     ended, long_ = _at(told["to"]), _at(told["to"]) - _at(told["from"]) > 24 * 3600
-    say_when = lambda when: _local(when, long_ or _at(when) > ended)            # the day too, wherever the time alone could be another day's
+    began = _at(told["from"])
+    say_when = lambda when: _local(when, long_ or not began <= _at(when) <= ended)      # the day too, wherever the time alone could be another day's
     if not data["programs"]:
         report.lines.append("No agent program's own records were found, so only git and the line are told from.")
     if data["needs"]:
         report.section("Left for you", Bullets([
             f"{_many(n['count'], 'question or request', 'questions or requests')} turned back: they are in {', '.join(n['repositories']) or 'their repositories'}"
-            if n["kind"] == "turned" else f"{names.get(n['session'], 'A session')}: "
+            if n["kind"] == "turned" else f"{n.get('name') or names.get(n['session'], 'A session')}: "
             + (f"its landing stopped. {n['why'][:200]}" if n["kind"] == "stopped" else NEED_WORDS[n["kind"]]) for n in data["needs"]]))
+    if not data["waitingKnown"]:
+        report.lines.append("Whether a session waits for your answer now could not be told.")
     if data["sessions"]:
         report.section("Each session", Table(["Session", "From", "To", "Landed", "Failed", "Turned back", "Files edited", "Now"], [
             [s["name"], say_when(s["first"]), say_when(s["last"]), s["landed"], s["failed"], s["turned"], s["edits"], (s["now"] or {}).get("words", "not running")]

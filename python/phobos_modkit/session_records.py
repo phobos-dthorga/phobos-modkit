@@ -32,6 +32,7 @@ READ_NOT_WRITTEN = ("old_string", "description")
 WRAPPED = 3                     # git makes one line of a subject wrapped over so many
 LIMIT, OFFLINE, REFUSED, FAULT = "limit", "offline", "refused", "fault"
 MODEL = "model"
+NOBODY = "<synthetic>"          # the model named where Claude Code itself wrote an answer: a fault, or a line for a session that is opened again
 STOPS = {"rate_limit": LIMIT, "billing_error": LIMIT, "credit_balance": LIMIT, "overloaded": FAULT}
 
 
@@ -79,10 +80,10 @@ def _lines(content):
 
 
 def _claude_file(file, since, until):
-    """One session's file, between two moments, or None when it did nothing then."""
+    """One session's file, between two moments; `quiet` when it did nothing then and only wrote before, and None when not even that."""
     found = {"program": "claude-code", "id": file.stem, "name": None, "cwd": None, "edits": set(), "commits": {}, "stops": [], "asked": 0,
              "turns": 0, "wrote": {}}
-    first, times, mid, given = None, [], None, None
+    first, times, mid, given, stood = None, [], None, None, None
     with open(file, "rb") as lines:
         for raw in lines:
             if raw.startswith(HEAVY):
@@ -102,6 +103,9 @@ def _claude_file(file, since, until):
             if at is None:
                 continue
             first = at if first is None else min(first, at)
+            stood = stood or (line["cwd"] if isinstance(line.get("cwd"), str) else None)
+            if kind == "assistant" and not line.get("isApiErrorMessage") and isinstance(line.get("message"), dict) and line["message"].get("model") == NOBODY:
+                continue                                        # the program's own line as a session is opened again: it did not go on
             if kind == "assistant" and at <= until and isinstance(line.get("message"), dict):
                 for text in _lines(line["message"].get("content")):
                     found["wrote"].setdefault(written(text), set()).add(at)
@@ -111,7 +115,7 @@ def _claude_file(file, since, until):
             if not since <= at <= until:
                 continue
             if kind == "file-history-delta" and isinstance(line.get("trackingPath"), str):
-                found["edits"].add(line["trackingPath"])
+                found["edits"].add(str(Path(stood or "") / line["trackingPath"]))      # often from the folder the session began in
             if kind not in ("user", "assistant", "system") or line.get("isSidechain"):
                 continue
             if isinstance(line.get("cwd"), str):
@@ -143,7 +147,8 @@ def _claude_file(file, since, until):
             if not answers:
                 mid = True
                 found["asked"] += origin.get("kind") == "human"
-    if not times and not found["stops"]:
+    quiet = not times and not found["stops"]
+    if quiet and not found["wrote"]:
         return None
     times.sort()
     spans = []
@@ -154,17 +159,18 @@ def _claude_file(file, since, until):
             spans.append([at, at])
     name = " ".join(str(given or found["name"] or "").split())[:120]
     return {**found, "name": name or None, "edits": sorted(found["edits"]), "began": first is not None and first >= since,
-            "spans": [[_stamp(a), _stamp(b)] for a, b in spans], "midway": bool(mid)}
+            "spans": [[_stamp(a), _stamp(b)] for a, b in spans], "midway": bool(mid), "quiet": quiet}
 
 
-def claude_code(since, until, environ=None):
+def claude_code(since, until, environ=None, earlier=0):
     from . import sessions_report
     folder = sessions_report.own_folder(environ).with_name("projects")
     try:
         files = [(f.stat().st_mtime, f) for project in folder.iterdir() if project.is_dir() for f in project.glob("*.jsonl")]
     except OSError:
         return None, 0
-    files = [f for changed, f in sorted(files, key=lambda x: x[0], reverse=True) if changed >= since]
+    lately = sum(changed >= since for changed, _ in files)
+    files = [f for changed, f in sorted(files, key=lambda x: x[0], reverse=True) if changed >= since - earlier]
     found = []
     for file in files[:MAX_FILES]:
         try:
@@ -173,17 +179,18 @@ def claude_code(since, until, environ=None):
             continue                                            # a shape nobody has seen yet: the story is told from the rest
         if told:
             found.append(told)
-    return found, max(0, len(files) - MAX_FILES)
+    return found, max(0, lately - MAX_FILES)
 
 
 READERS = {"claude-code": claude_code}
 
 
-def read(since, until, environ=None):
-    """(every session that did something between two moments, the programs whose records are here, how many files were left out)."""
+def read(since, until, environ=None, earlier=0):
+    """(every session that did something between two moments, the programs whose records are here, how many files were left out). With
+    `earlier`, those too that were last at work no more than so many seconds before, each `quiet`, for what they wrote."""
     found, programs, left = [], [], 0
     for program, reader in READERS.items():
-        told, over = reader(since.timestamp(), until.timestamp(), environ)
+        told, over = reader(since.timestamp(), until.timestamp(), environ, earlier)
         if told is not None:
             programs.append(program)
             found += told

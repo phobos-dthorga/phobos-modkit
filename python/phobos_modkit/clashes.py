@@ -16,7 +16,7 @@ is what one checkout or worktree holds that main does not, or a landing that is 
 Rules, fixed and the same each time: no AI decides anything here.
 
 - **Who changes theirs**: never the one whose work a landing has taken already; of two landings the later; else whoever changed the file
-  last. One whose session is known not to run is not asked while the other's runs.
+  last. One whose session is known not to run is not asked while the other's runs. Of a session that only claims the file, no more is said.
 - **Work nobody touched for seven days is left out**, and counted. So are the clean copies `land` and the installs make for themselves.
 - **It only reads**: it fetches nothing, writes nothing and stops nobody. A session is told what it is one side of by the commands it runs
   itself: `land start` and `land look`, and `claims mine` as it starts.
@@ -44,6 +44,8 @@ KEPT = timedelta(days=7)
 AT_ONCE = 6
 SHOWN = 40
 TOLD = 5                        # places said to a session at once
+NAMED = 5                       # files of one piece named in one line
+CLAIMED = "it holds a claim on the file, and nobody knows who changed it last"
 THIS = "this"                   # a landing nobody has started yet, as `land look` asks of one
 OWN_COPY = re.compile(r"[\\/]clean-copies[\\/]|[\\/]land-[0-9a-f]{8}[\\/]", re.I)
 
@@ -213,7 +215,8 @@ def _changes(a, b, path, people):
         return None, "nobody can say who changed it last"
     if times[0] == times[1]:
         return None, "both changed it at the same time"
-    return (0 if times[0] > times[1] else 1), "it changed the file last"
+    last = 0 if times[0] > times[1] else 1
+    return last, CLAIMED if people[last] and all(w.get("claim") for w in people[last]) else "it changed the file last"
 
 
 def _side(piece, path, who=None):
@@ -276,27 +279,45 @@ def rehearse(top, main, pieces, rules):
         return brought[key]
 
     def taken(piece, path):
-        """The landings begun from a checkout that hold this file of it: what is to be said of it is said of them."""
-        return [] if isinstance(piece, _Kept) else [k for k in pieces if isinstance(k, _Kept) and path in k.files
-                                                    and checkout_state._key(k.folder) == checkout_state._key(piece.folder)]
+        """The landings begun from a checkout that speak for this file of it: they hold all of it, or it is the work of nobody else. What is to
+        be said of the checkout is then said of them. One that took only some rows speaks for nobody else's."""
+        if isinstance(piece, _Kept):
+            return []
+        wrote = {_key(w) for w in piece.who(path) if not w.get("claim")}
+        return [k for k in pieces if isinstance(k, _Kept) and path in k.files and checkout_state._key(k.folder) == checkout_state._key(piece.folder)
+                and (wrote <= {_key(w) for w in k.who(path)} or landing.same(sides(k, path)[0], sides(piece, path)[0]))]
 
-    shared_start = {}
+    def start_of(a, b, common):
+        """(the commit two checkouts both hold and main does not, where that one left main), or (None, None): where one was made from the
+        other's own commits. Both may have taken main in since, so git gives more than one such commit."""
+        both = (checkout_state._git(top, "merge-base", "--all", a.head, b.head) or "").split() if a.ahead and b.ahead else []
+        both = next((c for c in both if not landing.is_ancestor(top, c, main)), None)
+        fork = (checkout_state._git(top, "merge-base", both, main) or "").strip() if both else ""
+        if not fork:
+            return None, None
+        blobs.update(_asked(top, sorted({(c, path) for c in (both, fork) for path in common} - blobs.keys())))
+        return both, fork
 
-    def start_of(a, b):
-        """The commit two checkouts both hold and main does not, or None: where one was made from the other's own commits."""
-        key = id(a), id(b)
-        if key not in shared_start:
-            both = (checkout_state._git(top, "merge-base", a.head, b.head) or "").strip() if a.ahead and b.ahead else ""
-            shared_start[key] = both if both and not landing.is_ancestor(top, both, main) else None
-        return shared_start[key]
+    def without_main(side, base, fork, path):
+        """A side less what it took in of main since the two had one start: that is main's, not the session's."""
+        then = held(fork, path)
+        if landing.same(base, then):
+            return side
+        try:
+            return _join(rules, path, side, base, then)
+        except Clash:
+            return side
 
     for piece in pieces:
-        stopped = [(path, clash) for path in sorted(piece.files) if not piece.base or path in moved[piece.base] for clash in [on_main(piece, path)[1]]
-                   if clash and not any(on_main(k, path)[1] for k in taken(piece, path))]
-        if stopped:                                             # one piece, one row: it is brought forward once
+        groups = {}
+        for path in sorted(piece.files):
+            clash = on_main(piece, path)[1] if not piece.base or path in moved[piece.base] else None
+            if clash and not any(on_main(k, path)[1] for k in taken(piece, path)):
+                groups.setdefault(frozenset(_key(w) for w in piece.who(path)), []).append((path, clash))
+        for stopped in groups.values():                         # one row for one piece's files of the same people: they are brought forward once
             path, clash = stopped[0]
             found.append({"kind": MAIN, "path": path, "place": SIDES.sub(r"This work: \1. Main's: ", _place(clash, path)), "sides": [_side(piece, path)],
-                          "changes": 0, "why": "main holds the other already", "files": [p for p, _ in stopped], "main": main})
+                          "changes": 0, "why": "main holds the other already", "files": [p for p, _ in stopped], "main": main, "beside": len(groups) > 1})
         if piece.kind != "landing":
             for path, who in piece.files.items():
                 if len(who) > 1:
@@ -308,16 +329,18 @@ def rehearse(top, main, pieces, rules):
         if (isinstance(a, _Kept) or isinstance(b, _Kept)) and not (isinstance(a, _Kept) and isinstance(b, _Kept)) \
                 and checkout_state._key(a.folder) == checkout_state._key(b.folder):
             continue
-        for path in sorted(a.files.keys() & b.files.keys()):
+        # Two that are the same already need no join, and a worktree made from another holds much of the same.
+        common = [p for p in sorted(a.files.keys() & b.files.keys()) if not landing.same(sides(a, p)[0], sides(b, p)[0])]
+        both, fork = start_of(a, b, common) if common else (None, None)
+        for path in common:
             people = _pair(a, b, path)
             if _same_people(*people):
                 continue
             (first, stopped), (second, also) = on_main(a, path), on_main(b, path)
-            both = start_of(a, b)
             try:
                 (mine, base), (theirs, other) = sides(a, path), sides(b, path)
                 if both:                                        # what both hold already is no difference between them
-                    _join(rules, path, mine, held(both, path), theirs)
+                    _join(rules, path, without_main(mine, base, fork, path), held(both, path), without_main(theirs, other, fork, path))
                 elif stopped or also:                           # one of them is stopped by main first; what they are to each other is told from one start alone
                     if not landing.same(base, other):
                         continue
@@ -375,6 +398,7 @@ def look(root, board, now=None, environ=None, titles=None, begun=None):
         who = [{"name": data["by"], "id": (session or {}).get("id"), "state": agent_programs.state(session, others), "at": None}] if data["by"] else []
         began = agent_programs.seconds(data["began"])
         piece.files, piece.at = {p: who for p in sides}, {p: began for p in sides}
+        piece.ahead = any(p.ahead and checkout_state._key(p.folder) == checkout_state._key(piece.folder) for p in pieces)
         return piece
 
     for kept in landing.Landing.all(environ):
@@ -433,13 +457,20 @@ def told(root, board, environ=None, session=None, by=None, landed=None, begun=No
         found = look(root, board, None, environ, begun=begun)["clashes"]
         landed = THIS if begun else landed
         mine = [c for c in found if (any(s["where"] == "landing" and s["name"] == landed for s in c["sides"]) if landed else of_session(c, session, by))]
-        said = [f"{c['path']}: {' and '.join(side_words(s) for s in c['sides'])}. {place_words(c)}. {next_words(c)}." for c in mine[:TOLD]]
+        said = [f"{names_of(c)}: {' and '.join(side_words(s) for s in c['sides'])}. {place_words(c)}. {next_words(c)}." for c in mine[:TOLD]]
     except Exception:
         return []
     return said + ([f"And {len(mine) - TOLD} more: clashes show --mine"] if len(mine) > TOLD else [])
 
 
 # ---------------------------------------------------------------- the words
+
+def names_of(clash):
+    """The file a row is about, and the others of it."""
+    files = clash.get("files") or [clash["path"]]
+    more = files[1:NAMED] + ([f"{len(files) - NAMED} more"] if len(files) > NAMED else [])
+    return files[0] + (f", and also {', '.join(more)}" if more else "")
+
 
 def side_words(side):
     who = " and ".join(w["name"] + (" (not running)" if w["state"] == agent_programs.NOT_RUNNING else "") for w in side["who"]) or "nobody known"
@@ -468,10 +499,10 @@ def next_words(clash):
     if clash["kind"] == MAIN:
         side, main = clash["sides"][0], clash.get("main") or "main"
         if side["where"] == "landing":
-            return "Mend the file in its checkout, then land resume"
+            return f"{landing.brought_forward(main, side.get('ahead'))}. Then land resume"
         if side.get("ahead"):
-            return f"Merge {main} into it there, and git shows the place"
-        return f"Keep a copy of the change, make the file there read as main has it (git show {main}:FILE), then land forward, and put the change back"
+            return f"Commit there what is unfinished in the files main changed too, then merge {main} into it, and git shows the place"
+        return landing.brought_forward(main) + (". land forward waits until the other session's files here join too" if clash.get("beside") else "")
     if clash["changes"] is None:
         return "Agree which of you changes it, by a message"
     side = clash["sides"][clash["changes"]]
@@ -480,7 +511,7 @@ def next_words(clash):
 
 
 def rows(found):
-    return [[c["path"] + (f", and {len(c['files']) - 1} more" if len(c.get("files", ())) > 1 else ""), " / ".join(side_words(s) for s in c["sides"]),
+    return [[names_of(c), " / ".join(side_words(s) for s in c["sides"]),
              place_words(c), next_words(c)] for c in found]
 
 
@@ -525,7 +556,8 @@ def _show(args, environ):
             raise claims.ClaimError("this agent program gives no session ID here, so name the session with --by")
         for one in found:
             one["clashes"] = [c for c in one["clashes"] if of_session(c, session, args.by)]
-    counts = {kind: sum(c["kind"] == kind for one in found for c in one["clashes"]) for kind in (CLASH, MAIN, SHARED)}
+    counts = {kind: sum(c["kind"] == kind for one in found for c in one["clashes"]) for kind in (CLASH, SHARED)}
+    counts[MAIN] = len({(one["root"], *(c["sides"][0][part] for part in ("where", "name", "folder"))) for one in found for c in one["clashes"] if c["kind"] == MAIN})
     said = [_many(counts[CLASH], "place where two sessions' work would clash", "places where two sessions' work would clash")] if counts[CLASH] else []
     said += [_many(counts[MAIN], "piece would clash with main", "pieces would clash with main")] if counts[MAIN] else []
     said += [_many(counts[SHARED], "file with two sessions' work in it", "files with two sessions' work in them")] if counts[SHARED] else []
@@ -533,11 +565,11 @@ def _show(args, environ):
     nothing = ("Nothing could be looked at" if len(refused) == len(found) else "Nothing of this session's would clash" if args.mine or args.by
                else "Nothing would clash: every piece of unfinished work joins with every other")
     report = Report(("; ".join(said) or nothing) + (f"; {_many(len(refused), 'repository', 'repositories')} not looked at" if refused and len(refused) < len(found) else ""))
-    report.lines.append(f"{sum(f['pieces'] for f in found)} pieces of unfinished work tried in {_many(len(found), 'repository', 'repositories')}"
+    report.lines.append(f"{_many(sum(f['pieces'] for f in found), 'piece', 'pieces')} of unfinished work tried in {_many(len(found), 'repository', 'repositories')}"
                         + (f"; {sum(f['old'] for f in found)} untouched for seven days left out" if any(f["old"] for f in found) else "") + ".")
     for one in found:
         if one["clashes"]:
-            report.section(one["repository"], Table(COLUMNS, rows(one["clashes"][:SHOWN])))
+            report.section(one["repository"], Table(COLUMNS, rows(one["clashes"][:SHOWN]), widths={0: 400, 3: 400}))
             if len(one["clashes"]) > SHOWN:
                 report.sections[-1].blocks.append(f"{len(one['clashes']) - SHOWN} more are left out here; --json has every one.")
     if refused:

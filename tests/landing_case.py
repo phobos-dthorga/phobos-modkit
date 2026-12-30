@@ -14,6 +14,7 @@ import support
 from phobos_modkit import checkout_state, claims, landing
 
 ME, OTHER = "me", "other"
+SEEN = claims._now().isoformat(timespec="seconds")              # one time for all: of two sessions of one process, the one seen later is the one that runs
 LONG = "docs/" + "/".join(["a folder with quite a long name"] * 3) + "/page.md"
 LIST = "# List\n\n| Row | What |\n| --- | --- |\n"
 
@@ -86,7 +87,7 @@ class LandingTests(unittest.TestCase):
         path.parent.mkdir(exist_ok=True)
         with open(path, "a", encoding="utf-8") as out:
             at = claims._now().isoformat(timespec="seconds")
-            session = {"program": "claude-code", "id": f"s-{who}", "pid": os.getpid(), "seen": at}
+            session = {"program": "claude-code", "id": f"s-{who}", "pid": os.getpid(), "seen": SEEN}
             out.write(json.dumps({"path": str((folder or self.repo) / file), "session": session, "at": at}) + "\n")
 
     def edit(self, file, text, who=ME):
