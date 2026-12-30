@@ -126,6 +126,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `picture_budget.py`, `dds.py` | What a plan's pictures would hold in graphics memory before any is drawn, by the game's own rule (`games/<game>/picture-budget.json`); the zoom level sums it shares with RimWorld's texture tools ([picture-budget](picture-budget.md)) |
 | `graphics_memory.py`, `game_pictures.py` | A program's graphics memory read from outside by Windows' own counter while it runs; the test pictures a game run holds one at a time, and what each came to ([game-runs](game-runs.md)) |
 | `agent_programs.py` | Which agent session a command runs in, and whether one seen earlier still runs, from a table of agent programs ([claims](claims.md)) |
+| `claims_run.py`, `claims_line.py` | The line for the PC's one heavy run: waiting, running and letting go; who goes next, a rule that touches no file ([claims-line](claims-line.md)) |
 | `claims.py`, `decisions.py`, `picks.py`, `screen_notes.py` | The boards agent sessions and the owner share: claims, questions, picture and sound picks, notes on the Companion |
 | `game_packages.py`, `game_tools.py` | A game's own tools apart from the kit: finding a package that is in use, and cutting, checking, signing, listing and fetching one ([game tools](game-tools.md)) |
 | `plugins/` | Plugins for D'thorga Companion: the format's rules, packing and signing, trying one as the Companion runs it, and the public list read and kept ([plugins](plugins.md)) |

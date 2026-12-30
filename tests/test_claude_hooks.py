@@ -40,6 +40,7 @@ class TheGuards(unittest.TestCase):
             ("git add -A && git commit -m x", "sweeps"),
             ("git push --force origin main", "force-push"),
             ("git commit --no-verify -m x", "--no-verify"),
+            ('until claims take "PC heavy run" --by a; do sleep 9; done; gate', "claims run"),
         ]:
             with self.subTest(command=command):
                 code, out = ask("shell-guards.js", command)
@@ -61,7 +62,8 @@ class TheGuards(unittest.TestCase):
 
     def test_each_shell_guard_still_runs_alone(self):
         for hook, command in [("no-python-dash.js", "python -"), ("no-commit-on-pipe.js", "gate | tail && git push"),
-                              ("no-shared-checkout.js", "git stash"), ("no-history-rewrite.js", "git push -f")]:
+                              ("no-shared-checkout.js", "git stash"), ("no-history-rewrite.js", "git push -f"),
+                              ("no-home-made-line.js", 'until claims take "PC heavy run" --by a; do sleep 9; done')]:
             with self.subTest(hook=hook):
                 self.assertEqual(json.loads(ask(hook, command)[1])["hookSpecificOutput"]["permissionDecision"], "deny")
 
@@ -108,7 +110,7 @@ class TheGuards(unittest.TestCase):
 
     def test_a_fault_in_the_input_lets_the_tool_run(self):
         for hook in ("shell-guards.js", "no-python-dash.js", "no-commit-on-pipe.js", "no-shared-checkout.js",
-                     "no-history-rewrite.js", "paths-as-written.js", "ask-before-stopping-a-gate.js", "check-decisions-file.js"):
+                     "no-history-rewrite.js", "no-home-made-line.js", "paths-as-written.js", "ask-before-stopping-a-gate.js", "check-decisions-file.js"):
             with self.subTest(hook=hook):
                 self.assertEqual(run(hook, "not json"), (0, ""))
                 self.assertEqual(run(hook, json.dumps({"tool_input": {}})), (0, ""))

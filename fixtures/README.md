@@ -8,6 +8,11 @@ them is made up.
 `plugins/manifests.json` is one made-up `plugin.json` and changes to it, each with whether the result may be used. The kit's checker and
 the Companion's own reader are both held to it, so a rule of the format is changed here and on both sides in one go.
 
+## The line for the PC's heavy run
+
+`claims-line/rules.js` is the design mock-up's own order of who goes next, in JavaScript. `test_claims_line.py` runs it and `claims_line.py`
+over the same random lines, answer for answer, so a change of the order is made in both.
+
 ## RimWorld logs
 
 | File | Layout | How faithful |

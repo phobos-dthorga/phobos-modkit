@@ -17,6 +17,8 @@ The claims board, with its rule in `rules/every-session.md`. D'thorga Companion'
   another running session uses is refused** (1.364.0).
 - **Nothing expires by itself.** A claim older than a day is shown as old, and the board says whether its session runs; `--force` takes
   it over or lets it go once that session is not running and will not come back to it, or has agreed.
+- **A gate, a build or a test on the owner's PC goes through `claims run`**, which waits its turn and lets go by itself (1.365.0): [the
+  line](claims-line.md).
 - **"Not running" is never "ended"**: a closed session can be [resumed](#whether-a-session-runs) days later.
 - **A board that cannot be read is never an empty one** (1.333.0): see [A damaged board](#a-damaged-board).
 
@@ -28,6 +30,7 @@ python -m phobos_modkit claims take "phobos-modkit 1.44.0" --by phobos-rimworld-
 python -m phobos_modkit claims release "phobos-modkit 1.44.0" --by phobos-rimworld-11
 python -m phobos_modkit claims release --all --by phobos-rimworld-11
 python -m phobos_modkit claims mine                   what this session still holds
+python -m phobos_modkit claims run "PC heavy run" --by phobos-rimworld-11 -- python scripts/check-all.py
 ```
 
 ## Reports and options
@@ -41,12 +44,15 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `take` | Holds a thing for a session. Adds or refreshes one claim on the board, putting a damaged board's last good copy back first. | writes |
 | `release` | Lets a thing go. Removes a session's claims from the board, putting a damaged board's last good copy back first. | writes |
 | `mine` | What this session still holds. Writes down on this session's claims that it runs again, in this process. | writes, with `--session-start` |
+| `run` | Waits in line for a thing, runs a command in its turn, and lets go however it ends. Runs the command given, in its turn; puts one claim on the board and takes it off again. | runs other programs |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
+| `--json` | all but `run` | print JSON instead of Markdown |  |
+| `--no-redact` | all but `run` | show the home folder instead of ~ |  |
 | `WHAT` | `take` | the thing, in a few words ("phobos-modkit 1.44.0") |  |
-| `--by VALUE` | `take` | the session, as other sessions address it. Required. |  |
-| `--note VALUE` | `take` | what it is for, in a few words |  |
+| `--by VALUE` | `take`, `run` | the session, as other sessions address it. Required. |  |
+| `--note VALUE` | `take`, `run` | what it is for, in a few words |  |
 | `--force` | `take` | take over a claim a session left behind |  |
 | `WHAT` | `release` | (optional) the thing, as it was taken |  |
 | `--by VALUE` | `release` | the session letting go. Required. |  |
@@ -54,8 +60,13 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--force` | `release` | let go of a claim another session left behind |  |
 | `--by VALUE` | `mine` | the session's name, where its agent program gives no ID of its own |  |
 | `--session-start` | `mine` | for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again |  |
+| `WHAT` | `run` | the thing only one may use at a time ("PC heavy run") |  |
+| `COMMAND ...` | `run` | (optional) after --: the command and its arguments; its exit code is this one's too |  |
+| `--after X` | `run` | what must come first: a version once main holds it ("phobos-modkit 1.365.0"), or a session once its run passed (repeatable) |  |
+| `--lands VERSION` | `run` | the version this run brings ("D'thorga Framework 0.1018.0"), so a lower number goes first (repeatable) |  |
+| `--more` | `run` | another run of this session is coming, so one waiting for it waits on |  |
+| `--limit MINUTES` | `run` | end the command after so long (exit code 124); without it nothing does |  |
 
-- Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.
 - [Common options](common-options.md) explains `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
@@ -63,7 +74,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 ## Outputs
 
 With `--json` ([common options](common-options.md)), `list`'s `data.claims` holds each claim's `what`, `by`, `taken` (UTC), `note`
-when given, `hours`, `old`, `state` (`running`, `notRunning` or `unknown`) and `session`; `data.board` is the file. `mine` gives `data.claims`. `take` and `release` answer `data.ok`, with `refusal` when refused. A
+when given, `hours`, `old`, `state` (`running`, `notRunning` or `unknown`) and `session`; `data.board` is the file. `data.lines` holds each line's `what`, `holder` and `waiting`, in the order they will go, and `data.runs` the last
+runs. `mine` gives `data.claims` and `data.places`. `take` and `release` answer `data.ok`, with `refusal` when refused. A
 damaged board adds `data.unreadable` to `list`, and `data.mended` to the `take` or `release` that put it right.
 
 ## Effects
@@ -108,3 +120,4 @@ open is never set aside: try again.
 ## Failures and exit codes
 
 - A refused `take` or `release`, or a `list` of a damaged board with no copy, exits 3.
+- `run` answers its command's own code; 75 when the command never ran, 124 when `--limit` ended it, 130 when stopped by hand.

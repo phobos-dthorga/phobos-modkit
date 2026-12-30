@@ -5,6 +5,7 @@
     claims release WHAT --by SESSION [--force]          lets it go (--force: one another session left behind)
     claims release --all --by SESSION                   lets go of everything a session holds
     claims mine [--by SESSION] [--session-start]        what this session still holds; silent at a session's start when it holds nothing
+    claims run WHAT --by SESSION [--after X] -- COMMAND  waits in line for WHAT, runs COMMAND, lets go however it ends (claims_run.py)
 
 WHAT is a few plain words naming the thing: "phobos-modkit 1.44.0", "phobos-rimworld row 237", "D'thorga Framework 0.174.0".
 Two claims are the same thing when their words match, ignoring case and spacing. Since 1.232.0 (the owner's word of 11 Dec 2026,
@@ -49,7 +50,7 @@ import sys
 
 from . import agent_programs, file_lock
 from .files import atomic_write
-from .manifest import READS, WRITES
+from .manifest import READS, RUNS, WRITES
 from .paths import companion_data, resolve
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
@@ -511,6 +512,8 @@ def take(path, what, by, note=None, now=None, force=False, known=None, session=N
         _name_is_free(claims, by, session)
         key = same_thing(what)
         held = next((c for c in claims if same_thing(c["what"]) == key), None)
+        if not force:
+            _leave_runs_alone(path, held, what, by, session)
         if (held is None or _of_session(held, by, session)) and not force:
             held = next((c for c in claims if not _of_session(c, by, session) and clash(c["what"], what, known)), held)
         if held and not _of_session(held, by, session) and not force:
@@ -526,6 +529,17 @@ def take(path, what, by, note=None, now=None, force=False, known=None, session=N
         claims.append(claim)
         _write_board(path, claims)
     return claim
+
+
+def _leave_runs_alone(path, held, what, by, session):
+    """Refuses to take by hand what a run of this session has now, or what others wait in line for (1.365.0)."""
+    from . import claims_run
+    if held and not _of_session(held, by, session):
+        return                                                  # refused below, naming who holds it
+    if claims_run.going(held):
+        raise ClaimError(f"a run of {held['by']} has {held['what']} now, and lets go by itself when it ends")
+    if held is None:
+        claims_run.refuse_take(path, what, by)
 
 
 def _whether_running(claim, claims, now=None):
@@ -544,7 +558,9 @@ def held_by(claims, by=None, session=None):
 
 
 def release(path, what, by, force=False, everything=False, session=None):
-    """Lets a thing go, or everything a session holds; returns the claims let go."""
+    """Lets a thing go, or everything a session holds; returns the claims let go. What others wait in line for goes to the next of them
+    in the same step, near enough: claims_run. A run that is going keeps its claim, since it lets go by itself (1.365.0)."""
+    from . import claims_run
     by = " ".join(str(by or "").split())
     if not by:
         raise ClaimError("name the session with --by")
@@ -553,7 +569,7 @@ def release(path, what, by, force=False, everything=False, session=None):
         if not force:
             _name_is_free(claims, by, session)
         if everything:
-            gone = held_by(claims, by, session)
+            gone = [c for c in held_by(claims, by, session) if force or not claims_run.going(c)]
         else:
             what, by = _check_words(what, by)
             gone = [c for c in claims if same_thing(c["what"]) == same_thing(what)]
@@ -562,7 +578,11 @@ def release(path, what, by, force=False, everything=False, session=None):
             if not _of_session(gone[0], by, session) and not force:
                 raise ClaimError(f"{gone[0]['what']} is held by {gone[0]['by']}, not {by}{_whether_running(gone[0], claims)}; use --force "
                                  "if that session is not running and will not come back to it")
+            if claims_run.going(gone[0]) and not force:
+                raise ClaimError(f"a run of {gone[0]['by']} has {gone[0]['what']} now, and lets go by itself when it ends")
         _write_board(path, _seen([c for c in claims if c not in gone], session))
+    for claim in gone:
+        claims_run.hand_on(path, claim["what"])
     return gone
 
 
@@ -595,6 +615,17 @@ def _parser():
     m.add_argument("--by", help="the session's name, where its agent program gives no ID of its own")
     m.add_argument("--session-start", action="store_true",
                    help="for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again")
+    w = sub.add_parser("run", help="waits in line for a thing, runs a command in its turn, and lets go however it ends")
+    w.add_argument("what", help='the thing only one may use at a time ("PC heavy run")')
+    w.add_argument("command", nargs="*", help="after --: the command and its arguments; its exit code is this one's too")
+    w.add_argument("--by", required=True, help="the session, as other sessions address it")
+    w.add_argument("--after", action="append", metavar="X",
+                   help='what must come first: a version once main holds it ("phobos-modkit 1.365.0"), or a session once its run passed (repeatable)')
+    w.add_argument("--lands", action="append", metavar="VERSION",
+                   help='the version this run brings ("D\'thorga Framework 0.1018.0"), so a lower number goes first (repeatable)')
+    w.add_argument("--more", action="store_true", help="another run of this session is coming, so one waiting for it waits on")
+    w.add_argument("--note", help="what it is for, in a few words")
+    w.add_argument("--limit", type=float, metavar="MINUTES", help="end the command after so long (exit code 124); without it nothing does")
     for parser in (s, t, r, m):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
@@ -613,31 +644,76 @@ def _mended_line(mended):
             f"{aside}A change made just before the damage may be missing: check that what you hold is still listed.")
 
 
-def _mine(args, path, session, answer):
-    """`claims mine`: what this session holds."""
+LINE_COLUMNS = ("Place", "By", "Why", "Waited", "Brings", "Note")
+
+
+def _standing(path, held, environ):
+    """(every line as it stands, the runs that ended, what is wrong with the line's file or None), without fetching anything."""
+    from . import claims_run
+    try:
+        waits = [w for e in claims_run.read_line(path)["line"] for w in e.get("after") or []]
+        landed = claims_run.Main.of(environ).landed(waits, fetch=False) if waits else {}
+        return (*claims_run.lines(path, held, landed), None)
+    except (claims_run.LineUnreadable, ClaimError) as error:
+        return [], [], str(error)
+
+
+def _line_sections(report, lines, damaged):
+    for line in lines:
+        holder, waiting = line["holder"], line["waiting"]
+        now = f"{holder['by']} has it: {holder['words']}." if holder else "Nobody has it."
+        table = [Table(LINE_COLUMNS, [[w["place"], w["by"], w["why"], _age(round(w["minutes"] / 60, 2)), ", ".join(w["lands"]), w["note"] or ""]
+                                      for w in waiting])] if waiting else []
+        report.section(f"The line for {line['what']}", now, *table)
+    if damaged:
+        report.lines.append(f"**The line cannot be told: {damaged}.** The next `claims run` sets the file aside, and each waiting run puts "
+                            "itself back.")
+
+
+def _mine(args, path, session, environ, answer):
+    """`claims mine`: what this session holds, and its places in the lines."""
+    from . import claims_run
     if session is None and not args.by:
         if args.session_start:
             return EXIT_OK
         raise ClaimError("this agent program gives no session ID here, so name the session with --by")
     found = _aged(mine(path, args.by, session, refresh=args.session_start))
-    if not found and args.session_start:
+    try:
+        own = {e["id"] for e in claims_run.read_line(path)["line"] if _of_session(e, args.by, session)}
+    except claims_run.LineUnreadable:
+        own = set()
+    places = [{**w, "what": line["what"]} for line in _standing(path, read_board(path), environ)[0] for w in line["waiting"]
+              if w["id"] in own] if own else []
+    if not found and not places and args.session_start:
         return EXIT_OK
     report = Report(f"This session holds {_held(found)}" if found else "This session holds nothing")
+    if places:
+        report.section("Its places in line", Table(["For", "Place", "Why", "Command"],
+                                                   [[w["what"], w["place"], w["why"], w["command"] or ""] for w in places]),
+                       "Run the same command again to take a kept place up; claims release WHAT gives it up.")
     if found:
         report.section("Held", Table(["What", "By", "For", "Note"],
                                      [[c["what"], c["by"], _age(c["hours"]), c.get("note", "")] for c in found]))
         report.section("How", Bullets(["Let go of what is committed or no longer needed: claims release WHAT --by SESSION.",
                                        "Keep using the same name with --by, so other sessions know whom to ask."]))
-    answer(report, {"claims": found})
+    answer(report, {"claims": found, "places": places})
     return EXIT_OK
 
 
 def main(argv=None, out=None, environ=None, cwd=None):
     out = out or sys.stdout
+    given = list(sys.argv[1:] if argv is None else argv)
+    command = None
+    if given[:1] == ["run"] and "--" in given:                  # argparse would read the command's own options as ours
+        given, command = given[:given.index("--")], given[given.index("--") + 1:]
     try:
-        args = _parser().parse_args(list(sys.argv[1:] if argv is None else argv))
+        args = _parser().parse_args(given)
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
+    from . import claims_run
+    if args.report == "run":
+        args.command = args.command if command is None else [*args.command, *command]
+        return claims_run.main(args, board_file(environ), agent_programs.current(environ), environ, cwd)
     redact = keep if args.no_redact else home_redactor()
     path = board_file(environ)
     session = agent_programs.current(environ)
@@ -652,6 +728,9 @@ def main(argv=None, out=None, environ=None, cwd=None):
     try:
         if args.report in ("take", "release"):
             mended = mend(path)
+            if args.what and claims_run.inside(args.what, read_board(path), environ):
+                answer(Report(f"{args.what} is this command's already: the claims run around it has it, and lets it go"), {"ok": True, "inRun": True})
+                return EXIT_OK
         if args.report == "take":
             claim = take(path, in_repository(args.what, cwd), args.by, args.note, force=args.force, known=known_names(environ),
                          session=session)
@@ -661,21 +740,30 @@ def main(argv=None, out=None, environ=None, cwd=None):
             if not args.all and not args.what:
                 raise ClaimError("name the thing to let go, or --all")
             named = in_repository(args.what, cwd) if args.what else args.what
+            places = claims_run.leave(path, args.by, session, None if args.all else named)
             try:
                 gone = release(path, named, args.by, args.force, args.all, session)
             except ClaimError:
                 # A claim taken before 1.281.0 with a bare path is let go by its own words.
-                if args.all or same_thing(named) == same_thing(args.what) or any(
+                if places:
+                    gone = []
+                elif args.all or same_thing(named) == same_thing(args.what) or any(
                         same_thing(c["what"]) == same_thing(named) for c in read_board(path)):
                     raise
-                gone = release(path, args.what, args.by, args.force, args.all, session)
+                else:
+                    gone = release(path, args.what, args.by, args.force, args.all, session)
             report = Report(f"Released: {len(gone)}")
             if gone:
                 report.section("Let go", Bullets([c["what"] for c in gone]))
-            answer(report, {"ok": True, "released": gone})
+            if places:
+                report.section("Places in line given up", Bullets([e["what"] for e in places]))
+            still = [c for c in held_by(read_board(path), args.by, session) if claims_run.going(c)] if args.all else []
+            if still:
+                report.section("Kept, as a run has it now and lets go by itself", Bullets([c["what"] for c in still]))
+            answer(report, {"ok": True, "released": gone, "places": [e["what"] for e in places]})
             return EXIT_OK
         if args.report == "mine":
-            return _mine(args, path, session, answer)
+            return _mine(args, path, session, environ, answer)
     except ClaimError as refused:
         answer(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED
@@ -696,8 +784,12 @@ def main(argv=None, out=None, environ=None, cwd=None):
         report.section("Held", Table(["What", "By", "For", "Its session", "Note"],
                                      [[c["what"], c["by"], _age(c["hours"]) + (" (old)" if c["old"] else ""),
                                        state_words(c["state"], c.get("session"), now), c.get("note", "")] for c in found]))
+    lines, runs, damaged = _standing(path, held, environ)
+    data.update(lines=lines, runs=runs, **({"lineUnreadable": damaged} if damaged else {}))
+    _line_sections(report, lines, damaged)
     report.section("How", Bullets(["Before using a shared version number, test row or file: claims take WHAT --by SESSION.",
-                                   "When it is committed: claims release WHAT --by SESSION."]))
+                                   "When it is committed: claims release WHAT --by SESSION.",
+                                   "For a heavy run (a gate, a build, a test): claims run \"PC heavy run\" --by SESSION -- COMMAND."]))
     answer(report, data)
     return EXIT_OK
 
@@ -707,4 +799,5 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "mine": {"effect": WRITES, "when": "--session-start",
                                  "note": "writes down on this session's claims that it runs again, in this process"},
                         "take": {"effect": WRITES, "note": "adds or refreshes one claim on the board, putting a damaged board's last good copy back first"},
+                        "run": {"effect": RUNS, "note": "runs the command given, in its turn; puts one claim on the board and takes it off again"},
                         "release": {"effect": WRITES, "note": "removes a session's claims from the board, putting a damaged board's last good copy back first"}}}

@@ -10,7 +10,7 @@ or at least, most, of these sorts of things are managed". D'thorga Companion's S
   repository already sets changes when the central file is written.
 - **The central file holds settings for every repository and every game**: `settings.json` in D'thorga Companion's own folder
   (`%LOCALAPPDATA%\org.phobosdthorga.companion` on Windows). The environment variable `PHOBOS_SETTINGS` names another.
-- **`settings set` writes only the central file**, one setting at a time, and only a setting a tool reads, as a full path. It
+- **`settings set` writes only the central file**, one setting at a time, and only a setting a tool reads, as a full path or one of a choice's values. It
   never writes a repository's file.
 - **A value is read where it is used**, so a change takes effect at the next run of each tool; nothing needs restarting except a
   program that read it at its start.
@@ -38,7 +38,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- | --- |
 | `--root VALUE` | all | a repository whose own settings to read (repeatable) |  |
 | `--key VALUE` | `set` | the setting's name, as list gives it. Required. |  |
-| `--value VALUE` | `set` | its new value: a full path |  |
+| `--value VALUE` | `set` | its new value: a full path, or one of a choice's values |  |
 | `--clear` | `set` | take it out of the central file |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
@@ -71,7 +71,8 @@ read a value through `phobos_modkit.paths.resolve`, which applies the order abov
 | --- | --- |
 | `key`, `env` | The setting's name in a settings file, and its environment variable |
 | `name` | A few words to list it by on one line (1.95.0), or null when it has none: then show the description |
-| `description`, `kind` (folder or file), `game` | What it is for; `game` is null for a setting of every game |
+| `description`, `kind` (folder, file or choice), `game` | What it is for; `game` is null for a setting of every game |
+| `choices` | For a choice: each `value` and its `words`, the first the default; left out for a path |
 | `declaredBy` | `phobos-modkit`, or the repository that declares it for its own scripts |
 | `value`, `layer` | The value in force, and where it comes from: `environment`, `repository`, `central` or `default` |
 | `repository` | Which repository's own file sets it, when the layer is `repository` |
@@ -81,5 +82,5 @@ read a value through `phobos_modkit.paths.resolve`, which applies the order abov
 
 ## Limits
 
-- Only paths for now: a folder or a file. Other kinds of setting (numbers, choices) wait for a tool that needs one.
+- A folder, a file, or a choice of the kit's own (1.365.0). A repository's own settings are paths only. Numbers wait for a tool that needs one.
 - A setting a repository's script reads without `paths.resolve` does not see the central file.

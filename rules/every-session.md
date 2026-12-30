@@ -98,8 +98,10 @@ theirs by the agent that moved them, for the owner to revise.
   reading its output, and never pass `--no-verify`. Each repository's `AGENTS.md` names its gate.
 - **Gates, checks, builds and tests run without asking, even while the owner is in a game** (owner, 24 Dec 2026: "I would prefer
   them to be back to being automatic"). Never wait for a "go" or for the game to close, unless the owner says to hold off. **One
-  heavy run at a time on the owner's PC**: take the claim "PC heavy run" first, queue with the other sessions when it is held, and
-  release it after. Run at normal speed: a gate slowed for a game ran out of time. Generating pictures or sound still waits for
+  heavy run at a time on the owner's PC**: run it through `python -m phobos_modkit claims run "PC heavy run" --by <your session's name> --
+  <command>`, in the background, which waits in line and always lets go (kit 1.365.0, its `docs/claims-line.md`; from a repository
+  with an older pin, set `PYTHONPATH` to the kit's own checkout). Say what must land first with `--after` and what yours lands with
+  `--lands`, so nobody has to ask. Run at normal speed: a gate slowed for a game ran out of time. Generating pictures or sound still waits for
   the owner's "go" while they play.
 - **Never commit** credentials, personal paths, saves, logs, game files or assemblies, decompiled code, or other authors' mod
   files.
@@ -154,4 +156,4 @@ theirs by the agent that moved them, for the owner to revise.
   side** (none changes another's files), which must follow one another, and what each may wait on: a claim another session holds,
   the gate's one run at a time. The wording is the agent's, for the owner to revise.
 - **A refused claim is a question for its holder**, sent as a message, never a reason to pick around it silently. A claim more than
-  a day old is shown as old; take it over with `--force` only once its session has ended or agreed.
+  a day old is shown as old; take it over with `--force` only once the board says its session is not running and it will not come back, or it agreed.

@@ -4,6 +4,30 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.365.0] - 2026-12-30
+
+**One line for the PC's one heavy run, and a run that always lets go** (slice sc-s3 of phobos-rimworld's list; the owner's go of 30 Dec
+2026). The design is phobos-companion's `docs/session-coordination.md`, SC20 to SC38.
+
+### Added
+
+- **`claims run "PC heavy run" --by SESSION -- COMMAND` waits in line, runs the command and lets go however it ends**: a pass, a failure, a
+  closed window, a crash or a restart. The turn goes straight to the next session. [docs/claims-line.md](docs/claims-line.md).
+- **Who goes next follows from what sessions state**: `--after` a version or a session, `--lands` a version. A circle, or a wait nobody
+  can meet, is said at once.
+- **A setting: "When an agent's check fails"** (`claimsAfterFailure`). By default the session lets go of the PC and keeps its place for an
+  hour. It is the first setting that is a choice, not a path; `settings` lists its values.
+- **A guard refuses a waiting loop written by hand** for "PC heavy run", and names `claims run`: `claude-hooks/no-home-made-line.js`. Over
+  60,314 past commands it stopped 300, each such a wait.
+
+### Changed
+
+- **`claims list` shows each line**: who has the turn, for how long of its usual time, and who waits and why. `claims mine` shows a
+  session's own places, and `power-cut` the places a cut left behind.
+- **`claims take` of a thing others wait in line for is refused**, so nobody steps in between. While nobody waits it works as before.
+- **The guard on stopping a gate knows `claims run`**: one still waiting in line may be stopped.
+- **The shared rules and the handoffs' words name `claims run`** in place of taking "PC heavy run" by hand.
+
 ## [1.364.0] - 2026-12-30
 
 **The claims board says whether the session holding a claim is running** (slice sc-s2 of phobos-rimworld's list; the owner's go of 30 Dec

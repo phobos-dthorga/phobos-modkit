@@ -3,6 +3,7 @@ const { isLoneDash } = require('./no-python-dash.js');
 const { pipedIntoGit } = require('./no-commit-on-pipe.js');
 const { trapOf, discardsFiles, inOwnWorktree } = require('./no-shared-checkout.js');
 const { ruleBroken } = require('./no-history-rewrite.js');
+const { homeMade } = require('./no-home-made-line.js');
 const { commandOfTask, verdict } = require('./ask-before-stopping-a-gate.js');
 const { problemOf: pathProblem, distance } = require('./paths-as-written.js');
 const { problemOf: decisionsProblem } = require('./check-decisions-file.js');
@@ -119,6 +120,28 @@ for (const [c, want] of [
   ['git tag v1.0.0 && git push origin v1.0.0', null],
 ]) expect('history', ruleBroken(c), want, c);
 
+const files_ = { 'D:/s/gates.sh': 'B="x"\nuntil python -m phobos_modkit claims take "PC heavy run" --by "$B" >/dev/null; do sleep 10; done\npython check-all.py' };
+const readScript = file => { const f = file.replace(/\\/g, '/').replace(/^.*(?=D:\/s\/)/, ''); if (!(f in files_)) throw new Error('none'); return files_[f]; };
+for (const [c, want] of [
+  ['until python -m phobos_modkit claims take "PC heavy run" --by "a"; do sleep 10; done; python scripts/check-all.py', true],
+  ['while ! python -m phobos_modkit claims take "PC heavy run" --by a >/dev/null 2>&1; do sleep 15; done && gate', true],
+  ['for i in $(seq 90); do if python -m phobos_modkit claims take "PC heavy run" --by a; then break; fi; sleep 20; done', true],
+  ['S="PC heavy run"; until python -m phobos_modkit claims take "$S" --by a; do sleep 5; done', true],
+  ['until ! python -m phobos_modkit claims list | grep -q "PC heavy run"; do sleep 5; done', true],
+  ['cat > /tmp/g.sh <<EOF\nuntil claims take "PC heavy run" --by a; do sleep 9; done\nEOF', true],
+  ['while (-not $ok) { python -m phobos_modkit claims take "PC heavy run" --by a; $ok = $?; Start-Sleep 10 }', true],
+  ['S=D:/s; bash $S/gates.sh', true],
+  ['bash "D:/s/gates.sh"', true],
+  ['bash D:/s/other.sh', false],
+  ['python -m phobos_modkit claims run "PC heavy run" --by a -- bash land.sh', false],
+  ['python -m phobos_modkit claims take "PC heavy run" --by a && gate; python -m phobos_modkit claims release "PC heavy run" --by a', false],
+  ['for c in "row 1" "PC heavy run"; do python -m phobos_modkit claims take "$c" --by a; done', false],
+  ['until python -m phobos_modkit claims take "config/x.json" --by a; do sleep 10; done', false],
+  ['until curl -s localhost; do sleep 1; done; python -m phobos_modkit claims take "PC heavy run" --by a', false],
+  ['git commit -m "until claims take PC heavy run; do sleep 10; done"', false],
+  ['git commit -F - <<EOF\nuntil claims take "PC heavy run"; do sleep 10; done\nEOF', false],
+]) expect('home-made line', homeMade(c, { cwd: '.' }, readScript), want, c);
+
 const transcript = [
   { timestamp: '2026-12-30T01:00:00.000Z', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'python scripts/check-all.py > g.txt 2>&1 && git commit -m x' } }] } },
   { message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Command running in background with ID: bgate1. Output is being written to: x' }] } },
@@ -126,6 +149,8 @@ const transcript = [
   { message: { content: [{ type: 'tool_result', tool_use_id: 'u2', content: [{ type: 'text', text: 'Command was moved to the background (ID: bdev2) so that' }] }] } },
   { timestamp: '2026-12-30T01:00:00.000Z', message: { content: [{ type: 'tool_use', id: 'u3', name: 'Bash', input: { command: 'until python -m phobos_modkit claims take "PC heavy run" --by "session a"; do sleep 15; done; python scripts/check-all.py' } }] } },
   { message: { content: [{ type: 'tool_result', tool_use_id: 'u3', content: 'Command running in background with ID: bwait3. Output is' }] } },
+  { timestamp: '2026-12-30T01:00:00.000Z', message: { content: [{ type: 'tool_use', id: 'u4', name: 'Bash', input: { command: 'python -m phobos_modkit claims run "PC heavy run" --by "session a" -- bash land.sh' } }] } },
+  { message: { content: [{ type: 'tool_result', tool_use_id: 'u4', content: 'Command running in background with ID: bline4. Output is' }] } },
 ].map(r => JSON.stringify(r)).join('\n');
 expect('task command', commandOfTask(transcript, 'bgate1'), 'python scripts/check-all.py > g.txt 2>&1 && git commit -m x', 'gate');
 expect('task command', commandOfTask(transcript, 'bdev2'), 'npm run dev', 'dev server');
@@ -133,6 +158,7 @@ expect('task command', commandOfTask(transcript, 'nosuch'), null, 'unknown');
 const at = time => Date.parse(`2026-12-30T${time}:00Z`);
 const board = (...claims) => () => JSON.stringify({ format: 1, claims });
 const slot = (by, taken) => ({ what: 'PC heavy run', by, taken: `2026-12-30T${taken}:00+00:00` });
+const run = (by, taken) => ({ ...slot(by, taken), run: { id: 'x' } });
 const noBoard = () => { throw new Error('no board'); };
 // It decides, and never asks: a string refuses, null lets it stop.
 for (const [task, claims, time, want, what] of [
@@ -146,6 +172,9 @@ for (const [task, claims, time, want, what] of [
   [{ task_id: 'bwait3' }, board(slot('session a', '02:00')), '02:10', 'string', 'its turn came ten minutes ago: runs on'],
   [{ task_id: 'bwait3' }, board(slot('session a', '02:00')), '02:46', 'object', 'its turn came long ago: hung'],
   [{ task_id: 'bwait3' }, noBoard, '01:10', 'string', 'no board to read: its own start'],
+  [{ task_id: 'bline4' }, board(run('session b', '00:50')), '01:10', 'object', 'one in the line stops'],
+  [{ task_id: 'bline4' }, board(run('session a', '02:00')), '02:10', 'string', 'a run that has its turn goes on, whatever its script is called'],
+  [{ task_id: 'bline4' }, board(run('session a', '02:00')), '02:46', 'object', 'a run past 45 minutes: hung'],
 ]) expect('stop a gate', typeof verdict({ transcript_path: 't', tool_input: task }, () => transcript, claims, at(time)), want, what);
 
 // A stand-in tree: D:/Sync/CloudStation Drive/Google Drive/GitHub/repo/a.txt

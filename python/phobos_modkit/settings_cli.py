@@ -38,7 +38,7 @@ def _parser():
         if name == "set":
             s.add_argument("--key", required=True, help="the setting's name, as list gives it")
             group = s.add_mutually_exclusive_group(required=True)
-            group.add_argument("--value", help="its new value: a full path")
+            group.add_argument("--value", help="its new value: a full path, or one of a choice's values")
             group.add_argument("--clear", action="store_true", help="take it out of the central file")
         s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
@@ -50,7 +50,8 @@ def _data(reading):
     return {"key": s.key, "env": s.env or None, "name": s.name or None, "description": s.description, "kind": s.kind,
             "game": s.game,
             "declaredBy": s.declared_by, "value": reading.value, "layer": reading.layer, "repository": reading.repository,
-            "central": reading.central, "default": reading.default, "exists": reading.exists, "overridden": reading.overridden}
+            "central": reading.central, "default": reading.default, "exists": reading.exists, "overridden": reading.overridden,
+            **({"choices": [{"value": v, "words": w} for v, w in s.choices]} if s.choices else {})}
 
 
 def list_report(roots, environ):

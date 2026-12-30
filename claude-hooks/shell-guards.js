@@ -4,7 +4,8 @@
 
 const { guard } = require('./lib/guard.js');
 
-const GUARDS = ['./no-python-dash.js', './no-commit-on-pipe.js', './no-shared-checkout.js', './no-history-rewrite.js'];
+const GUARDS = ['./no-python-dash.js', './no-commit-on-pipe.js', './no-shared-checkout.js', './no-history-rewrite.js',
+  './no-home-made-line.js'];
 
 /** The first refusal any shell guard gives a command, or null. */
 function judgeAll(command, data) {

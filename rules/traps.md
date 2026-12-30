@@ -11,7 +11,7 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   outright still stays listed, so sessions stop hitting the guard.
 - **Guarded traps** (the owner's guards in `claude-hooks/`, 20 Dec 2026): Python with a lone dash; a commit chained on a pipe;
   checking out, restoring, stashing, resetting, cleaning or sweeping (`add -A`, `commit -a`) a shared checkout; force-pushing,
-  moving a pushed tag or `--no-verify`; escaped spaces and retyped folder names in the file tools. Stopping a gate
+  moving a pushed tag or `--no-verify`; a waiting loop written by hand for "PC heavy run"; escaped spaces and retyped folder names in the file tools. Stopping a gate
   that has run for less than 45 minutes is refused, and a decisions file the kit would refuse is reported as soon as it is saved. A refusal from "the owner's
   guard" names its way round; take it.
 - **Name your own paths in every commit** in a shared checkout: `git add -- path1 path2`, then `git commit -m ... -- path1 path2`.
@@ -25,7 +25,8 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   it prints errors for ever (279 MB in two minutes, 30 Dec 2026). A line with no script to run is left out.
 - **Never chain a commit on a pipe** (`gate | tail && git commit`): `&&` sees `tail`'s exit code, and a failed gate's commit has
   gone through. Write the output to a file and chain on the gate itself: `gate > out.txt 2>&1 && git commit ...; tail out.txt`.
-  The same holds for `claims take`: run it alone and act on its exit code.
+- **Never write a loop that waits for "PC heavy run"** (221 in one week of Dec 2026; one kept the PC for hours after its session closed):
+  `claims run "PC heavy run" --by SESSION -- COMMAND` waits in order, passes your command's exit code on (75: it never ran) and lets go.
 - **The shell's folder resets after every call**: give scripts and commands absolute paths into the tree you mean. A relative path
   in a scratch script has edited the owner's checkout instead of a worktree.
 - **Paths with spaces, as the owner's GitHub folder has**: quote them whole (`"D:/SynologyDrive/.../Google Drive/..."`). Never pass a
@@ -33,9 +34,8 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   (`Google Guide` has been typed). About 350 reads failed on a wrong folder or a mangled path.
 - **Never `git checkout -- FILE`, `git restore` or `git checkout REV -- FILE` on a file another session may be editing**: it wipes
   their uncommitted work too. Reverse only your own lines, and read `git diff` first.
-- **Never stop a running gate, and never ask the owner whether to**: let it finish, or, past 45 minutes, stop it as hung. From kit
-  1.363.0 the next gate clears a dead one's build lock by itself; an older pin waits 15 minutes for it and fails, so look for a lock whose
-  pid is gone. Start a gate chained to the commit the first time.
+- **Never stop a running gate, and never ask the owner whether to**: let it finish, or, past 45 minutes, stop it as hung (its turn and,
+  from kit 1.363.0, its build lock are then free by themselves). Start a gate chained to the commit the first time.
 - **A gate or test with no CPU use, whose last child is `git add -A` in a Temp folder, is stuck on git's file watcher** (at least four
   times, 23 and 24 Dec 2026): it will wait for ever. Run `git fsmonitor--daemon stop` in that Temp folder; if it stays stuck, end that
   one daemon and nothing else, and only when the gate is yours. From kit 1.321.0 `gate` and `python-tests` switch the watcher off.

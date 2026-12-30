@@ -7,8 +7,8 @@
 //   A gate that has run for less than 45 minutes              refused: let it finish, and do not ask the owner
 //   A gate that has run for longer                            stops: a full gate takes under 15 minutes, so it has hung
 //
-// When a gate waits its turn (`claims take "PC heavy run"` in a loop before it), the claims board says whether its turn has come,
-// and since when. The command a task runs, and when, is read from the session's own transcript. Any fault in here lets it stop.
+// When a gate waits its turn (in the line of `claims run "PC heavy run"`, or in an older loop of `claims take`), the claims board says
+// whether its turn has come, and since when. Whatever `claims run "PC heavy run"` runs counts as a gate. The command a task runs, and when, is read from the session's own transcript. Any fault in here lets it stop.
 
 const fs = require('fs');
 const path = require('path');
@@ -57,9 +57,16 @@ function boardText() {
   return fs.readFileSync(process.env.PHOBOS_CLAIMS || path.join(process.env.LOCALAPPDATA || '', BOARD), 'utf8');
 }
 
+const IN_LINE = /\bclaims\s+run\b/;
+
+/** Whether a command is a gate: by its name, or by the heavy run it waits in line for. */
+function isGate(command) {
+  return GATE.test(command) || (IN_LINE.test(command) && command.toLowerCase().includes(SLOT));
+}
+
 /** When a gate itself began: its task's start, or, for one that waits its turn, when its turn came; 'waiting' when it has not. */
 function gateBegan(task, board) {
-  if (!/\bclaims\s+(?:take\b|"?\$)/.test(task.command) || !task.command.toLowerCase().includes(SLOT)) return task.began;
+  if (!/\bclaims\s+(?:take\b|run\b|"?\$)/.test(task.command) || !task.command.toLowerCase().includes(SLOT)) return task.began;
   let held;
   try {
     held = JSON.parse(board()).claims.find(c => String(c.what).trim().toLowerCase() === SLOT);
@@ -70,7 +77,7 @@ function gateBegan(task, board) {
   const by = task.command.match(/--by[\s=]+(?:"([^"$]+)"|'([^']+)')/);
   const name = by && (by[1] ?? by[2]);
   if (!name) return task.began;                      // it names its session in a variable: whose turn it is cannot be told
-  if (name !== held.by) return 'waiting';
+  if (name !== held.by || (IN_LINE.test(task.command) && !held.run)) return 'waiting';
   const turn = Date.parse(held.taken);
   return turn && task.began && turn > task.began ? turn : task.began;
 }
@@ -79,7 +86,7 @@ function verdict(data, read = file => fs.readFileSync(file, 'utf8'), board = boa
   const taskId = data.tool_input?.task_id ?? data.tool_input?.shell_id;
   if (!data.transcript_path || !taskId) return null;
   const task = taskOf(read(data.transcript_path), taskId);
-  if (!task || !GATE.test(task.command)) return null;
+  if (!task || !isGate(task.command)) return null;
   const began = gateBegan(task, board);
   if (began === 'waiting' || !began) return null;
   const minutes = Math.floor((now - began) / 60000);

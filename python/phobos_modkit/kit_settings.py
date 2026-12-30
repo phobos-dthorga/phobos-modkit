@@ -20,6 +20,7 @@ from pathlib import Path
 from . import paths
 
 KINDS = ("folder", "file")
+CHOICE = "choice"                     # one of a few named values, shown as buttons (1.365.0); only the kit's own settings may be one
 REPOSITORY_SETTINGS = Path("config") / "settings.json"
 LOCAL_SETTINGS = Path(".local") / "install-settings.json"
 MAX_VALUE = 500
@@ -39,6 +40,7 @@ class Setting:
     default: object = None            # a function of environ giving the default path, or None when there is none
     declared_by: str = "phobos-modkit"
     name: str = ""                    # a few words for one line of a list (1.95.0); "" when there is none
+    choices: tuple = ()               # for a choice: (value, its words) for each, the first the default
 
 
 # The few words each of the kit's settings is listed by on one line (1.95.0; D'thorga Companion 0.66.0's one-line rows, the
@@ -51,6 +53,7 @@ NAMES = {
     "claudeHomePath": "Claude Code's own folder",
     "modListPath": "Mod-list memory and list backups",
     "claimsPath": "Agent sessions' claims board",
+    "claimsAfterFailure": "When an agent's check fails",
     "cleanCopiesPath": "Clean copies for installing",
     "companionDecisionsPath": "Your answers to decisions",
     "steamPath": "Steam's own folder",
@@ -93,7 +96,7 @@ def _known():
 
 def _declared_by_kit():
     """The settings the kit itself reads, each from the module that owns it."""
-    from . import assembly_archive, cache, claims, companion_speed, decisions, game_files, game_folders, history, installs_committed, mod_list
+    from . import assembly_archive, cache, claims, claims_run, companion_speed, decisions, game_files, game_folders, history, installs_committed, mod_list
     from . import records, safe_copies, testpass_saved
     from . import safe_copies_daily
     from .code import compare
@@ -121,6 +124,8 @@ def _declared_by_kit():
                 "lists of active mods", "folder", default=lambda environ: paths.companion_data(environ) / "mod-list"),
         Setting(*claims.BOARD, "The board where agent sessions say what they are working on", "file",
                 default=lambda environ: paths.companion_data(environ) / "claims.json"),
+        Setting(*claims_run.FAILED, "What a session's heavy run does when its check fails, while others wait in line for the PC", CHOICE,
+                default=lambda environ: claims_run.LET_GO, choices=claims_run.AFTER_FAILURE),
         Setting(*installs_committed.CLEAN, "Where clean copies of your repositories are kept, to build and install only what is "
                 "committed and on GitHub: a local disk with room for one copy of each repository's files", "folder",
                 default=lambda environ: cache.folder(installs_committed.CLEAN_FOLDER, environ=environ)),
@@ -237,14 +242,18 @@ def read(roots=(), environ=None):
             reading.value, reading.layer = found[1], found[0]
         elif default:
             reading.value = str(default)
-        if reading.value:
+        if setting.kind == CHOICE:
+            if reading.value not in dict(setting.choices):
+                reading.value, reading.layer = reading.default, "default"      # a word this kit does not know: as the tools read it
+        elif reading.value:
             reading.exists = Path(reading.value).exists()
         readings.append(reading)
     return readings
 
 
 def set_central(key, value, roots=(), environ=None):
-    """Sets (or, with value None, clears) one setting in the central file. Only a known setting, and only a full path."""
+    """Sets (or, with value None, clears) one setting in the central file. Only a known setting, and only a full path, or for a choice
+    one of its values."""
     known = {s.key: s for s in registry(roots)}
     if key not in known:
         raise SettingsError(f"{key!r} is not a setting the tools read.")
@@ -254,7 +263,11 @@ def set_central(key, value, roots=(), environ=None):
         current.pop(key, None)
     else:
         value = str(value).strip()
-        if not value or len(value) > MAX_VALUE or "\n" in value or not Path(value).is_absolute():
+        choices = [v for v, _ in known[key].choices]
+        if choices:
+            if value not in choices:
+                raise SettingsError(f"{key} is one of: {', '.join(choices)}.")
+        elif not value or len(value) > MAX_VALUE or "\n" in value or not Path(value).is_absolute():
             raise SettingsError("A setting's value is a full path, such as K:\\phobos-modkit\\history.")
         current[key] = value
     path.parent.mkdir(parents=True, exist_ok=True)

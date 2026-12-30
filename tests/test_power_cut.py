@@ -200,6 +200,22 @@ class OnARepository(unittest.TestCase):
         self.assertEqual(len(place.looks), 1)
         self.assertIn("set aside", place.looks[0]["what"])
 
+    def test_places_in_the_line_are_kept_and_a_damaged_line_says_its_way_back(self):
+        from phobos_modkit import claims, claims_run
+        environ = isolated_environ(self.base / "env", PHOBOS_CLAIMS=str(self.base / "env" / "claims.json"))
+        board = claims.board_file(environ)
+        claims.take(board, "row 1", "lm3")
+        line = claims_run.line_file(board)
+        line.write_text(json.dumps({"format": 1, "next": 2, "runs": [], "line": [
+            {"id": "a", "what": "PC heavy run", "by": "lm3", "joined": 1, "command": "bash land.sh"}]}), encoding="utf-8")
+        self.assertEqual([("PC heavy run", "lm3", "bash land.sh")],
+                         [(w["what"], w["by"], w["command"]) for w in power_cut.kept_places(environ)])
+        line.write_bytes(bytes(500))
+        self.assertEqual([], power_cut.kept_places(environ))
+        place = power_cut.Place("companion", "data", board.parent)
+        power_cut.scan([place], time.time() - 3600, fsck=False, board=board)
+        self.assertIn("sets it aside", {d["file"]: d["comesBack"] for d in place.damaged}[line.name])
+
     def test_only_claims_that_name_a_file_count(self):
         self.assertEqual(power_cut.claimed_paths([{"what": "phobos-rimworld docs/development/x.md", "by": "a"},
                                                   {"what": "phobos-rimworld test row 1948", "by": "b"},

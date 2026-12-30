@@ -1409,7 +1409,8 @@ def _cross_words(cross, single=True):
 
 
 def _gate_words(gate, whose="the repository"):
-    return f"`{gate} && git commit ...`" if gate else f"the gate {whose}'s AGENTS.md names, with the commit chained on it"
+    words = f"`{gate} && git commit ...`" if gate else f"the gate {whose}'s AGENTS.md names, with the commit chained on it"
+    return f"{words} (on the owner's PC through `claims run \"PC heavy run\" --by SESSION -- ...`, which waits its turn)"
 
 
 _SETTINGS_TOLD = ("Tell the owner of every setting added, removed or given a new default: the mod, its label, what it does, its "

@@ -323,7 +323,7 @@ def board_claims(environ=None):
 def _judge_board(path, board, damage, look):
     """(damage, look, how it comes back) for the claims board and the files beside it (1.333.0). The board either reads as one or is
     damaged, with nothing in between; a copy set aside is what an earlier cut left, already dealt with."""
-    from . import claims
+    from . import claims, claims_run
     if path == board:
         _, trouble = claims.board_or_copy(board)
         if trouble is None:
@@ -331,9 +331,24 @@ def _judge_board(path, board, damage, look):
         return (trouble.why, None, trouble.way_back()) if trouble.damaged else (None, trouble.why, None)
     if path.name.startswith(board.name + claims.SET_ASIDE):
         return None, "the claims board as it was found damaged, set aside; `claims list` shows the board as it is now", None
+    if path.name.startswith(claims_run.line_file(board).name + claims.SET_ASIDE):
+        return None, "the line for the PC's heavy run as it was found damaged, set aside; waiting runs put themselves back", None
+    if path == claims_run.line_file(board) and damage:
+        return damage, None, "the next claims run sets it aside; a session that was waiting runs its command again"
     if path == claims.last_good(board) and damage:
         return damage, None, "its last good copy, for a cut that damages the board: the next claim taken or released writes it again"
     return damage, look, None
+
+
+def kept_places(environ=None):
+    """The places in the line for the PC's heavy run, which a cut leaves behind with nobody waiting there (1.365.0)."""
+    from . import claims_run
+    from .claims import ClaimError, board_file
+    try:
+        return [{"what": e["what"], "by": e["by"], "command": e.get("command"), "joinedAt": e.get("joinedAt")}
+                for e in claims_run.read_line(board_file(environ))["line"]]
+    except (claims_run.LineUnreadable, ClaimError):
+        return []                                               # damage of its own, told among the files
 
 
 # ---- Scanning ----
@@ -627,6 +642,10 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
         shown.section("git fsck found faults", Bullets([f"{p.label}: {p.fsck}" for p in bad_fsck]))
     if looks:
         shown.section("Worth a look (may be the file's own format)", Bullets([f"{d['place']}, {d['file']}: {d['what']}" for d in looks]))
+    waiting = [] if args.root else kept_places(environ)
+    if waiting:
+        shown.section("Places in line, kept for a day", Table(["For", "By", "Command"], [[w["what"], w["by"], w["command"] or ""] for w in waiting]),
+                      "A session takes its place up by running the same command again.")
     busy = [p for p in places if p.checked or p.damaged or p.fsck]
     shown.section("What was read", Table(["Place", "Kind", "Files read", "Damaged", "git fsck"],
                                          [[p.label, p.kind, p.checked, len(p.damaged), p.fsck or ""] for p in busy]))
@@ -634,7 +653,7 @@ def main(argv=None, out=None, environ=None, runner=subprocess.run, home=None):
     if quiet:
         shown.lines.append(f"{quiet} other place{'' if quiet == 1 else 's'} had no file changed since then.")
     data = {"since": start.isoformat(), "cuts": [{k: v.isoformat() for k, v in c.items()} for c in recorded[:1]],
-            "damaged": damaged, "worthALook": looks, "workshop": workshop,
+            "damaged": damaged, "worthALook": looks, "workshop": workshop, "waiting": waiting,
             "places": [{"label": p.label, "kind": p.kind, "folder": str(p.folder), "read": p.checked, "damaged": len(p.damaged),
                         "fsck": p.fsck} for p in places]}
     out.write((envelope_text("power-cut", shown, redact, data) if args.json else render_markdown(shown, redact)) + "\n")
