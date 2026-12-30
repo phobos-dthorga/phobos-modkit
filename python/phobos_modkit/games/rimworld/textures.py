@@ -32,6 +32,7 @@ import threading
 import zlib
 
 from ... import cache
+from ...dds import BLOCK_PIXELS, DdsLayout, levels_in_step
 from ...paths import resolve
 
 # RimSort's "optimized" todds preset, as its source has it (RimSort/RimSort, app/utils/todds/wrapper.py, commit c02f2b3, 15 Oct 2026):
@@ -211,7 +212,6 @@ DX10_HEADER_BYTES = 148                  # and the 20-byte DX10 extension
 MIPMAP_COUNT_FLAG = 0x20000              # DDSD_MIPMAPCOUNT: without it the file holds one level
 FOURCC_FLAG = 0x4                        # DDPF_FOURCC
 CUBEMAP_FLAG = 0x200                     # DDSCAPS2_CUBEMAP: six faces, never touched here
-BLOCK_PIXELS = 4
 # Fewer levels than this and a picture would shimmer when zoomed out, so it is left whole for Waylith to unpack, as before (agent default,
 # 20 Nov 2026: it caught only D'thorga Vehicles' Osprey nacelle frames, 24 narrow pictures, about 33 MB unpacked between them). Four
 # levels reach an eighth of the full size. Such a picture is better fixed in its art, at a height with more factors of two.
@@ -219,22 +219,6 @@ MIN_KEPT_MIPS = 4
 FOURCC_BLOCK_BYTES = {b"DXT1": 8, b"DXT3": 16, b"DXT5": 16, b"ATI1": 8, b"BC4U": 8, b"ATI2": 16, b"BC5U": 16}
 DXGI_BLOCK_BYTES = {**dict.fromkeys((70, 71, 72, 79, 80, 81), 8),                                  # BC1, BC4
                     **dict.fromkeys((73, 74, 75, 76, 77, 78, 82, 83, 84, 94, 95, 96, 97, 98, 99), 16)}  # BC2, BC3, BC5, BC6H, BC7
-
-
-@dataclass(frozen=True)
-class DdsLayout:
-    width: int
-    height: int
-    mips: int
-    block_bytes: int
-    header_bytes: int
-
-    def level_bytes(self, level):
-        width, height = max(1, self.width >> level), max(1, self.height >> level)
-        return -(-width // BLOCK_PIXELS) * -(-height // BLOCK_PIXELS) * self.block_bytes
-
-    def data_bytes(self, levels=None):
-        return sum(self.level_bytes(level) for level in range(self.mips if levels is None else levels))
 
 
 def read_layout(head, file_size):
@@ -262,11 +246,7 @@ def read_layout(head, file_size):
 def kept_mips(height, mips):
     """How many mip levels stay compressed under Waylith's rule: up to the first level four or more pixels tall whose height is not a
     multiple of four. 0 when the full-size picture itself fails (todds' -fs prevents it)."""
-    for level in range(mips):
-        level_height = max(1, height >> level)
-        if level_height >= BLOCK_PIXELS and level_height % BLOCK_PIXELS:
-            return level
-    return mips
+    return levels_in_step(height, mips, BLOCK_PIXELS, BLOCK_PIXELS)
 
 
 TRIMMED, IN_STEP, LEFT_WHOLE, NOT_COMPRESSED = "trimmed", "in step", "left whole", "not compressed"

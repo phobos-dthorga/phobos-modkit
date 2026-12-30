@@ -43,6 +43,7 @@ _REST = {
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),
     "patterns": (".patterns", "floors and other surfaces that repeat, drawn from a description so they meet themselves at every edge; "
                  "and whether any picture does"),
+    "picture-budget": (".picture_budget", "the graphics memory a plan's pictures would hold, reckoned before any is drawn, and the canvas each should have"),
     "workshop-cards": (".workshop_cards", "a mod's Workshop page pictures drawn from its card list, each with a record of its sources; "
                        "and which pictures no longer match their lists"),
     "power-cut": (".power_cut", "after a power cut, which files came back empty or full of zero bytes, and how each comes back"),

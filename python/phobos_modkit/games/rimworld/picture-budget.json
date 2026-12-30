@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "description": "How RimWorld holds a picture in graphics memory, for picture-budget (docs/picture-budget.md). packed: the format the picture is encoded in, with alpha and without, and the bytes of one block of four by four pixels. plainPixelBytes: one pixel's bytes when it is not packed. staysPacked: when the game keeps it packed. canvasStep: the pixels a canvas's sides go up in.",
+  "ids": ["rimworld"],
+  "name": "RimWorld",
+  "packed": {
+    "alpha": {"format": "BC7", "blockBytes": 16},
+    "opaque": {"format": "BC1", "blockBytes": 8}
+  },
+  "plainPixelBytes": 4,
+  "staysPacked": {"side": "height", "multipleOf": 4, "fromPixels": 4, "leastLevels": 4},
+  "canvasStep": 256,
+  "sources": [
+    "Formats: todds with RimSort's own preset, which rimworld-textures encode runs (BC1, and BC7 where there is alpha); read in installed .dds headers, 30 Dec 2026.",
+    "staysPacked: Waylith unpacks a picture when a zoom level four or more pixels tall is no multiple of four high (a decompile, 20 Nov 2026); encode drops the levels from there on, and leaves the picture whole, so unpacked, when fewer than four would remain (docs/rimworld-textures.md).",
+    "canvasStep: phobos-rimworld's rule for a new aircraft's canvas (29 Dec 2026): a side in steps of 256 keeps seven zoom levels or more.",
+    "Not measured: what the graphics card itself holds, and the largest picture the game takes (phobos-rimworld's piece hm-s15.2)."
+  ]
+}

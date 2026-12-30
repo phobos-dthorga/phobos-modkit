@@ -34,6 +34,7 @@ links here instead of explaining them again. A few commands use one of the names
 | `changes`, `history`, `repos`, `pins`, `decisions`, `picks`, `issue-links`, `feeds`, `settings` | `--root` | Repeatable: one repository each time it is given |
 | `history` | `--game` | The game whose history log to read, by name |
 | `safe-copies` | `--game` | A game by name: the set it belongs to, or the list `config/safe-copies/GAME.json` to read |
+| `picture-budget` | `--game` | A game by name: whose rule says how a picture is held |
 | `cleanup` | `--config` | A rules file other than `ROOT/config/cleanup.json` |
 | `gate` | `--config` | The step list, relative to the root (default `config/gate.json`) |
 

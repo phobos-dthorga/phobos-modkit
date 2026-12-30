@@ -91,6 +91,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`patch-watch`](docs/patch-watch.md) | any | our patches waiting on another mod gaining a feature, and whether an update brought it |
 | [`patterns`](docs/patterns.md) | any | floors and other surfaces that repeat, drawn from a description so they meet themselves at every edge; and whether any picture does |
 | [`picks`](docs/picks.md) | any | the pictures and sounds waiting for the owner to pick one, with their tries; records picks |
+| [`picture-budget`](docs/picture-budget.md) | any | the graphics memory a plan's pictures would hold, reckoned before any is drawn, and the canvas each should have |
 | [`pictures`](docs/pictures.md) | any | whether the pictures a game takes of our own screens are older than the code that draws them; starts the game to take them again |
 | [`pins`](docs/pins.md) | any | which version of this tool kit each repository pins, and what moving the pin would bring |
 | [`place-trips`](docs/place-trips.md) | any | whether a place put away (closed, rested, asleep) comes back as it went: one trip, a run of many, and a series of saves followed |
