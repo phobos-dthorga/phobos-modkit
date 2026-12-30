@@ -40,6 +40,11 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   one daemon and nothing else, and only when the gate is yours. From kit 1.321.0 `gate` and `python-tests` switch the watcher off.
 - **`git worktree add` can hang for ever on the same file watcher** (30 Dec 2026: the new folder holds only `.git`, and a `git reset --hard`
   waits on it). Make every worktree with the watcher off: `git -c core.fsmonitor=false worktree add --detach PATH origin/main`.
+- **A gate from a shared checkout fails on another session's half-done work, not only on your own** (30 Dec 2026: a slice marked
+  built against mod versions no changelog carried yet failed the design-progress step and cost a session its whole run, with four
+  sessions in the tree that night). Staging only your own paths does not help: that step, the changelog checks and the Def checks
+  read the whole tree. When others have uncommitted work there, **gate and commit from a clean worktree at `origin/main` holding
+  only your own files**, then say in the reply that you did and why. Copy your files in, never `git checkout` over theirs.
 - **Windows Python prints in the console's old code page**: a script printing arrows or other non-Latin text fails with
   `UnicodeEncodeError` at its first such line. Start it with `sys.stdout.reconfigure(encoding="utf-8")`.
 

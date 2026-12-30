@@ -10,6 +10,9 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   errors for ever. For about ten minutes on 30 Dec 2026 the guard let that form through, in the belief that it did nothing; it is refused again,
   and a test holds it so. [claude-hooks/README.md](claude-hooks/README.md).
 - **A trap for sessions: `git worktree add` can hang on git's file watcher**, and how to make one without it ([rules/traps.md](rules/traps.md)).
+- **A trap for sessions: a gate from a shared checkout fails on another session's half-done work**, since the design-progress, changelog and Def
+  steps read the whole tree and not only what you staged; gate from a clean worktree at `origin/main` with your own files alone
+  ([rules/traps.md](rules/traps.md)). The owner's word of 30 Dec 2026, after it cost a session a whole run.
 - **A trap for sessions: a mod's changelog takes no square brackets, not even in another mod's name** (words only; [rules/traps.md](rules/traps.md)).
 
 ## [1.360.1] - 2026-12-30
