@@ -29,7 +29,7 @@ python -m phobos_modkit claims list
 python -m phobos_modkit claims take "phobos-modkit 1.44.0" --by phobos-rimworld-11 --note "claims board"
 python -m phobos_modkit claims release "phobos-modkit 1.44.0" --by phobos-rimworld-11
 python -m phobos_modkit claims release --all --by phobos-rimworld-11
-python -m phobos_modkit claims mine                   what this session still holds
+python -m phobos_modkit claims mine                   what this session still holds, and where its work here would clash (docs/clashes.md)
 python -m phobos_modkit claims files --root REPO      whose each uncommitted change in a shared checkout is
 python -m phobos_modkit claims run "PC heavy run" --by phobos-rimworld-11 -- python scripts/check-all.py
 ```
@@ -44,7 +44,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `list` | Every claim, oldest first, with its age. | reads only |
 | `take` | Holds a thing for a session. Adds or refreshes one claim on the board, putting a damaged board's last good copy back first. | writes |
 | `release` | Lets a thing go. Removes a session's claims from the board, putting a damaged board's last good copy back first. | writes |
-| `mine` | What this session still holds. Writes down on this session's claims that it runs again, in this process. | writes, with `--session-start` |
+| `mine` | What this session still holds, and where its unfinished work here would clash with another's. Writes down on this session's claims that it runs again, in this process. | writes, with `--session-start` |
 | `files` | Whose each changed file of a shared checkout is, and which of its worktrees are behind. | reads only |
 | `run` | Waits in line for a thing, runs a command in its turn, and lets go however it ends. Runs the command given, in its turn; puts one claim on the board and takes it off again. | runs other programs |
 | `needs` | For a check inside a run: states whose work its fault needs, so the run waits for that by itself. One line in the file the run around it reads when it fails; nothing without one. | writes |

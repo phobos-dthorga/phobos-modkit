@@ -612,7 +612,7 @@ def _parser():
     r.add_argument("--by", required=True, help="the session letting go")
     r.add_argument("--all", action="store_true", help="everything the session holds")
     r.add_argument("--force", action="store_true", help="let go of a claim another session left behind")
-    m = sub.add_parser("mine", help="what this session still holds")
+    m = sub.add_parser("mine", help="what this session still holds, and where its unfinished work here would clash with another's")
     m.add_argument("--by", help="the session's name, where its agent program gives no ID of its own")
     m.add_argument("--session-start", action="store_true",
                    help="for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again")
@@ -681,9 +681,9 @@ def _line_sections(report, lines, damaged):
                             "itself back.")
 
 
-def _mine(args, path, session, environ, answer):
-    """`claims mine`: what this session holds, and its places in the lines."""
-    from . import claims_run
+def _mine(args, path, session, environ, answer, cwd=None):
+    """`claims mine`: what this session holds, its places in the lines, and where its unfinished work here would clash with another's."""
+    from . import claims_run, clashes
     if session is None and not args.by:
         if args.session_start:
             return EXIT_OK
@@ -695,7 +695,8 @@ def _mine(args, path, session, environ, answer):
         own = set()
     places = [{**w, "what": line["what"]} for line in _standing(path, read_board(path), environ)[0] for w in line["waiting"]
               if w["id"] in own] if own else []
-    if not found and not places and args.session_start:
+    clash = clashes.told(cwd or os.getcwd(), path, environ, session, args.by)
+    if not found and not places and not clash and args.session_start:
         return EXIT_OK
     report = Report(f"This session holds {_held(found)}" if found else "This session holds nothing")
     if places:
@@ -707,7 +708,9 @@ def _mine(args, path, session, environ, answer):
                                      [[c["what"], c["by"], _age(c["hours"]), c.get("note", "")] for c in found]))
         report.section("How", Bullets(["Let go of what is committed or no longer needed: claims release WHAT --by SESSION.",
                                        "Keep using the same name with --by, so other sessions know whom to ask."]))
-    answer(report, {"claims": found, "places": places})
+    if clash:
+        report.section("Would clash with another session's work", Bullets(clash), "Settle it now, by a message to the session named: whoever lands second is stopped there.")
+    answer(report, {"claims": found, "places": places, "clashes": clash})
     return EXIT_OK
 
 
@@ -846,7 +849,7 @@ def main(argv=None, out=None, environ=None, cwd=None):
         if args.report == "files":
             return _files(args, path, answer)
         if args.report == "mine":
-            return _mine(args, path, session, environ, answer)
+            return _mine(args, path, session, environ, answer, cwd)
     except ClaimError as refused:
         answer(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED

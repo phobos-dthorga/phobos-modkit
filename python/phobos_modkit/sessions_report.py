@@ -87,6 +87,7 @@ def own_files(folder, running=file_lock.running):
         words = " ".join(str(told["name"]).split())[:120] if isinstance(told.get("name"), str) else None
         found.append({"program": CLAUDE_CODE, "id": told["sessionId"], "pid": told["pid"], "name": words or None,
                       "folder": Path(told["cwd"]).name if isinstance(told.get("cwd"), str) else None,
+                      "cwd": told["cwd"] if isinstance(told.get("cwd"), str) else None,
                       "mood": _mood(told.get("status")), "since": _when(told.get("statusUpdatedAt"))})
     return found, readable
 

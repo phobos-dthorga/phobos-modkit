@@ -131,6 +131,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `away.py` | Whether the person is at this PC, and what a session is told that asks them something while they are not ([away](away.md)) |
 | `sessions_report.py` | Every agent session in one report, gathered from the board, the line, the landings and Claude Code's own files ([sessions](sessions.md)) |
 | `night_story.py`, `session_records.py` | The story of a time away: git, the runs, the landings, what was turned back, and what an agent program's own records say, never their words ([story](story.md)) |
+| `clashes.py` | Every session's unfinished work joined with every other's by `landing_join.py`'s rules, in memory: where they would clash, and who changes theirs ([clashes](clashes.md)) |
 | `landing.py`, `landing_join.py` | A session's finished files kept, joined with main, checked, committed and pushed; the joining rules alone, which touch no file ([landing](landing.md)) |
 | `claims.py`, `decisions.py`, `picks.py`, `screen_notes.py` | The boards agent sessions and the owner share: claims, questions, picture and sound picks, notes on the Companion |
 | `game_packages.py`, `game_tools.py` | A game's own tools apart from the kit: finding a package that is in use, and cutting, checking, signing, listing and fetching one ([game tools](game-tools.md)) |

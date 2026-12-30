@@ -4,7 +4,8 @@ phobos-companion's docs/night-story.md). `story` is its reader.
 Claude Code writes each session into a file of its own, one JSON object a line. These are the person's own conversations, so:
 
 - **None of their words are kept or handed on**, but for the title the program gives a session. What is taken from a line is its time, its
-  kind, the paths of files edited, the short names of commits a command made, and which kind of fault stopped an answer.
+  kind, the paths of files edited, the short names of commits a command made, and which kind of fault stopped an answer. Lines a session
+  wrote in commands and files are kept in memory as numbers alone, so a commit's own subject can be found among them (`wrote`).
 - **They are not a promise**: their shape may change with any version. A line that does not read is passed over, and nothing is ever
   decided by them. `story` says when none could be read.
 
@@ -23,6 +24,9 @@ BRIDGED_S = 15 * 60             # a quiet of no more than this is one stretch of
 MAX_FILES = 400
 HEAVY = (b'{"type":"api-request', b'{"type":"data-flow', b'{"type":"attachment')     # large lines that hold nothing asked for here
 COMMIT = re.compile(r"^\[[^\]\n]{1,200}? ([0-9a-f]{7,40})\] ", re.M)
+WRITERS = ("Bash", "PowerShell", "Write", "Edit")           # the tools a commit's message passes through
+SUBJECT = 20                    # a shorter line may be anybody's
+QUOTED = re.compile(r'''(?:-a?m|--message)[ =]?(?:"([^"\n]+)|'([^'\n]+))''')
 LIMIT, OFFLINE, REFUSED, FAULT = "limit", "offline", "refused", "fault"
 MODEL = "model"
 STOPS = {"rate_limit": LIMIT, "billing_error": LIMIT, "credit_balance": LIMIT, "overloaded": FAULT}
@@ -48,10 +52,26 @@ def _text(content):
     return "\n".join(str(part.get("text") or "") for part in content if isinstance(part, dict)) if isinstance(content, list) else ""
 
 
+def written(text):
+    """A line as `wrote` holds it: a number, from which the line cannot be read back."""
+    return hash(" ".join(text.split()))
+
+
+def _lines(content):
+    """Every line an answer's tools wrote that is long enough to be a commit's subject, and what follows a -m."""
+    for part in content if isinstance(content, list) else ():
+        if not isinstance(part, dict) or part.get("type") != "tool_use" or part.get("name") not in WRITERS or not isinstance(part.get("input"), dict):
+            continue
+        for text in part["input"].values():
+            if isinstance(text, str):
+                yield from (line for line in text.splitlines() if len(line) >= SUBJECT)
+                yield from (a or b for a, b in QUOTED.findall(text))
+
+
 def _claude_file(file, since, until):
     """One session's file, between two moments, or None when it did nothing then."""
     found = {"program": "claude-code", "id": file.stem, "name": None, "cwd": None, "edits": set(), "commits": {}, "stops": [], "asked": 0,
-             "turns": 0}
+             "turns": 0, "wrote": {}}
     first, times, mid, given = None, [], None, None
     with open(file, "rb") as lines:
         for raw in lines:
@@ -72,6 +92,9 @@ def _claude_file(file, since, until):
             if at is None:
                 continue
             first = at if first is None else min(first, at)
+            if kind == "assistant" and at <= until and isinstance(line.get("message"), dict):
+                for text in _lines(line["message"].get("content")):
+                    found["wrote"].setdefault(written(text), at)
             if not since <= at <= until:
                 continue
             if kind == "file-history-delta" and isinstance(line.get("trackingPath"), str):

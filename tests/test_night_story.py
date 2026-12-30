@@ -105,6 +105,10 @@ def fault(minutes, **more):
     return minutes, "assistant", {"isApiErrorMessage": True, "message": {"content": [{"type": "text", "text": PRIVATE}]}, **more}
 
 
+def types(minutes, tool, **given):
+    return minutes, "assistant", {"message": {"content": [{"type": "tool_use", "name": tool, "input": given}], "stop_reason": "tool_use"}}
+
+
 def tool(minutes, text):
     return minutes, "user", {"message": {"content": [{"type": "tool_result", "content": text}]}}
 
@@ -133,8 +137,11 @@ class ForAStranger(StoryTests):
         self.projects.rmdir()
         self.projects.parent.rmdir()
         out = io.StringIO()
-        self.assertEqual(night_story.main(["show"], out, self.environ, lambda: 0), 0)
+        with mock.patch.object(night_story.tell, "__defaults__", (*night_story.tell.__defaults__[:-2], lambda: claims._now().timestamp() - 600,
+                                                                  night_story.tell.__defaults__[-1])):       # the PC was started ten minutes ago
+            self.assertEqual(night_story.main(["show"], out, self.environ, lambda: 0), 0)
         self.assertIn("Nothing happened", out.getvalue())
+        self.assertIn("was started", out.getvalue())
         self.assertIn("No agent program's own records", out.getvalue())
 
     def test_no_word_of_a_conversation_is_handed_on(self):
@@ -161,6 +168,23 @@ class WhatEachSourceSays(StoryTests):
         told = self.tell()
         names = {s["key"]: s["name"] for s in told["sessions"]}
         self.assertEqual([(e["subject"], names.get(e["session"])) for e in self.of(told, "commit")], [("As one began", None), ("As it ended", "one")])
+
+    def test_a_commit_is_whose_alone_wrote_its_subject_before_it(self):
+        """A session that commits from a script shows no commit in its own record: the message it wrote names it."""
+        top = self.repository()
+        for minutes, subject in ((60, "A sword that glows in the dark"), (50, "A shield with a dent in its middle"), (40, "Both of them wrote this line"),
+                                 (30, "Only spoken of after it was made"), (20, "Short")):
+            self.commit(top, subject, minutes)
+        self.listed(top)
+        self.record("one", types(70, "Write", file_path="m.txt", content="A sword that glows in the dark\n\nMore of it"),
+                    types(65, "Write", content="Both of them wrote this line\nShort"), types(10, "Bash", command="echo 'Only spoken of after it was made'"))
+        self.record("two", types(55, "Bash", command='git add a.txt && git commit -m "A shield with a dent in its middle" -- a.txt'),
+                    types(45, "Bash", command="Both of them wrote this line"), types(66, "Agent", prompt="A sword that glows in the dark"))
+        told = self.tell()
+        names = {s["key"]: s["name"] for s in told["sessions"]}
+        self.assertEqual([(names.get(e["session"]), e["how"]) for e in self.of(told, "commit")],
+                         [("one in full", "words"), ("two in full", "words"), (None, None), (None, None), (None, None)])
+        self.assertNotIn("More of it", json.dumps(told))
 
     def test_a_landing_says_whose(self):
         top = self.repository()

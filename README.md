@@ -63,6 +63,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`bundle`](docs/bundle.md) | any | a script and the kit modules it imports as one file that runs with Python alone, for people without the kit |
 | [`changes`](docs/changes.md) | any | what the changelogs say changed lately, and the code behind any one entry |
 | [`claims`](docs/claims.md) | any | who is working on what: agent sessions take and release version numbers, test rows and files |
+| [`clashes`](docs/clashes.md) | any | where two agent sessions' unfinished work would clash once both reach main, said before either gets there |
 | [`cleanup`](docs/cleanup.md) | any | what the tools, builds and tests left behind; deletes only with `--apply` |
 | [`code`](docs/code.md) | any | find, outline and show C# declarations, every line using a name, new copies of what a repository keeps in one place, and repeated or drifted blocks |
 | [`command-docs`](docs/command-docs.md) | any | each command's doc lists its reports and options, and the README its commands, from the manifest |

@@ -1,0 +1,216 @@
+"""clashes: which places are found between two sessions' unfinished work, which join and are not told, who changes theirs, and what a
+stranger with git alone is told. Throwaway repositories (landing_case.py); no agent program runs."""
+import io
+import json
+import os
+import unittest
+from unittest import mock
+
+from landing_case import ME, OTHER, LandingTests as Case, rows
+from phobos_modkit import agent_programs, checkout_state, claims, clashes, landing
+
+BETWEEN = "between\n" * 6
+
+
+class Clashes(Case):
+    def tree(self, name="tree"):
+        folder = self.base / name
+        self.git(self.repo, "worktree", "add", "-q", "--detach", str(folder), "main")
+        return folder
+
+    def look(self, **more):
+        return clashes.look(self.repo, self.board, environ=self.environ, titles={}, **more)
+
+    def found(self):
+        """[(kind, path, each side's names, whose turn to change)]."""
+        return [(c["kind"], c["path"], [" and ".join(w["name"] for w in s["who"]) or s["name"] for s in c["sides"]], c["changes"])
+                for c in self.look()["clashes"]]
+
+    def named(self, *names):
+        for name in names:
+            claims.take(self.board, f"phobos-example {name}.txt", name, session={"program": "claude-code", "id": f"s-{name}", "pid": os.getpid(),
+                                                                                  "seen": claims._now().isoformat(timespec="seconds")})
+
+    def ask(self, *words):
+        out = io.StringIO()
+        return clashes.main(list(words), out, self.environ), out.getvalue()
+
+
+class ForAStranger(Clashes):
+    """Git alone: each agent in a worktree of its own, no claims, no notes, no landing.json."""
+
+    def test_two_worktrees_are_told_apart_by_their_folders(self):
+        (self.repo / "config" / "landing.json").unlink()
+        self.git(self.repo, "commit", "-qam", "none")
+        self.git(self.repo, "push", "-q")
+        for name, text in (("sword", "sharp\n"), ("shield", "round\n")):
+            self.write("a.txt", text, self.tree(name))
+        self.assertEqual([f[:3] for f in self.found()], [("clash", "a.txt", ["shield", "sword"])])
+        code, said = self.ask("show", "--root", str(self.repo))
+        self.assertEqual(code, 0)
+        self.assertIn("1 place where two sessions' work would clash", said)
+        self.assertIn("nobody known, in the worktree sword", said)
+
+    def test_with_no_games_list_it_looks_where_a_session_stands(self):
+        own = self.base / "claude" / "sessions"
+        own.mkdir(parents=True)
+        tree = self.tree()
+        (own / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "s-me", "cwd": str(tree), "name": "me"}), encoding="utf-8")
+        self.environ["CLAUDE_CONFIG_DIR"] = str(self.base / "claude")
+        self.edit("a.txt", "mine\n", OTHER)
+        self.write("a.txt", "theirs\n", tree)
+        self.assertEqual(clashes.everywhere(self.environ), [tree])
+        self.assertIn("1 place where", self.ask("show")[1])
+
+    def test_commits_of_its_own_count_as_unfinished(self):
+        one, two = self.tree("one"), self.tree("two")
+        self.write("a.txt", "committed\n", one)
+        self.git(one, "commit", "-qam", "mine")
+        self.write("a.txt", "not yet\n", two)
+        self.assertEqual([f[1:3] for f in self.found()], [("a.txt", ["one", "two"])])
+
+    def test_no_remote_is_said(self):
+        self.git(self.repo, "remote", "remove", "origin")
+        self.assertIn("no main branch", self.look()["refusal"])
+
+
+class WhatClashes(Clashes):
+    def test_what_joins_is_not_told(self):
+        self.main_gets("a.txt", "one\n" + BETWEEN + "end\n")
+        self.land("forward", "--root", str(self.repo))
+        self.edit("a.txt", "mine\n" + BETWEEN + "end\n")
+        self.write("a.txt", "one\n" + BETWEEN + "theirs\n", self.tree())
+        self.assertEqual(self.found(), [])
+        self.assertEqual(self.look()["pieces"], 2)
+
+    def test_one_number_given_to_two_things(self):
+        """What a line-by-line look cannot see: both added row 3, in files that join as text."""
+        self.edit("list.md", rows(1, 2, 3, r3="a sword"))
+        self.write("list.md", rows(1, 2, 3, r3="a shield"), self.tree())
+        clash, = self.look()["clashes"]
+        self.assertIn("3 is new on both sides", clash["place"])
+        self.write("list.md", rows(1, 2, 4, r4="a shield"), self.base / "tree")
+        self.assertEqual(self.found(), [])
+
+    def test_the_higher_version_stands_so_two_bumps_do_not_clash(self):
+        self.edit("README.md", "# A\n\nVersion 0.2.0, built 2 December.\n\nWords.\n")
+        self.write("README.md", "# A\n\nVersion 0.3.0, built 3 December.\n\nWords.\n", self.tree())
+        self.assertEqual(self.found(), [])
+
+    def test_with_main_one_row_for_a_piece(self):
+        self.edit("a.txt", "mine\n")
+        self.edit("b.txt", "mine\n")
+        self.main_gets("a.txt", "theirs\n")
+        self.main_gets("b.txt", "theirs\n")
+        self.git(self.repo, "fetch", "-q")
+        clash, = self.look()["clashes"]
+        self.assertEqual((clash["kind"], clash["files"]), ("main", ["a.txt", "b.txt"]))
+        self.assertIn("a.txt, and 1 more", self.ask("show", "--root", str(self.repo))[1])
+
+    def test_two_in_one_file_of_one_checkout(self):
+        self.edit("a.txt", "mine\n")
+        self.note("a.txt", OTHER)
+        self.edit("list.md", rows(1, 2, 3))
+        self.note("list.md", OTHER)
+        self.assertEqual([(c["kind"], c["path"], clashes.next_words(c)[:19]) for c in self.look()["clashes"]],
+                         [("shared", "a.txt", "Whoever lands first"), ("shared", "list.md", "Each lands its own ")])
+
+    def test_ones_own_worktree_is_no_clash(self):
+        self.edit("a.txt", "mine\n")
+        self.write("a.txt", "mine too\n", self.tree())
+        self.note("a.txt", ME, self.base / "tree")
+        self.assertEqual(self.found(), [])
+
+    def test_what_nobody_touched_for_a_week_is_left_out(self):
+        self.edit("a.txt", "mine\n")
+        tree = self.tree()
+        self.write("a.txt", "old\n", tree)
+        os.utime(tree / "a.txt", (1_700_000_000, 1_700_000_000))
+        told = self.look()
+        self.assertEqual((told["clashes"], told["old"], told["pieces"]), ([], 1, 1))
+
+
+class WhoChangesTheirs(Clashes):
+    def pair(self):
+        """Both changed a.txt: this session in the checkout, the other in a worktree."""
+        self.named(ME, OTHER)
+        self.edit("a.txt", "mine\n")
+        self.write("a.txt", "theirs\n", self.tree())
+        self.note("a.txt", OTHER, self.base / "tree")
+
+    def times(self, mine, theirs):
+        for folder, at in ((self.repo, mine), (self.base / "tree", theirs)):
+            os.utime(folder / "a.txt", (at, at))
+
+    def test_whoever_changed_it_last(self):
+        self.pair()
+        now = claims._now().timestamp()
+        self.times(now - 100, now)
+        self.assertEqual(self.found(), [("clash", "a.txt", [ME, OTHER], 1)])
+        self.times(now, now - 100)
+        self.assertEqual(self.found()[0][3], 0)
+        self.times(now, now)
+        self.assertEqual((self.found()[0][3], clashes.next_words(self.look()["clashes"][0])), (None, "Agree which of you changes it, by a message"))
+
+    def test_one_that_does_not_run_is_not_asked(self):
+        self.pair()
+        now = claims._now().timestamp()
+        self.times(now - 100, now)
+        real = agent_programs.state
+        with mock.patch.object(agent_programs, "state", lambda session, others=(): agent_programs.NOT_RUNNING if session["id"] == "s-other" else real(session, others)):
+            self.assertEqual(self.found()[0][3], 0)
+
+    def test_a_landing_that_took_its_files_already_stands(self):
+        """The files a landing holds are kept apart from the checkout, so the other session is told before it waits in the line for nothing."""
+        self.pair()
+        self.patched(mock.patch.object(landing, "_in_the_line", lambda *given: 0))
+        code, said = self.start("a.txt")
+        self.assertEqual(code, 0)
+        self.assertIn("land: WOULD CLASH. a.txt: me and other, in the worktree tree. Both sides changed line 1.", said)
+        clash = next(c for c in self.look()["clashes"] if "landing" in [s["where"] for s in c["sides"]])
+        self.assertEqual(clash["sides"][clash["changes"]]["who"][0]["name"], OTHER)
+        self.assertIn("the other's landing has its files already", clashes.next_words(clash))
+
+
+    def test_a_landing_and_the_checkout_it_came_from_are_one_work(self):
+        self.patched(mock.patch.object(landing, "_in_the_line", lambda *given: 0))
+        self.write("a.txt", "mine\n")                           # by a script, so no note says whose
+        self.start("a.txt")
+        self.write("a.txt", "mine, and more since\n")
+        self.assertEqual(self.found(), [])
+
+
+class Told(Clashes):
+    def test_a_session_hears_only_of_its_own(self):
+        self.edit("a.txt", "mine\n")
+        self.write("a.txt", "theirs\n", self.tree())
+        self.note("a.txt", OTHER, self.base / "tree")
+        for who, count in ((ME, 1), (OTHER, 1), ("third", 0)):
+            self.assertEqual(len(clashes.told(self.repo, self.board, self.environ, {"program": "claude-code", "id": f"s-{who}"})), count, who)
+        self.assertIn("1 place", self.ask("show", "--root", str(self.repo), "--mine")[1])
+
+    def test_at_a_sessions_start_and_silence_when_there_is_nothing(self):
+        def start():
+            out = io.StringIO()
+            self.assertEqual(claims.main(["mine", "--session-start"], out, self.environ, str(self.repo)), 0)
+            return out.getvalue()
+        self.assertEqual(start(), "")
+        self.edit("a.txt", "mine\n")
+        self.write("a.txt", "theirs\n", self.tree())
+        self.note("a.txt", OTHER, self.base / "tree")
+        self.assertIn("Would clash with another session's work", start())
+
+    def test_land_look_says_it(self):
+        self.edit("a.txt", "mine\n")
+        self.write("a.txt", "theirs\n", self.tree())
+        code, said = self.land("look", "--by", ME, "--root", str(self.repo), "--json", "--", "a.txt")
+        self.assertEqual((code, len(json.loads(said)["data"]["clashes"])), (0, 1))
+
+    def test_no_fault_of_it_stops_the_command_around_it(self):
+        with mock.patch.object(checkout_state, "main_branch", side_effect=OSError("gone")):
+            self.assertEqual(clashes.told(self.repo, self.board, self.environ, {"id": "s-me"}), [])
+        self.assertEqual(clashes.told(self.base, self.board, self.environ, {"id": "s-me"}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

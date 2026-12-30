@@ -15,8 +15,8 @@ It gathers what others keep, and changes nothing. Each source may be missing, an
 
 Rules, fixed and the same each time: no AI writes this story.
 
-- **A commit is a session's** when its landing says so, else when that session's own record shows it, else when it was made as that
-  session's run in the same repository ended and passed. Otherwise nobody is named.
+- **A commit is a session's** when its landing says so, else when that session's own record shows it, else when it alone wrote the commit's
+  subject beforehand, else when it was made as that session's run in the same repository ended and passed. Otherwise nobody is named.
 - **A failed check was put right** when the same session's later check in the same repository passed.
 - **Nothing is called finished** but what reached main. A commit elsewhere says where it is.
 """
@@ -255,6 +255,11 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
                 record = next((r for short, r in shown.get(commit["hash"][:7], ()) if commit["hash"].startswith(short)), None)
                 if record:
                     session, how = cast.of(record), "record"
+            if session is None and len(commit["subject"]) >= session_records.SUBJECT:
+                line = session_records.written(commit["subject"])
+                wrote = [r for r in records if r.get("wrote", {}).get(line, at + 1) <= at]
+                if len(wrote) == 1:
+                    session, how = cast.of(wrote[0]), "words"
             if session is None:
                 run = next((r for r in every_run if claims.same_thing(r.get("repository") or "") == claims.same_thing(name)
                             and r.get("passed") and max(_at(r["began"]), _at(r["ended"]) - BEFORE_S) < at <= _at(r["ended"]) + SLACK_S), None)
@@ -399,7 +404,7 @@ def _show(args, environ, idle, say):
     told, counts, names = data["window"], data["counts"], {s["key"]: s["name"] for s in data["sessions"]}
     until = "now" if told["going"] else f"some time after {_local(told['after'], True)}" if told["after"] else _local(told["to"], True)
     report = Report(f"{'While you were away' if told['why'] == 'away' else 'What happened'}, {_local(told['from'], True)} to {until}")
-    if not data["sessions"] and not data["events"]:
+    if not data["sessions"] and all(e["kind"] == "pc" for e in data["events"]):     # a PC started and nobody working on it is still nothing
         report.lines.append("Nothing happened: no session worked, nothing was committed and nothing was checked.")
     else:
         open_ = counts["failed"] - counts["mended"]

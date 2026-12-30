@@ -4,6 +4,28 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.374.0] - 2026-12-30
+
+**Two sessions whose work would clash hear of it before either lands** (slice cc-s4.1 of phobos-rimworld's list, and more of slice cc-s1.1; the
+owner's go of 30 Dec 2026: "As far as the time allows"). The design is phobos-companion's `docs/coordinator.md`. It names no game, and with git
+alone it still tells the sessions apart by their worktrees.
+
+### Added
+
+- **`clashes show`**: every piece of unfinished work, in every checkout, worktree and kept landing, joined in memory with every other one by the
+  rules `land` uses. It names each place that would not join, both sessions, and who changes theirs, by fixed rules. A number both gave to
+  different things (a version, a test row) is found too. It only reads.
+- **`land start`, `land resume` and `land look` say where that landing would clash**, before it waits in the line. They go on all the same.
+- **`claims mine` says what this session is one side of**, so a session hears of it as it starts. With nothing to say it stays silent.
+
+### Fixed
+
+- **`story` names the session behind most commits, where it named few.** Over one real day it now says whose 90 of 98 commits are, where it said
+  so for 21. A session often writes a commit's message in one step and commits in another whose answer goes to a file. A commit is now also a
+  session's when that session, and no other, wrote its subject beforehand. What a session wrote is kept in memory as numbers alone, never on
+  disk, and shown nowhere.
+- **`story` said "0 sessions worked" in place of "Nothing happened"** where the PC was started in that time and nobody worked.
+
 ## [1.373.0] - 2026-12-30
 
 **What every agent session did while you were away, told in order** (slice cc-s1.1 of phobos-rimworld's list; the owner's go of 30 Dec 2026:

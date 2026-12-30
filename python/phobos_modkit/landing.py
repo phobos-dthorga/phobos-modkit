@@ -808,7 +808,15 @@ def start(args, environ):
         "more": args.more, "tag": args.tag, "named": args.paths, "rows": args.rows, "own": args.own, "whole": args.whole, "steps": []})
     landing.keep_files(sides)
     landing.did(f"Landing {identity}: took {len(sides)} file{'' if len(sides) == 1 else 's'}. This checkout is free for other work now")
+    _foreseen(landing, top, environ)
     return _in_the_line(landing, args, environ)
+
+
+def _foreseen(landing, top, environ):
+    """Says where this landing would clash with another session's unfinished work, before anybody has waited for it. It holds nothing up."""
+    from . import clashes
+    for said in clashes.told(top, claims.board_file(environ), environ, landing.data.get("session"), landing.data["by"], (clashes.CLASH,)):
+        print(f"land: WOULD CLASH. {said}", flush=True)
 
 
 def resume(args, environ):
@@ -834,6 +842,7 @@ def resume(args, environ):
     if args.tag:
         landing.save(tag=args.tag)
     landing.save(session=session)
+    _foreseen(landing, top, environ)
     return _in_the_line(landing, args, environ)
 
 
@@ -847,10 +856,14 @@ def _look(args, environ):
     report.lines.append(f"{why[0].upper()}{why[1:]}.")
     report.section("Files", Table(["File", "Change"], [[p, "deleted" if mine is None else "new" if base is None else "changed"]
                                                        for p, (mine, base) in sides.items()]))
+    from . import clashes
+    clash = [said for said in clashes.told(top, claims.board_file(environ), environ, agent_programs.current(environ), args.by, (clashes.CLASH,))]
+    if clash:
+        report.section("Would clash with another session's work", Bullets(clash))
     left = [p for p in changed(top) if p not in sides]
     if left:
         report.section("Left alone", Bullets([*left[:40], *([f"and {len(left) - 40} more"] if len(left) > 40 else [])]))
-    return report, {"where": where, "why": why, "files": list(sides), "left": left}
+    return report, {"where": where, "why": why, "files": list(sides), "left": left, "clashes": clash}
 
 
 def _list(environ):

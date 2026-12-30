@@ -80,14 +80,14 @@ class LandingTests(unittest.TestCase):
     def read(self, file, folder=None):
         return ((folder or self.repo) / file).read_text(encoding="utf-8")
 
-    def note(self, file, who):
+    def note(self, file, who, folder=None):
         """What the owner's hook writes down when a session edits a file."""
         path = checkout_state.notes_folder(self.board) / f"s-{who}.jsonl"
         path.parent.mkdir(exist_ok=True)
         with open(path, "a", encoding="utf-8") as out:
             at = claims._now().isoformat(timespec="seconds")
             session = {"program": "claude-code", "id": f"s-{who}", "pid": os.getpid(), "seen": at}
-            out.write(json.dumps({"path": str(self.repo / file), "session": session, "at": at}) + "\n")
+            out.write(json.dumps({"path": str((folder or self.repo) / file), "session": session, "at": at}) + "\n")
 
     def edit(self, file, text, who=ME):
         if text is None:
