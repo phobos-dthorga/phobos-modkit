@@ -105,6 +105,48 @@ class NumberedTests(unittest.TestCase):
             join("mods/A/CHANGELOG.md", log("0.2.0", "0.1.0").replace("What", "Mine"), log("0.1.0"), log("0.2.0", "0.1.0"))
 
 
+class BothAddedTests(unittest.TestCase):
+    """`both`: lines two sessions each put at the same spot of a page are all kept (a test list's newest-first notes)."""
+    RULES = Rules(items=[{"path": "list.md", "start": r"\| (\d+) \|", "order": "up"},
+                         {"path": "drawn.json", "start": r'    \{"file": "([^"]+)"', "comma": True}],
+                  both=[{"path": "list.md", "line": r"- \*\*"}], lists=[{"path": "drawn.json", "line": r'^  "mods": (\[.*\]),$'}])
+
+    def join(self, path, *sides):
+        return self.RULES.join(path, *(s.encode() for s in sides)).decode()
+
+    @staticmethod
+    def page(*notes, rows=("1",)):
+        return "# List\n\n" + "".join(f"- **{n}** words\n" for n in notes) + "\n| Row | What |\n| --- | --- |\n" + "".join(f"| {r} | a |\n" for r in rows)
+
+    def test_every_note_is_kept_mine_first(self):
+        self.assertEqual(self.join("list.md", self.page("mine", "old", rows="12"), self.page("old"), self.page("theirs", "old", rows="13")),
+                         self.page("mine", "theirs", "old", rows="123"))
+
+    def test_a_note_both_changed_is_still_a_clash(self):
+        with self.assertRaisesRegex(Clash, "both sides changed line"):
+            self.join("list.md", self.page("old, mine"), self.page("old"), self.page("old, theirs"))
+
+    def test_other_lines_are_still_a_clash(self):
+        base = self.page("old")
+        with self.assertRaises(Clash):
+            self.join("list.md", base.replace("# List\n\n", "# List\n\nMine.\n"), base, base.replace("# List\n\n", "# List\n\nTheirs.\n"))
+
+    def test_entries_of_a_json_array_join_by_their_name(self):
+        def drawn(*files):
+            return '{\n  "assemblies": [\n' + ",\n".join(f'    {{"file": "{f}"}}' for f in files) + '\n  ]\n}\n'
+        self.assertEqual(self.join("drawn.json", drawn("a", "mine"), drawn("a"), drawn("a", "theirs")), drawn("a", "mine", "theirs"))
+
+
+    def test_one_line_that_holds_a_list(self):
+        def mods(*names, end="1"):
+            return f'{{\n  "mods": {json.dumps(names)},\n  "end": {end}\n}}\n'
+        self.assertEqual(self.join("drawn.json", mods("a", "b", "mine"), mods("a", "b"), mods("a", "b", "theirs", end="2")),
+                         mods("a", "b", "theirs", "mine", end="2"))
+        self.assertEqual(self.join("drawn.json", mods("b", "mine"), mods("a", "b"), mods("a", "b", "theirs")), mods("b", "theirs", "mine"))
+        with self.assertRaises(Clash):          # no list: words both changed
+            self.join("drawn.json", mods("a").replace('"a"', "a, b"), mods("a"), mods("a", "c"))
+
+
 class VersionAndGeneratedTests(unittest.TestCase):
     def test_the_higher_versions_line_stands(self):
         def readme(version, day):

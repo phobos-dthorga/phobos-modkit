@@ -513,8 +513,12 @@ def check(root, environ=None):
         if lost:
             raise DesignError(f"{', '.join(lost)} {'was' if len(lost) == 1 else 'were'} in the last commit's lists and "
                               "are gone; an ID is never removed: mark the slice dropped, with why, or merged, with into")
-    problems, notes = hold(root, projects, files, environ)
+    wants = []
+    problems, notes = hold(root, projects, files, environ, wants)
     if problems:
+        from . import claims_run
+        for what, why in dict.fromkeys(wants):                      # the run around this gate waits for that work by itself (1.372.0)
+            claims_run.needs(what, why, environ)
         raise Unheld(problems)
     return projects, files.kind, before is not None, notes + unsliced_cards(root, projects, environ) + unknown_tests(root, projects,
                                                                                                                   environ)
@@ -633,17 +637,35 @@ def _commit_mark_problems(folder, known, commit):
     return []
 
 
-def hold(root, projects, files, environ=None):
+def _committed_versions(folder, changelog):
+    """What another repository's changelog says as committed, here or on its main as last fetched, never its unfinished words (1.372.0: a
+    session's half-done entry stopped every gate of the repository beside it). None where git holds no such file."""
+    found = None
+    for ref in ("HEAD", "@{upstream}"):
+        try:
+            text = subprocess.run(["git", "-C", str(folder), "show", f"{ref}:{changelog}"], capture_output=True, stdin=subprocess.DEVNULL,
+                                  timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return found
+        if text.returncode == 0:
+            found = {**changelog_versions(text.stdout.decode("utf-8", "replace")), **(found or {})}
+    return found
+
+
+def hold(root, projects, files, environ=None, wants=None):
     """(problems, notes) of holding a repository's lists to the changelogs (DP7). Each version a list marks built must name the
     slice or piece; each slice ID a changelog names must be marked built at that version, unless it says "toward slice ID"; and a
     mod names slices only in a version's opening paragraph, since its items are players' news. A mod's changelog is read from the
     project's `since` version where it names the mod, in full otherwise, and a version a list marks built that is older than
     that `since` is taken on the list's word, with a note (1.287.0, phobos-rimworld's slice dp-s5: a converted record's builds came
     before the list). Another repository's is read when a built entry or `since`
-    names it and it is on this PC; when it is not, that is a note, never a problem."""
+    names it and it is on this PC, as it is committed; when it is not, that is a note, never a problem, and so is a slice it names that
+    this list does not mark built: another repository's commit never stops this one's gate. `wants` takes (work, why) for each problem
+    that somebody's landing puts right, in the words of a claim."""
     from . import products
     root = Path(root).resolve()
     problems, notes = [], []
+    wants = [] if wants is None else wants
     own = products.load_or_none(root)
     others, texts = {}, {}
 
@@ -661,6 +683,10 @@ def hold(root, projects, files, environ=None):
             if folder == root and files.kind == tree.STAGED:
                 text = files.read_text(product.changelog) if files.is_file(product.changelog) else None
             else:
+                committed = _committed_versions(folder, product.changelog) if folder != root else None
+                if committed is not None:
+                    texts[key] = committed
+                    return committed
                 path = Path(folder) / product.changelog
                 text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
             texts[key] = None if text is None else changelog_versions(text)
@@ -728,6 +754,7 @@ def hold(root, projects, files, environ=None):
                     continue
                 if b["version"] not in versions:
                     problems.append(f"{where}: marked built in {label}, which its changelog has no version for")
+                    wants.append((label, f"{each['id']} is marked built in it"))
                     continue
                 built_at.add((each["id"], str(folder), product.id, b["version"]))
                 built_at.add((each["id"].split(".")[0], str(folder), product.id, b["version"]))
@@ -740,6 +767,7 @@ def hold(root, projects, files, environ=None):
                     place = "opening paragraph" if product.kind == "mod" else "entries"
                     problems.append(f"{where}: marked built in {label}, whose changelog does not name it: write \"slice {each['id']}\" "
                                     f"in that version's {place}")
+                    wants.append((label, f"its changelog does not name slice {each['id']}"))
     sources = [(root, p) for p in own if not p.merged_into]
     sources += sorted({(f, p) for refs in referenced.values() for f, p in refs if f != root}, key=lambda fp: (str(fp[0]), fp[1].id))
     for folder, product in sources:
@@ -760,7 +788,10 @@ def hold(root, projects, files, environ=None):
                     elif part == "item" and product.kind == "mod":
                         problems.append(f"{label} names slice {slice_id} in an item: a mod's items are players' news, so name it "
                                         "in the version's opening paragraph")
+                    elif not toward and folder != root and (slice_id, str(folder), product.id, version) not in built_at:
+                        notes.append(f"{label}, in {folder.name}, names slice {slice_id}, which its list here does not show as built yet")
                     elif not toward and (slice_id, str(folder), product.id, version) not in built_at:
+                        wants.append((f"{root.name} {next(p['file'] for p in projects if p['id'] == pid)}", f"{label} names slice {slice_id}"))
                         problems.append(f"{label} names slice {slice_id}, which its list does not show as built there: add "
                                         f"{{\"mod\": \"{product.name}\", \"version\": \"{version}\"}} to its built, or write "
                                         f"\"toward slice {slice_id}\"")

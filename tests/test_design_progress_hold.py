@@ -233,6 +233,39 @@ class OtherRepositoryTests(Repository):
         code, data = self.run_check({"PHOBOS_COMPANION_GAMES": str(games)})
         self.assertEqual((0, []), (code, data["notes"]), data)
 
+    def test_another_repositorys_unfinished_words_stop_nothing(self):
+        """30 Dec 2026: a half-done entry in the Companion's checkout stopped every gate of phobos-rimworld for a quarter of an hour."""
+        other = self.base / "other-tool"
+        self.make_other(other)
+        git(other, "init", "-q", "-b", "main")
+        git(other, "config", "core.fsmonitor", "false")
+        git(other, "add", "CHANGELOG.md", "config")
+        git(other, "-c", "user.name=A", "-c", "user.email=a@example.invalid", "commit", "-qm", "one")
+        games = self.base / "games.json"
+        games.write_text(json.dumps({"root": str(self.base), "games": [{"id": "g", "name": "G", "repositories": ["other-tool"]}]}),
+                         encoding="utf-8")
+        listed = {"PHOBOS_COMPANION_GAMES": str(games)}
+        half_done = "# Other tool changelog\n\n## [3.0.0] - 2026-12-30\n\n### Added\n\n- **More** (slice ab-s4).\n\n"
+        (other / "CHANGELOG.md").write_text(KIT_CHANGELOG.replace("# Other tool changelog\n\n", half_done), encoding="utf-8", newline="\n")
+        code, data = self.run_check(listed)
+        self.assertEqual((0, []), (code, data["notes"]), data)
+        # Once committed it is a note here, never a refusal: this list is marked in a commit of its own.
+        git(other, "-c", "user.name=A", "-c", "user.email=a@example.invalid", "commit", "-qam", "two")
+        code, data = self.run_check(listed)
+        self.assertEqual(0, code, data)
+        self.assertIn("Other Tool 3.0.0, in other-tool, names slice ab-s4, which its list here does not show as built yet", data["notes"])
+
+    def test_a_version_not_there_yet_is_stated_to_the_run_around_it(self):
+        self.make_other(self.root / "external" / "other-tool")
+        self.write(".gitmodules", '[submodule "external/other-tool"]\n\tpath = external/other-tool\n\turl = ../other-tool\n')
+        self.data["slices"][2]["built"][0]["version"] = "2.1.0"
+        self.write_list(self.data)
+        stated = self.base / "needs.jsonl"
+        code, _ = self.run_check({"PHOBOS_CLAIMS_NEEDS": str(stated)})
+        self.assertEqual(1, code)
+        said = [json.loads(line) for line in stated.read_text(encoding="utf-8").splitlines()]
+        self.assertIn({"what": "Other Tool 2.1.0", "why": "ab-s3 is marked built in it"}, said)
+
     def test_a_repository_not_on_this_pc_is_noted_never_refused(self):
         code, data = self.run_check()
         self.assertEqual(0, code, data)

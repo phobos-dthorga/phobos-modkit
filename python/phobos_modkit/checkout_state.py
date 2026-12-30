@@ -15,6 +15,7 @@ from datetime import timedelta
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 from . import agent_programs, claims, claims_run
@@ -93,6 +94,7 @@ def changed_files(top):
     return found
 
 
+AND = re.compile(r"\s*(?:,|;|\band\b)\s*")               # between several paths in one claim
 CHANGES = {"?": "new", "A": "new", "D": "deleted", "R": "renamed", "U": "in conflict"}
 
 
@@ -104,12 +106,16 @@ def _claims_on(held, repository, path):
     """The claims that name a file, or a folder it lies in."""
     path, found = path.casefold(), []
     for claim in held:
-        words = claims.same_thing(claim["what"]).split()
-        if not 1 <= len(words) <= 2 or (len(words) == 2 and words[0] != repository.casefold()):
-            continue
-        named = words[-1].replace("\\", "/").removeprefix("./")
-        if named == path or ("/" in named and path.startswith(named.rstrip("/") + "/")):
-            found.append(claim)
+        where = None                                            # the repository named once, before the first of several paths
+        for part in AND.split(claims.same_thing(claim["what"])):
+            words = part.split()
+            if not 1 <= len(words) <= 2:
+                continue
+            where = words[0] if len(words) == 2 else where
+            named = words[-1].replace("\\", "/").removeprefix("./")
+            if where in (None, repository.casefold()) and (named == path or ("/" in named and path.startswith(named.rstrip("/") + "/"))):
+                found.append(claim)
+                break
     return found
 
 

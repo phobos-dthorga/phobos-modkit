@@ -7,6 +7,8 @@ Three copies go in: `mine`, `base` (what mine was made from) and `theirs` (main'
 - **`items`**: a file that is a list of numbered things is joined thing by thing, never line by line: a test list by its row numbers, a
   changelog by its versions. A line-by-line join has put another session's rows in twice without a word.
 - **`versions`**: a line that states a version. Where both sides changed it, the higher version's line stands.
+- **`both`**: where both sides added such lines at one place, all are kept: mine first, as the newer.
+- **`lists`**: one line that holds a JSON list. What each side added to it or took out of it is done to one list.
 - **`generated`**: a block between generated marks is taken from main's side, since the repository's own tool writes it again.
 - Anything else is git's own three-way join of text.
 
@@ -53,11 +55,13 @@ def is_text(data):
 
 
 class Rules:
-    """config/landing.json's `items`, `versions` and `generated`."""
+    """config/landing.json's `items`, `versions`, `both`, `lists` and `generated`."""
 
-    def __init__(self, items=(), versions=(), generated=False):
+    def __init__(self, items=(), versions=(), generated=False, both=(), lists=()):
         self.items = [(compile_glob(i["path"]), Items(**{k: v for k, v in i.items() if k != "path"})) for i in items]
         self.versions = [(compile_glob(v["path"]), re.compile(v["line"], re.M)) for v in versions]
+        self.both = [(compile_glob(b["path"]), re.compile(b["line"])) for b in both]
+        self.lists = [(compile_glob(i["path"]), re.compile(i["line"], re.M)) for i in lists]
         self.generated = generated
 
     def items_of(self, path):
@@ -78,11 +82,12 @@ class Rules:
         if base is None and rule is None:
             raise Clash(f"{path} is new on both sides, with different words")
         mine, base, theirs = (("" if side is None else side.decode("utf-8")) for side in (mine, base, theirs))
-        mine, base, theirs = self._versions(path, mine, base, theirs)
+        mine, base, theirs = self._lists(path, *self._versions(path, mine, base, theirs))
         if self.generated:
             blocks = {m[2]: m[3] for m in GENERATED.finditer(theirs)}
             mine, base = (GENERATED.sub(lambda m: m[1] + blocks.get(m[2], m[3]) + m[4], side) for side in (mine, base))
-        joined = rule.join(path, mine, base, theirs) if rule else three_way(path, mine, base, theirs)
+        both = [line for glob, line in self.both if glob.match(path)]
+        joined = rule.join(path, mine, base, theirs, both) if rule else three_way(path, mine, base, theirs, both)
         return joined.encode("utf-8")
 
     def _versions(self, path, mine, base, theirs):
@@ -99,6 +104,29 @@ class Rules:
             mine, base, theirs = (_put(line, text, settled) for text in (mine, base, theirs))
         return mine, base, theirs
 
+    def _lists(self, path, *sides):
+        """The three with every line that holds a list as it will be, where both sides changed it."""
+        for glob, line in self.lists:
+            found = [list(line.finditer(text)) for text in sides] if glob.match(path) else [[]]
+            if any(len(side) != 1 for side in found):
+                continue
+            held = [side[0][1] for side in found]
+            if held[0] == held[1] or held[2] in (held[0], held[1]):
+                continue
+            try:
+                read = [json.loads(text) for text in held]
+            except ValueError:
+                continue
+            if all(isinstance(one, list) for one in read):
+                said = json.dumps(_one_list(*read), ensure_ascii=False)
+                sides = [text[:m.start(1)] + said + text[m.end(1):] for text, (m,) in zip(sides, found)]
+        return sides
+
+
+def _one_list(mine, base, theirs):
+    """main's list with what mine took out gone and what mine added at its end."""
+    return [*(x for x in theirs if x in mine or x not in base), *(x for x in mine if x not in base and x not in theirs)]
+
 
 def _put(line, text, settled):
     lines = iter(settled)
@@ -107,16 +135,24 @@ def _put(line, text, settled):
 
 # ---------------------------------------------------------------- text
 
-def three_way(path, mine, base, theirs):
-    """git's own three-way join; Clash naming the first place both changed."""
+def _merge(mine, base, theirs, *options):
     with tempfile.TemporaryDirectory() as folder:
         files = []
         for name, text in (("mine", mine), ("base", base), ("theirs", theirs)):
             file = Path(folder) / name
             file.write_bytes(text.encode("utf-8"))
             files.append(str(file))
-        done = subprocess.run(["git", "merge-file", "-p", "-L", "mine", "-L", "base", "-L", "main", *files], capture_output=True,
+        return subprocess.run(["git", "merge-file", "-p", *options, "-L", "mine", "-L", "base", "-L", "main", *files], capture_output=True,
                               stdin=subprocess.DEVNULL, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
+
+
+def three_way(path, mine, base, theirs, both=()):
+    """git's own three-way join; Clash naming the first place both changed. Where both only added lines that match one of `both`, all are kept."""
+    done = _merge(mine, base, theirs)
+    if both and 0 < done.returncode <= 127:
+        kept = _all_kept(_merge(mine, base, theirs, "--diff3").stdout.decode("utf-8"), both)
+        if kept is not None:
+            return kept
     joined = done.stdout.decode("utf-8")
     if done.returncode == 0:
         return joined
@@ -128,6 +164,26 @@ def three_way(path, mine, base, theirs):
     after = next((i for i in range(middle, len(lines)) if lines[i].startswith(">>>>>>> main")), len(lines))
     raise Clash(f"{path}: both sides changed line {at + 1}. Mine: \"{_shown(' '.join(lines[at + 1:middle]))}\". "
                 f"Main's: \"{_shown(' '.join(lines[middle + 1:after]))}\"")
+
+
+PLACE = re.compile(r"^<<<<<<< mine\n(.*?)^\|\|\|\|\|\|\| base\n(.*?)^=======\n(.*?)^>>>>>>> main\n", re.S | re.M)
+
+
+def _all_kept(joined, both):
+    """git's join with every place settled where nothing stood before and both sides added only such lines: mine, then main's that are not
+    among them. None when one place is anything else."""
+    other = False
+
+    def settled(place):
+        nonlocal other
+        mine, before, theirs = (side.splitlines(keepends=True) for side in place.groups())
+        if before or not all(any(line.match(text) for line in both) for text in [*mine, *theirs]):
+            other = True
+            return place[0]
+        return "".join([*mine, *(text for text in theirs if text not in mine)])
+
+    found = PLACE.sub(settled, joined)
+    return None if other else found
 
 
 # ---------------------------------------------------------------- a list of numbered things
@@ -159,7 +215,7 @@ class Items:
                 found.append([None, line])
         return [(name, _bare(part) if self.comma and name is not None else part) for name, part in found]
 
-    def join(self, path, mine, base, theirs):
+    def join(self, path, mine, base, theirs, both=()):
         sides = [self.split(path, text) for text in (mine, base, theirs)]
         ours, was, main = ({n: t for n, t in side if n is not None} for side in sides)
         final = {}
@@ -170,7 +226,7 @@ class Items:
         # The words outside the things are joined as text, with only the things all three share in them, each as it will be.
         shared = {n for n in final if n in ours and n in was and n in main}
         texts = ["".join(final[n] if n in shared else "" if n is not None else t for n, t in side) for side in sides]
-        parts = self.split(path, three_way(path, *texts))
+        parts = self.split(path, three_way(path, *texts, both))
         for side in (sides[2], sides[0]):
             self._place(path, parts, side, final)
         placed = {p[0] for p in parts}
@@ -236,7 +292,7 @@ class Items:
         found, following = [], ""
         for name, text in reversed(parts):
             if name is not None:
-                text = _bare(text)[:-1] + ("\n" if following.lstrip().startswith("}") else ",\n")
+                text = _bare(text)[:-1] + ("\n" if following.lstrip().startswith(("}", "]")) else ",\n")
             found.append(text)
             following = text if text.strip() else following
         return found[::-1]

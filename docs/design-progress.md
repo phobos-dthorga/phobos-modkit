@@ -169,7 +169,7 @@ repository's products (`config/products.json`) and holds each list to them:
 | --- | --- |
 | A version a list marks built whose changelog does not name the slice or piece | Writing `slice ID` in that version, or correcting the version |
 | A version a list marks built that the changelog does not have | Writing the version, or correcting the list |
-| A slice a changelog names that its list does not show as built at that version | Adding the version to its `built`, or writing `toward slice ID` |
+| A slice a changelog of this repository names that its list does not show as built at that version | Adding the version to its `built`, or writing `toward slice ID` |
 | A slice ID of a listed project that no list holds | Correcting the ID, or adding the slice |
 | A slice named in a mod's item | Moving it to the version's opening paragraph: a mod's items are players' news |
 | A `mod` in `built` or `since` that no product goes by | Using the product's name or ID |
@@ -188,7 +188,8 @@ The owner's card `dp-other-repository` ("Name the repository", 18 Dec 2026): a b
 `{"repository": "phobos-modkit", "mod": "Phobos ModKit", "version": "1.284.0"}`, and `since` may name that repository's product
 too. The step finds the repository **as a submodule of this one first**, as it is pinned (`.gitmodules`), **then on the owner's
 games list**, and reads its products and changelog there. **A repository on neither is noted, never refused**, so CI without the
-games list still passes. Its changelog is read only for the projects that name it.
+games list still passes. Its changelog is read only for the projects that name it, **as it is committed** (1.372.0): a session's unfinished entry in
+the checkout beside this one stops nothing. A slice it names that the list here does not mark built yet is noted, never refused.
 
 ### A slice built by its commit
 

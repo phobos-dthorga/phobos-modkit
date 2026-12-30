@@ -25,6 +25,7 @@ import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -44,6 +45,8 @@ FAILED_KEPT, CLOSED_KEPT = timedelta(hours=1), timedelta(days=1)
 RUNS_KEPT, USUAL_OF, STUCK_TIMES = 50, 5, 3
 SHOWN_COMMAND = 300
 INSIDE = "PHOBOS_CLAIMS_RUN"    # in a command's environment: the runs around it, {thing: run}
+NEEDS = "PHOBOS_CLAIMS_NEEDS"   # in a command's environment: the file where a check states whose work it needs, one JSON object a line
+MAX_NEEDS, MAX_WHY = 20, 300
 
 FAILED = ("claimsAfterFailure", "PHOBOS_CLAIMS_AFTER_FAILURE")
 LET_GO, BACK = "let-go", "back"
@@ -376,13 +379,27 @@ def meaning(words, known, must_be_version=False):
     return claims.same_thing(words)
 
 
+def needs(what, why, environ=None):
+    """For a check whose fault only another's work can put right (SC60): states that work, in the words of a claim, to the run around it.
+    Says whether there was one to hear it. Never raises: a check's own answer comes first."""
+    file = (os.environ if environ is None else environ).get(NEEDS)
+    if not file or not str(what).strip():
+        return False
+    try:
+        with open(file, "a", encoding="utf-8") as told:
+            told.write(json.dumps({"what": " ".join(str(what).split())[:claims.MAX_WORDS], "why": " ".join(str(why).split())[:MAX_WHY]}) + "\n")
+        return True
+    except OSError:
+        return False
+
+
 # ---------------------------------------------------------------- one run
 
 class Run:
     """One `claims run`: joins the line, waits, runs its command, lets go."""
 
     def __init__(self, board, what, by, command, *, after=(), lands=(), more=False, note=None, limit=None, session=None, known=None,
-                 main=None, after_failure=LET_GO, cwd=None, say=None, environ=None):
+                 main=None, after_failure=LET_GO, go_anyway=False, cwd=None, say=None, environ=None):
         self.board, self.command = Path(board), list(command)
         self.what, self.by = claims._check_words(what, by)
         self.session, self.known, self.main = session, known or claims.Known(), main or Main({})
@@ -391,7 +408,8 @@ class Run:
         self.more, self.note, self.limit = more, " ".join(str(note or "").split())[:claims.MAX_NOTE] or None, limit
         self.after_failure, self.say, self.environ = after_failure, say or (lambda _: None), dict(os.environ if environ is None else environ)
         self.cwd = Path(cwd or os.getcwd())
-        self.entry, self.told, self.alone_since = None, None, {}
+        self.entry, self.told, self.alone_since, self.go_anyway = None, None, {}, go_anyway
+        self.needs_file = None
 
     # -------- joining
 
@@ -410,7 +428,7 @@ class Run:
         return min(mine, key=lambda e: (e.get("command") != shown, e["joined"]), default=None)
 
     def _filled(self, entry):
-        entry = {k: v for k, v in entry.items() if k not in ("kept", "keptUntil", "goneSince", "session", "note", "met")}
+        entry = {k: v for k, v in entry.items() if k not in ("kept", "keptUntil", "goneSince", "session", "note", "met", "needs")}
         entry.update(by=self.by, runner={"pid": os.getpid(), "seen": _stamp()}, after=self.after, lands=self.lands, more=self.more)
         if self.session:
             entry["session"] = self.session
@@ -431,6 +449,25 @@ class Run:
                 self.say(f"{last['by']}'s run passed already, at {last['ended']}: that wait is met.")
         return met
 
+    def _learned(self, old, others, held, books, landed):
+        """The waits its last run's failed check stated (SC63), which this one takes up by itself: those still coming. The rest are said."""
+        found = []
+        for need in (old or {}).get("needs") or []:
+            wait = need["wait"]
+            if self.go_anyway or wait in self.after:
+                continue
+            version = claims_line.split(wait)[1]
+            passed = version is None and next((r for r in reversed(books.line["runs"]) if claims.same_thing(r["by"]) == wait and r.get("passed")
+                                               and not r.get("more") and (_since(need["at"]) or 0) > (_since(r["ended"]) or 0)), None)
+            if passed or claims_line.is_met(wait, {"passed": [], "landed": landed}):
+                self.say(f"What the last check needed has come: {need['what']}.")
+                continue
+            if not (claims_line.bringer(wait, views(others)) or self._has_the_turn(wait, held) or self._claims_for(wait, books.claims)):
+                self.say(f"The last check needed {need['what']}, which nobody brings or claims any more, so this goes without waiting for it.")
+                continue
+            found.append(need)
+        return found
+
     def join(self):
         """Joins the line, or takes up the place this session left. Refused, with nothing changed, when it would close a circle or
         waits for something nobody brings or claims."""
@@ -450,6 +487,12 @@ class Run:
                                                                     if k in old} if old else {})})
             entry["met"] = self._met_already(books.line, held)
             others = [e for e in _in_line(books.line, self.what) if e is not old]
+            learned = self._learned(old, others, held, books, landed)
+            if learned:
+                self.after = [*self.after, *(n["wait"] for n in learned)]
+                entry.update(after=self.after, needs=learned)
+                self.say("The last check failed for want of " + "; ".join(f"{n['what']}, which {n['by']} brings" for n in learned)
+                         + ". This waits for it. To go without: --go-anyway.")
             self._refuse_circle(entry, others, held, landed)
             self._refuse_nobody(entry, others, held, books, landed)
             if not old:
@@ -585,7 +628,10 @@ class Run:
         for wait, since in self.alone_since.items():
             if clock() - since >= WAKE_S:
                 raise NeverRan(f"it has waited {WAKE_S / 60:.0f} minutes for {wait}, and {reasons[wait]}. Its place is kept: run the same "
-                               "command again to wait on, or without that --after to go")
+                               f"command again to wait on, or {'with --go-anyway' if self._is_learned(wait) else 'without that --after'} to go")
+
+    def _is_learned(self, wait):
+        return any(n["wait"] == wait for n in self.entry.get("needs") or [])
 
     def _nobody_there(self, wait, held, entries, others, seen):
         """Why nobody is there to meet a wait now, or None while somebody may."""
@@ -630,7 +676,9 @@ class Run:
             around = json.loads(self.environ.get(INSIDE) or "{}")
         except ValueError:
             around = {}
-        env = {**self.environ, INSIDE: json.dumps({**around, claims.same_thing(self.what): self.entry["id"]})}
+        self.needs_file = Path(tempfile.gettempdir()) / f"claims-needs-{self.entry['id']}.jsonl"
+        self.needs_file.unlink(missing_ok=True)
+        env = {**self.environ, INSIDE: json.dumps({**around, claims.same_thing(self.what): self.entry["id"]}), NEEDS: str(self.needs_file)}
         ends_with_us = {"preexec_fn": _end_with_parent} if sys.platform.startswith("linux") else {}
         try:
             return subprocess.Popen([program, *self.command[1:]], cwd=self.cwd, env=env, **ends_with_us)
@@ -675,10 +723,63 @@ class Run:
         """Whether the claim is this session's own, with the run missing: an older kit wrote it again."""
         return not held.get("run") and claims._of_session(held, self.by, self.session)
 
+    def _stated(self):
+        """What the command's checks said they need, each once."""
+        if self.needs_file is None:
+            return []
+        try:
+            lines = self.needs_file.read_text(encoding="utf-8").splitlines()
+            self.needs_file.unlink(missing_ok=True)
+        except (OSError, UnicodeDecodeError):
+            return []
+        found = {}
+        for line in lines:
+            try:
+                said = json.loads(line)
+                what, why = " ".join(str(said["what"]).split())[:claims.MAX_WORDS], " ".join(str(said.get("why") or "").split())[:MAX_WHY]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if what:
+                found.setdefault(claims.same_thing(what), {"what": what, "why": why})
+        return list(found.values())[:MAX_NEEDS]
+
+    def _whose(self, need, others, books, landed):
+        """(what to say of something a check needed, the wait it becomes or None): whoever brings or claims it, never a guess."""
+        what = need["what"]
+        said = what + (f" ({need['why']})" if need["why"] else "")
+        try:
+            wait = meaning(what, self.known)
+        except NeverRan:
+            wait = claims.same_thing(what)
+        if claims_line.is_met(wait, {"passed": [], "landed": landed}):
+            return f"needs {said}. main holds it by now: bring it in, then run the same command again.", None
+        version = claims_line.split(wait)[1]
+        claimed = self._claims_for(wait, books.claims) if version else [c for c in books.claims if claims.same_thing(c["what"]) == wait]
+        if any(claims._of_session(c, self.by, self.session) for c in claimed):
+            return f"needs {said}. This session claims it, so it is yours to put right.", None
+        brings = claims_line.bringer(wait, views(others)) if version else None
+        entry = next((e for e in others if brings and e["id"] == brings["id"]), None)
+        if entry is None and not claimed:
+            return f"needs {said}. Nobody claims it, so nobody is known to bring it: put it right here, or ask the other sessions.", None
+        by = entry["by"] if entry else claimed[0]["by"]
+        state = agent_programs.state((entry or claimed[0]).get("session"), claims.sessions_on([*books.claims, *others]))
+        who = f"needs {said}. {by} {'brings' if entry else 'claims'} it"
+        if state == agent_programs.NOT_RUNNING:
+            return f"{who}, but its session is {claims.state_words(state, (entry or claimed[0]).get('session'))}: ask the owner.", None
+        wait = wait if version else claims.same_thing(by)
+        mine = {**views([self.entry])[0], "after": [*(self.entry.get("after") or []), wait]}
+        circle = claims_line.ring(mine, views(others), {"passed": [], "landed": landed})
+        if circle:
+            return (f"{who}, but that is a circle: {', which waits for '.join(circle)}. No wait was set. One of you lands in two parts, the one "
+                    "the other needs first: agree which by a message."), None
+        return f"{who}.", {"wait": wait, "what": what, "by": by, "at": _stamp()}
+
     def finish(self, code, ran=True):
         """Lets go: writes the run down, meets the waits for it, does what the setting says after a failure, and hands the turn on."""
         passed = code == 0
-        landed = self.main.landed(self._all_waits(), fetch=False)
+        stated = self._stated() if ran and not passed else []
+        landed = self.main.landed([*self._all_waits(), *self._versions(stated)], fetch=False)
+        learned = []
         with change(self.board) as books:
             claim = turn(books.claims, self.what)
             if claim is not None and not self._mine(claim):
@@ -698,7 +799,17 @@ class Run:
                     if me in (entry.get("after") or []) and me not in (entry.get("met") or []):
                         entry["met"] = [*(entry.get("met") or []), me]
             place = "it lets go"
-            if not passed and self.after_failure == LET_GO:
+            for need in stated:
+                words, wait = self._whose(need, _in_line(line, self.what), books, landed)
+                self.say(f"The check {words}")
+                learned += [wait] if wait else []
+            if learned and claim.get("run", {}).get("place"):       # it waits for others, so it never keeps them out (SC65)
+                _back_in_line(line, claim, None, "failed")
+                kept = line["line"][-1]
+                kept.update(after=list(dict.fromkeys([*(kept.get("after") or []), *(n["wait"] for n in learned)])), needs=learned)
+                place = ("it lets go, and its place is kept for an hour. Run the same command again: it then goes once "
+                         + " and ".join(n["what"] for n in learned) + " came")
+            elif not passed and self.after_failure == LET_GO:
                 _back_in_line(line, claim, None, "failed")
                 place = "it lets go, and its place is kept for an hour: mend it, then run the same command again"
             elif not passed and self.after_failure.startswith("keep-"):
@@ -710,6 +821,16 @@ class Run:
         took = (_since(claim["run"]["began"]) or 0) / 60
         self.say(f"{'Passed' if passed else f'Failed (exit code {code})' if ran else 'Never ran'} after {took:.1f} min; {place}."
                  + (f" Next: {following['by']}." if following else ""))
+
+
+    def _versions(self, stated):
+        found = []
+        for need in stated:
+            try:
+                found.append(meaning(need["what"], self.known))
+            except NeverRan:
+                continue
+        return found
 
 
 # ---------------------------------------------------------------- the command and all it started end with the runner
@@ -800,7 +921,8 @@ def standing(held, line, what, landed, now=None):
         state = agent_programs.state(entry.get("session"), others)
         words = claims_line.words(why)
         if entry.get("kept"):
-            words = f"its run failed; its place is kept until {entry.get('keptUntil')}"
+            wants = " and ".join(f"{n.get('what')} from {n.get('by')}" for n in entry.get("needs") or [])
+            words = f"its run failed{f': it needs {wants}' if wants else ''}; its place is kept until {entry.get('keptUntil')}"
         elif stuck and why[0] == claims_line.AWAY:
             words = f"nobody waits there now (its session: {claims.state_words(state, entry.get('session'), now)}); its place is kept for a day"
         waiting.append({"id": entry["id"], "place": place, "by": entry["by"], "why": words, "stuck": stuck, "state": state,
@@ -882,7 +1004,7 @@ def main(args, board, session, environ=None, cwd=None, err=None):
             return subprocess.call([shutil.which(command[0], path=environ.get("PATH")) or command[0], *command[1:]], cwd=cwd, env=environ)
         run = Run(board, args.what, args.by, command, after=args.after or (), lands=args.lands or (), more=args.more, note=args.note,
                   limit=args.limit, session=session, known=claims.known_names(environ), main=Main.of(environ),
-                  after_failure=after_failure(environ), cwd=cwd, say=say, environ=environ)
+                  after_failure=after_failure(environ), go_anyway=args.go_anyway, cwd=cwd, say=say, environ=environ)
         if sys.platform != "win32" and threading.current_thread() is threading.main_thread():
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         run.join()

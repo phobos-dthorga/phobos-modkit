@@ -131,6 +131,16 @@ class WhatASessionIsTold(AwayTests):
 
 
 class TheCommand(AwayTests):
+    def test_it_says_when_nothing_asks_it(self):
+        """Without the hook in Claude Code's settings nothing is turned back, however away they are."""
+        self.environ["CLAUDE_CONFIG_DIR"] = str(Path(self.environ["PHOBOS_CLAIMS"]).parent)
+        settings = Path(self.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
+        self.assertNotIn("Nothing is turned back yet", self.command("show")[1])       # no such file: another program, or not told
+        settings.write_text("{}", encoding="utf-8")
+        self.assertIn("Nothing is turned back yet", self.command("show")[1])
+        settings.write_text('{"hooks": "node <kit>/claude-hooks/while-away.js"}', encoding="utf-8")
+        self.assertIs(json.loads(self.command("show", "--json")[1])["data"]["hook"], True)
+
     def test_sleep_show_here(self):
         self.assertIn("# Away: asleep, by their own press at", self.command("sleep")[1])
         self.assertIn("# Away: asleep", self.command("show")[1])

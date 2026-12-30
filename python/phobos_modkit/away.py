@@ -20,6 +20,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -39,6 +40,7 @@ CHOICES = (("30", "After 30 minutes with no key or mouse"), ("15", "After 15 min
 WOKEN_S = 4 * 60 * 60           # a key this long after the one before ends a press
 KEPT, KEPT_FOR = 50, timedelta(days=7)
 LOCK_WAIT_S, LOCK_STALE_S = 3.0, 30.0
+HOOK = "while-away.js"
 PRESS, CLOCK = "press", "clock"
 QUESTION, PLAN, PERMISSION = "question", "plan", "permission"
 CARDS = {"AskUserQuestion": QUESTION, "ExitPlanMode": PLAN}
@@ -221,8 +223,18 @@ def turned_back(environ=None):
             for t in reversed(_read(record_file(environ))["turned"])]
 
 
+def hook_set_up(environ=None):
+    """Whether Claude Code's own settings name the hook, without which nothing is turned back; None when they cannot be read."""
+    environ = os.environ if environ is None else environ
+    folder = Path(environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    try:
+        return HOOK in (folder / "settings.json").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def _show(environ, now, idle):
-    state, turned = look(environ, now, idle), turned_back(environ)
+    state, turned = {**look(environ, now, idle), "hook": hook_set_up(environ)}, turned_back(environ)
     report = Report(f"Away: {why(state)}" if state["away"] else "At this PC")
     if state["idleSeconds"] is None:
         report.lines.append("This system does not say when a key was last pressed, so only \"I'm off to sleep\" makes them away.")
@@ -231,6 +243,9 @@ def _show(environ, now, idle):
     else:
         report.lines.append(f"Away by the clock after {state['afterMinutes']} minutes with no key or mouse; the last was "
                             f"{state['idleSeconds'] // 60} minutes ago.")
+    if state["hook"] is False:
+        report.lines.append("**Nothing is turned back yet**: Claude Code's settings do not name "
+                            f"claude-hooks/{HOOK}. docs/away.md has the lines to add.")
     if turned:
         report.section("Turned back in the last week", Table(["When", "What", "Session", "Where"], [
             [_local(t["at"]) + ", " + claims._ago(t["at"], now), t["kind"], t["by"], t["repository"]] for t in turned]))

@@ -62,6 +62,8 @@ A next game or repository needs only this file.
 | `gate` | `{"run": [...], "cwd": "."}`: the one check. `{python}` is this Python, `{root}` the checkout it runs in |
 | `items` | Files that are lists of numbered things, joined thing by thing: `path`, `start` (a pattern whose group 1 is the number), and `until` (a thing goes on to the next line this matches), `order` (`up` or `down`: where new ones go), `comma` (lines of a JSON object) |
 | `versions` | Lines that state a version: `path`, `line` (group 1 is the version). Where both sides changed it, the higher stands |
+| `both` | Files where two sessions each add a line at the same spot, such as a newest-first list of notes: `path` and `line` (every added line must match it). All are kept, the lander's first |
+| `lists` | One line that holds a JSON list: `path` and `line` (group 1 is the list). What each side added or took out is done to one list |
 | `prepare` | Commands that write generated parts again. With any, text between `<!-- generated: ... -->` marks is taken from `main` first |
 | `setup` | Commands a clean copy needs, each run again only when a file in its `when` changed (`npm ci`) |
 | `lend` | Ignored files the clean copy borrows from the checkout, such as its local settings |
@@ -101,6 +103,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `ID` | `resume` | (optional) which landing, where this checkout has several |  |
 | `--as-taken` | `resume` | with the files as start took them, not as they are now |  |
 | `--message-file FILE` | `resume` | another message |  |
+| `--go-anyway` | `resume` | leave out what its failed check waited for, where the fault was put right another way |  |
 | `--lands VERSION` | `resume` | another version, where the first was taken. Repeatable. |  |
 | `--tag VALUE` | `resume` | another tag |  |
 | `--by VALUE` | `look` | the session, as other sessions address it |  |

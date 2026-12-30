@@ -181,7 +181,7 @@ def show(environ=None, now=None, running=file_lock.running, idle=away.idle_secon
             "counts": {doing: sum(s["doing"] == doing for s in found) for doing in DOING},
             "claims": [{**c, "state": claims.state_of(c, held)} for c in claims._aged(held, claims._now(now))], "oldHours": claims.OLD_HOURS,
             "landings": _landings(environ), "namesOnlyAsTyped": not readable,
-            "away": {**state, "canTell": state["idleSeconds"] is not None, "turned": away.turned_back(environ)},
+            "away": {**state, "hook": away.hook_set_up(environ), "canTell": state["idleSeconds"] is not None, "turned": away.turned_back(environ)},
             "trouble": {"why": trouble.why, "asOf": trouble.copied, "copy": trouble.copy is not None} if trouble else None,
             "lineTrouble": damaged, "at": claims._now(now).isoformat(timespec="seconds")}
 

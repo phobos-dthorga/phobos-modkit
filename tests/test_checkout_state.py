@@ -104,6 +104,15 @@ class WhoseItIs(CheckoutTests):
                                          {"what": "phobos-example docs/c.md", "by": "y", "taken": when()}])
         self.assertEqual(self.files()["docs/c.md"]["whose"], "two")
 
+    def test_several_paths_in_one_claim(self):
+        """30 Dec 2026: "phobos-rimworld src/A and mods/A" matched no file, so all were shown as nobody's."""
+        held = [{"what": "repo src/A and mods/A, docs/a.md", "by": "one"}, {"what": "other src/B and mods/B", "by": "two"}]
+
+        def by(path):
+            return [c["by"] for c in checkout_state._claims_on(held, "repo", path)]
+        self.assertEqual([by(p) for p in ("src/A/x.cs", "mods/A/y.xml", "docs/a.md", "src/B/x.cs", "mods/B/y.xml", "and")],
+                         [["one"], ["one"], ["one"], [], [], []])
+
     def test_another_repositorys_claim_is_not_this_ones(self):
         self.write("a.txt")
         self.hold("phobos-other a.txt", "x")

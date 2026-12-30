@@ -153,7 +153,7 @@ class Config:
             raise Refused(f"{CONFIG.as_posix()} names no gate")
         self.setup, self.prepare = read.get("setup") or [], read.get("prepare") or []
         self.lend, self.touch = read.get("lend") or [], read.get("touch") or []
-        self.rules = Rules(read.get("items") or (), read.get("versions") or (), bool(self.prepare))
+        self.rules = Rules(read.get("items") or (), read.get("versions") or (), bool(self.prepare), read.get("both") or (), read.get("lists") or ())
 
 
 # ---------------------------------------------------------------- the records
@@ -751,6 +751,7 @@ def _parser():
     r.add_argument("id", nargs="?", metavar="ID", help="which landing, where this checkout has several")
     r.add_argument("--as-taken", action="store_true", help="with the files as start took them, not as they are now")
     r.add_argument("-F", "--message-file", metavar="FILE", help="another message")
+    r.add_argument("--go-anyway", action="store_true", help="leave out what its failed check waited for, where the fault was put right another way")
     r.add_argument("--lands", action="append", metavar="VERSION", help="another version, where the first was taken")
     r.add_argument("--tag", help="another tag")
     d.add_argument("id", metavar="ID", help="which landing, as list names it")
@@ -771,6 +772,7 @@ def _in_the_line(landing, args, environ):
     data = landing.data
     words = ["run", PC, "--by", data["by"], *(w for x in args.after or () for w in ("--after", x)),
              *(w for x in data.get("landsAs") or () for w in ("--lands", x)), *(["--more"] if data.get("more") else []),
+             *(["--go-anyway"] if getattr(args, "go_anyway", False) else []),
              *(["--limit", f"{args.limit:g}"] if args.limit else []), "--note", data["message"].splitlines()[0][:120],
              "--", sys.executable, "-m", "phobos_modkit", "land", "go"]
     inside = {**(os.environ if environ is None else environ), LANDING: data["id"]}

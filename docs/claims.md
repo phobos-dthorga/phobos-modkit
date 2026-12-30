@@ -47,6 +47,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `mine` | What this session still holds. Writes down on this session's claims that it runs again, in this process. | writes, with `--session-start` |
 | `files` | Whose each changed file of a shared checkout is, and which of its worktrees are behind. | reads only |
 | `run` | Waits in line for a thing, runs a command in its turn, and lets go however it ends. Runs the command given, in its turn; puts one claim on the board and takes it off again. | runs other programs |
+| `needs` | For a check inside a run: states whose work its fault needs, so the run waits for that by itself. One line in the file the run around it reads when it fails; nothing without one. | writes |
 | `next` | The person's own press: puts one waiting session next, or takes its mark off again. Marks one waiting session to go next, or takes its mark off again. | only on the owner's own press |
 
 | Option | Reports | What it does | Default |
@@ -70,6 +71,9 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--lands VERSION` | `run` | the version this run brings ("D'thorga Framework 0.1018.0"), so a lower number goes first (repeatable) |  |
 | `--more` | `run` | another run of this session is coming, so one waiting for it waits on |  |
 | `--limit MINUTES` | `run` | end the command after so long (exit code 124); without it nothing does |  |
+| `--go-anyway` | `run` | leave out the waits its last run's failed check stated, where the fault was put right another way |  |
+| `WHAT` | `needs` | in the words of a claim: a version ("phobos-modkit 1.372.0") or a claimed file |  |
+| `--why VALUE` | `needs` | why the check needs it, in a few words |  |
 | `WHO` | `next` | the waiting session's name, or its place's ID as `--json` lists it |  |
 | `--what VALUE` | `next` | the line it waits in (default: "PC heavy run") | `PC heavy run` |
 

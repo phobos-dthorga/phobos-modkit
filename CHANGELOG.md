@@ -4,6 +4,32 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.372.0] - 2026-12-30
+
+**A check that fails for want of another session's work says whose, and the next try waits for it by itself** (slice sc-s10 of
+phobos-rimworld's list; the owner's card of 30 Dec 2026: "Design it and build it"). The design is phobos-companion's
+`docs/session-coordination.md`, SC60 to SC66. It showed its worth while it was being built: an unfinished changelog entry in one checkout
+stopped the gate of the repository beside it for four sessions.
+
+### Added
+
+- **`claims needs WHAT`**, and `claims_run.needs` in Python: a check inside a `claims run` states the version or claimed file its fault needs.
+  When the run fails, it says who claims or brings that, and the place kept waits for it. A circle is told with every name, and no wait is
+  set. `--go-anyway` leaves such a wait out. [docs/claims-line.md](docs/claims-line.md#a-check-that-names-what-it-needs).
+- **`config/landing.json` takes `both`**: lines that two sessions each added at the same spot of a page are all kept, where `land` stopped.
+- **`config/landing.json` takes `lists`**: one line that holds a list, changed by two sessions, becomes the one line with both their changes.
+- **`away show` and `sessions show` say when Claude Code's settings do not name the hook**, without which nothing is turned back.
+
+### Changed
+
+- **`design-progress check` reads another repository's changelog as it is committed**, never a session's unfinished words. A slice it names
+  that the list does not mark built yet is noted, never refused, so one repository's commit no longer stops another's gate.
+- **A claim may name several paths** ("src/A and mods/A"), and `claims files` finds each. Before, such a claim matched no file.
+
+### Fixed
+
+- `land` joins the entries of a JSON array, and not only the lines of an object.
+
 ## [1.371.0] - 2026-12-30
 
 **Every agent session in one report, and one of them put next in the line** (slice sc-s7.1 of phobos-rimworld's list, with the kit's part of
