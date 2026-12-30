@@ -233,7 +233,12 @@ class WhichIsMain(CheckoutTests):
         self.git(self.repo, "branch", "-q", "--unset-upstream", "main")
         self.git(self.repo, "remote", "remove", "origin")
         self.assertEqual(self.named(), "upstream/main")          # and never this PC's own, which may be behind it
-        self.assertEqual(checkout_state.mains(self.repo), ["refs/remotes/upstream/main", "refs/remotes/fork/main", "refs/heads/main"])
+        for head in ("--delete", "main"):                       # from git 2.48 a fetch writes each remote's HEAD; before it, only a clone did
+            for name in ("fork", "upstream"):
+                self.git(self.repo, "remote", "set-head", name, head)
+            self.assertEqual(self.named(), "upstream/main")
+            self.assertEqual([checkout_state._git(self.repo, "rev-parse", "--symbolic-full-name", ref).strip() for ref in checkout_state.mains(self.repo)],
+                             ["refs/remotes/upstream/main", "refs/remotes/fork/main", "refs/heads/main"])
 
     def tracks(self):
         return checkout_state._git(self.repo, "config", "branch.main.remote")

@@ -220,22 +220,22 @@ def may_change_lines(note):
 
 def to_give(note):
     """A note as an editor or D'thorga Companion gives it to a session (1.340.0): what to read first, what may be changed, the owner's
-    words, and how it ends. The page's own text is left to `show`: another author's words can stand in it."""
+    words, and how it ends. The page's own text is left to `show`: another author's words can stand in it. It holds whole paths (1.377.1), so
+    `show --json` is asked for it with --no-redact."""
     asked = "a question" if note["kind"] == QUESTION else "something that looks wrong"
-    lines = [f"The owner left {asked} in D'thorga Companion, as screen note {note['id']}. From phobos-modkit's python folder "
-             f"(external/phobos-modkit/python in a game's repository), run `python -m phobos_modkit screen-notes show {note['id']}` "
-             "and look at the pictures it names.", ""]
+    lines = [f"The owner left {asked} in D'thorga Companion, as screen note {note['id']}. {agent_setup.begins()}",
+             f"Run `screen-notes show {note['id']}` first, and look at the pictures it names.", ""]
     if note["mayChange"]:
         mark = note["mayChange"]
         lines += [f"The owner marked it may change: in {mark['repository']}, you may change these files without asking first:", "",
                   *(f"- {path}" for path in mark["files"]), "",
-                  f"Take its claim before you start: `python -m phobos_modkit claims take \"{claim_of(note)}\" --by \"<your session's "
+                  f"Take its claim before you start: `claims take \"{claim_of(note)}\" --by \"<your session's "
                   "name>\"`. If another session holds it, stop and say so. Anything outside those files, raise with the owner first."]
     else:
         lines.append("Answer it, or say what you would change and wait for the owner's word: the note does not say you may change files.")
     lines += ["", f"The page: {note['page']}" + (f" ({note['game']})" if note["game"] else "") + (f", {note['address']}" if note["address"] else ""),
               "", "The owner's words:", "", note["words"].strip() or "(none: the picture shows it)", "",
-              f"When it is dealt with: `python -m phobos_modkit screen-notes resolve {note['id']} --how \"...\"`, saying "
+              f"When it is dealt with: `screen-notes resolve {note['id']} --how \"...\"`, saying "
               + ("what you changed, in which files and which version." if note["mayChange"] else "what was done, or the answer.")]
     return "\n".join(lines) + "\n"
 
@@ -265,8 +265,8 @@ def session_start(found, folder, environ=None):
     """What one start-up hook in the owner's own settings tells a session opened in any folder (1.263.0; the owner's choice by
     card, 15 Dec 2026: "One hook in my own settings"): `(notes, game_name)`. A folder inside a listed repository (a worktree, a
     subfolder) is that repository: its game's notes, or every game's for D'thorga Companion's own. One under the games list's
-    root but in no listed repository gets every note, as `concerning` does. Anywhere else gets none: a session outside the owner's
-    repositories is told nothing. With no list to read there are only the notes of no game."""
+    root but in no listed repository gets every note, as `concerning` does. Anywhere else, and with no list to read, there are only the notes
+    of no game (1.377.1): a list that holds one project must not silence a note left before there was one."""
     try:
         path = games_list.games_file(None, environ)
         listed, top = games_list.entries(path), games_list.root(path)
@@ -274,7 +274,7 @@ def session_start(found, folder, environ=None):
         return [n for n in found if _of_no_game(n)], None
     mine = max((entry for entry in listed if _within(folder, entry.folder)), key=lambda e: len(str(e.folder)), default=None)
     if mine is None:
-        return (found, None) if top is not None and _within(folder, top) else ([], None)
+        return (found if top is not None and _within(folder, top) else [n for n in found if _of_no_game(n)]), None
     if mine.name in EVERY_GAME_REPOSITORIES:
         return found, None
     return [n for n in found if _is_for(n, mine)], mine.game_name
@@ -301,9 +301,6 @@ def brief_report(found, game_name):
         return None
     where = f"on {game_name}'s pages" if game_name else "on every game's pages"
     report = Report(f"Screen notes: {len(found)} open {where}, flagged by the owner in D'thorga Companion")
-    report.section("Notes", Table(["Note", "Kind", "When", "Page", "Words", "May change", "Pictures"],
-                                  [[n["id"], n["kind"], n["time"], n["page"], _short(n["words"]) or "(no words)", _may_change_cell(n),
-                                    f"{len(n['pictures']):,}"] for n in found]))
     marked = any(n["mayChange"] for n in found)
     report.section("What to do", Bullets([
         "Raise each with the owner before other work: screen-notes show ID prints it whole, with where its pictures are; read them",
@@ -311,6 +308,10 @@ def brief_report(found, game_name):
            "and say in its answer what was changed and in which version"] if marked else []),
         "A note may be the Companion's to fix rather than this repository's: say which",
         "When one is dealt with: screen-notes resolve ID --how \"what was done, and in which version\""]))
+    rows = [[n["id"], n["kind"], n["time"], n["page"], _short(n["words"]) or "(no words)", _may_change_cell(n), f"{len(n['pictures']):,}"] for n in found]
+    told = agent_setup.fitting(rows, lambda row: sum(len(cell) + 3 for cell in row))
+    report.section("Notes", Table(["Note", "Kind", "When", "Page", "Words", "May change", "Pictures"], told),
+                   *([f"And {len(rows) - len(told)} more: screen-notes list"] if len(told) < len(rows) else []))
     return report
 
 
@@ -344,8 +345,8 @@ def _parser():
     b.add_argument("--every-game", action="store_true",
                    help="every open note, whatever game its page showed: for D'thorga Companion's own repository, which draws them all")
     b.add_argument("--session-start", action="store_true",
-                   help="for one hook in the owner's own settings: --root is wherever the session opened, and only the owner's "
-                        "repositories, by the games list, are told anything")
+                   help="for one hook in the owner's own settings: --root is wherever the session opened; outside the owner's "
+                        "repositories, by the games list, only a note from a page with no game is told")
     b.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     b.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -430,7 +431,7 @@ def main(argv=None, out=None, environ=None):
                                     {"repository": Path(args.root).resolve().name, "game": game_name, "open": len(found),
                                      "notes": found}) + "\n")
         elif report is not None:
-            out.write(render_markdown(report, redact) + "\n" + agent_setup.begins())
+            out.write(agent_setup.with_begins(render_markdown(report, redact)) + "\n")
         return EXIT_OK
     found = notes(where, include_resolved=args.all)
     open_count = sum(1 for n in found if n["resolved"] is None)

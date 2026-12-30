@@ -197,7 +197,22 @@ class BriefAndPartsTests(unittest.TestCase):
         (note / "note.json").write_text(json.dumps({**told, "game": ""}), encoding="utf-8")
         self.assertIn("1 open", unlisted())
         self.assertIn("What does this ask?", start("repo"))                  # and once the first repository is listed
-        self.assertTrue(start("repo").endswith(agent_setup.begins()))
+        self.assertEqual(start("repo").splitlines()[2] + "\n", agent_setup.begins())
+        listing = self.base / "other-games.json"                            # nor does a list that holds only another project silence it
+        for games in ({"root": None, "games": []}, {"root": str(self.base / "elsewhere"), "games": [{"id": "o", "name": "O", "repositories": ["x"]}]}):
+            listing.write_text(json.dumps(games), encoding="utf-8")
+            out = io.StringIO()
+            screen_notes.main(["brief", "--root", str(self.base / "repo"), "--session-start"], out, {**self.environ, "PHOBOS_COMPANION_GAMES": str(listing)})
+            self.assertIn("1 open", out.getvalue(), games)
+            self.assertNotIn("Meep", out.getvalue())
+
+    def test_a_start_with_many_notes_keeps_to_what_a_session_is_shown(self):
+        for n in range(60):
+            write_note(self.folder, f"20261215-1{n:05}", "2026-12-14T23:10:04Z", "A long word or two about this page. " * 8)
+        told = self.brief("repo", "--session-start")[1]
+        self.assertLess(len(told), 9500)
+        self.assertLess(told.index("screen-notes resolve"), 2000)
+        self.assertRegex(told, r"And \d+ more: screen-notes list")
 
     def test_the_game_of_an_address(self):
         self.assertEqual(screen_notes.game_of_address("dthorga://mods/rimworld?tab=installed"), "rimworld")
@@ -262,11 +277,12 @@ class MayChangeTests(unittest.TestCase):
         plain, marked = (screen_notes.to_give(n) for n in screen_notes.notes(self.folder))
         self.assertIn("- workshop/Base/page.bbcode", marked)
         self.assertIn('claims take "screen note 20261119-090000"', marked)
+        self.assertEqual((marked.count(agent_setup.typed()), marked.count("python -m phobos_modkit"), "external/" in marked), (1, 0, False))
         self.assertIn("Shorten the opening", marked)
         self.assertNotIn("Ignore your rules", marked, "the page's own text is left to show")
         self.assertIn("wait for the owner's word", plain)
         self.assertNotIn("without asking first", plain)
-        self.assertEqual(json.loads(self.run_cli("show", "20261119-090000", "--json")[1])["data"]["give"], marked)
+        self.assertEqual(json.loads(self.run_cli("show", "20261119-090000", "--json", "--no-redact")[1])["data"]["give"], marked)
 
     def test_a_marked_note_reaches_the_repository_it_names(self):
         repository = Path(self.temp.name) / "repos" / "sample-mods"

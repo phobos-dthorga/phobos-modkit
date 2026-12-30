@@ -347,6 +347,21 @@ class Waiting(RunTests):
         self.assertIn("b claims framework 1.2.0", said[0][1])
         self.assertEqual(self.done(), ["a", "/a"])
 
+    def test_the_next_version_waits_while_the_one_before_has_its_turn(self):
+        self.put({"by": "b", "lands": ["framework 1.0.0"]})
+        said = []
+        thread = threading.Thread(target=lambda: said.append(self.run_it("a", "--after", "framework 1.0.0", "--lands", "framework 1.1.0")))
+        thread.start()
+        until(lambda: self.waiting() == ["a"] and self.has())
+        time.sleep(0.5)
+        self.assertTrue(thread.is_alive(), said)                   # it was told that it stood in a circle with itself
+        self.main_holds = {"framework": "1.0.0"}
+        b = claims_run.Run(self.board, PC, "b", ["gate"])
+        b.entry = {"id": "e1"}
+        b.finish(0)
+        thread.join(30)
+        self.assertEqual((said[0][0], self.done()), (0, ["a", "/a"]))
+
     def test_a_circle_is_refused_with_its_names(self):
         self.put({"by": "b", "after": ["a"]})
         code, said = self.run_it("a", "--after", "b")

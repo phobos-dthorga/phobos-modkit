@@ -43,6 +43,10 @@ FIXED = re.compile(r"--root[ =]+[\"']?(?![\"'$%.])")     # one repository by its
 # every fault: a hook that ends with 2, as Python itself does where a file is gone, blocks what it was asked about.
 START = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from phobos_modkit.__main__ import main; sys.exit(1 if main() else 0)")
 # The same for a command a session types: it ends as the command does, since `claims run` passes on how its own command ended.
+SERVED = "PHOBOS_MODKIT_SERVED"     # set by the reports server for its runs: it hides the home folder in all that is said, so no line may hold a path to run
+# Claude Code shows a session at most 10,000 characters of what a hook says, and of a longer text only its first 2,000. So what to do, and what a
+# command begins with, stand first, and what is told below them is kept to this.
+ROOM = 7000
 TYPED = "import sys; sys.path.insert(0, sys.argv.pop(1)); from phobos_modkit.__main__ import main; sys.exit(main())"
 
 
@@ -143,13 +147,34 @@ def _command(words, timeout):
 def typed():
     """What every command of this kit begins with when a session types it, from any folder and in any shell: a session of someone who has only
     D'thorga Companion knows no `python -m phobos_modkit`."""
+    if os.environ.get(SERVED):
+        return "python -m phobos_modkit"
     words = [w.replace("\\", "/") if at != 3 else w for at, w in enumerate([sys.executable, *_started(TYPED)])]
     return " ".join(w if re.fullmatch(r"[\w-]+", w) else f'"{w}"' for w in words)
 
 
 def begins():
-    """The line under what a hook says to a session, for the commands it names. It holds whole paths, so it is never put through a redactor."""
-    return f"Every command named here begins with this, before its first word (in PowerShell, with & in front): {typed()}\n"
+    """What a session is told of the commands that a hook's text, or a note handed to it, names. It holds whole paths, so it is never put through a
+    redactor; what asks through the reports server types no command, and is told nothing."""
+    return "" if os.environ.get(SERVED) else (
+        f"Every command named here begins with this, before its first word (in PowerShell, with & in front): {typed()}\n")
+
+
+def with_begins(text):
+    """A report as a hook says it, with that line under its title: where a long text is cut, its end is what goes."""
+    title, _, rest = text.partition("\n")
+    return f"{title}\n\n{begins()}{rest}" if begins() else text
+
+
+def fitting(found, size, room=ROOM):
+    """The first of these that a session's start has room for."""
+    told, used = [], 0
+    for one in found:
+        used += size(one)
+        if used > room:
+            break
+        told.append(one)
+    return told
 
 
 def told():
@@ -186,5 +211,5 @@ def look(environ=None, asking=()):
         if part["id"] == ANSWERS and not part["set"] and asking and all(set_up(ANSWERS, environ, root) for root in asking):
             part["set"] = True
     missing = [p["id"] for p in found if not p["set"]]
-    return {"file": str(claude_home(environ) / "settings.json"), "off": turned_off(environ), "parts": found, "told": told(),
+    return {"file": str(claude_home(environ) / "settings.json"), "off": turned_off(environ), "parts": found, "begins": typed(), "told": told(),
             "toldFile": str(claude_home(environ) / "CLAUDE.md"), "lines": json.dumps(lines(missing), indent=2, ensure_ascii=False) if missing else None}

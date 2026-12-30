@@ -49,7 +49,7 @@ function ringOf(entry, line, world) {
   const all = [...line.filter((e) => e.who !== entry.who), entry];
   const walk = (one, path) => {
     for (const wait of unmet(one, world)) {
-      const next = bringer(wait, all);
+      const next = bringer(wait, all.filter((e) => e !== one || e.who === wait));      // its own newer version is not what it waits for
       if (!next) continue;
       if (next === entry) return [...path, entry.who];
       if (path.includes(next.who)) continue;

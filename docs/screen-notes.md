@@ -13,7 +13,7 @@ read and resolve them.
   session opened: inside a listed repository (a worktree included) it prints the open notes on that repository's game's pages,
   and every game's for **D'thorga Companion's own repository**, since any note may be the Companion's to fix; in the games list's
   root but no listed repository, every open note; anywhere else, nothing. A note from a page with no game is told everywhere, list or none
-  (1.377.0). The shared rule is in `rules/every-session.md`. **A repository needs no hook of its own**: one that has
+  (1.377.1). The shared rule is in `rules/every-session.md`. **A repository needs no hook of its own**: one that has
   one (from 1.261.0) drops it, so the notes are not told twice.
 - **`brief --root REPO` without `--session-start`** (1.261.0) is for a look by hand: an unlisted folder gets every note.
 - **A long page's picture comes in parts** (Companion 0.187.0): `picture.png` first, then `picture-2.png`, `picture-3.png` and on,
@@ -71,7 +71,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--how VALUE` | `resolve` | how it was dealt with, or the answer to its question, in a sentence or two. Required. |  |
 | `--root VALUE` | `brief` | the repository (default: the current folder) | `.` |
 | `--every-game` | `brief` | every open note, whatever game its page showed: for D'thorga Companion's own repository, which draws them all |  |
-| `--session-start` | `brief` | for one hook in the owner's own settings: `--root` is wherever the session opened, and only the owner's repositories, by the games list, are told anything |  |
+| `--session-start` | `brief` | for one hook in the owner's own settings: `--root` is wherever the session opened; outside the owner's repositories, by the games list, only a note from a page with no game is told |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.

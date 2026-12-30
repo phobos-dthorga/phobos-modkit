@@ -91,12 +91,13 @@ def waiters_on(entry, line, world):
 
 
 def ring(entry, line, world):
-    """The circle this entry would close, as names from it back to it, or None."""
+    """The circle this entry would close, as names from it back to it, or None. One that lands a newer version of what it waits for does not
+    bring that itself (31 Dec 2026: 0.240.0 waited for 0.239.0, and was in a circle with itself once 0.239.0 had its turn)."""
     everyone = [e for e in line if identity(e) != identity(entry)] + [entry]
 
     def walk(one, path):
         for wait in unmet(one, world):
-            following = bringer(wait, everyone)
+            following = bringer(wait, [e for e in everyone if e is not one or e["who"] == wait])
             if following is None:
                 continue
             if following is entry:

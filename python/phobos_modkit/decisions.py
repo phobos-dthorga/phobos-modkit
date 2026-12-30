@@ -74,7 +74,7 @@ OTHER = "other"
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 MAX_TEXT = 2000
 MAX_WORDS = 4000
-BRIEF_MOST, BRIEF_QUESTION, BRIEF_WORDS = 20, 300, 1000      # what a session's start tells of the answers, at most
+BRIEF_QUESTION, BRIEF_WORDS = 300, 1000      # what a session's start tells of one answer, at most
 RAISED = "raised"
 # How far ahead of UTC the first place on Earth to begin a day is, so an `asked` day is never read as beginning too late.
 ZONES_AHEAD = timedelta(hours=14)
@@ -303,12 +303,12 @@ def to_act_on(root, environ=None):
     return groups
 
 
-def _brief_lines(root, environ):
+def _brief_lines(root, environ, room=agent_setup.ROOM):
     """What a session reads of each decision it may act on (1.377.0): the question with the owner's answer in their own words, so nothing more has
     to be asked for. A session of someone who has only D'thorga Companion was told IDs, and had no command to ask with."""
     waiting = [d for d in listed(root, environ) if d[RAISED] or d["answer"] is not None]
     lines = []
-    for d in waiting[:BRIEF_MOST]:
+    for d in waiting:
         chosen = d["answer"]
         said = f"{'RAISED' if d[RAISED] else d.get('from') or 'no record named'}, {d['id']}: {_cut(d['question'], BRIEF_QUESTION)}"
         if d[RAISED] and d["context"]:
@@ -318,7 +318,8 @@ def _brief_lines(root, environ):
             label = next((o["label"] for o in d["options"] if o["id"] == chosen["option"]), chosen["option"])
             said += f" ANSWERED in their own words: {words}" if chosen["option"] == OTHER else f" ANSWERED {label}" + (f": {words}" if words else "")
         lines.append(said)
-    return lines + ([f"and {len(waiting) - BRIEF_MOST} more: decisions list --root REPO"] if len(waiting) > BRIEF_MOST else [])
+    told = agent_setup.fitting(lines, len, room)
+    return told + ([f"and {len(lines) - len(told)} more: decisions list --root REPO"] if len(told) < len(lines) else [])
 
 
 def _cut(text, most):
@@ -448,19 +449,21 @@ def main(argv=None, out=None, environ=None):
             elif count or refused:
                 report = Report(f"Decisions: {count} answered by the owner, waiting for a session to act on them" if count
                                 else "Decisions: a decisions file the kit cannot read")
-                for each in briefs:
-                    if each["toActOn"]:
-                        report.section(each["repository"], Bullets(_brief_lines(each["root"], environ)))
-                    if each.get("refusal"):
-                        report.section(f"{each['repository']}: its decisions file is refused", Bullets([
-                            each["refusal"], "Put it right first: until then the Decisions page shows none of its cards"]))
                 report.section("What to do", Bullets([
                     "This session may act on them: they belong to the record that asked, not to the session that did",
                     "act on an answer, then remove its question from config/decisions.json in the same commit; decisions list --root REPO shows "
                     "each whole, with its options",
                     "a RAISED question is written into config/decisions.json with your lean, then decisions settle --root REPO --id ID"]))
-                write(report, None)
-                out.write(agent_setup.begins())
+                room = agent_setup.ROOM
+                for each in briefs:
+                    if each["toActOn"]:
+                        lines = _brief_lines(each["root"], environ, room)
+                        room -= sum(map(len, lines))
+                        report.section(each["repository"], Bullets(lines))
+                    if each.get("refusal"):
+                        report.section(f"{each['repository']}: its decisions file is refused", Bullets([
+                            _cut(each["refusal"], BRIEF_WORDS), "Put it right first: until then the Decisions page shows none of its cards"]))
+                out.write(agent_setup.with_begins(render_markdown(report, redact)) + "\n")
             return EXIT_OK
         repositories = [_told(root, environ) for root in args.root or ([] if args.at_work else ["."])]
         if args.at_work:

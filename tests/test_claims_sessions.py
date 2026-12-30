@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import agent_programs, claims, file_lock
+from phobos_modkit import agent_programs, agent_setup, claims, file_lock
 
 NOW = datetime.now(timezone.utc)      # set again as these tests begin: on GitHub the whole suite is loaded minutes before
 
@@ -162,8 +162,11 @@ class SessionClaimTests(unittest.TestCase):
         self.assertEqual(self.cli("b", "mine", "--session-start"), (0, ""))
         before = self.board.read_bytes()
         self.assertIn("row 1", self.cli("a", "mine")[1])
+        self.assertNotIn(agent_setup.typed(), self.cli("a", "mine")[1])
         self.assertEqual(self.board.read_bytes(), before)
         self.assertIn("row 1", self.cli("a", "mine", "--session-start")[1])
+        self.assertIn(agent_setup.begins(), self.cli("a", "mine", "--session-start")[1])
+        self.assertNotIn(agent_setup.typed(), json.dumps(self.data("a", "mine", "--session-start", "--json")))
         self.assertEqual(self.data("a", "list", "--json")[1]["claims"][0]["state"], "running")
 
     def test_a_program_without_an_id_asks_by_name(self):

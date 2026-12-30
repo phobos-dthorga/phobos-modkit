@@ -110,6 +110,10 @@ class OrderTests(unittest.TestCase):
         # Through a version newer than the one waited for.
         self.assertEqual(line.ring(entry("a", 3, after=["fw 0.1015.0"]), [entry("b", 1, after=["a"], lands=["fw 0.1016.0"])], world()),
                          ["a", "b", "a"])
+        # One that lands the next version waits for the one before, never for itself; and two such still find their circle.
+        self.assertIsNone(line.ring(entry("a", 3, after=["fw 0.1015.0"], lands=["fw 0.1016.0"]), [], world()))
+        self.assertEqual(line.ring(entry("a", 3, after=["fw 0.1015.0"], lands=["fw 0.1016.0"]),
+                                   [entry("b", 1, after=["a"], lands=["fw 0.1015.0"])], world()), ["a", "b", "a"])
 
     def test_versions_compare_by_number_and_other_words_are_names(self):
         self.assertTrue(line.older("1.9.0", "1.10.0"))

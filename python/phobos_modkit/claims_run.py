@@ -670,12 +670,13 @@ class Run:
             return
         world, others = {"passed": [], "landed": landed}, [e for e in entries if e is not entry]
         seen = views(others)
-        circle = claims_line.ring(views([entry])[0], seen, world)
+        has = turn(held, self.what)
+        running = views([{**has["run"]["place"], "by": has["by"]}]) if has and has.get("run") else []
+        circle = claims_line.ring(views([entry])[0], [*seen, *running], world)
         if circle and entry["joined"] == max(e["joined"] for e in entries if claims.same_thing(e["by"]) in circle):
             raise NeverRan(f"it stands in a circle: {', which waits for '.join(circle)}. Its place is kept: run it again without that "
                            "--after, or ask that session")
         reasons = {w: self._nobody_there(w, held, entries, others, seen) for w in claims_line.unmet(views([entry])[0], world)}
-        has = turn(held, self.what)
         if (has and not has.get("run") and claims.state_of(has, held) == agent_programs.NOT_RUNNING
                 and (claims_line.pick(views(entries), world) or [{}])[0].get("id") == entry["id"]):
             reasons[self.what] = (f"{has['by']} claimed it by hand, and its session is "

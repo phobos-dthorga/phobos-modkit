@@ -176,7 +176,8 @@ class DecisionsTests(unittest.TestCase):
         self.assertIn("docs/design-record.md, page-keys: Renumber the page keys? ANSWERED Keep them\n", out.getvalue())
         self.assertIn("no record named, stale-days: ", out.getvalue())
         self.assertIn("ANSWERED in their own words: ten days, not fewer\n", out.getvalue())
-        self.assertTrue(out.getvalue().endswith(agent_setup.begins()))
+        self.assertEqual(out.getvalue().splitlines()[2] + "\n", agent_setup.begins())
+        self.assertLess(out.getvalue().index("## What to do"), out.getvalue().index("ANSWERED"))
         decisions.raise_question(self.root, "family-ab12", "Put it right?", environ=self.environ)
         self.assertEqual(decisions.to_act_on(self.root, self.environ)["raised in the Companion"], ["family-ab12"])
         out = io.StringIO()
@@ -189,8 +190,13 @@ class DecisionsTests(unittest.TestCase):
         for card in many:
             decisions.answer(self.root, card["id"], "a", "word " * 700, environ=self.environ)
         lines = decisions._brief_lines(self.root, self.environ)
-        self.assertEqual(len(lines), decisions.BRIEF_MOST + 1)
-        self.assertEqual(lines[-1], "and 3 more: decisions list --root REPO")
+        self.assertEqual(lines[-1], f"and {23 - len(lines) + 1} more: decisions list --root REPO")
+        self.assertGreater(len(lines), 4)
+        for roots in (["--root", str(self.root)], ["--root", str(self.root)] * 3):
+            out = io.StringIO()
+            decisions.main(["brief", *roots], out, self.environ)
+            self.assertLess(len(out.getvalue()), 9500)              # Claude Code shows a session 10,000 characters of a hook, and of more only 2,000
+            self.assertLess(out.getvalue().index("decisions settle"), 2000)
         self.assertLess(max(map(len, lines)), 1500)
         self.assertEqual(lines[0].count("cut short"), 2)
 

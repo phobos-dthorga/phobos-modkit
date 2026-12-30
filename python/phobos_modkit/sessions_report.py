@@ -19,6 +19,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -270,6 +271,10 @@ def _setup(environ):
         report.lines.append(f"**{agent_setup.OFF_WORDS}.**")
     report.section("The parts", Table(["What it does", "In Claude Code's settings"], [
         [p["words"], {True: "yes", False: "no", None: "that file does not read"}[p["set"]]] for p in data["parts"]]))
+    if os.environ.get(agent_setup.SERVED):              # what goes through the reports server has ~ for the home folder, and a line with that in it never runs
+        report.section("The lines to add", Bullets(["They hold this PC's own paths, so they are not given here: copy them on D'thorga Companion's Sessions "
+                                                    "page, or run sessions setup in a terminal"]))
+        return report, {**data, "lines": None, "told": None, "begins": None}
     if missing:
         report.section("The lines to add", Bullets([
             "They hold this PC's own paths, as they must",

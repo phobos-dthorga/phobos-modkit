@@ -799,7 +799,11 @@ def main(argv=None, out=None, environ=None, cwd=None):
         if mended:
             report.lines.insert(0, _mended_line(mended))
             data["mended"] = mended
-        out.write((envelope_text("claims", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
+        said = envelope_text("claims", report, redact, data) if args.json else render_markdown(report, redact)
+        if getattr(args, "session_start", False) and not args.json:
+            from . import agent_setup
+            said = agent_setup.with_begins(said)
+        out.write(said + "\n")
 
     try:
         if args.report in ("take", "release"):

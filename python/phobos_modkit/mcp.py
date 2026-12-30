@@ -32,7 +32,7 @@ import sys
 import tempfile
 import traceback
 
-from . import __version__, games_list
+from . import __version__, agent_setup, games_list
 from .manifest import ONLINE, READS
 from .report import Bullets, Code, Fact, Report, envelope_text, home_redactor, keep, render_markdown
 
@@ -202,6 +202,7 @@ def run_report(argv, cwd, timeout=TIMEOUT, environ=None):
     environ = dict(os.environ if environ is None else environ)
     environ["PYTHONPATH"] = os.pathsep.join(p for p in (str(kit_folder()), environ.get("PYTHONPATH")) if p)
     environ["PYTHONIOENCODING"] = "utf-8"
+    environ[agent_setup.SERVED] = "1"
     environ.pop("PHOBOS_MODKIT_PROGRESS", None)
     try:
         done = subprocess.run([sys.executable, "-m", "phobos_modkit", *argv], cwd=cwd, env=environ, stdin=subprocess.DEVNULL,

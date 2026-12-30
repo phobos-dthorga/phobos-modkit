@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 import support
-from phobos_modkit import agent_setup, away, decisions, sessions_report
+from phobos_modkit import agent_setup, away, decisions, mcp, sessions_report
 
 
 class SetUpTests(unittest.TestCase):
@@ -123,6 +123,16 @@ class SetUpTests(unittest.TestCase):
             (self.base / "bundled").mkdir()
             (self.base / "bundled" / "python314._pth").write_text("", encoding="utf-8")
             self.assertTrue(agent_setup.typed().endswith('/bundled/python.exe" -m phobos_modkit'), agent_setup.typed())
+
+    def test_what_goes_through_the_reports_server_names_no_path_to_run(self):
+        """The server hides the home folder in all that is said, and a line with ~ in it never runs."""
+        told = lambda: mcp.run_report(["sessions", "setup", "--json"], str(self.base), environ={**os.environ, **{k: v for k, v in self.environ.items() if v is not None}})
+        code, out, err = told()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn(Path(sys.executable).name, out)
+        self.assertIn("Sessions page", out)
+        with mock.patch.dict(os.environ, {agent_setup.SERVED: "1"}):
+            self.assertEqual((agent_setup.begins(), agent_setup.with_begins("# A\n\nb")), ("", "# A\n\nb"))
 
     def test_a_games_list_that_does_not_read_is_no_reason_to_refuse(self):
         Path(self.environ["PHOBOS_COMPANION_GAMES"]).write_text("{ cut", encoding="utf-8")

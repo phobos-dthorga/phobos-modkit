@@ -4,6 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.377.1] - 2026-12-31
+
+### Fixed
+
+- **A landing that waits for the version before its own was refused as standing in a circle with itself**, once that version had its turn: `claims run`
+  and `land start` with `--after`. It waits on.
+- **A long list of answers, or of screen notes, could push what to do with them out of a session's sight as it started.** Claude Code shows a session at
+  most 10,000 characters of what a hook says. What to do and how a command begins now stand first, and a long list says how many more there are.
+- **A screen note handed to a session named commands that only a checkout of this kit can run.** They can be typed from any folder, as can those that
+  `claims mine` names at a session's start.
+- **A screen note from a page with no game went unheard once a games list held another project.**
+- **What the reports server says no longer holds commands that cannot run**: it hides the home folder, and `sessions setup` says where its lines are.
+- **One of the kit's own checks failed with git 2.48 or later**, so 1.376.0 and 1.377.0 have no release of their own: this one holds them.
+
 ## [1.377.0] - 2026-12-31
 
 **What a session is told as it starts holds the answers themselves, and commands it can type** (toward slice cc-s10 of phobos-rimworld's list). A reading
