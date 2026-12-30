@@ -60,16 +60,17 @@ class Held(unittest.TestCase):
         other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
         try:
             self.lock.parent.mkdir(parents=True)
-            self.lock.write_text(f"{file_lock.HOLDER}{other.pid}\n", encoding="utf-8")
-            with self.assertRaises(file_lock.LockBusy):
-                with file_lock.held(self.lock, 0.1, 3600, poll_s=0.01):
-                    pass
+            for said in (f"{file_lock.HOLDER}{other.pid}\n", f'{{"purpose": "a gate", "pid": {other.pid}}}'):
+                self.lock.write_text(said, encoding="utf-8")
+                with self.assertRaises(file_lock.LockBusy):
+                    with file_lock.held(self.lock, 0.1, 3600, poll_s=0.01):
+                        pass
         finally:
             other.communicate(b"\n")
 
     def test_a_lock_that_names_no_process_is_judged_by_its_age(self):
         self.lock.parent.mkdir(parents=True)
-        for said in ("", '{"purpose": "a gate", "pid": 1}', "process x"):
+        for said in ("", '{"purpose": "a gate"}', "process x"):
             self.lock.write_text(said, encoding="utf-8")
             with self.assertRaises(file_lock.LockBusy):
                 with file_lock.held(self.lock, 0, 3600):

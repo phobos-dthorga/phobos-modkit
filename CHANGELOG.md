@@ -4,6 +4,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.363.0] - 2026-12-30
+
+### Changed
+
+- **The guard on stopping a gate decides by itself and never asks the owner** (the owner, 30 Dec 2026: "some sessions hang-up on
+  offering with whether a task or process should be stopped ... yet I'm asleep", and by card "Decide by itself, never ask"). In two weeks four
+  such questions waited 1.9 to 59.6 hours, and three of the gates had ended meanwhile. A gate that has run for less than 45 minutes is
+  let finish; one that has run longer has hung and may be stopped; one still waiting its turn for the PC may be stopped at any time.
+  `claude-hooks/ask-before-stopping-a-gate.js`, which keeps its name for the owner's settings. **No guard asks any more**
+  (`claude-hooks/README.md`, `rules/traps.md`).
+
+### Fixed
+
+- **A stopped gate no longer holds every later one up for 15 minutes.** A build's lock names its process in another form than the kit's
+  other locks, and only theirs was looked up, so a lock whose gate had ended was kept for an hour. It is now broken at once, as the
+  others are. Not covered: a compiler the dead gate started may run on for a moment, and a build that meets it fails saying so.
+  `file_lock.py`.
+
 ## [1.362.0] - 2026-12-30
 
 ### Added

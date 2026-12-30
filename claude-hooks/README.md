@@ -27,7 +27,7 @@ round. They are the hard edge of the traps list, [rules/traps.md](../rules/traps
 | `no-commit-on-pipe.js` | Before a shell command | A `git commit`, `push` or `tag` chained after a pipe that hides a command doing real work (`gate \| tail && git commit`): `&&` sees only the pipe's last command | Pipes that only show something (`git status \| head`, `grep`, `awk`); `pipefail`; output written to a file | Owner, 20 Dec 2026 |
 | `no-shared-checkout.js` | Before a shell command | In a shared checkout: `git checkout -- FILE`, `checkout .`, `checkout -f`, `git restore FILE` (throw changes away); `git stash` (hides everyone's changes); `reset --hard`, `clean -f` (throw everything away); `git add -A`, `.`, `-u`, `commit -a` (sweep others' work into a commit) | Switching or making a branch; `restore --staged`; `stash list`, `pop`, `apply`; named paths; a tree of a session's own | Owner, 20 Dec 2026 |
 | `no-history-rewrite.js` | Before a shell command | A force-push (`-f`, `--force`, `--force-with-lease`, `+ref`); moving or deleting a pushed tag (`tag -f`, `push --delete`, `push :ref`, `tag -d` then push, `gh release delete --cleanup-tag`); `--no-verify` | Ordinary pushes and new tags; deleting a tag that was never pushed | Owner, 20 Dec 2026 |
-| `ask-before-stopping-a-gate.js` | Before TaskStop or KillShell | **Asks the owner** before a background task that is a gate is stopped: a stopped gate leaves its build lock, and every session's next gate waits 15 minutes and fails | Every other task; it asks rather than refuses, as a gate can truly hang | Owner, 20 Dec 2026 |
+| `ask-before-stopping-a-gate.js` | Before TaskStop or KillShell | A background task that is a gate and has run for less than 45 minutes: let it finish. **It never asks the owner** (30 Dec 2026: such a question once waited 59.6 hours while they slept) | Every other task; a gate still waiting its turn for the PC; a gate that has run longer, which has hung | Owner, 20 Dec 2026; decides by itself since 30 Dec 2026 |
 | `paths-as-written.js` | Before Read, Edit, Write, NotebookEdit, Grep or Glob | A shell-escaped path (`Google\ Drive`), and a near-miss folder name (`Google Guide` beside `Google Drive`: 6 letters or more, at most 3 off), naming the right path | Paths that exist; a new file; a new folder Write makes for its file; short names such as sibling worktrees | Owner, 20 Dec 2026 |
 | `check-decisions-file.js` | After Edit or Write | Tells the session at once when the kit's own decisions reader would refuse the `config/decisions.json` it just changed (a dotted or capital id stalls the owner's Decisions page) | Every other file | Owner, 20 Dec 2026 |
 
@@ -56,6 +56,9 @@ In `~/.claude/settings.json`, with the path to this checkout as `<kit>`:
 The traps list is printed by a SessionStart hook in the same file: `cat "<kit>/rules/traps.md" 2>/dev/null || true`.
 
 ## Adding a guard
+
+**A guard never asks**: it refuses or lets through. A question waits for ever while the owner sleeps, and holds up every call sent with
+it (the owner, 30 Dec 2026: "Decide by itself, never ask").
 
 A guard is for a trap that costs real work when it happens and keeps happening although `rules/traps.md` names it. Write it as
 `no-<trap>.js`. A shell guard exports `judge(command, input)` (a reason, or null) and is listed in `shell-guards.js`; any other

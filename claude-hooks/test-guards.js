@@ -120,18 +120,33 @@ for (const [c, want] of [
 ]) expect('history', ruleBroken(c), want, c);
 
 const transcript = [
-  { message: { content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'python scripts/check-all.py > g.txt 2>&1 && git commit -m x' } }] } },
+  { timestamp: '2026-12-30T01:00:00.000Z', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'python scripts/check-all.py > g.txt 2>&1 && git commit -m x' } }] } },
   { message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Command running in background with ID: bgate1. Output is being written to: x' }] } },
   { message: { content: [{ type: 'tool_use', id: 'u2', name: 'Bash', input: { command: 'npm run dev' } }] } },
   { message: { content: [{ type: 'tool_result', tool_use_id: 'u2', content: [{ type: 'text', text: 'Command was moved to the background (ID: bdev2) so that' }] }] } },
+  { timestamp: '2026-12-30T01:00:00.000Z', message: { content: [{ type: 'tool_use', id: 'u3', name: 'Bash', input: { command: 'until python -m phobos_modkit claims take "PC heavy run" --by "session a"; do sleep 15; done; python scripts/check-all.py' } }] } },
+  { message: { content: [{ type: 'tool_result', tool_use_id: 'u3', content: 'Command running in background with ID: bwait3. Output is' }] } },
 ].map(r => JSON.stringify(r)).join('\n');
 expect('task command', commandOfTask(transcript, 'bgate1'), 'python scripts/check-all.py > g.txt 2>&1 && git commit -m x', 'gate');
 expect('task command', commandOfTask(transcript, 'bdev2'), 'npm run dev', 'dev server');
 expect('task command', commandOfTask(transcript, 'nosuch'), null, 'unknown');
-const read = () => transcript;
-expect('stop a gate', typeof verdict({ transcript_path: 't', tool_input: { task_id: 'bgate1' } }, read)?.ask, 'string', 'gate asks');
-expect('stop a gate', verdict({ transcript_path: 't', tool_input: { task_id: 'bdev2' } }, read), null, 'dev server stops');
-expect('stop a gate', verdict({ transcript_path: 't', tool_input: { shell_id: 'bgate1' } }, read) !== null, true, 'KillShell asks');
+const at = time => Date.parse(`2026-12-30T${time}:00Z`);
+const board = (...claims) => () => JSON.stringify({ format: 1, claims });
+const slot = (by, taken) => ({ what: 'PC heavy run', by, taken: `2026-12-30T${taken}:00+00:00` });
+const noBoard = () => { throw new Error('no board'); };
+// It decides, and never asks: a string refuses, null lets it stop.
+for (const [task, claims, time, want, what] of [
+  [{ task_id: 'bgate1' }, noBoard, '01:10', 'string', 'a young gate runs on'],
+  [{ shell_id: 'bgate1' }, noBoard, '01:44', 'string', 'by KillShell too'],
+  [{ task_id: 'bgate1' }, noBoard, '01:45', 'object', 'a hung gate stops'],
+  [{ task_id: 'bdev2' }, noBoard, '01:10', 'object', 'a dev server stops'],
+  [{ task_id: 'nosuch' }, noBoard, '01:10', 'object', 'an unknown task stops'],
+  [{ task_id: 'bwait3' }, board(), '01:10', 'object', 'one waiting for a free slot stops'],
+  [{ task_id: 'bwait3' }, board(slot('session b', '00:50')), '01:10', 'object', 'one waiting behind another stops'],
+  [{ task_id: 'bwait3' }, board(slot('session a', '02:00')), '02:10', 'string', 'its turn came ten minutes ago: runs on'],
+  [{ task_id: 'bwait3' }, board(slot('session a', '02:00')), '02:46', 'object', 'its turn came long ago: hung'],
+  [{ task_id: 'bwait3' }, noBoard, '01:10', 'string', 'no board to read: its own start'],
+]) expect('stop a gate', typeof verdict({ transcript_path: 't', tool_input: task }, () => transcript, claims, at(time)), want, what);
 
 // A stand-in tree: D:/Sync/CloudStation Drive/Google Drive/GitHub/repo/a.txt
 const dirs = new Set(['D:/', 'D:/Sync', 'D:/Sync/CloudStation Drive', 'D:/Sync/CloudStation Drive/Google Drive',

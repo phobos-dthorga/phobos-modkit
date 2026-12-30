@@ -1,6 +1,7 @@
 """The owner's guards for Claude Code sessions (claude-hooks/): their own case list passes, and each guard, run as a session
 runs it, refuses (or asks, or tells) what it should, lets the rest through, and lets the tool run when its input is not what it
-expects. Needs Node.js; skipped where it is not on the PATH."""
+expects. None of them asks: a question waits for ever while the owner sleeps. Needs Node.js; skipped where it is not on the PATH."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -76,11 +77,11 @@ class TheGuards(unittest.TestCase):
             self.assertEqual(run("paths-as-written.js", json.dumps({"tool_name": "Write", "tool_input": {"file_path": right}})),
                              (0, ""))
 
-    def test_stopping_a_gate_asks_the_owner(self):
+    def test_stopping_a_gate_is_decided_without_asking(self):
         with tempfile.TemporaryDirectory() as tmp:
             transcript = Path(tmp) / "t.jsonl"
             lines = [
-                {"message": {"content": [{"type": "tool_use", "id": "u1", "name": "Bash",
+                {"timestamp": datetime.now(timezone.utc).isoformat(), "message": {"content": [{"type": "tool_use", "id": "u1", "name": "Bash",
                                           "input": {"command": "python scripts/check-all.py > g.txt 2>&1"}}]}},
                 {"message": {"content": [{"type": "tool_result", "tool_use_id": "u1",
                                           "content": "Command running in background with ID: bg1. Output is"}]}},
@@ -88,7 +89,8 @@ class TheGuards(unittest.TestCase):
             transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
             stop = {"tool_name": "TaskStop", "transcript_path": str(transcript), "tool_input": {"task_id": "bg1"}}
             decision = json.loads(run("ask-before-stopping-a-gate.js", json.dumps(stop))[1])["hookSpecificOutput"]
-            self.assertEqual(decision["permissionDecision"], "ask")
+            self.assertEqual(decision["permissionDecision"], "deny")
+            self.assertIn("Let it finish", decision["permissionDecisionReason"])
             stop["tool_input"]["task_id"] = "other"
             self.assertEqual(run("ask-before-stopping-a-gate.js", json.dumps(stop)), (0, ""))
 

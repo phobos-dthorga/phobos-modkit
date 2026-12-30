@@ -3,7 +3,8 @@
 A lock is a file created only if it is not there; whoever created it holds it until it is deleted. A run waits up to `wait_s` for
 another to let go, and breaks a lock older than `stale_s`, which a run that stopped without letting go left behind. The file says
 which process holds it, so a lock whose process has ended is broken at once (1.175.1): D'thorga Companion ends its own reading
-tools as it closes, and the next run would otherwise wait on one that is gone. The claims
+tools as it closes, and the next run would otherwise wait on one that is gone. Since 1.363.0 that holds for a build's lock too, which
+names its process as JSON: a stopped gate used to hold every later one up for a quarter of an hour. The claims
 board, safe copies' destinations, the build of the kit's C# tools and a repository's builds (build_lock, 1.103.0) each hold one.
 
 A run that waits says so on its progress lines, every few seconds, with the process it waits for (1.309.0): a program watching it can
@@ -120,8 +121,8 @@ def _left_behind(lock):
         said, since = lock.read_text(encoding="utf-8"), lock.stat().st_mtime
     except (OSError, ValueError):
         return False
-    number = said[len(HOLDER):].strip()
-    if not said.startswith(HOLDER) or not number.isdecimal() or running(int(number), since):
+    pid = _named(said)
+    if pid is None or running(pid, since):
         return False
     try:
         return lock.read_text(encoding="utf-8") == said            # still the same one, not a new holder's
@@ -130,11 +131,15 @@ def _left_behind(lock):
 
 
 def holder(lock):
-    """The number of the process a lock names, or None: written by `_take`, or as `pid` by build_lock."""
+    """The number of the process a lock names, or None."""
     try:
-        said = Path(lock).read_text(encoding="utf-8")
+        return _named(Path(lock).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def _named(said):
+    """The number of the process a lock's words name, or None: written by `_take`, or as `pid` by build_lock."""
     if said.startswith(HOLDER):
         number = said[len(HOLDER):].strip()
         return int(number) if number.isdecimal() else None

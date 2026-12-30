@@ -1,21 +1,31 @@
-// Claude Code hook (PreToolUse, TaskStop and KillShell): asks the owner before a session stops a background task that is a
-// repository's gate. A stopped gate cannot release its build lock, so every later gate, the session's own and other sessions',
-// waits 15 minutes for it and fails (24 Nov 2026, and after power cuts since). Sessions stopped a running gate 13 times in the
-// owner's past transcripts. Asked for by the owner, 20 Dec 2026. It asks rather than refuses, because a gate can truly hang.
-// The command a task runs is found in the session's own transcript. Any fault in here, or a task that is not a gate, lets it stop.
+// Claude Code hook (PreToolUse, TaskStop and KillShell): decides by itself whether a session may stop a background task that is a
+// repository's gate. It asked the owner until 30 Dec 2026, and a question nobody is awake to answer holds a session for as long
+// as they sleep: four of them waited 1.9 to 59.6 hours in two weeks, and three of those gates had ended by themselves meanwhile.
+// The owner, that day: "Decide by itself, never ask". The file keeps its name, because the owner's settings name it.
+//
+//   Not a gate, or a gate still waiting its turn for the PC   stops
+//   A gate that has run for less than 45 minutes              refused: let it finish, and do not ask the owner
+//   A gate that has run for longer                            stops: a full gate takes under 15 minutes, so it has hung
+//
+// When a gate waits its turn (`claims take "PC heavy run"` in a loop before it), the claims board says whether its turn has come,
+// and since when. The command a task runs, and when, is read from the session's own transcript. Any fault in here lets it stop.
 
 const fs = require('fs');
+const path = require('path');
 const { toolGuard } = require('./lib/guard.js');
 
 const GATE = /check-all\.py|phobos_modkit\s+gate\b|\bgate\.py\b/;
+const HUNG_MINUTES = 45;
+const SLOT = 'pc heavy run';
+const BOARD = 'org.phobosdthorga.companion/claims.json';
 
-const reason = command =>
-  'The owner\'s guard asks: this background task is a gate (' + command.replace(/\s+/g, ' ').slice(0, 120) + '). A stopped gate ' +
-  'leaves its build lock, and every session\'s next gate waits 15 minutes and fails. Let it finish unless it has truly hung. ' +
-  'If it is stopped, remove its lock in K:/phobos-modkit/cache/locks once its pid is gone, and tell the other sessions.';
+const reason = (command, minutes) =>
+  'Refused by the owner\'s guard: this background task is a gate (' + command.replace(/\s+/g, ' ').slice(0, 120) + ') that has run for ' +
+  `${minutes} min. Let it finish: you are told when it ends. Go on with work that does not need it, or end your turn. ` +
+  `Do not ask the owner, who may be asleep. After ${HUNG_MINUTES} minutes it counts as hung, and this guard lets you stop it.`;
 
-/** The shell command a background task runs, read from the session's transcript, or null. */
-function commandOfTask(transcript, taskId) {
+/** The shell command a background task runs and when it began (milliseconds, or null), from the session's transcript; or null. */
+function taskOf(transcript, taskId) {
   if (!taskId || !/^[\w-]+$/.test(taskId)) return null;
   const lines = transcript.split('\n');
   let useId = null;
@@ -30,18 +40,51 @@ function commandOfTask(transcript, taskId) {
   if (!useId) return null;
   for (const line of lines) {
     if (!line.includes(useId) || !line.includes('"tool_use"')) continue;
-    for (const c of JSON.parse(line).message?.content ?? [])
-      if (c.type === 'tool_use' && c.id === useId && typeof c.input?.command === 'string') return c.input.command;
+    const said = JSON.parse(line);
+    for (const c of said.message?.content ?? [])
+      if (c.type === 'tool_use' && c.id === useId && typeof c.input?.command === 'string')
+        return { command: c.input.command, began: Date.parse(said.timestamp) || null };
   }
   return null;
 }
 
-function verdict(data, read = path => fs.readFileSync(path, 'utf8')) {
+function commandOfTask(transcript, taskId) {
+  return taskOf(transcript, taskId)?.command ?? null;
+}
+
+/** The claims board's text: PHOBOS_CLAIMS, else D'thorga Companion's own folder. */
+function boardText() {
+  return fs.readFileSync(process.env.PHOBOS_CLAIMS || path.join(process.env.LOCALAPPDATA || '', BOARD), 'utf8');
+}
+
+/** When a gate itself began: its task's start, or, for one that waits its turn, when its turn came; 'waiting' when it has not. */
+function gateBegan(task, board) {
+  if (!/\bclaims\s+(?:take\b|"?\$)/.test(task.command) || !task.command.toLowerCase().includes(SLOT)) return task.began;
+  let held;
+  try {
+    held = JSON.parse(board()).claims.find(c => String(c.what).trim().toLowerCase() === SLOT);
+  } catch {
+    return task.began;                               // no board to read: judged by the task's own start
+  }
+  if (!held) return 'waiting';
+  const by = task.command.match(/--by[\s=]+(?:"([^"$]+)"|'([^']+)')/);
+  const name = by && (by[1] ?? by[2]);
+  if (!name) return task.began;                      // it names its session in a variable: whose turn it is cannot be told
+  if (name !== held.by) return 'waiting';
+  const turn = Date.parse(held.taken);
+  return turn && task.began && turn > task.began ? turn : task.began;
+}
+
+function verdict(data, read = file => fs.readFileSync(file, 'utf8'), board = boardText, now = Date.now()) {
   const taskId = data.tool_input?.task_id ?? data.tool_input?.shell_id;
   if (!data.transcript_path || !taskId) return null;
-  const command = commandOfTask(read(data.transcript_path), taskId);
-  return command && GATE.test(command) ? { ask: reason(command) } : null;
+  const task = taskOf(read(data.transcript_path), taskId);
+  if (!task || !GATE.test(task.command)) return null;
+  const began = gateBegan(task, board);
+  if (began === 'waiting' || !began) return null;
+  const minutes = Math.floor((now - began) / 60000);
+  return minutes < HUNG_MINUTES ? reason(task.command, Math.max(0, minutes)) : null;
 }
 
 if (require.main === module) toolGuard(data => verdict(data));
-module.exports = { commandOfTask, verdict };
+module.exports = { commandOfTask, verdict, HUNG_MINUTES };

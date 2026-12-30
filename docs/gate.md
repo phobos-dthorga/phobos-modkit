@@ -198,8 +198,8 @@ then the card steps also refuse a card's or a pick's `slices` naming a slice no 
 **One build at a time in a repository** (1.103.0; the owner's report of 23 Nov 2026: an install failed with "being used by another
 process" because another session's gate was building the same projects at the same moment). `phobos_modkit.build_lock.held(root,
 purpose)` holds the repository's lock while a block runs; another holder makes it wait, saying who holds it and since when, then go on.
-It gives up after 15 minutes (`BuildBusy`, naming the holder), and a lock older than an hour is one a stopped run left behind, broken
-on sight. The lock files live in the kit's cache (`locks/`), one per repository and name, never in a repository.
+It gives up after 15 minutes (`BuildBusy`, naming the holder), and a lock a stopped run left behind is broken
+on sight: one whose process has ended (1.363.0), or one older than an hour. The lock files live in the kit's cache (`locks/`), one per repository and name, never in a repository.
 
 - **The gate** takes it for every lane with a step that `holds` it; a wait shows as a warning on the lane's first step.
 - **A repository's own build scripts** take it around their builds: `with build_lock.held(ROOT, "an install", log=print): ...`.
