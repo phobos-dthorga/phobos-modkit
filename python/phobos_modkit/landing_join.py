@@ -68,15 +68,17 @@ class Rules:
         return next((rule for glob, rule in self.items if glob.match(path)), None)
 
     def join(self, path, mine, base, theirs):
-        """The joined bytes, with LF, or None when the file goes; Clash where both changed one place. None is a file that is not there."""
-        mine, base, theirs = (None if side is None else lf(side) for side in (mine, base, theirs))
+        """The joined bytes, a text's with LF, or None when the file goes; Clash where both changed one place. None is a file that is not there."""
+        texts = all(is_text(side) for side in (mine, base, theirs))
+        if texts:       # a picture's first line holds CR LF, and is not a picture without it
+            mine, base, theirs = (None if side is None else lf(side) for side in (mine, base, theirs))
         if mine == theirs or theirs == base:
             return mine
         if mine == base:
             return theirs
         if mine is None or theirs is None:
             raise Clash(f"{path} was changed on one side and deleted on the other")
-        if not (is_text(mine) and is_text(base) and is_text(theirs)):
+        if not texts:
             raise Clash(f"{path} is not text, and both sides changed it")
         rule = self.items_of(path)
         if base is None and rule is None:

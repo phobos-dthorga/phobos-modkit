@@ -4,6 +4,12 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.375.3] - 2026-12-30
+
+**`land` keeps every byte of a picture or a sound.** It read each file with one kind of line ending before it asked whether the file was words at all,
+so a picture lost bytes from its first line on and no program could open it. Found when nineteen new pictures of phobos-rimworld failed its gate; nothing
+had been pushed. A test now holds it.
+
 ## [1.375.2] - 2026-12-30
 
 **A version's opening words are read whole.** `changes list` and `history` gave only their first line, so a changelog wrapped at a line's end lost

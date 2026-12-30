@@ -31,6 +31,13 @@ class TextTests(unittest.TestCase):
         self.assertIsNone(join("a.txt", "1\r\n", "1\n", None))      # line endings are no change
         self.assertEqual(join("a.txt", "new\n", None, None), "new\n")
 
+    def test_a_picture_keeps_every_byte(self):
+        # CR LF stands in the first eight bytes of every PNG: taken out, no program opens the picture (30 Dec 2026, 19 of them in one landing).
+        picture = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\r\n"
+        self.assertEqual(RULES.join("a.png", picture, None, None), picture)
+        self.assertEqual(RULES.join("a.png", picture, b"\0old\r\n", b"\0old\r\n"), picture)
+        self.assertEqual(RULES.join("a.png", b"\0old\r\n", b"\0old\r\n", picture), picture)
+
     def test_both_sides_in_different_places(self):
         base = "".join(f"line {n}\n" for n in range(9))
         self.assertEqual(join("a.txt", base.replace("line 1\n", "mine\n"), base, base.replace("line 7\n", "main's\n")),

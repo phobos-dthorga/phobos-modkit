@@ -37,7 +37,7 @@ import time
 
 from . import agent_programs, checkout_state, claims, claims_line, claims_run, installs_committed
 from .files import atomic_write
-from .landing_join import Clash, Rules, lf
+from .landing_join import Clash, Rules, is_text, lf
 from .manifest import READS, RUNS, WRITES
 from .paths import resolve
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -118,7 +118,9 @@ def disk_side(folder, path):
 
 
 def same(a, b):
-    return a == b if not (isinstance(a, bytes) and isinstance(b, bytes)) else lf(a) == lf(b)
+    if a == b or not (isinstance(a, bytes) and isinstance(b, bytes)):
+        return a == b
+    return is_text(a) and is_text(b) and lf(a) == lf(b)
 
 
 def changed(folder):
