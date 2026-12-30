@@ -6,8 +6,8 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [1.375.0] - 2026-12-30
 
-**A session hears of a clash the moment it edits a file another session has changed, and one session's last words can be read on a press** (slices
-cc-s9 and cc-s8.1 of phobos-rimworld's list; the owner's answers by card, 30 Dec 2026: "Yes, a warning" and "Yes, on a press, never kept").
+**A session hears of a clash the moment it edits a file another session has changed, and one session's last words can be read on a press** (slice
+cc-s9 and slice cc-s8.1 of phobos-rimworld's list; the owner's answers by card, 30 Dec 2026: "Yes, a warning" and "Yes, on a press, never kept").
 
 ### Added
 
