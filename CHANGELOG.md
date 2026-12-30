@@ -29,7 +29,7 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   the total, which would not stay packed, the canvas each should have, and one line to paste into the design's record. How a game packs a
   picture is a small file of its own: RimWorld's is there, and `--rule` takes one for any other game. The sums are those `rimworld-textures`
   reads real files with, moved to `dds.py` so both use one copy. It is arithmetic, and says so: nothing is read from a graphics card. For
-  phobos-rimworld's huge machines (its piece `hm-s15.1`). [docs/picture-budget.md](docs/picture-budget.md).
+  phobos-rimworld's huge machines (slice hm-s15.1). [docs/picture-budget.md](docs/picture-budget.md).
 
 ### Changed
 
