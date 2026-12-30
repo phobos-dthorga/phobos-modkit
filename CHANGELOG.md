@@ -4,6 +4,29 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.369.0] - 2026-12-30
+
+**Finished work goes to `main` with one command: `land`** (slice sc-s6 of phobos-rimworld's list; the owner's go of 30 Dec 2026: "I want to
+get as much of, "Coordinating many sessions at once", built in one go with the fewest sessions"). The design is phobos-companion's
+`docs/session-coordination.md`, SC5.
+
+### Added
+
+- **`land start --by SESSION -F MESSAGE -- FILES`** keeps a session's named files, waits for the PC's one heavy run, joins them with the
+  newest `main`, runs the repository's gate, commits, pushes, and brings the shared checkout forward. It works from the checkout itself when
+  nobody else has unfinished work there, else from a clean copy, and says which. [docs/landing.md](docs/landing.md).
+- **Numbered lists are joined by their numbers**: test rows, their evidence, and the versions of a changelog. A plain line-by-line join once
+  put another session's rows in twice.
+- **A file two sessions changed is refused, naming the other**, never split by guess. `--rows`, `--own` and `--whole` say which part is yours.
+- **`land resume` goes on after a failed check, a clash or a crash**, from the last step written down. `land look` says what would happen,
+  `land list` what waits, and `land forward` brings any checkout up to its `main` with everybody's unfinished lines kept.
+- **config/landing.json** says what a repository needs: its gate, its numbered lists and its version lines. Another game's repository needs
+  only that file.
+
+### Changed
+
+- The shared rules name `land` as the way to check, commit and push, and no landing script is written by hand any more.
+
 ## [1.368.0] - 2026-12-30
 
 **A formula may name one kind of atom** (for slice fc-s18 of phobos-rimworld's fine chemicals works, row FC53; the owner's go of

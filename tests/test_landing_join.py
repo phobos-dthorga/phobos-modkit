@@ -1,0 +1,127 @@
+"""landing_join: one session's copy of a file joined with main's, on short texts written here."""
+import json
+import unittest
+
+import support  # noqa: F401  (puts the package on the path)
+from phobos_modkit.landing_join import Clash, Rules
+
+RULES = Rules(items=[{"path": "list.md", "start": r"\| (\d+) \|", "order": "up"},
+                     {"path": "evidence.json", "start": r'    "(\d+)": [\[{]', "until": r'    "|  \}', "comma": True},
+                     {"path": "mods/*/CHANGELOG.md", "start": r"## \[(\d+\.\d+\.\d+)\]", "until": r"## \[", "order": "down"}],
+              versions=[{"path": "README.md", "line": r"^Version (\d+\.\d+\.\d+), built .*$"},
+                        {"path": "names.md", "line": r"^\| [\w ]+ \| (\d+\.\d+\.\d+) \|"}], generated=True)
+
+
+def join(path, mine, base, theirs):
+    sides = [None if s is None else s.encode() for s in (mine, base, theirs)]
+    found = RULES.join(path, *sides)
+    return None if found is None else found.decode()
+
+
+def rows(*numbers, words="# List\n\n| Row | What |\n| --- | --- |\n", end="\nThe end\n", **changed):
+    return words + "".join(f"| {n} | {changed.get(f'r{n}', 'as it was')} |\n" for n in numbers) + end
+
+
+class TextTests(unittest.TestCase):
+    def test_one_side_only_and_the_same_on_both(self):
+        self.assertEqual(join("a.txt", "2\n", "1\n", "1\n"), "2\n")
+        self.assertEqual(join("a.txt", "1\n", "1\n", "2\n"), "2\n")
+        self.assertEqual(join("a.txt", "2\n", "1\n", "2\n"), "2\n")
+        self.assertIsNone(join("a.txt", None, "1\n", "1\n"))
+        self.assertIsNone(join("a.txt", "1\r\n", "1\n", None))      # line endings are no change
+        self.assertEqual(join("a.txt", "new\n", None, None), "new\n")
+
+    def test_both_sides_in_different_places(self):
+        base = "".join(f"line {n}\n" for n in range(9))
+        self.assertEqual(join("a.txt", base.replace("line 1\n", "mine\n"), base, base.replace("line 7\n", "main's\n")),
+                         base.replace("line 1\n", "mine\n").replace("line 7\n", "main's\n"))
+
+    def test_one_place_is_a_clash_that_names_it(self):
+        with self.assertRaisesRegex(Clash, r"a\.txt: both sides changed line 2\. Mine: \"mine\"\. Main's: \"main's\""):
+            join("a.txt", "1\nmine\n3\n", "1\n2\n3\n", "1\nmain's\n3\n")
+
+    def test_what_cannot_be_joined_as_text(self):
+        for mine, base, theirs, words in ((None, "1", "2", "deleted"), ("1", "2", None, "deleted"), ("1", None, "2", "new on both"),
+                                          ("\0a", "\0b", "\0c", "not text")):
+            with self.assertRaisesRegex(Clash, words):
+                join("a.txt", mine, base, theirs)
+
+
+class NumberedTests(unittest.TestCase):
+    def test_rows_added_at_one_place_by_both(self):
+        self.assertEqual(join("list.md", rows(1, 2, 5), rows(1, 2), rows(1, 2, 3, 4)), rows(1, 2, 3, 4, 5))
+        self.assertEqual(join("list.md", rows(1, 2, 3), rows(1, 2), rows(1, 2, 4)), rows(1, 2, 3, 4))
+
+    def test_several_new_at_the_top(self):
+        self.assertEqual(join("list.md", rows(7, 8, 1, 2), rows(1, 2), rows(9, 6, 5, 1, 2)), rows(9, 6, 5, 7, 8, 1, 2))
+
+    def test_a_row_is_never_in_twice(self):
+        # The hand-made script's plain join did just this: rows both sides hold, at places that differ.
+        mine, main = rows(1, 7, 8, 2), rows(1, 2, 7, 8)
+        found = join("list.md", mine, rows(1, 2), main)
+        self.assertEqual([found.count(f"| {n} |") for n in (1, 2, 7, 8)], [1, 1, 1, 1])
+
+    def test_a_list_out_of_order_keeps_its_places(self):
+        self.assertEqual(join("list.md", rows(9, 10, 3, 4), rows(9, 3, 4), rows(9, 3, 4, 5)), rows(9, 10, 3, 4, 5))
+
+    def test_words_around_the_rows_join_too(self):
+        more = "# List\n\nA new line of mine.\n\n| Row | What |\n| --- | --- |\n"
+        found = join("list.md", rows(1, 2, 4, words=more), rows(1, 2), rows(1, 2, 3, end="\nThe end, said twice\n"))
+        self.assertEqual(found, rows(1, 2, 3, 4, words=more, end="\nThe end, said twice\n"))
+
+    def test_one_row_changed_by_each(self):
+        self.assertEqual(join("list.md", rows(1, 2, r1="mine"), rows(1, 2), rows(1, 2, r2="main's")), rows(1, 2, r1="mine", r2="main's"))
+        self.assertEqual(join("list.md", rows(2), rows(1, 2), rows(1, 2, 3)), rows(2, 3))
+        for mine, theirs in ((rows(1, r1="a"), rows(1, r1="b")), (rows(1, 2, r2="a"), rows(1, 2, r2="b")), (rows(), rows(1, r1="b"))):
+            with self.assertRaises(Clash):
+                join("list.md", mine, rows(1), theirs)
+
+    def test_an_empty_list_takes_its_first_rows(self):
+        self.assertEqual(join("list.md", rows(2), rows(), rows(1)), rows(1, 2))
+
+    def test_a_json_object_keeps_its_commas(self):
+        def evidence(*numbers):
+            return "{\n" + '  "rows": {\n' + ",\n".join(f'    "{n}": {{"claims": "{n}"}}' for n in numbers) + "\n  }\n}\n"
+        for mine, theirs in (((5, 1, 2), (4, 1, 2)), ((1, 2, 5), (1, 2, 4)), ((1,), (4, 1, 2))):
+            found = join("evidence.json", evidence(*mine), evidence(1, 2), evidence(*theirs))
+            self.assertEqual(set(json.loads(found)["rows"]), {str(n) for n in (*mine, *theirs) if n != 2 or 2 in mine})
+
+    def test_a_json_row_over_several_lines(self):
+        def evidence(*rows):
+            return '{\n  "rows": {\n' + ",\n".join(rows) + '\n  },\n  "more": {}\n}\n'
+        long, short, new = '    "2": {"parts": {\n      "a": [1],\n      "b": [2]\n    }}', '    "1": [{"key": "a"}]', '    "3": [4]'
+        self.assertEqual(join("evidence.json", evidence(new, long, short), evidence(short), evidence(long, short)), evidence(new, long, short))
+        self.assertEqual(join("evidence.json", evidence(short, long.replace("1", "9")), evidence(short, long), evidence(short, long, new)),
+                         evidence(short, long.replace("1", "9"), new))
+
+    def test_two_versions_of_one_changelog(self):
+        def log(*versions):
+            return "# Log\n\n## [Unreleased]\n\n" + "".join(f"## [{v}] - today\n\n- What {v} did\n- And more\n\n" for v in versions)
+        self.assertEqual(join("mods/A/CHANGELOG.md", log("0.3.0", "0.1.0"), log("0.1.0"), log("0.2.0", "0.1.0")), log("0.3.0", "0.2.0", "0.1.0"))
+        self.assertEqual(join("mods/A/CHANGELOG.md", log("0.1.1", "0.1.0"), log("0.1.0"), log("0.2.0", "0.1.0")), log("0.2.0", "0.1.1", "0.1.0"))
+        self.assertEqual(join("mods/A/CHANGELOG.md", log("0.2.0", "0.1.0"), log("0.1.0"), log("0.5.0", "0.4.0", "0.3.0", "0.1.0")),
+                         log("0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.0"))
+        with self.assertRaisesRegex(Clash, "0.2.0 is new on both sides"):
+            join("mods/A/CHANGELOG.md", log("0.2.0", "0.1.0").replace("What", "Mine"), log("0.1.0"), log("0.2.0", "0.1.0"))
+
+
+class VersionAndGeneratedTests(unittest.TestCase):
+    def test_the_higher_versions_line_stands(self):
+        def readme(version, day):
+            return f"# A\n\nVersion {version}, built {day} December.\n\nWords.\n"
+        for mine, theirs in ((("0.3.0", 30), ("0.2.0", 29)), (("0.2.0", 29), ("0.3.0", 30))):
+            self.assertEqual(join("README.md", readme(*mine), readme("0.1.0", 1), readme(*theirs)), readme("0.3.0", 30))
+
+    def test_neighbouring_products_do_not_clash(self):
+        def names(a, b):
+            return f"| Mod | Version |\n| --- | --- |\n| Radio | {a} | words\n| Medical | {b} | words\n"
+        self.assertEqual(join("names.md", names("0.2.0", "0.1.0"), names("0.1.0", "0.1.0"), names("0.1.0", "0.1.10")), names("0.2.0", "0.1.10"))
+
+    def test_a_generated_block_is_mains_since_it_is_written_again(self):
+        def page(table, words="Words."):
+            return f"{words}\n\nMore.\n\n<!-- generated: costs -->\n{table}\n<!-- end generated -->\n"
+        self.assertEqual(join("page.md", page("mine", "My words."), page("old"), page("main's")), page("main's", "My words."))
+
+
+if __name__ == "__main__":
+    unittest.main()

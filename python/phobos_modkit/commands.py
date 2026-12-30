@@ -38,6 +38,7 @@ _REST = {
     "pins": (".pins", "which version of this tool kit each repository pins, and what moving the pin would bring"),
     "screen-notes": (".screen_notes", "what the owner flagged or asked about in D'thorga Companion; marks a note dealt with"),
     "claims": (".claims", "who is working on what: agent sessions take and release version numbers, test rows and files"),
+    "land": (".landing", "a session's finished work checked, committed and pushed to main as one command, from a clean copy when others have work there"),
     "decisions": (".decisions", "the questions waiting for the owner, with options and the agent's lean; records answers"),
     "design-progress": (".design_progress", "how far along each design project is, slice by slice, and what each slice waits on"),
     "picks": (".picks", "the pictures and sounds waiting for the owner to pick one, with their tries; records picks"),

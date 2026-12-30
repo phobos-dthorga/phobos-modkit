@@ -81,6 +81,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`history`](docs/history.md) | any | what happened to a game's products over time, and any changelog as it stood at any moment |
 | [`installs`](docs/installs.md) | any | what each installed mod would gain or lose by updating or going back to a backup; backs up, goes back, installs |
 | [`issue-links`](docs/issue-links.md) | any | where a fault in a mod is reported, and GitHub's new-issue form filled in for a person to send |
+| [`land`](docs/landing.md) | any | a session's finished work checked, committed and pushed to main as one command, from a clean copy when others have work there |
 | [`licence-texts`](docs/licence-texts.md) | any | the licence texts that must travel with a program, from what it was built with; fails when one is missing |
 | [`lsp`](docs/editors.md) | any | the kit's knowledge inside an editor (VS Code, Visual Studio) through the Language Server Protocol, and whether it has what it needs |
 | [`makeup`](docs/makeup.md) | any | what a repository is made of, how it grew, where the work goes, and what each product holds |

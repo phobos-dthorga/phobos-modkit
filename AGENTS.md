@@ -172,7 +172,8 @@ Core (no game in it) and game adapters (`games/<game>/`) live here; project poli
 - Network and clock are passed in, so tests never reach Steam.
 - **This repository's gate is `cd python && python -m phobos_modkit gate --root ..`** (the shared rule: chain the commit on
   it). It runs every check from `config/gate.json` and prints only what failed. A commit chained after a step that may have failed
-  is how the v0.2.2 tag came to carry a broken test (7 November 2026). The checks, which CI repeats on Windows and Linux:
+  is how the v0.2.2 tag came to carry a broken test (7 November 2026). **`land start` does it all in its turn** (`docs/landing.md`):
+  it is the one kit command that pushes, for a session, its own named files, and only after the gate passed. The checks, which CI repeats on Windows and Linux:
 
   ```text
   cargo fmt --all -- --check

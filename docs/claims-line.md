@@ -9,7 +9,7 @@ it ends. The board, and every option, are in [claims](claims.md).
   loop: the owner's guard refuses one.
 - **Its exit code is your command's**, so a commit is chained on it as on the gate: `claims run ... -- python gate.py > out.txt 2>&1 &&
   git commit ...`. **75 means your command never ran.** Its own words go to standard error.
-- **A gate that commits and pushes goes in a script**, so all of it happens in one turn: `-- bash land.sh`.
+- **To check, commit and push, use [`land start`](landing.md)**, which does all of it in one turn.
 - **Say what must come first** with `--after`, and what you bring with `--lands`. The order follows from it, and nobody has to be asked.
 - **After a failed check, run the same command again**: your place is kept for an hour.
 - **Closed while waiting?** Your place is kept for a day. The same command takes it up; `claims release "PC heavy run" --by SESSION` gives

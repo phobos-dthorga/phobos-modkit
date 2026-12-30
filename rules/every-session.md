@@ -96,6 +96,10 @@ theirs by the agent that moved them, for the owner to revise.
   and Steam Workshop uploads stay the owner's.
 - **Run the repository's gate before every commit and chain the commit on its exit code** (`gate && git commit ...`), never on
   reading its output, and never pass `--no-verify`. Each repository's `AGENTS.md` names its gate.
+- **Where a repository has `config/landing.json`, `land start` does it** (kit 1.369.0, its `docs/landing.md`; owner's go, 30 Dec 2026):
+  `python -m phobos_modkit land start --by SESSION -F MESSAGE.txt --lands "PRODUCT VERSION" -- YOUR FILES`, in the background. It waits in
+  line, joins with `main`, runs the gate, commits, pushes and brings the shared checkout forward, keeping everybody's unfinished lines. It
+  uses a clean copy only when others have unfinished work there: say which in your reply. Never write a landing script by hand.
 - **Gates, checks, builds and tests run without asking, even while the owner is in a game** (owner, 24 Dec 2026: "I would prefer
   them to be back to being automatic"). Never wait for a "go" or for the game to close, unless the owner says to hold off. **One
   heavy run at a time on the owner's PC**: run it through `python -m phobos_modkit claims run "PC heavy run" --by <your session's name> --
