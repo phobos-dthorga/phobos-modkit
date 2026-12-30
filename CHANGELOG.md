@@ -4,6 +4,11 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.375.1] - 2026-12-30
+
+**`story last-words` says that a session went on working after its last message where it did so without a word**, as when it only used tools. It
+said the session had finished. Found by a reader of the code, and mended with a test.
+
 ## [1.375.0] - 2026-12-30
 
 **A session hears of a clash the moment it edits a file another session has changed, and one session's last words can be read on a press** (slice

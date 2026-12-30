@@ -461,6 +461,12 @@ class ItsLastWords(StoryTests):
         self.record("one", self.said(40, "On my way", "tool_use"))
         self.assertEqual((self.words(), self.ask()[1]["finished"]), (["On my way"], False))
 
+    def test_work_that_went_on_without_a_word_is_said_too(self):
+        silent = 40, "assistant", {"message": {"content": [{"type": "tool_use", "name": "Bash", "input": {}}], "stop_reason": "tool_use"}}
+        self.record("one", self.said(90, "All done."), silent)
+        self.assertEqual((self.words(), self.ask()[1]["finished"]), (["All done."], False))
+        self.assertTrue(self.ask("--until", at(60))[1]["finished"])
+
     def test_what_is_refused(self):
         self.assertEqual(self.ask()[0], 3)
         for wrong in ("../id-one", "*"):

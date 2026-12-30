@@ -196,7 +196,7 @@ def last_words(identity, until=None, environ=None):
     file = next((f for f in folder.glob(f"*/{identity}.jsonl")), None)
     if not file:
         return None
-    ended, going = {}, None                                     # {an answer's ID: what it said}: one answer is a line for each of its parts
+    ended, going, on = {}, None, False                          # {an answer's ID: what it said}: one answer is a line for each of its parts
     with open(file, "rb") as lines:
         for raw in lines:
             if raw.startswith(HEAVY) or b'"assistant"' not in raw:
@@ -210,9 +210,11 @@ def last_words(identity, until=None, environ=None):
             if at is None or (until is not None and at > until) or line.get("isSidechain") or line.get("isApiErrorMessage") or message.get("model") == NOBODY:
                 continue
             text = "\n\n".join(p["text"] for p in message.get("content") or () if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str))
+            over = message.get("stop_reason") in ("end_turn", "stop_sequence")
+            on = not over                                       # a tool used with no word said is work that went on, too
             if not text.strip():
                 continue
-            if message.get("stop_reason") in ("end_turn", "stop_sequence"):
+            if over:
                 one = ended.setdefault(message.get("id") or at, {"at": _stamp(at), "text": ""})
                 one["text"] = f"{one['text']}\n\n{text}".strip()
                 going = None
@@ -224,7 +226,7 @@ def last_words(identity, until=None, environ=None):
         if len(said) == MOST_MESSAGES or len(one["text"]) >= BRIEF:
             break
     cut = any(len(one["text"]) > MOST_WORDS for one in said)
-    return {"finished": bool(ended) and going is None, "cut": cut, "messages": [{**one, "text": one["text"][:MOST_WORDS]} for one in said]}
+    return {"finished": bool(ended) and not on, "cut": cut, "messages": [{**one, "text": one["text"][:MOST_WORDS]} for one in said]}
 
 
 READERS = {"claude-code": claude_code}
