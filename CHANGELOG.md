@@ -19,8 +19,8 @@ owner's go of 30 Dec 2026). The design is phobos-companion's `docs/session-coord
 
 ## [1.365.0] - 2026-12-30
 
-**One line for the PC's one heavy run, and a run that always lets go** (slice sc-s3 of phobos-rimworld's list; the owner's go of 30 Dec
-2026). The design is phobos-companion's `docs/session-coordination.md`, SC20 to SC38.
+**One line for the PC's one heavy run, and a run that always lets go** (slice sc-s3 of phobos-rimworld's list: slice sc-s3.1 the order,
+slice sc-s3.2 the run and its setting, slice sc-s3.3 the guard and the rules; the owner's go of 30 Dec 2026). The design is phobos-companion's `docs/session-coordination.md`, SC20 to SC38.
 
 ### Added
 
