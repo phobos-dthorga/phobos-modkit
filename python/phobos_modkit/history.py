@@ -33,7 +33,7 @@ from .paths import companion_data, resolve
 LOG = ("historyPath", "PHOBOS_HISTORY")
 LOG_FORMAT = 1
 CACHE_NAMESPACE = "history"
-SCHEMA = "3"                  # raise when the facts worked out from git change, so every cache is rebuilt
+SCHEMA = "4"                  # raise when the facts worked out from git change, so every cache is rebuilt
 MAX_LISTED = 8                # entries named in one fact
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 _DRAFT, _RELEASED = "draft", "released"

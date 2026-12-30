@@ -85,7 +85,7 @@ class Entry:
 @dataclass
 class Changelog:
     title: str = ""
-    summaries: dict = field(default_factory=dict)    # version -> the line under its heading, when it has one
+    summaries: dict = field(default_factory=dict)    # version -> the paragraph under its heading, when it has one
     entries: list = field(default_factory=list)
     headings: dict = field(default_factory=dict)     # version -> what follows it in its heading ("2026-11-18 - Draft"), in order
 
@@ -105,12 +105,13 @@ def parse_changelog(text):
 
     **A version written as paragraphs** (1.225.1), with no bullet entry anywhere under it, has each paragraph outside a section as
     an entry, and no summary: each paragraph says what changed, opened by its bold words as a bullet entry is. A version with
-    bullets keeps its first paragraph's first line as its summary, as before."""
+    bullets keeps its first paragraph as its summary, whole however many lines it is wrapped over (1.375.2)."""
     log = Changelog()
     version, section, current, seen_version = None, "", None, False
     paragraphs = {}    # version -> the lines of each paragraph outside a section, in order
     paragraph = None   # (version, lines) of the paragraph being read
     heading = None     # the version heading being read; paragraphs count only under one ("## [1.2.0] - ...")
+    opening = None     # the version whose first paragraph is being read: each line of it belongs to its summary
 
     def finish():
         nonlocal current
@@ -130,6 +131,8 @@ def parse_changelog(text):
         if line.startswith("# ") and not log.title:
             log.title = line[2:].strip()
             continue
+        if not line.strip() or line.startswith(("## ", "### ", "- ", "* ")):
+            opening = None
         if line.startswith(("## ", "### ", "- ", "* ")):
             close_paragraph()
         if line.startswith("## "):
@@ -157,6 +160,9 @@ def parse_changelog(text):
         finish()
         if version and not section and line.strip() and version not in log.summaries and version != UNRELEASED:
             log.summaries[version] = line.strip()
+            opening = version
+        elif opening is not None and opening == version:
+            log.summaries[version] += f" {line.strip()}"
         if version and heading and not section and line.strip():
             if paragraph is None:
                 paragraph = (version, [])

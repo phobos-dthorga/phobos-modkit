@@ -4,6 +4,12 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.375.2] - 2026-12-30
+
+**A version's opening words are read whole.** `changes list` and `history` gave only their first line, so a changelog wrapped at a line's end lost
+the rest of its sentence, on D'thorga Companion's Changes and Timeline pages too. `history` works out its facts from git once more for this, so
+its first reading of each repository takes longer. For every game's changelogs.
+
 ## [1.375.1] - 2026-12-30
 
 **`story last-words` says that a session went on working after its last message where it did so without a word**, as when it only used tools. It
