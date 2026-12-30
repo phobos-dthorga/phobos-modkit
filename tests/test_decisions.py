@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import decisions, design_progress
+from phobos_modkit import agent_setup, decisions, design_progress
 
 SAMPLE = {"schemaVersion": 1, "decisions": [
     {"id": "page-keys", "question": "Renumber the page keys?", "context": "The bar is grouped now.",
@@ -76,6 +76,12 @@ class DecisionsTests(unittest.TestCase):
         out = io.StringIO()
         decisions.main(["list", "--at-work"], out, self.environ)
         self.assertIn("## sample-repo, in the worktree swords", out.getvalue())
+        # A worktree that is on the list itself is told once, whole.
+        out = io.StringIO()
+        decisions.main(["list", "--root", str(self.root), "--root", str(tree), "--at-work", "--json", "--no-redact"], out, self.environ)
+        roots = [r["root"] for r in json.loads(out.getvalue())["data"]["repositories"]]
+        self.assertEqual(len(roots), 2)
+        self.assertEqual(len(set(roots)), 2)
         # Another commit brought the question to main, and it was settled and taken out there since: the worktree's copy is an old one.
         self.write({"schemaVersion": 1, "decisions": [SAMPLE["decisions"][0], new]})
         self.git("commit", "-qam", "the sword, by another way")
@@ -161,18 +167,32 @@ class DecisionsTests(unittest.TestCase):
         self.assertEqual(decisions.main(["brief", "--root", str(self.root)], out, self.environ), 0)
         self.assertEqual(out.getvalue(), "")
         decisions.answer(self.root, "page-keys", "keep", environ=self.environ)
-        decisions.answer(self.root, "stale-days", "three", environ=self.environ)
+        decisions.answer(self.root, "stale-days", "other", "ten days,\nnot fewer", environ=self.environ)
         self.assertEqual(decisions.to_act_on(self.root, self.environ),
                          {"docs/design-record.md": ["page-keys"], "no record named": ["stale-days"]})
         out = io.StringIO()
         decisions.main(["brief", "--root", str(self.root)], out, self.environ)
         self.assertIn("2 answered", out.getvalue())
-        self.assertIn("docs/design-record.md: page-keys (1)", out.getvalue())
+        self.assertIn("docs/design-record.md, page-keys: Renumber the page keys? ANSWERED Keep them\n", out.getvalue())
+        self.assertIn("no record named, stale-days: ", out.getvalue())
+        self.assertIn("ANSWERED in their own words: ten days, not fewer\n", out.getvalue())
+        self.assertTrue(out.getvalue().endswith(agent_setup.begins()))
         decisions.raise_question(self.root, "family-ab12", "Put it right?", environ=self.environ)
         self.assertEqual(decisions.to_act_on(self.root, self.environ)["raised in the Companion"], ["family-ab12"])
         out = io.StringIO()
         decisions.main(["brief", "--root", str(self.root), "--json"], out, self.environ)
         self.assertEqual(json.loads(out.getvalue())["data"]["toActOn"], 3)
+
+    def test_the_brief_is_cut_short_and_says_so(self):
+        many = [{"id": f"card-{n}", "question": "Which? " * 80, "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]} for n in range(23)]
+        self.write({"schemaVersion": 1, "decisions": many})
+        for card in many:
+            decisions.answer(self.root, card["id"], "a", "word " * 700, environ=self.environ)
+        lines = decisions._brief_lines(self.root, self.environ)
+        self.assertEqual(len(lines), decisions.BRIEF_MOST + 1)
+        self.assertEqual(lines[-1], "and 3 more: decisions list --root REPO")
+        self.assertLess(max(map(len, lines)), 1500)
+        self.assertEqual(lines[0].count("cut short"), 2)
 
     def test_command_line(self):
         out = io.StringIO()

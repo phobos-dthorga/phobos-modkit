@@ -32,7 +32,7 @@ import sys
 
 from urllib.parse import urlparse
 
-from . import games_list
+from . import agent_setup, games_list
 from .manifest import READS, WRITES
 from .paths import companion_data
 from .report import Bullets, Code, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -250,9 +250,14 @@ def _within(child, parent):
     return child == parent or child.startswith(parent.rstrip(os.sep) + os.sep)
 
 
+def _of_no_game(note):
+    return not note["gameId"] and not note["game"]
+
+
 def _is_for(note, entry):
-    """Whether a note concerns a repository of the games list: on its game's pages, or marked as able to change its files."""
-    return (note["gameId"] == entry.game or (not note["gameId"] and note["game"] == entry.game_name)
+    """Whether a note concerns a repository of the games list: on its game's pages, on a page with no game (1.377.0: the list held none), or
+    marked as able to change its files."""
+    return (_of_no_game(note) or note["gameId"] == entry.game or (not note["gameId"] and note["game"] == entry.game_name)
             or (note["mayChange"] is not None and note["mayChange"]["repository"] == entry.name))
 
 
@@ -260,13 +265,13 @@ def session_start(found, folder, environ=None):
     """What one start-up hook in the owner's own settings tells a session opened in any folder (1.263.0; the owner's choice by
     card, 15 Dec 2026: "One hook in my own settings"): `(notes, game_name)`. A folder inside a listed repository (a worktree, a
     subfolder) is that repository: its game's notes, or every game's for D'thorga Companion's own. One under the games list's
-    root but in no listed repository gets every note, as `concerning` does. Anywhere else, or with no list to read, gets none:
-    a session outside the owner's repositories is told nothing."""
+    root but in no listed repository gets every note, as `concerning` does. Anywhere else gets none: a session outside the owner's
+    repositories is told nothing. With no list to read there are only the notes of no game."""
     try:
         path = games_list.games_file(None, environ)
         listed, top = games_list.entries(path), games_list.root(path)
     except games_list.GamesListError:
-        return [], None
+        return [n for n in found if _of_no_game(n)], None
     mine = max((entry for entry in listed if _within(folder, entry.folder)), key=lambda e: len(str(e.folder)), default=None)
     if mine is None:
         return (found, None) if top is not None and _within(folder, top) else ([], None)
@@ -425,7 +430,7 @@ def main(argv=None, out=None, environ=None):
                                     {"repository": Path(args.root).resolve().name, "game": game_name, "open": len(found),
                                      "notes": found}) + "\n")
         elif report is not None:
-            out.write(render_markdown(report, redact) + "\n")
+            out.write(render_markdown(report, redact) + "\n" + agent_setup.begins())
         return EXIT_OK
     found = notes(where, include_resolved=args.all)
     open_count = sum(1 for n in found if n["resolved"] is None)

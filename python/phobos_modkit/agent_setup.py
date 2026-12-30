@@ -1,5 +1,6 @@
 """What to add to Claude Code's own settings so that agent sessions and D'thorga Companion's pages work together, with this PC's own paths in
-the lines (1.376.0; phobos-companion's docs/first-run-with-agents.md). `sessions setup` prints them.
+the lines (1.376.0; phobos-companion's docs/first-run-with-agents.md). `sessions setup` prints them, with words for the person's CLAUDE.md
+(1.377.0): a session takes a claim, or waits in the line, only where its instructions say so.
 
 - **It writes nothing**: the lines are the person's to add, or to ask a session of theirs to add.
 - **Of the settings file only its hooks are looked at**, and only for whether ours are among them. None of it is printed or kept.
@@ -15,7 +16,7 @@ import sys
 
 from . import paths, safe_copies
 
-AWAY, ANSWERS, HOLDS = "away", "answers", "holds"
+AWAY, ANSWERS, NOTES, HOLDS = "away", "answers", "notes", "holds"
 CARDS = "AskUserQuestion|ExitPlanMode"
 TIMEOUT_S = 15
 START_S = 60                    # the first start of the day may be slow, and a start-up hook holds nothing up but its own session
@@ -29,6 +30,8 @@ PARTS = (
      (("away", "judge"), ("while-away.js",))),
     (ANSWERS, "As it starts, a session reads your answers to the questions of its repository",
      {"SessionStart": (None, STARTS, ("decisions", "brief"))}, (("decisions", "brief"),)),
+    (NOTES, "As it starts, a session reads the notes you left on the Companion's pages of its project",
+     {"SessionStart": (None, STARTS, ("screen-notes", "brief", "--session-start"))}, (("screen-notes", "brief", "--session-start"),)),
     (HOLDS, "As it starts, a session reads what it still holds, and where its work would clash with another's",
      {"SessionStart": (None, STARTS, ("claims", "mine", "--session-start"))}, (("claims", "mine", "--session-start"),)),
 )
@@ -39,6 +42,8 @@ FIXED = re.compile(r"--root[ =]+[\"']?(?![\"'$%.])")     # one repository by its
 # What our lines start. The kit's folder is a word of its own, and the session's folder is never looked in for a module (-P). It ends with 1 for
 # every fault: a hook that ends with 2, as Python itself does where a file is gone, blocks what it was asked about.
 START = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from phobos_modkit.__main__ import main; sys.exit(1 if main() else 0)")
+# The same for a command a session types: it ends as the command does, since `claims run` passes on how its own command ended.
+TYPED = "import sys; sys.path.insert(0, sys.argv.pop(1)); from phobos_modkit.__main__ import main; sys.exit(main())"
 
 
 def claude_home(environ=None):
@@ -124,12 +129,42 @@ def set_up(part, environ=None, root=None):
     return None if None in read else False
 
 
-def _command(words, timeout):
-    """A hook that runs this kit by this Python. A bundled Python knows where the kit lies; any other is given its folder."""
-    inside = Path(__file__).resolve().parents[1]
+def _started(start):
+    """The words after this Python that run this kit. A bundled Python knows where the kit lies; any other is given its folder."""
     bundled = any(Path(sys.executable).parent.glob("python*._pth"))
-    return {"type": "command", "command": sys.executable, "args": [*(["-m", "phobos_modkit"] if bundled else ["-P", "-c", START, str(inside)]), *words],
-            "timeout": timeout}
+    return ["-m", "phobos_modkit"] if bundled else ["-P", "-c", start, str(Path(__file__).resolve().parents[1])]
+
+
+def _command(words, timeout):
+    """A hook that runs this kit by this Python."""
+    return {"type": "command", "command": sys.executable, "args": [*_started(START), *words], "timeout": timeout}
+
+
+def typed():
+    """What every command of this kit begins with when a session types it, from any folder and in any shell: a session of someone who has only
+    D'thorga Companion knows no `python -m phobos_modkit`."""
+    words = [w.replace("\\", "/") if at != 3 else w for at, w in enumerate([sys.executable, *_started(TYPED)])]
+    return " ".join(w if re.fullmatch(r"[\w-]+", w) else f'"{w}"' for w in words)
+
+
+def begins():
+    """The line under what a hook says to a session, for the commands it names. It holds whole paths, so it is never put through a redactor."""
+    return f"Every command named here begins with this, before its first word (in PowerShell, with & in front): {typed()}\n"
+
+
+def told():
+    """Words for the person's own CLAUDE.md: what no hook can do for a session, each with its whole command."""
+    begin, by = typed(), '--by "YOUR SESSION\'S NAME"'
+    return f"""## Several agent sessions may work on this computer at once
+
+- Before you rework a file, or take a number that another session could take too, such as a version, claim it. Let it go once your work is committed:
+  - `{begin} claims take "REPOSITORY FILE" {by}`
+  - `{begin} claims release "REPOSITORY FILE" {by}`
+- Where a claim is refused, another session holds it. Say which one, and work on something else, or ask me.
+- Run a check or a build that keeps the whole computer busy in its turn:
+  - `{begin} claims run "PC heavy run" {by} -- COMMAND`
+- In PowerShell, put & before each of these.
+"""
 
 
 def lines(parts):
@@ -151,4 +186,5 @@ def look(environ=None, asking=()):
         if part["id"] == ANSWERS and not part["set"] and asking and all(set_up(ANSWERS, environ, root) for root in asking):
             part["set"] = True
     missing = [p["id"] for p in found if not p["set"]]
-    return {"file": str(claude_home(environ) / "settings.json"), "off": turned_off(environ), "parts": found, "lines": json.dumps(lines(missing), indent=2, ensure_ascii=False) if missing else None}
+    return {"file": str(claude_home(environ) / "settings.json"), "off": turned_off(environ), "parts": found, "told": told(),
+            "toldFile": str(claude_home(environ) / "CLAUDE.md"), "lines": json.dumps(lines(missing), indent=2, ensure_ascii=False) if missing else None}

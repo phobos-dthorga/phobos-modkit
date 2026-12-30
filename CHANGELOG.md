@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.377.0] - 2026-12-31
+
+**What a session is told as it starts holds the answers themselves, and commands it can type** (toward slice cc-s10 of phobos-rimworld's list). A reading
+of 1.376.0 as a person with only D'thorga Companion found that such a session heard that a question was answered, and had no way to learn how.
+
+### Added
+
+- **`decisions brief` prints each question with the answer and your own words**, where it gave only its name. Long ones are cut short, and say so.
+- **`sessions setup` has a fourth part**: as it starts, a session reads the notes you left on the Companion's pages of its project.
+- **`sessions setup` prints words for your own `CLAUDE.md`**: a claim before a file is reworked, and the line for a check that keeps the computer busy.
+  No setting can do either.
+- **Every command named to a session as it starts can be typed as it stands**: `decisions brief` and `screen-notes brief` end with the words each begins with.
+
+### Fixed
+
+- **A session's worktree that is on the games list itself was listed twice** by `decisions list --at-work`.
+- **`sessions setup` refused where the games list does not read.** Its lines need no list.
+- **A screen note from a page with no game reached no session.** Every repository's sessions are told of it.
+
 ## [1.376.0] - 2026-12-31
 
 **The reports about agent sessions work for a person with git and Claude Code alone**: no games list, no repository of ours, perhaps no remote (slice

@@ -259,7 +259,11 @@ def _checkouts(args, environ):
 
 
 def _setup(environ):
-    data = agent_setup.look(environ, [f for f in work_folders.everywhere(environ) if (f / "config" / "decisions.json").is_file()])
+    try:
+        folders = work_folders.everywhere(environ)
+    except games_list.GamesListError:
+        folders = []                                    # the lines are right without it, and every other report says what is wrong with the list
+    data = agent_setup.look(environ, [f for f in folders if (f / "config" / "decisions.json").is_file()])
     missing = [p for p in data["parts"] if not p["set"]]
     report = Report("Every part is set up" if not missing else f"{len(missing)} of {len(data['parts'])} parts are not set up")
     if data["off"]:
@@ -272,6 +276,11 @@ def _setup(environ):
             f"They go in {data['file']}. Where it holds hooks already, join these to them, event by event; or ask a session of yours to do it",
             "A session started afterwards works by them"]))
         report.sections[-1].blocks.append("```json\n" + data["lines"] + "\n```")
+    report.section("What a session must be told", Bullets([
+        "No setting makes a session take a claim or wait its turn: its instructions do",
+        f"These words go in {data['toldFile']}, where every session of yours reads them; or in one repository's own CLAUDE.md, but not one others "
+        "read, since they hold this PC's paths"]))
+    report.sections[-1].blocks.append("```markdown\n" + data["told"] + "```")
     return report, data
 
 

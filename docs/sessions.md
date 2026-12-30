@@ -48,16 +48,17 @@ PC has a main.
 
 `sessions setup` prints what to add to Claude Code's own settings, with this PC's own paths, and says what is there already. **It writes nothing**,
 and of the settings file it looks only at the hooks, for whether these are among them and take in all they must, and at `disableAllHooks`, which
-turns every one of them off. The lines are printed with their whole paths, never `~`. A fault in one lets everything through, as it always did.
+turns every one off. Whole paths are printed, never `~`. A fault in a line lets everything through.
 
 | Part | What it does |
 | --- | --- |
 | Away | A question or a plan is [turned back](away.md) while you are away, and a permission is answered no |
 | Answers | As it starts, a session reads your [answers](decisions.md) to the questions of its repository. A repository's own hook does as well |
+| Notes | As it starts, a session reads your [screen notes](screen-notes.md) on its project |
 | Holds | As it starts, a session reads what it still [holds](claims.md), and where its work would [clash](clashes.md) |
 
-What a session does of itself, such as taking a claim before it changes a shared file, it does because its instructions say so: put that in the
-repository's `CLAUDE.md`.
+A session takes a claim, or waits its turn, only where instructions say so. `setup` prints words for your own `CLAUDE.md`, with whole
+commands (1.377.0).
 
 ## Reports and options
 

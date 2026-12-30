@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import screen_notes
+from phobos_modkit import agent_setup, screen_notes
 
 
 def write_note(folder, note_id, time, words, page="Mods", picture=True, **more):
@@ -185,11 +185,19 @@ class BriefAndPartsTests(unittest.TestCase):
             out = io.StringIO()
             screen_notes.main(["brief", "--root", elsewhere, "--session-start"], out, self.environ)
             self.assertEqual(out.getvalue(), "")
-        # With no games list to read, nothing either: the hook never guesses.
-        out = io.StringIO()
-        screen_notes.main(["brief", "--root", str(self.base / "repo"), "--session-start"], out,
-                          {**self.environ, "PHOBOS_COMPANION_GAMES": str(self.base / "missing.json")})
-        self.assertEqual(out.getvalue(), "")
+        # With no games list to read, nothing either: the hook never guesses. A note from a page with no game is told: there was no list then.
+        def unlisted():
+            out = io.StringIO()
+            screen_notes.main(["brief", "--root", str(self.base / "repo"), "--session-start"], out,
+                              {**self.environ, "PHOBOS_COMPANION_GAMES": str(self.base / "missing.json")})
+            return out.getvalue()
+        self.assertEqual(unlisted(), "")
+        note = write_note(self.folder, "20261216-100000", "2026-12-16T00:00:00Z", "What does this ask?", address="dthorga://decisions")
+        told = json.loads((note / "note.json").read_text(encoding="utf-8"))
+        (note / "note.json").write_text(json.dumps({**told, "game": ""}), encoding="utf-8")
+        self.assertIn("1 open", unlisted())
+        self.assertIn("What does this ask?", start("repo"))                  # and once the first repository is listed
+        self.assertTrue(start("repo").endswith(agent_setup.begins()))
 
     def test_the_game_of_an_address(self):
         self.assertEqual(screen_notes.game_of_address("dthorga://mods/rimworld?tab=installed"), "rimworld")

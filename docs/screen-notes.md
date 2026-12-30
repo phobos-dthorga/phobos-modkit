@@ -12,8 +12,8 @@ read and resolve them.
   settings", since only 3 of 23 repositories pin the kit). `screen-notes brief --root DIR --session-start` takes wherever the
   session opened: inside a listed repository (a worktree included) it prints the open notes on that repository's game's pages,
   and every game's for **D'thorga Companion's own repository**, since any note may be the Companion's to fix; in the games list's
-  root but no listed repository, every open note; anywhere else, or with no games list, nothing. It prints nothing when no note
-  concerns the folder. The shared rule is in `rules/every-session.md`. **A repository needs no hook of its own**: one that has
+  root but no listed repository, every open note; anywhere else, nothing. A note from a page with no game is told everywhere, list or none
+  (1.377.0). The shared rule is in `rules/every-session.md`. **A repository needs no hook of its own**: one that has
   one (from 1.261.0) drops it, so the notes are not told twice.
 - **`brief --root REPO` without `--session-start`** (1.261.0) is for a look by hand: an unlisted folder gets every note.
 - **A long page's picture comes in parts** (Companion 0.187.0): `picture.png` first, then `picture-2.png`, `picture-3.png` and on,

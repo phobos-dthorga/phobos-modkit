@@ -13,8 +13,8 @@ answers them.
 - **Every decision may be answered "other", with words.** Read the words: they are the owner's own choice.
 - **A session learns of answers at its start** (1.254.0): a repository that keeps decisions runs `decisions brief` as a SessionStart hook, from its
   `.claude/settings.json`, or from an ignored `.claude/settings.local.json` where `.claude/` is tracked. **It gets the hook in the commit that
-  adds its first `config/decisions.json`** (owner, 15 Dec 2026). It prints nothing while nothing waits. **Any session may act on what it
-  prints**: answers belong to the record that asked, not to the session. `sessions setup` prints a hook for the person's own settings, for every repository.
+  adds its first `config/decisions.json`** (owner, 15 Dec 2026). It prints each question with its answer (1.377.0), or nothing. **Any session may
+  act on it**: answers belong to the record that asked. `sessions setup` prints a hook for every repository.
 - **An answer given in conversation** is recorded the same way: `decisions answer --root . --id ID --option OPTION --words "..."`.
 
 ## Examples
@@ -89,7 +89,7 @@ Ids are lower-case letters, digits and hyphens, unique in the file; `other` is k
 
 One JSON line each (`format`, `id`, `option`, `words`, `time` in UTC), appended to `decisions/<repository>.jsonl` in the
 Companion's folder (`companionDecisionsPath`, `PHOBOS_DECISIONS`). The last line for a decision decides. A worktree reads its
-repository's, of a bare one too.
+repository's. Two repositories whose folders share a name share one file.
 
 ### An answer counts only for its own card
 

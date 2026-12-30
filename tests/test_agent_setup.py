@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -32,10 +33,10 @@ class SetUpTests(unittest.TestCase):
         return {p["id"]: p["set"] for p in agent_setup.look(self.environ)["parts"]}
 
     def test_nothing_there(self):
-        self.assertEqual(self.state(), {"away": False, "answers": False, "holds": False})
+        self.assertEqual(self.state(), {"away": False, "answers": False, "notes": False, "holds": False})
         out = io.StringIO()
         self.assertEqual(sessions_report.main(["setup"], out, self.environ), 0)
-        self.assertIn("3 of 3 parts are not set up", out.getvalue())
+        self.assertIn("4 of 4 parts are not set up", out.getvalue())
 
     def test_the_lines_themselves_are_known_again(self):
         told = agent_setup.look(self.environ)
@@ -48,7 +49,7 @@ class SetUpTests(unittest.TestCase):
         card = {"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": "node", "args": ["D:/kit/claude-hooks/while-away.js"]}]}
         start = {"hooks": [{"type": "command", "command": 'cd "D:/kit/python" && python -m phobos_modkit decisions brief --root "$X" || true'}]}
         self.write({"hooks": {"PreToolUse": [card], "SessionStart": [start]}})
-        self.assertEqual(self.state(), {"away": False, "answers": True, "holds": False})          # a permission would still wait
+        self.assertEqual(self.state(), {"away": False, "answers": True, "notes": False, "holds": False})          # a permission would still wait
         self.write({"hooks": {"PreToolUse": [card], "PermissionRequest": [{"hooks": card["hooks"]}]}})
         self.assertTrue(self.state()["away"])
         self.write({"hooks": {"PreToolUse": [{**card, "matcher": "Bash"}], "PermissionRequest": [{"hooks": card["hooks"]}]}})
@@ -83,7 +84,7 @@ class SetUpTests(unittest.TestCase):
             self.assertEqual(state("answers", "SessionStart", args=["-m", "phobos_modkit", "decisions", "brief", "--root", root]), right, root)
 
     def test_every_hook_turned_off_is_none_set_up(self):
-        told = agent_setup.lines(["away", "answers", "holds"])
+        told = agent_setup.lines([part[0] for part in agent_setup.PARTS])
         self.write({**told, "disableAllHooks": True})
         self.assertEqual(set(self.state().values()), {False})
         out = io.StringIO()
@@ -105,6 +106,30 @@ class SetUpTests(unittest.TestCase):
                 self.assertEqual(sessions_report.main(["setup", *more], out, self.environ), 0)
             self.assertNotIn("~", out.getvalue())
 
+    def test_a_command_named_to_a_session_can_be_typed_from_any_folder(self):
+        """A session of someone who has only D'thorga Companion knows no `python -m phobos_modkit`: each command is told whole."""
+        begin = shlex.split(agent_setup.typed())
+        run = lambda *words: subprocess.run([*begin, *words], capture_output=True, cwd=self.base, timeout=60, stdin=subprocess.DEVNULL,
+                                            env={**os.environ, **{k: v for k, v in self.environ.items() if v is not None}, "PYTHONPATH": ""})
+        self.assertEqual(run("claims", "list").returncode, 0)
+        self.assertEqual(run("claims", "--what").returncode, 2)          # how a command ended is passed on: `claims run` is chained on it
+        told = agent_setup.look(self.environ)
+        self.assertEqual(told["told"].count(agent_setup.typed()), 3)
+        self.assertEqual(Path(told["toldFile"]), self.home / "CLAUDE.md")
+        for line in told["told"].splitlines():
+            if line.startswith("  - `") and "COMMAND" not in line:
+                self.assertEqual(run(*shlex.split(line[5:-1])[len(begin):]).returncode, 0, line)
+        with mock.patch.object(sys, "executable", str(self.base / "bundled" / "python.exe")):
+            (self.base / "bundled").mkdir()
+            (self.base / "bundled" / "python314._pth").write_text("", encoding="utf-8")
+            self.assertTrue(agent_setup.typed().endswith('/bundled/python.exe" -m phobos_modkit'), agent_setup.typed())
+
+    def test_a_games_list_that_does_not_read_is_no_reason_to_refuse(self):
+        Path(self.environ["PHOBOS_COMPANION_GAMES"]).write_text("{ cut", encoding="utf-8")
+        out = io.StringIO()
+        self.assertEqual(sessions_report.main(["setup", "--json"], out, self.environ), 0)
+        self.assertTrue(json.loads(out.getvalue())["data"]["lines"])
+
     def test_what_is_not_as_expected_is_no_fault(self):
         for told in ([], {"hooks": []}, {"hooks": {"PreToolUse": {}}}, {"hooks": {"PreToolUse": [None, {"hooks": None}, {"hooks": ["x", {}]}]}}):
             self.write(told)
@@ -124,7 +149,7 @@ class SetUpTests(unittest.TestCase):
     def run_hook(self, event, data, folder):
         """Every hook of an event, run as Claude Code does: its program with its words, the event on standard input."""
         said = []
-        for group in agent_setup.lines(["away", "answers", "holds"])["hooks"][event]:
+        for group in agent_setup.lines([part[0] for part in agent_setup.PARTS])["hooks"][event]:
             for hook in group["hooks"]:
                 done = subprocess.run([hook["command"], *hook["args"]], input=json.dumps(data).encode(), capture_output=True, cwd=folder, timeout=60,
                                       env={**os.environ, **{k: v for k, v in self.environ.items() if v is not None}, "PYTHONPATH": ""})
@@ -155,10 +180,13 @@ class SetUpTests(unittest.TestCase):
         (repo / "config").mkdir(parents=True)
         (repo / ".git").mkdir()
         (repo / "src").mkdir()
-        self.assertEqual(self.run_hook("SessionStart", {}, repo / "src"), ["", ""])             # nothing waits, so nothing is said
+        self.assertEqual(self.run_hook("SessionStart", {}, repo / "src"), ["", "", ""])             # nothing waits, so nothing is said
         (repo / "config" / "decisions.json").write_text(away.EXAMPLE, encoding="utf-8")
         decisions.answer(repo, "save-format", "json", environ=self.environ)
-        self.assertIn("save-format", self.run_hook("SessionStart", {}, repo / "src")[0])
+        said = self.run_hook("SessionStart", {}, repo / "src")[0]
+        label = next(o["label"] for d in decisions.listed(repo, self.environ) for o in d["options"] if o["id"] == "json")
+        self.assertIn(f"ANSWERED {label}", said)                                                 # the answer itself, and how to ask for more
+        self.assertIn(agent_setup.typed(), said)
         away.press(True, self.environ)
         card = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "session_id": "s", "cwd": str(repo)}
         said, = self.run_hook("PreToolUse", card, repo)
