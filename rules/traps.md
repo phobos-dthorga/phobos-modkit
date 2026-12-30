@@ -21,7 +21,8 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 
 - **Never run Python with a lone dash as its script** (`python -`, `python - <<EOF`, `cat x | python -`): the owner's guard
   refuses it (440 refusals), because it once filled C: with an 89 GB log. Write the script to a file in the scratchpad with the
-  Write tool, then `python path/to/script.py </dev/null`. An empty `python - </dev/null` is let through since 30 Dec 2026, as it does nothing: leave it out.
+  Write tool, then `python path/to/script.py </dev/null`. **`python - </dev/null` is the worst form**: on Windows
+  it prints errors for ever (279 MB in two minutes, 30 Dec 2026). A line with no script to run is left out.
 - **Never chain a commit on a pipe** (`gate | tail && git commit`): `&&` sees `tail`'s exit code, and a failed gate's commit has
   gone through. Write the output to a file and chain on the gate itself: `gate > out.txt 2>&1 && git commit ...; tail out.txt`.
   The same holds for `claims take`: run it alone and act on its exit code.
