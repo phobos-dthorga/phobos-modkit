@@ -58,8 +58,8 @@ class StoryTests(unittest.TestCase):
             self.push(top)
         return top
 
-    def commit(self, top, subject, minutes, *more):
-        (top / "a.txt").write_text(subject + "\n", encoding="utf-8")
+    def commit(self, top, subject, minutes, *more, text=None):
+        (top / "a.txt").write_text((text or subject) + "\n", encoding="utf-8")
         git(top, "add", "-A")
         git(top, *more, "commit", "-q", "-m", subject, when=at(minutes))
         return git(top, "rev-parse", "HEAD")
@@ -137,6 +137,86 @@ class ForAStranger(StoryTests):
         self.listed(top)
         told = self.tell()
         self.assertEqual((told["counts"]["landed"], told["events"][0]["session"], told["programs"]), (1, None, ["Claude Code"]))
+
+    def test_a_branch_checked_out_is_not_main(self):
+        top = self.repository(remote=False)
+        git(top, "checkout", "-qb", "try-sync")
+        self.commit(top, "Not there yet", 30)
+        self.listed(top)
+        self.assertEqual([e["where"] for e in self.of(self.tell(), "commit")], ["here"])
+
+    def test_work_merged_with_a_press_on_github_is_theirs_and_told_once(self):
+        top = self.repository()
+        git(top, "checkout", "-qb", "swords")
+        done = self.commit(top, "A sword that glows", 60)
+        git(top, "push", "-q", "origin", "swords")
+        self.record("one", asks(90), tool(60, f"[swords {done[:7]}] A sword that glows\n 1 file changed"), answers(55), cwd=top)
+        self.commit(top, "Not merged yet", 50)
+        git(top, "checkout", "-q", "main")
+        # Written by their name at GitHub's own address for them, and committed by GitHub.
+        self.commit(top, "A sword that glows (#12)", 40, "-c", "author.email=1+me@users.noreply.github.com", "-c", "committer.email=noreply@github.com",
+                    text="A sword that glows")
+        self.commit(top, "A shield (#13)", 39, "-c", "author.name=Another", "-c", "author.email=other@example.org", "-c", "committer.email=noreply@github.com")
+        self.push(top)
+        told = self.tell()
+        self.assertEqual([(e["subject"], e["where"], e["how"]) for e in self.of(told, "commit")],
+                         [("Not merged yet", "here", None), ("A sword that glows (#12)", "main", "record")])
+        self.assertEqual(told["repositories"][0]["others"], 1)
+
+    def test_the_same_words_are_not_the_same_work(self):
+        """Pushed as branches or kept here under a subject main has too: only what main truly holds is left out."""
+        top = self.repository()
+        self.listed(top)
+        for n in (1, 2):
+            git(top, "checkout", "-qb", f"notes-{n}", "main")
+            self.commit(top, "Update README.md", 60 - n, text=f"notes {n}")
+        git(top, "checkout", "-q", "main")
+        self.commit(top, "Update README.md", 40, "-c", "committer.email=noreply@github.com", text="something else")
+        self.push(top)
+        self.assertEqual([e["where"] for e in self.of(self.tell(), "commit")], ["here", "here", "main"])
+
+    def test_any_remotes_main_is_arrived(self):
+        """The project beside someone's own copy of it, whichever of the two is called origin."""
+        top = self.repository()
+        self.listed(top)
+        git(self.base, "clone", "-q", "--bare", str(top), "project.git")
+        git(top, "remote", "add", "upstream", str(self.base / "project.git"))
+        self.commit(top, "Taken by the project", 60)
+        git(top, "push", "-q", "upstream", "main")
+        self.assertEqual([e["where"] for e in self.of(self.tell(), "commit")], ["main"])
+        git(top, "remote", "remove", "origin")
+        self.assertEqual([e["where"] for e in self.of(self.tell(), "commit")], ["main"])
+
+    def test_the_only_branch_pushed_is_not_main_beside_one_that_is(self):
+        top = self.repository(remote=False)
+        self.listed(top)
+        git(self.base, "init", "-q", "--bare", "-b", "main", "origin.git")
+        git(top, "remote", "add", "origin", str(self.base / "origin.git"))
+        git(top, "checkout", "-qb", "feature")
+        self.commit(top, "Not on main", 30)
+        git(top, "push", "-q", "origin", "feature")
+        self.assertEqual([e["where"] for e in self.of(self.tell(), "commit")], ["branch"])
+
+    def test_a_press_on_github_is_no_runs(self):
+        top = self.repository()
+        self.listed(top)
+        self.commit(top, "A sword (#12)", 60, "-c", "committer.email=noreply@github.com")
+        self.push(top)
+        self.runs(("bee", "my-mods", 70, 60, True))
+        commit, = self.of(self.tell(), "commit")
+        self.assertIsNone(commit["session"])
+
+    def test_a_session_in_a_submodule_and_one_above_its_worktrees(self):
+        top, inner = self.repository(), self.repository("lib")
+        git(top, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(self.base / "lib.git"), "ext/lib")
+        self.assertEqual(night_story._repository(top / "ext" / "lib")[1], top)
+        project = self.base / "project"
+        project.mkdir()
+        git(self.base, "clone", "-q", "--bare", str(inner), str(project / ".bare"))
+        (project / ".git").write_text("gitdir: ./.bare\n", encoding="utf-8")
+        self.assertIsNone(night_story._repository(project))     # it holds no work yet
+        git(project, "worktree", "add", "-q", "--detach", "one", "main")
+        self.assertEqual(night_story._repository(project)[1], project / "one")
 
     def test_nothing_at_all(self):
         self.projects.rmdir()
@@ -262,7 +342,7 @@ class WhatEachSourceSays(StoryTests):
 
     def test_every_commit_of_a_long_stretch_is_told(self):
         with mock.patch.object(night_story.checkout_state, "_git", side_effect=lambda top, *words, **more: (
-                "".join(f"\x1e{n:040x}\x1f{n:07x}\x1f{int(NOW.timestamp())}\x1fme@example.org\x1f\x1fSubject {n}\x1f\n" for n in range(450))
+                "".join(f"\x1e{n:040x}\x1f{n:07x}\x1f{int(NOW.timestamp())}\x1fme@example.org\x1fme@example.org\x1fMe\x1f\x1fSubject {n}\x1f\n" for n in range(450))
                 if "--shortstat" in words else "")):
             self.assertEqual(len(night_story._commits(self.base, 0, NOW.timestamp())[0]), 450)
 

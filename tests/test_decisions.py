@@ -2,9 +2,12 @@
 from datetime import datetime, timedelta, timezone
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import decisions, design_progress
@@ -23,7 +26,8 @@ class DecisionsTests(unittest.TestCase):
         self.root = Path(self.temp.name) / "sample-repo"
         (self.root / "config").mkdir(parents=True)
         self.write(SAMPLE)
-        self.environ = {"PHOBOS_DECISIONS": str(Path(self.temp.name) / "answers")}
+        self.environ = {"PHOBOS_DECISIONS": str(Path(self.temp.name) / "answers"), "CLAUDE_CONFIG_DIR": str(Path(self.temp.name) / "claude"),
+                        "PHOBOS_COMPANION_GAMES": str(Path(self.temp.name) / "none.json"), "PHOBOS_CLAIMS": str(Path(self.temp.name) / "claims.json")}
 
     def tearDown(self):
         self.temp.cleanup()
@@ -42,6 +46,73 @@ class DecisionsTests(unittest.TestCase):
         self.assertEqual(found[0]["id"], "stale-days")
         self.assertEqual(found[1]["answer"]["option"], "renumber")
         self.assertEqual(found[1]["answer"]["words"], "but keep G for Logs")
+
+    def git(self, *words):
+        subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "user.email=me@example.org", "-c", "user.name=Me", "-c", "commit.gpgsign=false",
+                        "-C", str(self.root), *words], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+
+    def test_the_repositories_sessions_work_in(self):
+        """No games list: the question is found where a session stands, in a worktree of its own too, and an old one of main's is not told again."""
+        def ask():
+            out = io.StringIO()
+            code = decisions.main(["list", "--at-work", "--json", "--no-redact"], out, self.environ)
+            return code, json.loads(out.getvalue())["data"]
+        self.assertEqual(ask(), (0, {"waiting": 0, "repositories": []}))           # and never this folder's own
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "first")
+        tree = Path(self.temp.name) / "swords"
+        self.git("worktree", "add", "-q", "--detach", str(tree), "main")
+        self.write({"schemaVersion": 1, "decisions": SAMPLE["decisions"][:1]})
+        self.git("commit", "-qam", "one was acted on")
+        new = {"id": "sword-name", "question": "What is it called?", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
+        (tree / "config" / "decisions.json").write_text(json.dumps({"schemaVersion": 1, "decisions": [*SAMPLE["decisions"], new]}), encoding="utf-8")
+        own = Path(self.temp.name) / "claude" / "sessions"
+        own.mkdir(parents=True)
+        (own / "1.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "s", "cwd": str(tree)}), encoding="utf-8")
+        found = ask()[1]["repositories"]
+        self.assertEqual([(r["repository"], r.get("worktree"), [d["id"] for d in r["decisions"]], r["told"]) for r in found],
+                         [("sample-repo", None, ["page-keys"], False), ("sample-repo", "swords", ["sword-name"], False)])
+        out = io.StringIO()
+        decisions.main(["list", "--at-work"], out, self.environ)
+        self.assertIn("## sample-repo, in the worktree swords", out.getvalue())
+        # Another commit brought the question to main, and it was settled and taken out there since: the worktree's copy is an old one.
+        self.write({"schemaVersion": 1, "decisions": [SAMPLE["decisions"][0], new]})
+        self.git("commit", "-qam", "the sword, by another way")
+        self.write({"schemaVersion": 1, "decisions": SAMPLE["decisions"][:1]})
+        self.git("commit", "-qam", "settled")
+        self.assertEqual([r.get("worktree") for r in ask()[1]["repositories"]], [None])
+        self.git("branch", "-m", "main", "trunk")                                   # and where nothing says which branch is main
+        self.assertEqual([r.get("worktree") for r in ask()[1]["repositories"]], [None])
+        Path(self.environ["PHOBOS_COMPANION_GAMES"]).write_text("{ cut", encoding="utf-8")
+        self.assertEqual(ask()[0], decisions.EXIT_REFUSED)
+
+    def test_every_worktree_of_a_bare_repository_shares_its_answers(self):
+        """A bare repository has no folder of its own to be named by: each layout people keep one in, and an answer given in one worktree is
+        told in the other."""
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "first")
+        base = Path(self.temp.name)
+        for store, name in ((base / "swords.git", "swords"), (base / "shields" / ".bare", "shields")):
+            self.git("clone", "-q", "--bare", str(self.root), str(store))
+            trees = [store.parent / f"{name}-{word}" for word in ("main", "work")]
+            for tree in trees:
+                subprocess.run(["git", "-C", str(store), "worktree", "add", "-q", "--detach", str(tree), "main"], check=True, capture_output=True,
+                               stdin=subprocess.DEVNULL)
+            self.assertEqual({decisions.answers_file(tree, self.environ).name for tree in trees}, {f"{name}.jsonl"})
+            decisions.answer(trees[0], "page-keys", "keep", environ=self.environ)
+            self.assertEqual(decisions.to_act_on(trees[1], self.environ) != {}, True)
+
+    def test_from_a_submodule_the_checkout_that_holds_it_is_asked(self):
+        inner = self.root / "lib"
+        inner.mkdir()
+        (self.root / ".git").mkdir()
+        (inner / ".git").write_text("gitdir: ../.git/modules/lib\n", encoding="utf-8")
+        with mock.patch.object(Path, "cwd", return_value=inner):
+            self.assertEqual(decisions._here(), self.root)
+            (inner / ".git").write_text("gitdir: elsewhere/.git/worktrees/lib\n", encoding="utf-8")
+            self.assertEqual(decisions._here(), inner)          # a repository of its own
 
     def test_other_needs_words_and_unknowns_are_refused(self):
         with self.assertRaises(decisions.DecisionError):

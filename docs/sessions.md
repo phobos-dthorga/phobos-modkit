@@ -9,6 +9,7 @@ One answer to "who is doing what, and does one of them wait for me?". D'thorga C
 - **Claude Code's files are not a promise.** Their shape may change with any version, so they give a name and what the session is doing,
   and **nothing is ever decided by them**. When none can be read, names are those typed on the board, and the report says so.
 - **Other files beside them hold keys, and are never opened**: only names of the form `<number>.json` are read.
+- **One that gives itself no name is told by its folder**: "A session in my-mods".
 - **No session is said to have ended.** It runs, does not run, or nobody can tell. A closed one can be resumed days later.
 
 ## What a session is doing
@@ -26,10 +27,37 @@ One answer to "who is doing what, and does one of them wait for me?". D'thorga C
 
 ```text
 python -m phobos_modkit sessions show            who has the PC, who waits, and what every session is doing
-python -m phobos_modkit sessions checkouts       whose each unfinished file is, in every repository on the games list
+python -m phobos_modkit sessions checkouts       whose each unfinished file is, in every repository listed or worked in
+python -m phobos_modkit sessions setup           the lines that let your sessions work together
 ```
 
 `checkouts` asks git in every repository, four at a time, so it takes some seconds; `show` takes under one.
+
+## Which repositories it looks in
+
+`sessions checkouts`, [`clashes show`](clashes.md) and [`decisions list --at-work`](decisions.md) make one choice (1.376.0): the repositories on the
+games list, those the sessions at work stand in, and those where a question was turned back in the last week. **No list is needed**; a list that
+is there and does not read is said. For a session in a submodule, the checkout that holds it comes too.
+
+**What a main branch is called** is found the same way for all, and for [`story`](story.md): the remote's own word for it, `main` or `master` there,
+or the name in git's `init.defaultBranch`. Of several remotes it is the one this PC's own main follows, then `origin`, then `upstream`. With none
+it is this PC's own `main` or `master`. A branch that is merely checked out is never taken for it, nor the only one that was pushed while this
+PC has a main.
+
+## Letting sessions work together
+
+`sessions setup` prints what to add to Claude Code's own settings, with this PC's own paths, and says what is there already. **It writes nothing**,
+and of the settings file it looks only at the hooks, for whether these are among them and take in all they must, and at `disableAllHooks`, which
+turns every one of them off. The lines are printed with their whole paths, never `~`. A fault in one lets everything through, as it always did.
+
+| Part | What it does |
+| --- | --- |
+| Away | A question or a plan is [turned back](away.md) while you are away, and a permission is answered no |
+| Answers | As it starts, a session reads your [answers](decisions.md) to the questions of its repository. A repository's own hook does as well |
+| Holds | As it starts, a session reads what it still [holds](claims.md), and where its work would [clash](clashes.md) |
+
+What a session does of itself, such as taking a claim before it changes a shared file, it does because its instructions say so: put that in the
+repository's `CLAUDE.md`.
 
 ## Reports and options
 
@@ -39,7 +67,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | Report | What it does | Effect |
 | --- | --- | --- |
 | `show` | Who has the PC and who waits, the last runs, every session and what it holds, and whether the person is away. | reads only |
-| `checkouts` | Whose each changed file is, in every repository on the games list. | reads only |
+| `checkouts` | Whose each changed file is, in every repository on the games list and every one a session works in. | reads only |
+| `setup` | The lines that let sessions work together on this PC, and which of them are in Claude Code's settings. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |

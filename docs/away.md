@@ -28,21 +28,28 @@ such a question back with words the session can act on, and answers a request fo
 
 ## Setting it up
 
-In `~/.claude/settings.json`, with the path to a phobos-modkit checkout as `<kit>`:
+**`python -m phobos_modkit sessions setup` prints the lines with this PC's own paths**, and says which are in your settings already (1.376.0).
+They go in `~/.claude/settings.json`, need no Node.js, and work from D'thorga Companion's installed copy too, whose Sessions page shows them with
+a Copy button. Where the file holds hooks already, join these to them, event by event.
+
+The same through Node.js, as the owner's PC has it, with the path to a phobos-modkit checkout as `<kit>`:
 
 ```json
-"PreToolUse": [
-  {"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [
-    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/while-away.js"], "timeout": 15}]}
-],
-"PermissionRequest": [
-  {"hooks": [
-    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/while-away.js"], "timeout": 15}]}
-]
+{"hooks": {
+  "PreToolUse": [
+    {"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [
+      {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/while-away.js"], "timeout": 15}]}
+  ],
+  "PermissionRequest": [
+    {"hooks": [
+      {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/while-away.js"], "timeout": 15}]}
+  ]
+}}
 ```
 
 The second was tried in VS Code on 30 Dec 2026 (Claude Code 2.1.358): its answer reached the session at once, beside the extension's own
-dialog. A fault in the hook lets the question reach you, as it always did.
+dialog. A fault in the hook lets the question reach you, as it always did. **Lines outside the `hooks` object do nothing**, and `away show` then
+says that nothing is turned back.
 
 ## Examples
 

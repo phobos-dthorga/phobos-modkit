@@ -42,6 +42,7 @@ commands and 52,981 file paths, 20 Dec 2026) and narrowed until what it stopped 
 In `~/.claude/settings.json`, with the path to this checkout as `<kit>`:
 
 ```json
+{"hooks": {
 "PreToolUse": [
   {"matcher": "Bash|PowerShell", "hooks": [
     {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/shell-guards.js"], "timeout": 10}]},
@@ -56,7 +57,11 @@ In `~/.claude/settings.json`, with the path to this checkout as `<kit>`:
   {"matcher": "Edit|Write|NotebookEdit", "hooks": [
     {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/note-edit.js"], "timeout": 10}]}
 ]
+}}
 ```
+
+Hooks already in the file stay: join these to them, event by event. What a session is told as it starts, and what is turned back while you are
+away, need no guard: `python -m phobos_modkit sessions setup` prints those lines.
 
 The traps list is printed by a SessionStart hook in the same file: `cat "<kit>/rules/traps.md" 2>/dev/null || true`.
 

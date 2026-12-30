@@ -174,12 +174,41 @@ def _count(folder, words):
     return int(told) if told.isdecimal() else None
 
 
+def mains(top):
+    """The main branch of each remote that has one, by its full name, then those of this PC alone. The remote this PC's own main follows comes
+    first, then origin, then upstream: the project someone's own copy was made from."""
+    usual = (_git(top, "config", "init.defaultBranch") or "").strip()
+    names = [n for n in dict.fromkeys(("main", "master", usual)) if n]
+    there = set((_git(top, "for-each-ref", "--format=%(refname)", "refs/remotes", *(f"refs/heads/{n}" for n in names)) or "").split())
+    remotes = (_git(top, "remote") or "").split()
+    local = [n for n in names if f"refs/heads/{n}" in there]
+    follows = [(_git(top, "config", f"branch.{n}.remote") or "").strip() for n in local]
+    found = [next((ref for name in ("HEAD", *names) if (ref := f"refs/remotes/{remote}/{name}") in there), None)
+             for remote in dict.fromkeys([*follows, "origin", "upstream", *remotes]) if remote in remotes]
+    found = [ref for ref in found if ref] + [f"refs/heads/{n}" for n in local]
+    if not found and len(there) == 1:                           # one branch in all, whatever that is called
+        found = list(there)
+    return found
+
+
 def main_branch(top):
-    """What the checkout calls its remote's main branch, by its own name where it has one, or None."""
-    for name in ("origin/HEAD", "origin/main", "origin/master"):
-        if _git(top, "rev-parse", "--verify", "--quiet", name):
-            return (_git(top, "rev-parse", "--abbrev-ref", name) or "").strip() or name
-    return None
+    """What the checkout calls its main branch: a remote's, else one of this PC alone (1.376.0), else None. A branch that is merely checked
+    out, or the only one that was pushed, is never taken for it while there is one by that name."""
+    ref = next(iter(mains(top)), None)
+    return ref and ((_git(top, "rev-parse", "--abbrev-ref", ref) or "").strip() or ref.removeprefix("refs/").partition("/")[2])
+
+
+def trees(top):
+    """Every checkout of this repository that is there, its first one first; a bare repository is none."""
+    found = []
+    for block in (_git(top, "worktree", "list", "--porcelain") or "").split("\n\n"):
+        lines = block.splitlines()
+        if lines and lines[0].startswith("worktree ") and "bare" not in lines and not any(x.startswith("prunable") for x in lines):
+            found.append(Path(lines[0].removeprefix("worktree ")))
+    if found and not (found[0] / ".git").exists():              # a submodule's, or one with its store elsewhere: git names the store, not the checkout
+        own = (_git(found[0], "rev-parse", "--show-toplevel") or _git(top, "rev-parse", "--show-toplevel") or "").strip()
+        found = list({_key(f): f for f in [*([Path(own)] if own else []), *found[1:]]}.values())
+    return found
 
 
 def _one_worktree(folder, main, notes, names):
@@ -194,12 +223,7 @@ def _one_worktree(folder, main, notes, names):
 
 def worktrees(top, main, notes, names):
     """Every checkout of this repository, this one first: how far behind its main branch, and how many files are unfinished."""
-    told, folders = _git(top, "worktree", "list", "--porcelain") or "", []
-    for block in told.split("\n\n"):
-        lines = block.splitlines()
-        if lines and lines[0].startswith("worktree ") and "bare" not in lines and not any(x.startswith("prunable") for x in lines):
-            folders.append(Path(lines[0].removeprefix("worktree ")))
-    folders = [f for f in folders if _key(f) != _key(top)]
+    folders = [f for f in trees(top) if _key(f) != _key(top)]
     with ThreadPoolExecutor(AT_ONCE) as pool:
         return list(pool.map(lambda folder: _one_worktree(folder, main, notes, names), [Path(top), *folders]))
 

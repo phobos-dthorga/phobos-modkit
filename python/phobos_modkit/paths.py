@@ -33,6 +33,23 @@ def main_checkout(root):
     return Path(link.group(1)).resolve() if link else root
 
 
+def store_name(store):
+    """What a repository is called by the folder git keeps it in: that folder's own name, or its parent's where it is called .git or .bare."""
+    store = Path(store)
+    return store.parent.name if store.name in (".git", ".bare") else store.name.removesuffix(".git")
+
+
+def repository_name(root):
+    """One name for a repository from any of its checkouts, those of a bare one too, which has no folder of its own for main_checkout (1.376.0)."""
+    root = Path(root).resolve()
+    git = root / ".git"
+    try:
+        link = re.match(r"gitdir:\s*(.+?)[/\\]worktrees[/\\]", git.read_text(encoding="utf-8")) if git.is_file() else None
+    except OSError:
+        link = None
+    return store_name(root / link.group(1)) if link else root.name
+
+
 def companion_data(environ=None):
     """D'thorga Companion's own data folder, where Tauri keeps an app's local data."""
     environ = os.environ if environ is None else environ

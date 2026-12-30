@@ -4,6 +4,39 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.376.0] - 2026-12-31
+
+**The reports about agent sessions work for a person with git and Claude Code alone**: no games list, no repository of ours, perhaps no remote (slice
+cc-s10.1 of phobos-rimworld's list; the owner's answer by card, 30 Dec 2026: "Others from the start"). A trial in an empty home found where they
+did not. D'thorga Companion 0.240.0 draws on it.
+
+### Added
+
+- **`sessions setup`** prints the lines that let sessions work together, with this PC's own paths, and says which are in Claude Code's settings
+  already: questions turned back while you are away, your answers read as a session starts, and what it still holds. The lines need no Node.js and
+  no checkout of this kit, and a fault in one, even a kit that is gone, never blocks a question. It writes nothing.
+- **`decisions list --at-work`** adds the repositories sessions work in, or were turned back in, so a question is found with no list. A session's
+  own worktree adds the questions that began there, under its repository's name. Each repository says whether its sessions are told of answers as they start.
+- **A clash names the session that stands in the folder** where nobody noted or claimed the file and only one runs there, and says that it is no more
+  than that.
+
+### Fixed
+
+- **`sessions checkouts` stopped with an error where there is no games list.** It looks where the sessions work, as `clashes` does. A list that is
+  there and does not read is said, by both.
+- **A main branch by another name, or on a remote not called origin, was taken for none at all.** With no remote, this PC's own main or master counts:
+  its worktrees are compared for clashes, and a commit on another branch no longer counts as having reached main.
+- **Work merged by a press on GitHub was told as someone else's**, and its branch commit as not on main. It is yours where you wrote it, and told
+  once where git finds the two to be one change.
+- **Of several remotes, a commit on any one's main has reached main.**
+- **Each worktree of a bare repository kept answers of its own**, so an answer given in one was not told in another. They share one file now.
+- **A submodule, and a clone whose store lies elsewhere, were compared with git's internal folder**: false clashes, or an error.
+- **`sessions checkouts` tells of worktrees that hold unfinished files**, which only its data did.
+- **After a clash with a main that is not origin's, the way on named `land forward`**, which cannot work there. It names git's own merge.
+- **Nothing was turned back, and `away show` did not say so**, where Claude Code has no settings file, or where the lines stood outside its hooks.
+- **A session turned back is told what the questions file looks like**, not to read a document it may not have.
+- **`sessions show` begins with how your sessions stand** where nobody uses the line, and names a session with no name by its folder.
+
 ## [1.375.3] - 2026-12-30
 
 **`land` keeps every byte of a picture or a sound.** It read each file with one kind of line ending before it asked whether the file was words at all,

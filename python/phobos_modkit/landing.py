@@ -504,10 +504,14 @@ def run_step(landing, step, folder, output):
 
 # ---------------------------------------------------------------- one try
 
-def brought_forward(main="origin/main", ahead=False):
+MAIN = "origin/main"            # the one main branch `land` lands on
+
+
+def brought_forward(main=MAIN, ahead=False):
     """What is to be done in a checkout whose change and main's cannot be joined, in a sentence. `land forward` refuses such a file, and one
-    with commits of its own altogether, so the change is set aside first; `clashes` says it too."""
-    reads, moves = ("its last commit has it (git show HEAD:FILE)", f"git merge {main}") if ahead else (f"main has it (git show {main}:FILE)", "land forward")
+    with commits of its own altogether, so the change is set aside first; `clashes` says it too, of a main branch that is not land's as well."""
+    reads, moves = (("its last commit has it (git show HEAD:FILE)", f"git merge {main}") if ahead else
+                    (f"main has it (git show {main}:FILE)", "land forward" if main == MAIN else f"git merge --ff-only {main}"))
     return f"Keep a copy of the change, make the file there read as {reads}, then {moves}, and put the change back so that it holds both"
 
 

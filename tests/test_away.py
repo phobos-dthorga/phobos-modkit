@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 import support
-from phobos_modkit import away, claims
+from phobos_modkit import agent_setup, away, decisions, claims
 
 START = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
 CARD = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "session_id": "s-1", "cwd": "D:/repos/my-mods",
@@ -135,11 +135,20 @@ class TheCommand(AwayTests):
         """Without the hook in Claude Code's settings nothing is turned back, however away they are."""
         self.environ["CLAUDE_CONFIG_DIR"] = str(Path(self.environ["PHOBOS_CLAIMS"]).parent)
         settings = Path(self.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
-        self.assertNotIn("Nothing is turned back yet", self.command("show")[1])       # no such file: another program, or not told
-        settings.write_text("{}", encoding="utf-8")
-        self.assertIn("Nothing is turned back yet", self.command("show")[1])
-        settings.write_text('{"hooks": "node <kit>/claude-hooks/while-away.js"}', encoding="utf-8")
-        self.assertIs(json.loads(self.command("show", "--json")[1])["data"]["hook"], True)
+        told = lambda: json.loads(self.command("show", "--json")[1])["data"]["hook"]
+        self.assertIn("Nothing is turned back yet", self.command("show")[1])           # no such file, so nothing asks
+        settings.write_text('{"PreToolUse": "node <kit>/claude-hooks/while-away.js"}', encoding="utf-8")
+        self.assertIs(told(), False)                             # the words are there, in no place a hook is read from
+        settings.write_text("{ cut short", encoding="utf-8")
+        self.assertIsNone(told())
+        self.assertIn("could not be told", self.command("show")[1])
+        settings.write_text(json.dumps(agent_setup.lines(["away"])), encoding="utf-8")
+        self.assertIs(told(), True)
+
+    def test_a_question_is_turned_back_with_a_file_that_reads(self):
+        """A session with nothing of ours at hand has only these words to write the file by."""
+        self.assertEqual(decisions.parse_config(away.EXAMPLE)[0]["lean"], "json")
+        self.assertIn(away.EXAMPLE, self.judge(CARD, 47)["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_sleep_show_here(self):
         self.assertIn("# Away: asleep, by their own press at", self.command("sleep")[1])

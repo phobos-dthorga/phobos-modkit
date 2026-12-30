@@ -1,6 +1,7 @@
 """decisions: the questions waiting for the owner, each with its options and the agent's lean, and the owner's answers (1.45.0).
 
     decisions list --root REPO [--root REPO ...]                    every decision, open ones first, with any answer
+    decisions list --at-work                                        also every repository a session works in or was turned back in (1.376.0)
     decisions answer --root REPO --id ID --option OPTION [--words W]   records the owner's answer
     decisions raise --root REPO --id ID --question Q [--context C] [--from F]   a question the owner raised in the Companion (1.199.0)
     decisions settle --root REPO --id ID                            an agent wrote a raised question into the repository (1.199.0)
@@ -57,10 +58,10 @@ from pathlib import Path
 import re
 import sys
 
-from . import design_progress
+from . import agent_setup, design_progress
 from .gate import tree
 from .manifest import READS, WRITES
-from .paths import companion_data, main_checkout, resolve
+from .paths import companion_data, repository_name, resolve
 from .picks import moment
 from .report import Bullets, Report, envelope_text, home_redactor, keep, render_markdown
 
@@ -93,7 +94,7 @@ def answers_file(root, environ=None):
     """The owner's answers for a repository: companionDecisionsPath (a folder), else decisions/<repository>.jsonl in the Companion's
     folder. A worktree's are its repository's (1.348.0), so a gate run in one checks its cards against them."""
     folder = resolve(*ANSWERS, companion_data(environ) / "decisions", None, environ)
-    return Path(folder) / f"{main_checkout(root).name}.jsonl"
+    return Path(folder) / f"{repository_name(root)}.jsonl"
 
 
 def raised_file(root, environ=None):
@@ -360,6 +361,8 @@ def _parser():
     sub = p.add_subparsers(dest="report", required=True)
     s = sub.add_parser("list", help="every decision, open ones first, with any answer")
     s.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: the current folder)")
+    s.add_argument("--at-work", action="store_true", help="also every repository a session works in, or was turned back in in the last week, and no "
+                                                          "default folder")
     a = sub.add_parser("answer", help="records the owner's answer")
     a.add_argument("--root", required=True, help="the repository the decision belongs to")
     a.add_argument("--id", required=True, help="the decision")
@@ -413,7 +416,7 @@ def main(argv=None, out=None, environ=None):
             write(Report(f"Settled: {args.id}"), {"ok": True, "settled": line})
             return EXIT_OK
         if args.report == "brief":
-            briefs = [_each(root, "toActOn", lambda r: to_act_on(r, environ), {}) for root in args.root or ["."]]
+            briefs = [_each(root, "toActOn", lambda r: to_act_on(r, environ), {}) for root in args.root or [_here()]]
             count = sum(len(ids) for each in briefs for ids in each["toActOn"].values())
             refused = [each for each in briefs if each.get("refusal")]
             if args.json:
@@ -434,7 +437,9 @@ def main(argv=None, out=None, environ=None):
                     "a RAISED question is written into config/decisions.json with your lean, then decisions settle --root REPO --id ID"]))
                 write(report, None)
             return EXIT_OK
-        repositories = [_each(root, "decisions", lambda r: listed(r, environ), []) for root in args.root or ["."]]
+        repositories = [_told(root, environ) for root in args.root or ([] if args.at_work else ["."])]
+        if args.at_work:
+            repositories += _at_work({r["root"].casefold() for r in repositories}, environ)
     except DecisionError as refused:
         write(Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)})
         return EXIT_REFUSED
@@ -463,7 +468,7 @@ def main(argv=None, out=None, environ=None):
                 label = next((o["label"] for o in d["options"] if o["id"] == chosen["option"]), chosen["option"])
                 lines.append(f"{d['id']}: {d['question']} ANSWERED {label}" + (f": {chosen['words']}" if chosen["words"] else ""))
             lines[-1] += blocks
-        report.section(repository["repository"], Bullets(lines))
+        report.section(repository["repository"] + (f", in the worktree {repository['worktree']}" if repository.get("worktree") else ""), Bullets(lines))
     if any(d[RAISED] for r in repositories for d in r["decisions"]):
         report.section("Raised in the Companion", Bullets([
             "Write each RAISED question into the repository's config/decisions.json with the same id, its options and your lean",
@@ -473,10 +478,63 @@ def main(argv=None, out=None, environ=None):
     return EXIT_OK
 
 
+def _here():
+    """The checkout the current folder lies in, where a session may have been started in a folder inside it; else that folder. From a submodule
+    that asks nothing itself, the checkout that holds it."""
+    here, inner = Path.cwd(), None
+    for folder in (here, *here.parents):
+        marker = folder / ".git"
+        if marker.exists():
+            if (folder / CONFIG).is_file():
+                return folder
+            inner = inner or folder
+            if not marker.is_file() or "/modules/" not in marker.read_text(encoding="utf-8", errors="replace").replace("\\", "/"):
+                break
+    return inner or here
+
+
+def _told(root, environ):
+    """One repository's entry for `list`, with whether a session is told of the answers there as it starts (agent_setup.py)."""
+    return {**_each(root, "decisions", lambda r: listed(r, environ), []), "told": agent_setup.set_up(agent_setup.ANSWERS, environ, root)}
+
+
+def _at_work(known, environ):
+    """The repositories sessions work in, or were turned back in, beside those named. A session's own worktree adds only the questions that
+    began there: one that main had when it was made, or at any time since, is main's to show, or was acted on. It is named by its repository,
+    whose answers it shares, with its own folder beside it."""
+    from . import checkout_state, clashes, games_list, work_folders
+    try:
+        folders = work_folders.everywhere(environ)
+    except games_list.GamesListError as refused:
+        raise DecisionError(str(refused)) from None
+    found = [_told(root, environ) for root in folders if str(root.resolve()).casefold() not in known]
+    for tree_, first in work_folders.worktrees(environ):
+        if not (tree_ / CONFIG).is_file():
+            continue
+        entry, ids = {**_told(tree_, environ), "worktree": tree_.name}, set()
+        main = checkout_state.main_branch(first) or (checkout_state._git(first, "rev-parse", "HEAD") or "").strip()
+        start = (checkout_state._git(tree_, "merge-base", "HEAD", main) or "").strip()
+        file = CONFIG.as_posix()
+        since = (checkout_state._git(tree_, "log", "--format=%H", f"{start}..{main}", "--", file) or "").split() if start else []
+        for text in clashes._asked(tree_, [(commit, file) for commit in filter(None, (main, start, *since))]).values():
+            try:
+                ids |= {d["id"] for d in parse_config((text or b"{}").decode("utf-8"))}
+            except (DecisionError, UnicodeDecodeError):
+                continue                                        # main's own entry says so
+        try:
+            ids |= {d["id"] for d in _decisions(first, environ)}
+        except DecisionError:
+            pass
+        entry["decisions"] = [d for d in entry["decisions"] if d["id"] not in ids]
+        if entry["decisions"] or entry.get("refusal"):
+            found.append(entry)
+    return found
+
+
 def _each(root, key, read, empty):
     """One repository's entry for `list` or `brief`: what read gives under key, or, when its file is refused, empty and the reason
     (1.281.0; the owner's card decisions-page-refusal: one repository's bad card emptied the whole Decisions page)."""
-    entry = {"repository": Path(root).resolve().name, "root": str(Path(root).resolve())}
+    entry = {"repository": repository_name(root), "root": str(Path(root).resolve())}
     try:
         entry[key] = read(root)
     except DecisionError as refused:

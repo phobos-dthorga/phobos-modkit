@@ -8,7 +8,8 @@ the commands they run anyway. The design is phobos-companion's `docs/coordinator
 - **It rehearses**: each piece of unfinished work is joined with every other one, in memory, by the rules [`land`](landing.md) joins files by.
   What `land` would stop at later is named now, with the file, the place and both sessions.
 - **It only reads**, but for a small note of what a session was told after an edit. It fetches nothing and stops nobody. No AI decides anything: the same work always gives the same answer.
-- **A repository with no main on a remote is not looked at**, and the first line says how many were not.
+- **With no remote, this PC's own main branch is used** (1.376.0). One with no main branch is only counted;
+  `git config init.defaultBranch NAME` says which one is main.
 - **It needs only git.** With no claims, no notes and no `config/landing.json`, sessions are told apart by their worktrees' folders.
 - **It cannot see** what a session means to do and has not written yet, or two changes that join as text and are wrong together. The gate
   finds the second.
@@ -18,7 +19,7 @@ the commands they run anyway. The design is phobos-companion's `docs/coordinator
 | Kind | It means | What next |
 | --- | --- | --- |
 | `clash` | Two pieces cannot be joined, or gave different things one number (a version, a test row) | One of the two changes theirs, by the rule below |
-| `main` | main changed the same place since the piece was begun. One row for each session's files of a piece | Keep a copy, make the file read as main has it, `land forward`, put the change back holding both; of a landing, then `land resume`. A worktree with commits of its own commits what is unfinished, and merges main |
+| `main` | main changed the same place since the piece was begun. One row for each session's files of a piece | Keep a copy, make the file read as main has it, `land forward` (else `git merge --ff-only`), put the change back holding both; of a landing, then `land resume`. A worktree with commits of its own commits what is unfinished, and merges main |
 | `shared` | Two sessions changed one file of one checkout, or one changed it and another holds a claim on it. Nothing but they can tell their lines apart | `land start --rows` or `--own`, or both agree |
 
 A **piece** is what a checkout or a worktree holds that main does not, its own commits too, or a landing that is kept and not done. A landing
@@ -34,6 +35,9 @@ The first of these that settles it:
 3. **Whoever changed the file last** changes it again. Nobody can say it of a file that was taken away. A session that only holds a claim on
    the file is named as that, since nothing shows that it wrote there.
 4. Otherwise nobody is named: they agree, by a message.
+
+**Where nobody noted or claimed a file, the one running session that stands in that folder is named** as "works in that folder" (1.376.0). It is a
+guess: no rule above goes by it, and that session is told nothing for it. With two sessions there, nobody is named.
 
 ## When a session hears of it
 
@@ -68,7 +72,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--root FOLDER` | `show` | only this repository, by any folder in it (repeatable; default: those on the games list and those sessions stand in) |  |
+| `--root FOLDER` | `show` | only this repository, by any folder in it (repeatable; default: those on the games list and those sessions work in) |  |
 | `--mine` | `show` | only what the session running this is one side of |  |
 | `--by SESSION` | `show` | only what this session is one side of, by its name |  |
 | `--json` | `show` | print JSON instead of Markdown |  |

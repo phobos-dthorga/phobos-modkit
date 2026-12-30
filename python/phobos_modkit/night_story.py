@@ -30,10 +30,11 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 
-from . import agent_programs, away, checkout_state, claims, claims_run, games_list, session_records
+from . import agent_programs, away, checkout_state, claims, claims_run, games_list, paths, session_records, work_folders
 from .manifest import READS
 from .progress import Progress
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -50,6 +51,8 @@ BEFORE_S, SLACK_S = 120, 30                     # a commit chained on a check is
 LANDED, BRANCH, HERE = "main", "branch", "here"
 WHERE = {LANDED: "on main", BRANCH: "pushed, not on main", HERE: "on this PC only"}
 MARK, FIELD = "\x1e", "\x1f"
+GITHUB = "noreply@github.com"                   # who commits what is merged with a press on GitHub
+PULL = re.compile(r" \(#\d+\)$")               # what it adds to the subject of a pull request it makes one commit of
 
 
 def _utc(seconds):
@@ -103,19 +106,32 @@ def window(environ=None, now=None, hours=None, night=None):
 
 def _repository(folder):
     """(what makes it one repository, its first checkout) for any folder inside a checkout, or None. A submodule belongs to what holds it."""
-    told = checkout_state._git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", timeout=20)
-    lines = (told or "").splitlines()
-    if len(lines) != 2:
-        return None
-    common = Path(lines[0])
-    if "modules" in (p.casefold() for p in common.parts) and ".git" in (p.casefold() for p in common.parts):
-        return None
-    return checkout_state._key(common), common.parent if common.name == ".git" else Path(lines[1])
+    outer = (checkout_state._git(folder, "rev-parse", "--show-superproject-working-tree", timeout=20) or "").strip()
+    if outer:
+        return _repository(outer)
+    common = (checkout_state._git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir", timeout=20) or "").strip()
+    parts = [p.casefold() for p in Path(common).parts]
+    known = None if not common or ("modules" in parts and ".git" in parts) else work_folders.first_checkout(folder)
+    return known and (checkout_state._key(common), known[1])
 
 
 def _reached(top, since, *refs):
     """Every commit since then that these can reach."""
     return set((checkout_state._git(top, "log", f"--since=@{since}", "--format=%H", *refs) or "").split()) if refs else set()
+
+
+def _same_change(top, one, other):
+    """Whether two commits make the same change, whatever they stand on: git's own number for a change (patch-id) says so."""
+    def number(commit):
+        try:
+            change = subprocess.run(["git", "--no-optional-locks", "-C", str(top), "diff-tree", "-p", "--root", commit], capture_output=True,
+                                    timeout=60, stdin=subprocess.DEVNULL)
+            told = subprocess.run(["git", "-C", str(top), "patch-id", "--stable"], input=change.stdout, capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return told.stdout.split(b" ")[0] or None
+    mine = number(one)
+    return mine is not None and mine == number(other)
 
 
 def _commits(top, since, until):
@@ -124,24 +140,38 @@ def _commits(top, since, until):
     folders = [top, *(line.removeprefix("worktree ") for line in trees if line.startswith("worktree "))]
     heads = [line[5:] for line in trees if line.startswith("HEAD ") and line[5:].strip("0")]
     told = checkout_state._git(top, "log", "--branches", "--remotes", *heads, f"--since=@{int(since)}", f"--until=@{int(until)}", "--no-merges",
-                               "--shortstat", f"--format={MARK}%H{FIELD}%h{FIELD}%ct{FIELD}%ce{FIELD}%D{FIELD}%s{FIELD}")
+                               "--shortstat", f"--format={MARK}%H{FIELD}%h{FIELD}%ct{FIELD}%ce{FIELD}%ae{FIELD}%an{FIELD}%D{FIELD}%s{FIELD}")
     if not told:
         return [], 0, folders
-    mine = (checkout_state._git(top, "config", "user.email") or "").strip().casefold()
-    main = checkout_state.main_branch(top)
-    if main is None:                                            # nowhere to push to: what is on the checkout's own branch has arrived
-        main = "HEAD"
-    on_main, pushed, found, others = _reached(top, int(since), main), _reached(top, int(since), "--remotes"), [], 0
+    mine, called = ((checkout_state._git(top, "config", key) or "").strip().casefold() for key in ("user.email", "user.name"))
+    mains = checkout_state.mains(top)                           # arrived on any remote's is arrived; one of this PC alone counts where no remote has one
+    mains = [m for m in mains if m.startswith("refs/remotes/")] or mains or ["HEAD"]    # none at all: what is on the checkout's own branch
+    on_main, pushed, found, others = _reached(top, int(since), *mains), _reached(top, int(since), "--remotes"), [], 0
     for block in told.split(MARK)[1:]:
-        full, short, at, email, names, subject, rest = block.split(FIELD, 6)
-        if mine and email.casefold() != mine:
+        full, short, at, email, wrote, writer, names, subject, rest = block.split(FIELD, 8)
+        merged = email.casefold() == GITHUB and mine != GITHUB  # theirs, where they wrote it: GitHub may give its own address for them there too
+        if mine and email.casefold() != mine and not (merged and (wrote.casefold() == mine or (called and writer.casefold() == called))):
             others += 1
             continue
         numbers = [int((re.search(rf"(\d+) {word}", rest) or [0, 0])[1]) for word in ("file", "insertion", "deletion")]
-        found.append({"hash": full, "short": short, "at": _utc(int(at)), "subject": subject[:400], "line": session_records.written(subject), "files": numbers[0], "added": numbers[1],
+        found.append({"hash": full, "short": short, "at": _utc(int(at)), "subject": subject[:400],
+                      "line": session_records.written(PULL.sub("", subject) if merged else subject), "merged": merged, "files": numbers[0], "added": numbers[1],
                       "removed": numbers[2], "tags": [n.strip()[5:] for n in names.split(",") if n.strip().startswith("tag: ")],
                       "where": LANDED if full in on_main else BRANCH if full in pushed else HERE})
-    return found, others, folders
+    there = {}                                                  # what was merged on GitHub, by the subject it had on its branch
+    for commit in found:
+        if commit["merged"] and commit["where"] == LANDED:
+            there.setdefault(commit["line"], []).append(commit)
+            commit["was"] = []
+    told_once = []                                              # one piece of work is told once; another one that only has its words is told too
+    for commit in found:
+        arrived = next((m for m in there.get(commit["line"], ()) if commit["at"] <= m["at"] and _same_change(top, commit["hash"], m["hash"])),
+                       None) if commit["where"] != LANDED else None
+        if arrived:
+            arrived["was"].append(commit["hash"])
+        else:
+            told_once.append(commit)
+    return told_once, others, folders
 
 
 # ---------------------------------------------------------------- the PC itself
@@ -157,7 +187,6 @@ def pc_began(platform=sys.platform, now=time.time):
         if platform.startswith("linux"):
             told = re.search(r"^btime (\d+)", Path("/proc/stat").read_text(encoding="ascii"), re.M)
             return int(told[1]) if told else None
-        import subprocess
         told = re.search(r"sec = (\d+)", subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=5,
                                                         stdin=subprocess.DEVNULL).stdout)
         return int(told[1]) if told else None
@@ -264,7 +293,7 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
         for commit in commits:
             where.setdefault(commit["line"], set()).add(top)
     for top, (commits, others, checkouts) in zip(tops, gits):
-        name = claims._repository_of(top)[0] if (top / ".git").exists() else top.name
+        name = paths.repository_name(top)
         if commits or others:
             repositories.append({"name": name, "root": str(top), "commits": len(commits), "landed": sum(c["where"] == LANDED for c in commits),
                                  "others": others})
@@ -274,7 +303,7 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
                 data = by_landing[commit["hash"]]
                 session, how = cast.of(data.get("session"), data["by"]), "landing"
             if session is None:
-                record = next((r for short, r in shown.get(commit["hash"][:7], ()) if commit["hash"].startswith(short)), None)
+                record = next((r for name_ in (commit["hash"], *commit.get("was", ())) for short, r in shown.get(name_[:7], ()) if name_.startswith(short)), None)
                 if record:
                     session, how = cast.of(record), "record"
             if session is None and len(commit["subject"]) >= session_records.SUBJECT:
@@ -287,7 +316,7 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
                     session, how = cast.of(wrote[0]), "words"
                     one = next(s for s in cast.all if s["key"] == session)
                     one["record"] = one["record"] or {k: wrote[0][k] for k in ("name", "cwd")}      # a quiet one: its name alone
-            if session is None:
+            if session is None and not commit["merged"]:        # one pressed on GitHub is chained on no check of this PC
                 run = next((r for r in every_run if claims.same_thing(r.get("repository") or "") == claims.same_thing(name)
                             and r.get("passed") and max(_at(r["began"]), _at(r["ended"]) - BEFORE_S) < at <= _at(r["ended"]) + SLACK_S), None)
                 if run:
@@ -456,7 +485,7 @@ def _show(args, environ, idle, say):
     began = _at(told["from"])
     say_when = lambda when: _local(when, long_ or not began <= _at(when) <= ended)      # the day too, wherever the time alone could be another day's
     if not data["programs"]:
-        report.lines.append("No agent program's own records were found, so only git and the line are told from.")
+        report.lines.append("No agent program's own records were found, so only git and the line are told from. Claude Code's are read, and no other's yet.")
     if data["needs"]:
         report.section("Left for you", Bullets([
             f"{_many(n['count'], 'question or request', 'questions or requests')} turned back: they are in {', '.join(n['repositories']) or 'their repositories'}"

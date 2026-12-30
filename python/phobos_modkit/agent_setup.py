@@ -1,0 +1,154 @@
+"""What to add to Claude Code's own settings so that agent sessions and D'thorga Companion's pages work together, with this PC's own paths in
+the lines (1.376.0; phobos-companion's docs/first-run-with-agents.md). `sessions setup` prints them.
+
+- **It writes nothing**: the lines are the person's to add, or to ask a session of theirs to add.
+- **Of the settings file only its hooks are looked at**, and only for whether ours are among them. None of it is printed or kept.
+- **The lines name this very Python**, so neither Node nor a checkout of this kit is needed.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+from . import paths, safe_copies
+
+AWAY, ANSWERS, HOLDS = "away", "answers", "holds"
+CARDS = "AskUserQuestion|ExitPlanMode"
+TIMEOUT_S = 15
+START_S = 60                    # the first start of the day may be slow, and a start-up hook holds nothing up but its own session
+# What each part does; the events it needs, each with the matcher our own lines give it, what a hook must take in to count, and the words of ours;
+# then the words that show one of its commands: ours, or the owner's own older lines.
+EVERY_TOOL = ("Bash", "Edit", "WebFetch", "mcp__server__tool")      # a hook that takes these in takes in whatever may ask for a permission
+STARTS = ("startup", "resume")
+PARTS = (
+    (AWAY, "While you are away, a question or a plan is turned back to the Decisions page, and a permission is answered no",
+     {"PreToolUse": (CARDS, tuple(CARDS.split("|")), ("away", "judge")), "PermissionRequest": (None, EVERY_TOOL, ("away", "judge"))},
+     (("away", "judge"), ("while-away.js",))),
+    (ANSWERS, "As it starts, a session reads your answers to the questions of its repository",
+     {"SessionStart": (None, STARTS, ("decisions", "brief"))}, (("decisions", "brief"),)),
+    (HOLDS, "As it starts, a session reads what it still holds, and where its work would clash with another's",
+     {"SessionStart": (None, STARTS, ("claims", "mine", "--session-start"))}, (("claims", "mine", "--session-start"),)),
+)
+OFF = "disableAllHooks"
+OFF_WORDS = f"Claude Code's settings turn every hook off ({OFF}), so nothing here works until that is taken out"
+NAMES = re.compile(r"[A-Za-z0-9_\-, |]*")          # a matcher of these alone is a list of whole names; any other is a pattern (Claude Code's own rule)
+FIXED = re.compile(r"--root[ =]+[\"']?(?![\"'$%.])")     # one repository by its path: no other is answered for
+# What our lines start. The kit's folder is a word of its own, and the session's folder is never looked in for a module (-P). It ends with 1 for
+# every fault: a hook that ends with 2, as Python itself does where a file is gone, blocks what it was asked about.
+START = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from phobos_modkit.__main__ import main; sys.exit(1 if main() else 0)")
+
+
+def claude_home(environ=None):
+    """Claude Code's own folder: CLAUDE_CONFIG_DIR, the setting, or .claude in the home folder."""
+    environ = os.environ if environ is None else environ
+    home = Path(environ.get("USERPROFILE") or environ.get("HOME") or Path.home())
+    return Path(paths.resolve(*safe_copies.CLAUDE_HOME, home / ".claude", None, environ))
+
+
+def _read(file):
+    """({event: [(its matcher, a command with its words)]}, whether it turns every hook off or None where it does not say) of one settings file.
+    ({}, None) where there is no such file, None where it cannot be read. A hook that cannot answer, or runs only now and then, is left out."""
+    try:
+        told = json.loads(Path(file).read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError):
+        return None
+    told = told if isinstance(told, dict) else {}
+    hooks, found = told.get("hooks"), {}
+    for event, groups in (hooks.items() if isinstance(hooks, dict) else ()):
+        for group in groups if isinstance(groups, list) else ():
+            for hook in group.get("hooks") or () if isinstance(group, dict) and isinstance(group.get("hooks"), list) else ():
+                if isinstance(hook, dict) and hook.get("type") == "command" and not any(hook.get(k) for k in ("async", "asyncRewake", "if")):
+                    words = hook.get("args") if isinstance(hook.get("args"), list) else []
+                    found.setdefault(event, []).append((group.get("matcher"), " ".join(map(str, [hook.get("command") or "", *words]))))
+    return found, told[OFF] if isinstance(told.get(OFF), bool) else None
+
+
+def _names(command, marks):
+    """Whether a command holds every word of one of these marks, in their order."""
+    for mark in marks:
+        at = 0
+        for word in mark:
+            at = command.find(word, at) + 1
+            if not at:
+                break
+        else:
+            return True
+    return False
+
+
+def _takes(matcher, word):
+    """Whether a hook's matcher takes in a tool, or a way to start, by Claude Code's own rule. One that does not read takes in nothing."""
+    if matcher in (None, "", "*"):
+        return True
+    if not isinstance(matcher, str):
+        return False
+    if NAMES.fullmatch(matcher):
+        return word in (name.strip() for name in re.split(r"[|,]", matcher))
+    try:
+        return re.search(matcher, word) is not None
+    except re.error:
+        return False
+
+
+def _has(hooks, part, own):
+    """Whether these hooks do a part, each thing it is for taken in by one of them. `own`: they are a repository's own, so its name in them is right."""
+    _, _, events, marks = part
+    return all(any(_takes(matcher, word) and _names(command, marks) and (own or not FIXED.search(command)) for matcher, command in hooks.get(event, ()))
+               for event, (_, wanted, _) in events.items() for word in wanted)
+
+
+def _files(environ, root):
+    """The person's settings, then a repository's own, the nearest last."""
+    return [claude_home(environ) / "settings.json", *(Path(root) / ".claude" / name for name in ("settings.json", "settings.local.json") if root)]
+
+
+def turned_off(environ=None, root=None):
+    """Whether every hook is turned off, as the nearest file that says so has it."""
+    said = [read[1] for file in _files(environ, root) if (read := _read(file)) and read[1] is not None]
+    return bool(said and said[-1])
+
+
+def set_up(part, environ=None, root=None):
+    """Whether a part is in the person's settings, or in a repository's own: True, False, or None where a file that is there cannot be read."""
+    part = next(p for p in PARTS if p[0] == part)
+    read = [_read(file) for file in _files(environ, root)]
+    if turned_off(environ, root):
+        return False
+    if any(one and _has(one[0], part, own=at > 0) for at, one in enumerate(read)):
+        return True
+    return None if None in read else False
+
+
+def _command(words, timeout):
+    """A hook that runs this kit by this Python. A bundled Python knows where the kit lies; any other is given its folder."""
+    inside = Path(__file__).resolve().parents[1]
+    bundled = any(Path(sys.executable).parent.glob("python*._pth"))
+    return {"type": "command", "command": sys.executable, "args": [*(["-m", "phobos_modkit"] if bundled else ["-P", "-c", START, str(inside)]), *words],
+            "timeout": timeout}
+
+
+def lines(parts):
+    """The settings that hold these parts, whole: {"hooks": {...}}."""
+    hooks = {}
+    for one in PARTS:
+        if one[0] in parts:
+            for event, (matcher, _, words) in one[2].items():
+                group = {"hooks": [_command(words, START_S if event == "SessionStart" else TIMEOUT_S)]}
+                hooks.setdefault(event, []).append({"matcher": matcher, **group} if matcher else group)
+    return {"hooks": hooks}
+
+
+def look(environ=None, asking=()):
+    """What is set up and what is not, with the lines for what is not. `asking` are the repositories that hold questions: where each of them has
+    its own start-up hook for the answers, the person's settings need none."""
+    found = [{"id": one[0], "words": one[1], "set": set_up(one[0], environ)} for one in PARTS]
+    for part in found:
+        if part["id"] == ANSWERS and not part["set"] and asking and all(set_up(ANSWERS, environ, root) for root in asking):
+            part["set"] = True
+    missing = [p["id"] for p in found if not p["set"]]
+    return {"file": str(claude_home(environ) / "settings.json"), "off": turned_off(environ), "parts": found, "lines": json.dumps(lines(missing), indent=2, ensure_ascii=False) if missing else None}

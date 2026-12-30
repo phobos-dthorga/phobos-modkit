@@ -52,7 +52,7 @@ import sys
 from . import agent_programs, file_lock
 from .files import atomic_write
 from .manifest import OWNER_PRESS, READS, RUNS, WRITES
-from .paths import companion_data, resolve
+from .paths import companion_data, resolve, store_name
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
@@ -160,7 +160,7 @@ def _repository_of(start):
             if "worktrees" in parts:
                 main = Path(*parts[:parts.index("worktrees")])
                 main = (folder / main).resolve() if not main.is_absolute() else main
-                return (main.parent.name if main.name == ".git" else main.name), folder
+                return store_name(main), folder
             if "modules" in parts:
                 outer = _repository_of(folder.parent)
                 if outer is not None:

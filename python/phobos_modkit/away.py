@@ -22,14 +22,13 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
-import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 
-from . import agent_programs, claims, file_lock, paths
+from . import agent_programs, agent_setup, claims, file_lock, paths
 from .files import atomic_write
 from .manifest import OWNER_PRESS, READS, WRITES
 from .report import Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -44,7 +43,6 @@ KEPT, KEPT_FOR = 200, timedelta(days=7)
 SPELLS_FOR = timedelta(days=8)
 SEEN_EVERY_S = 300              # an open spell is written again no more often than this
 LOCK_WAIT_S, LOCK_STALE_S = 3.0, 30.0
-HOOK = "while-away.js"
 PRESS, CLOCK = "press", "clock"
 QUESTION, PLAN, PERMISSION = "question", "plan", "permission"
 CARDS = {"AskUserQuestion": QUESTION, "ExitPlanMode": PLAN}
@@ -229,9 +227,14 @@ def why(state):
 
 REST = ("Then go on with everything that does not depend on it, and never guess the answer. If all of your work depends on it, end your turn "
         "and say so.")
+EXAMPLE = ('{"schemaVersion": 1, "decisions": [{"id": "save-format", "question": "Which format should a save take?", "context": "What it is about", '
+           '"options": [{"id": "json", "label": "JSON", "detail": "Easy to read"}, {"id": "binary", "label": "Binary", "detail": "Smaller"}], '
+           '"lean": "json", "why": "Your reason", "from": "the record or file it is about", "asked": "2026-12-30"}]}')
 WORDS = {
     QUESTION: "so nobody can answer a card now. Write the question in this repository's config/decisions.json in its place: every option you "
-              "were going to offer, your lean and why (phobos-modkit's docs/decisions.md). They answer it on the Decisions page. " + REST,
+              "were going to offer, your lean and why, beside those already there. A file with one question looks like this: " + EXAMPLE
+              + " Ids are lower-case letters, digits and hyphens, and one that was used before is never used again. They answer it on the "
+              "Decisions page. " + REST,
     PLAN: "so nobody can approve a plan now. Keep the plan in its file, name that file in your last words, and end your turn. They read it "
           "when they are back.",
     PERMISSION: "so nobody can give this permission now, and it is never given for them. Do the work in a way that needs no permission, or leave "
@@ -260,6 +263,11 @@ def judge(data, environ=None, now=None, idle=idle_seconds):
 
 # ---------------------------------------------------------------- the command
 
+def turned(environ=None):
+    """What was turned back in the last week as it was kept, oldest first."""
+    return _read(record_file(environ))["turned"]
+
+
 def turned_back(environ=None):
     """What was turned back in the last week, newest first, each with its session's name and the repository's folder."""
     from . import checkout_state, claims_run
@@ -271,17 +279,12 @@ def turned_back(environ=None):
         line = claims_run._fresh()
     names = checkout_state.Names(held, line)
     return [{**t, "by": names.of(t.get("session") or {}), "repository": Path(str(t.get("folder") or "")).name}
-            for t in reversed(_read(record_file(environ))["turned"])]
+            for t in reversed(turned(environ))]
 
 
 def hook_set_up(environ=None):
-    """Whether Claude Code's own settings name the hook, without which nothing is turned back; None when they cannot be read."""
-    environ = os.environ if environ is None else environ
-    folder = Path(environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    try:
-        return HOOK in (folder / "settings.json").read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
+    """Whether Claude Code's own settings hold the hooks, without which nothing is turned back; None when they are there and cannot be read."""
+    return agent_setup.set_up(agent_setup.AWAY, environ)
 
 
 def _show(environ, now, idle):
@@ -295,8 +298,10 @@ def _show(environ, now, idle):
         report.lines.append(f"Away by the clock after {state['afterMinutes']} minutes with no key or mouse; the last was "
                             f"{state['idleSeconds'] // 60} minutes ago.")
     if state["hook"] is False:
-        report.lines.append("**Nothing is turned back yet**: Claude Code's settings do not name "
-                            f"claude-hooks/{HOOK}. docs/away.md has the lines to add.")
+        report.lines.append("**Nothing is turned back yet**: " + (agent_setup.OFF_WORDS + "." if agent_setup.turned_off(environ) else
+                            "Claude Code's settings do not hold the lines for it. `sessions setup` prints them."))
+    elif state["hook"] is None:
+        report.lines.append("Whether anything is turned back could not be told: Claude Code's settings file does not read.")
     if turned:
         report.section("Turned back in the last week", Table(["When", "What", "Session", "Where"], [
             [_local(t["at"]) + ", " + claims._ago(t["at"], now), t["kind"], t["by"], t["repository"]] for t in turned]))
@@ -322,7 +327,8 @@ def main(argv=None, out=None, environ=None, now=None, idle=idle_seconds):
     try:
         args = _parser().parse_args(argv)
     except SystemExit as stop:
-        return EXIT_USAGE if stop.code else EXIT_OK
+        # a hook that ends with 2 blocks what it was asked about, and a fault of ours must never do that
+        return (1 if (argv or sys.argv[1:])[:1] == ["judge"] else EXIT_USAGE) if stop.code else EXIT_OK
     try:
         if args.report == "judge":
             answer = judge(json.loads(sys.stdin.buffer.read().decode("utf-8")), environ, now, idle)

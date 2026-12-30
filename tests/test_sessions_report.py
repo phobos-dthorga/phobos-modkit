@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -135,6 +136,36 @@ class TheWholeReport(SessionsTests):
         self.assertEqual(len(told["claims"]), 1)                 # the copy, one change behind
         self.board.with_name("claims-line.json").write_text("no")
         self.assertIn("does not read", self.show()["lineTrouble"])
+
+    def test_where_nobody_uses_the_line_the_sessions_come_first(self):
+        for name, status in (("alpha", "busy"), ("asks", "waiting"), ("done", "idle"), ("rests", "idle")):
+            self.file(name, status)
+        self.assertIn("# 4 sessions: 1 waits for you, 1 is working, 2 have finished their turn", self.command("show")[1])
+
+    def test_a_session_its_program_gives_no_name_is_told_by_its_folder(self):
+        self.file("alpha")
+        file, = self.own.iterdir()
+        file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text(encoding="utf-8")).items() if k != "name"}), encoding="utf-8")
+        self.assertEqual([s["name"] for s in self.show()["sessions"]], ["A session in my-mods"])
+
+    def test_checkouts_with_no_games_list_and_with_a_damaged_one(self):
+        code, said = self.command("checkouts", "--json")
+        self.assertEqual((code, json.loads(said)["data"]["checkouts"]), (0, []))
+        (self.base / "none.json").write_text("{ cut", encoding="utf-8")
+        code, said = self.command("checkouts")
+        self.assertEqual(code, 3)
+        self.assertIn("could not be read", said)
+
+    def test_a_worktree_with_unfinished_files_is_told_of(self):
+        repo, tree = self.base / "my-swords", self.base / "a-sword"
+        repo.mkdir()
+        for words in (("init", "-q", "-b", "main"), ("-c", "user.email=me@example.org", "-c", "user.name=Me", "-c", "commit.gpgsign=false", "commit", "-q",
+                      "--allow-empty", "-m", "first"), ("worktree", "add", "-q", "--detach", str(tree))):
+            subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(repo), *words], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+        (tree / "blade.txt").write_text("sharp", encoding="utf-8")
+        said = self.command("checkouts", "--root", str(repo))[1]
+        self.assertIn("0 of 1 checkouts hold unfinished files, and 1 worktree beside them", said)
+        self.assertIn("| my-swords | a-sword | 1 |", said)
 
     def test_away_is_in_it(self):
         self.assertEqual(self.show(idle=3600)["away"]["by"], "clock")

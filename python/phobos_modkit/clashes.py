@@ -1,7 +1,7 @@
 """clashes: where two agent sessions' unfinished work would clash once both reach main, said before either gets there (1.374.0;
 phobos-companion's docs/coordinator.md).
 
-    clashes show                    every place, in every repository on the games list and every one a session at work stands in
+    clashes show                    every place, in every repository on the games list and every one a session works in
     clashes show --root REPO        one repository
     clashes show --mine             only what this session is one side of
     clashes at-edit                 what a hook asks after an edit (claude-hooks/note-edit.js), never typed
@@ -18,6 +18,9 @@ Rules, fixed and the same each time: no AI decides anything here.
 
 - **Who changes theirs**: never the one whose work a landing has taken already; of two landings the later; else whoever changed the file
   last. One whose session is known not to run is not asked while the other's runs. Of a session that only claims the file, no more is said.
+- **Where nobody noted or claimed a file, the one running session that stands in that folder is named**, and said to be no more than that: no rule
+  goes by it, and it is told nothing for it.
+- **A repository with no remote is tried against its own main branch** (1.376.0). One with no main branch at all is not looked at.
 - **Work nobody touched for seven days is left out**, and counted. So are the clean copies `land` and the installs make for themselves.
 - **It only reads**: it fetches nothing and stops nobody. A session is told what it is one side of by the commands it runs itself,
   `land start` and `land look`, by `claims mine` as it starts, and once for each place right after an edit (`at-edit`, which keeps what it said).
@@ -35,7 +38,7 @@ from pathlib import Path
 import re
 import sys
 
-from . import agent_programs, checkout_state, claims, claims_run, file_lock, games_list, landing, sessions_report
+from . import agent_programs, checkout_state, claims, claims_run, file_lock, games_list, landing, sessions_report, work_folders
 from .landing_join import Clash, Rules
 from .manifest import READS, WRITES
 from .report import Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -362,16 +365,16 @@ def rehearse(top, main, pieces, rules):
 
 # ---------------------------------------------------------------- one repository
 
-def look(root, board, now=None, environ=None, titles=None, begun=None):
+def look(root, board, now=None, environ=None, titles=None, begun=None, running=file_lock.running):
     """The rehearsal of one repository, as plain data. `begun` is a landing nobody has started: (its files, its session, its name)."""
-    top = (checkout_state._git(root, "rev-parse", "--show-toplevel") or "").strip()
-    if not top:
+    known = work_folders.first_checkout(root)
+    if not known:
         raise checkout_state.NotACheckout(f"{root} is in no git checkout")
-    top = landing.main_checkout(Path(top))
+    top = known[1]
     repository, main = claims._repository_of(top.resolve())[0], checkout_state.main_branch(top)
     found = {"repository": repository, "root": str(top), "main": main, "pieces": 0, "old": 0, "clashes": [], "refusal": None}
     if main is None:
-        return {**found, "refusal": "it has no main branch on a remote, so nothing is on its way there"}
+        return {**found, "refusal": "it has no main branch, so nothing is on its way there; git config init.defaultBranch NAME says which one is"}
     since = (claims._now(now) - KEPT).timestamp()
     held, _ = claims.board_or_copy(board)
     try:
@@ -384,7 +387,7 @@ def look(root, board, now=None, environ=None, titles=None, begun=None):
         rules = landing.Config(top).rules
     except landing.Refused:
         rules = Rules()                                         # no landing.json: git's own join of text
-    folders = [Path(f) for f in _worktrees(top) if not OWN_COPY.search(str(f)) or Path(f) == top]
+    folders = [f for f in _worktrees(top) if not OWN_COPY.search(str(f)) or f == top]
 
     def one(folder):
         name = "the shared checkout" if folder == top else folder.name
@@ -405,7 +408,10 @@ def look(root, board, now=None, environ=None, titles=None, begun=None):
 
     for kept in landing.Landing.all(environ):
         try:
-            if kept.unfinished and not kept.data.get("commit") and landing.main_checkout(Path(kept.data["root"])) == top:
+            if not kept.unfinished or kept.data.get("commit"):
+                continue
+            its = work_folders.first_checkout(kept.data["root"])
+            if its and checkout_state._key(its[1]) == checkout_state._key(top):
                 pieces.append(as_landing(kept.data, kept.sides()))
         except (landing.Stopped, OSError, KeyError, IndexError, TypeError):
             continue                                            # its worktree is gone, or it was dropped just now: the others are still told
@@ -413,16 +419,32 @@ def look(root, board, now=None, environ=None, titles=None, begun=None):
         sides, session, by = begun
         by = by or (_name(names, session, titles) if session else None)
         pieces.append(as_landing({"id": THIS, "root": str(landing.top_of(root)), "by": by, "session": session, "began": _stamp(claims._now(now).timestamp())}, sides))
-    return {**found, "pieces": len(pieces), "old": trees.count("old"), "clashes": rehearse(top, main, pieces, rules)}
+    clashes = rehearse(top, main, pieces, rules)
+    nobody = [(clash, side) for clash in clashes for side in clash["sides"] if not side["who"] and side["where"] != "landing"]
+    if nobody:
+        standing = _standing(environ, running)
+        for clash, side in nobody:
+            there = standing.get(checkout_state._key(side["folder"]), ())
+            others = {w["id"] for s in clash["sides"] for w in s["who"]}    # one that works on the other side is no guess for this one
+            if len(there) == 1 and there[0]["id"] not in others:
+                side["who"] = there
+    return {**found, "pieces": len(pieces), "old": trees.count("old"), "clashes": clashes}
 
 
 def _worktrees(top):
-    found = []
-    for block in (checkout_state._git(top, "worktree", "list", "--porcelain") or "").split("\n\n"):
-        lines = block.splitlines()
-        if lines and lines[0].startswith("worktree ") and "bare" not in lines and not any(x.startswith("prunable") for x in lines):
-            found.append(lines[0].removeprefix("worktree "))
-    return found[:1] + sorted(found[1:], key=str.casefold)
+    found = checkout_state.trees(top)
+    return found[:1] + sorted(found[1:], key=lambda f: str(f).casefold())
+
+
+def _standing(environ, running):
+    """{checkout: the running sessions that stand in it}. Standing there is no proof of having written there, so each says it only stands."""
+    found = {}
+    for own in sessions_report.own_files(sessions_report.own_folder(environ), running)[0]:
+        top = (checkout_state._git(own["cwd"], "rev-parse", "--show-toplevel") or "").strip() if own["cwd"] else ""
+        if top:
+            found.setdefault(checkout_state._key(top), []).append({"name": own["name"] or f"a session in {own['folder']}", "id": own["id"],
+                                                                   "state": agent_programs.RUNNING, "claim": False, "stands": True})
+    return found
 
 
 def _titles(environ, running=file_lock.running):
@@ -430,26 +452,10 @@ def _titles(environ, running=file_lock.running):
     return {s["id"]: s["name"] for s in sessions_report.own_files(sessions_report.own_folder(environ), running)[0] if s["name"]}
 
 
-def everywhere(environ=None, running=file_lock.running):
-    """Every repository to look in when none is named: those on the games list, and those the sessions at work stand in."""
-    try:
-        listed = [Path(f) for f in games_list.repositories(games_list.games_file(environ=environ))]
-    except games_list.GamesListError:
-        listed = []                                             # no games list: where the sessions stand is enough
-    stands = {s["cwd"] for s in sessions_report.own_files(sessions_report.own_folder(environ), running)[0] if s["cwd"]}
-    known, more = {checkout_state._key(f) for f in listed}, []
-    for folder in sorted(stands):
-        top = (checkout_state._git(folder, "rev-parse", "--show-toplevel") or "").strip()
-        if top and checkout_state._key(top) not in known:
-            known.add(checkout_state._key(top))
-            more.append(Path(top))
-    return listed + more
-
-
 def of_session(clash, session, by=None):
-    """Whether a session is one side of a clash."""
+    """Whether a session is one side of a clash. One that only stands in the folder is not."""
     return any((session and w["id"] == session.get("id")) or (by and claims.same_thing(w["name"]) == claims.same_thing(by))
-               for side in clash["sides"] for w in side["who"])
+               for side in clash["sides"] for w in side["who"] if not w.get("stands"))
 
 
 def told(root, board, environ=None, session=None, by=None, landed=None, begun=None):
@@ -477,7 +483,7 @@ TOLD_FILE = ".told.json"        # beside a session's edit notes; note-edit.js as
 
 def _said_before(clash, root, identity):
     """What makes one clash the one already told: the file, the kind of it and who stands there besides. Its lines move with every edit."""
-    others = sorted({_key(w) for side in clash["sides"] for w in side["who"]} - {identity}) or sorted(s["name"] for s in clash["sides"])
+    others = sorted({_key(w) for side in clash["sides"] for w in side["who"] if not w.get("stands")} - {identity}) or sorted(s["name"] for s in clash["sides"])
     return "|".join([str(root), clash["kind"], clash["path"], *others])
 
 
@@ -516,7 +522,8 @@ def names_of(clash):
 
 
 def side_words(side):
-    who = " and ".join(w["name"] + (" (not running)" if w["state"] == agent_programs.NOT_RUNNING else "") for w in side["who"]) or "nobody known"
+    who = " and ".join(w["name"] + (" (works in that folder)" if w.get("stands") else " (not running)" if w["state"] == agent_programs.NOT_RUNNING else "")
+                       for w in side["who"]) or "nobody known"
     where = {"checkout": "", "worktree": f", in the worktree {side['name']}",
              "landing": ", this landing" if side["name"] == THIS else f", landing {side['name']}"}[side["where"]]
     return who + where
@@ -545,11 +552,12 @@ def next_words(clash):
             return f"{landing.brought_forward(main, side.get('ahead'))}. Then land resume"
         if side.get("ahead"):
             return f"Commit there what is unfinished in the files main changed too, then merge {main} into it, and git shows the place"
-        return landing.brought_forward(main) + (". land forward waits until the other session's files here join too" if clash.get("beside") else "")
+        waits = ". land forward waits until the other session's files here join too" if clash.get("beside") and main == landing.MAIN else ""
+        return landing.brought_forward(main) + waits
     if clash["changes"] is None:
         return "Agree which of you changes it, by a message"
     side = clash["sides"][clash["changes"]]
-    who = " and ".join(w["name"] for w in side["who"]) or f"whoever works in {side['name']}"
+    who = " and ".join(w["name"] + (", who works in that folder," if w.get("stands") else "") for w in side["who"]) or f"whoever works in {side['name']}"
     return f"{who} changes it: {clash['why']}"
 
 
@@ -582,7 +590,7 @@ def _parser():
     p = argparse.ArgumentParser(prog="clashes", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="report", required=True)
     s = sub.add_parser("show", help="every place where two sessions' unfinished work would clash, whose it is, and who changes theirs")
-    s.add_argument("--root", action="append", metavar="FOLDER", help="only this repository, by any folder in it (repeatable; default: those on the games list and those sessions stand in)")
+    s.add_argument("--root", action="append", metavar="FOLDER", help="only this repository, by any folder in it (repeatable; default: those on the games list and those sessions work in)")
     s.add_argument("--mine", action="store_true", help="only what the session running this is one side of")
     s.add_argument("--by", metavar="SESSION", help="only what this session is one side of, by its name")
     s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
@@ -592,7 +600,7 @@ def _parser():
 
 
 def _show(args, environ):
-    folders = args.root or everywhere(environ)
+    folders = args.root or work_folders.everywhere(environ)
     found = show([Path(f) for f in folders], claims.board_file(environ), environ)
     if args.mine or args.by:
         session = agent_programs.current(environ) if args.mine else None
@@ -638,7 +646,7 @@ def main(argv=None, out=None, environ=None):
     redact = keep if args.no_redact else home_redactor()
     try:
         (report, data), code = _show(args, environ), EXIT_OK
-    except (claims.ClaimError, landing.Stopped) as refused:
+    except (claims.ClaimError, landing.Stopped, games_list.GamesListError) as refused:
         report, data, code = Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)}, EXIT_REFUSED
     out.write((envelope_text("clashes", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
     return code

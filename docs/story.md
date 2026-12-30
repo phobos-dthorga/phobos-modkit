@@ -44,7 +44,8 @@ D'thorga Companion runs it when you press **Its last words**, and only then.
   says it, the story says that it could not be told.
 - **Files edited** are those a session edited itself, its scratch files among them. What helpers it started edited is not counted.
 - **A failed check was put right** when a later check of the same session in the same repository passed.
-- **Commits another person made** are counted for each repository, not told.
+- **Commits another person made** are counted for each repository, not told. What GitHub merged on a press is yours where you wrote it, and told
+  once where git finds the branch's commit to be the same change.
 - **A stretch of work** goes on through a quiet of up to 15 minutes, since a check can take so long.
 
 ## Examples

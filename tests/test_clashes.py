@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from landing_case import ME, OTHER, SEEN, LandingTests as Case, rows
-from phobos_modkit import agent_programs, checkout_state, claims, clashes, landing
+from phobos_modkit import agent_programs, checkout_state, claims, clashes, landing, work_folders
 
 BETWEEN = "between\n" * 6
 
@@ -59,8 +59,67 @@ class ForAStranger(Clashes):
         self.environ["CLAUDE_CONFIG_DIR"] = str(self.base / "claude")
         self.edit("a.txt", "mine\n", OTHER)
         self.write("a.txt", "theirs\n", tree)
-        self.assertEqual(clashes.everywhere(self.environ), [tree])
-        self.assertIn("1 place where", self.ask("show")[1])
+        self.assertEqual(work_folders.everywhere(self.environ), [self.repo])          # its first checkout, wherever the session stands
+        self.assertEqual(work_folders.worktrees(self.environ), [(tree, self.repo)])
+        said = self.ask("show")[1]
+        self.assertIn("1 place where", said)
+        self.assertIn("me (works in that folder), in the worktree tree", said)         # a guess, and said as one
+        clash, = clashes.look(self.repo, self.board, environ=self.environ, titles={})["clashes"]
+        self.assertFalse(clashes.of_session(clash, {"id": "s-me"}))                      # so it is told nothing for it
+
+    def stands(self, *who):
+        own = self.base / "claude" / "sessions"
+        own.mkdir(parents=True, exist_ok=True)
+        for old in own.iterdir():
+            old.unlink()
+        for name, folder in who:
+            (own / f"{name}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": f"s-{name}", "cwd": str(folder), "name": name}), encoding="utf-8")
+        self.environ["CLAUDE_CONFIG_DIR"] = str(self.base / "claude")
+
+    def test_a_session_does_not_clash_with_itself_for_standing_somewhere(self):
+        """Started in the shared checkout and at work in a worktree, as many are: who changed the shared one is not known, and not guessed."""
+        tree = self.tree()
+        self.write("a.txt", "mine\n")
+        self.write("a.txt", "theirs\n", tree)
+        self.note("a.txt", OTHER, tree)
+        self.stands((OTHER, self.repo))
+        clash, = self.look()["clashes"]
+        self.assertEqual([bool(side["who"]) for side in clash["sides"]].count(False), 1)
+
+    def test_who_merely_stands_there_changes_nothing_of_what_was_said(self):
+        tree = self.tree()
+        self.edit("a.txt", "mine\n")
+        self.write("a.txt", "theirs\n", tree)
+        said = []
+        for who in ((), (("Bystander", tree),), (("Third", tree),)):
+            self.stands(*who)
+            clash, = self.look()["clashes"]
+            said.append(clashes._said_before(clash, str(self.repo), f"s-{ME}"))
+        self.assertEqual(len(set(said)), 1)
+
+    def test_a_games_list_that_does_not_read_is_refused_in_words(self):
+        file = self.base / "broken.json"
+        file.write_text("{ cut", encoding="utf-8")
+        self.environ["PHOBOS_COMPANION_GAMES"] = str(file)
+        code, said = self.ask("show", "--json")
+        self.assertEqual((code, json.loads(said)["data"]["ok"]), (3, False))
+
+    def test_from_the_folder_above_a_bare_repositorys_worktrees(self):
+        project = self.base / "project"
+        project.mkdir()
+        self.git(self.base, "clone", "-q", "--bare", str(self.repo), str(project / ".bare"))
+        (project / ".git").write_text("gitdir: ./.bare\n", encoding="utf-8")
+        for name in ("one", "two"):
+            self.git(project, "worktree", "add", "-q", "--detach", name, "main")
+            self.write("a.txt", f"by {name}\n", project / name)
+        self.assertEqual([c["path"] for c in clashes.look(project, self.board, environ=self.environ, titles={})["clashes"]], ["a.txt"])
+
+    def test_the_way_on_where_main_is_not_lands_own(self):
+        """`land` lands on origin/main alone, so elsewhere git's own merge is named, and it works."""
+        self.assertIn("land forward", landing.brought_forward())
+        said = landing.brought_forward("main")
+        self.assertNotIn("land forward", said)
+        self.assertIn("git show main:FILE), then git merge --ff-only main,", said)
 
     def test_commits_of_its_own_count_as_unfinished(self):
         one, two = self.tree("one"), self.tree("two")
@@ -69,9 +128,24 @@ class ForAStranger(Clashes):
         self.write("a.txt", "not yet\n", two)
         self.assertEqual([f[1:3] for f in self.found()], [("a.txt", ["one", "two"])])
 
-    def test_no_remote_is_said(self):
+    def test_with_no_remote_the_main_of_this_pc_is_what_they_join(self):
         self.git(self.repo, "remote", "remove", "origin")
+        for name, text in (("sword", "sharp\n"), ("shield", "round\n")):
+            self.write("a.txt", text, self.tree(name))
+        self.assertEqual([f[:3] for f in self.found()], [("clash", "a.txt", ["shield", "sword"])])
+        self.git(self.repo, "branch", "-m", "main", "work")
         self.assertIn("no main branch", self.look()["refusal"])
+
+    def test_two_sessions_in_one_folder_are_not_guessed_between(self):
+        own = self.base / "claude" / "sessions"
+        own.mkdir(parents=True)
+        self.environ["CLAUDE_CONFIG_DIR"] = str(self.base / "claude")
+        for number, name in enumerate(("one", "two"), 1):
+            (own / f"{number}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": name, "cwd": str(self.repo), "name": name}), encoding="utf-8")
+        self.write("a.txt", "mine\n", self.repo)
+        self.write("a.txt", "theirs\n", self.tree())
+        clash, = self.look()["clashes"]
+        self.assertEqual([s["who"] for s in clash["sides"]], [[], []])
 
 
 class WhatClashes(Clashes):
@@ -258,6 +332,7 @@ class WhatHidOne(Clashes):
 
     def test_what_was_not_looked_at_is_said_in_the_first_line(self):
         self.git(self.second, "remote", "remove", "origin")
+        self.git(self.second, "branch", "-m", "main", "work")
         self.assertIn("1 repository not looked at", self.ask("show", "--root", str(self.repo), "--root", str(self.second))[1].splitlines()[0])
         self.assertIn("Nothing could be looked at", self.ask("show", "--root", str(self.second))[1])
 

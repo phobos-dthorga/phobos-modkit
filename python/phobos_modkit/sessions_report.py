@@ -2,7 +2,8 @@
 phobos-companion's docs/session-coordination.md, SC50 to SC59).
 
     sessions show         who has the PC, who waits, the last runs, every session and what it holds, and whether the person is away
-    sessions checkouts    whose each changed file is, in every repository on the games list
+    sessions checkouts    whose each changed file is, in every repository on the games list and every one a session works in
+    sessions setup        the lines that let sessions work together on this PC, and which of them are in Claude Code's settings (1.376.0)
 
 It gathers what others keep, and changes nothing: the claims board, the line, the landings, the edit notes, and Claude Code's own small file
 for each running session (its name, whether it is busy, and since when).
@@ -18,14 +19,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import re
 import sys
 
-from . import agent_programs, away, checkout_state, claims, claims_run, file_lock, games_list
+from . import agent_programs, agent_setup, away, checkout_state, claims, claims_run, file_lock, games_list, work_folders
 from .manifest import READS
-from .report import Report, Table, envelope_text, home_redactor, keep, render_markdown
+from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
 CLAUDE_CODE = "claude-code"
@@ -40,10 +40,7 @@ AT_ONCE = 4
 
 def own_folder(environ=None):
     """Where Claude Code keeps its running sessions' files."""
-    from . import paths, safe_copies
-    environ = os.environ if environ is None else environ
-    return Path(paths.resolve(*safe_copies.CLAUDE_HOME, Path(environ.get("USERPROFILE") or environ.get("HOME") or Path.home()) / ".claude",
-                              None, environ)) / "sessions"
+    return agent_setup.claude_home(environ) / "sessions"
 
 
 def _mood(status):
@@ -138,9 +135,11 @@ def _told(one, others, now):
     else:
         doing, words = UNKNOWN, "typed by hand, or by an older kit" if not one["session"] else "its program gives no process number"
     typed = list(one["names"].values())
+    folder = (own or {}).get("folder")
+    unnamed = f"A session in {folder}" if folder else "A session with no name"      # Claude Code may leave the name out
     since = own["since"] if own and own["mood"] == doing else (one["session"] or {}).get("seen") if doing == OFF else None
-    return {"id": (own or one["session"] or {}).get("id"), "name": (own or {}).get("name") or (typed[-1] if typed else "A session with no name"), "typed": typed,
-            "program": agent_programs.name_of(own or one["session"]), "folder": (own or {}).get("folder"), "state": state, "doing": doing,
+    return {"id": (own or one["session"] or {}).get("id"), "name": (own or {}).get("name") or (typed[-1] if typed else unnamed), "typed": typed,
+            "program": agent_programs.name_of(own or one["session"]), "folder": folder, "state": state, "doing": doing,
             "words": words, "since": since, "holds": one["holds"], "place": place["place"] if place else None}
 
 
@@ -209,18 +208,30 @@ def checkouts(folders, board):
 
 # ---------------------------------------------------------------- the command
 
+COUNTED = {YOU: ("waits for you", "wait for you"), WORKING: ("is working", "are working"), LINE: ("is in the line", "are in the line"),
+           IDLE: ("has finished its turn", "have finished their turn"), OFF: ("is not running", "are not running"),
+           UNKNOWN: ("cannot be told", "cannot be told")}
+
+
+def _counted(counts):
+    """How every session stands, in a sentence, for a PC where nobody uses the line."""
+    all_, said = sum(counts.values()), [f"{n} {COUNTED[doing][n != 1]}" for doing, n in counts.items() if n]
+    return f"{all_} session{'' if all_ == 1 else 's'}: {', '.join(said)}"
+
+
 def _show(environ):
     data = show(environ)
     line = data["lines"][0] if data["lines"] else None
     holder, waiting = (line["holder"], line["waiting"]) if line else (None, [])
-    report = Report((f"{holder['by']} has {line['what']}" if holder else "The PC is free")
+    report = Report(_counted(data["counts"]) if data["sessions"] and not (holder or waiting or data["runs"]) else
+                    (f"{holder['by']} has {line['what']}" if holder else "The PC is free")
                     + (f"; {len(waiting)} wait{'s' if len(waiting) == 1 else ''}" if waiting else "; nobody waits"))
     for trouble in filter(None, (data["trouble"] and f"The claims board {data['trouble']['why']}.", data["lineTrouble"])):
         report.lines.append(f"**{trouble}**")
     if data["away"]["away"]:
         report.lines.append(f"The owner is away: {away.why(data['away'])}.")
     if data["namesOnlyAsTyped"]:
-        report.lines.append("Names only as typed: no session's own file could be read.")
+        report.lines.append("Names only as typed: no session's own file could be read. Claude Code's are read, and no other agent program's yet.")
     if waiting:
         report.section("Who goes next", Table(["Place", "Who", "Why"], [[w["place"], w["by"], w["why"]] for w in waiting]))
     if data["sessions"]:
@@ -233,22 +244,45 @@ def _show(environ):
 
 
 def _checkouts(args, environ):
-    folders = args.root or games_list.repositories(games_list.games_file(environ=environ))
+    folders = args.root or work_folders.everywhere(environ)
     found = checkouts([Path(f) for f in folders], claims.board_file(environ))
-    report = Report(f"{sum(bool(c.get('files')) for c in found)} of {len(found)} checkouts hold unfinished files")
+    trees = [(c["repository"], t) for c in found for t in c.get("worktrees", ()) if t["unfinished"]]
+    report = Report(f"{sum(bool(c.get('files')) for c in found)} of {len(found)} checkouts hold unfinished files"
+                    + (f", and {len(trees)} worktree{'' if len(trees) == 1 else 's'} beside them" if trees else ""))
     report.section("Checkouts", Table(["Repository", "Behind", "One session's", "Nobody's", "Two sessions'"], [
         [c["repository"], c.get("behind"), *(sum(f["whose"] == whose for f in c.get("files", ()))
                                              for whose in (checkout_state.ONE, checkout_state.NOBODY, checkout_state.TWO))] for c in found]))
+    if trees:
+        report.section("Worktrees with unfinished files", Table(["Repository", "Worktree", "Files", "Last edit noted"], [
+            [name, Path(t["folder"]).name, t["unfinished"], (t["lastEdit"] or {}).get("by")] for name, t in trees]))
     return report, {"checkouts": found}
+
+
+def _setup(environ):
+    data = agent_setup.look(environ, [f for f in work_folders.everywhere(environ) if (f / "config" / "decisions.json").is_file()])
+    missing = [p for p in data["parts"] if not p["set"]]
+    report = Report("Every part is set up" if not missing else f"{len(missing)} of {len(data['parts'])} parts are not set up")
+    if data["off"]:
+        report.lines.append(f"**{agent_setup.OFF_WORDS}.**")
+    report.section("The parts", Table(["What it does", "In Claude Code's settings"], [
+        [p["words"], {True: "yes", False: "no", None: "that file does not read"}[p["set"]]] for p in data["parts"]]))
+    if missing:
+        report.section("The lines to add", Bullets([
+            "They hold this PC's own paths, as they must",
+            f"They go in {data['file']}. Where it holds hooks already, join these to them, event by event; or ask a session of yours to do it",
+            "A session started afterwards works by them"]))
+        report.sections[-1].blocks.append("```json\n" + data["lines"] + "\n```")
+    return report, data
 
 
 def _parser():
     p = argparse.ArgumentParser(prog="sessions", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="report", required=True)
     s = sub.add_parser("show", help="who has the PC and who waits, the last runs, every session and what it holds, and whether the person is away")
-    c = sub.add_parser("checkouts", help="whose each changed file is, in every repository on the games list")
+    c = sub.add_parser("checkouts", help="whose each changed file is, in every repository on the games list and every one a session works in")
     c.add_argument("--root", action="append", metavar="FOLDER", help="only this checkout (repeatable)")
-    for parser in (s, c):
+    u = sub.add_parser("setup", help="the lines that let sessions work together on this PC, and which of them are in Claude Code's settings")
+    for parser in (s, c, u):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -260,9 +294,9 @@ def main(argv=None, out=None, environ=None):
         args = _parser().parse_args(argv)
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
-    redact = keep if args.no_redact else home_redactor()
+    redact = keep if args.no_redact or args.report == "setup" else home_redactor()      # a hook is run as it is written: ~ is no folder to it
     try:
-        report, data = _show(environ) if args.report == "show" else _checkouts(args, environ)
+        report, data = _show(environ) if args.report == "show" else _setup(environ) if args.report == "setup" else _checkouts(args, environ)
         code = EXIT_OK
     except (claims.ClaimError, games_list.GamesListError) as refused:
         report, data, code = Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)}, EXIT_REFUSED
@@ -272,7 +306,8 @@ def main(argv=None, out=None, environ=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"show": {"question": "Which agent sessions are at work, who waits, and does one wait for me?"},
-                        "checkouts": {"question": "Whose is each unfinished file in my repositories?"}}}
+                        "checkouts": {"question": "Whose is each unfinished file in my repositories?"},
+                        "setup": {"question": "What must I add to Claude Code's settings so that my sessions work together?"}}}
 
 if __name__ == "__main__":
     sys.exit(main())

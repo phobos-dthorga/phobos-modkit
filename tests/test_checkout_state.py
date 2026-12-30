@@ -185,6 +185,79 @@ class WhatANoteSays(CheckoutTests):
         self.assertEqual((last["by"], last["state"]), ("x", "running"))
 
 
+class WhichIsMain(CheckoutTests):
+    """What a repository's main branch is called, for people whose isn't origin/main."""
+
+    def named(self):
+        return checkout_state.main_branch(self.repo)
+
+    def test_a_remote_by_another_name(self):
+        self.git(self.repo, "remote", "rename", "origin", "github")
+        self.assertEqual(self.named(), "github/main")
+
+    def test_a_main_by_another_name(self):
+        self.git(self.repo, "remote", "remove", "origin")
+        self.git(self.repo, "branch", "-m", "main", "trunk")
+        self.git(self.repo, "init", "-q", "--bare", "-b", "trunk", str(self.base / "other.git"))
+        self.git(self.repo, "remote", "add", "origin", str(self.base / "other.git"))
+        self.git(self.repo, "push", "-q", "origin", "trunk")
+        self.assertEqual(self.named(), "origin/trunk")           # its one branch
+        self.git(self.repo, "push", "-q", "origin", "trunk:side")
+        self.assertIsNone(self.named())                          # of two, nobody can say
+        self.git(self.repo, "config", "init.defaultBranch", "trunk")
+        self.assertEqual(self.named(), "origin/trunk")
+
+    def test_no_remote(self):
+        self.git(self.repo, "remote", "remove", "origin")
+        self.git(self.repo, "checkout", "-qb", "side")
+        self.assertEqual(self.named(), "main")
+        self.git(self.repo, "branch", "-D", "main")
+        self.assertIsNone(self.named())                          # the branch that is merely checked out is not main
+
+    def test_the_only_branch_pushed_is_not_main_beside_one_that_is(self):
+        self.git(self.repo, "init", "-q", "--bare", "-b", "main", str(self.base / "other.git"))
+        self.git(self.repo, "remote", "set-url", "origin", str(self.base / "other.git"))
+        self.git(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
+        self.git(self.repo, "push", "-q", "origin", "main:feature")
+        self.assertEqual(self.named(), "main")
+
+    def test_of_several_remotes_the_one_main_follows_then_origin(self):
+        origin = str(self.base / "origin.git")
+        for name in ("fork", "upstream"):
+            self.git(self.repo, "remote", "add", name, origin)
+            self.git(self.repo, "fetch", "-q", name)
+        self.git(self.repo, "branch", "-q", "--unset-upstream", "main") if self.tracks() else None
+        self.assertEqual(self.named(), "origin/main")
+        self.git(self.repo, "branch", "-q", "--set-upstream-to", "fork/main", "main")
+        self.assertEqual(self.named(), "fork/main")
+        self.git(self.repo, "branch", "-q", "--unset-upstream", "main")
+        self.git(self.repo, "remote", "remove", "origin")
+        self.assertEqual(self.named(), "upstream/main")          # and never this PC's own, which may be behind it
+        self.assertEqual(checkout_state.mains(self.repo), ["refs/remotes/upstream/main", "refs/remotes/fork/main", "refs/heads/main"])
+
+    def tracks(self):
+        return checkout_state._git(self.repo, "config", "branch.main.remote")
+
+    def test_a_checkout_whose_store_lies_elsewhere(self):
+        """A submodule, and a clone made with --separate-git-dir: git names the store first, which is no checkout."""
+        self.git(self.repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(self.base / "origin.git"), "ext/lib")
+        inner = self.repo / "ext" / "lib"
+        self.assertEqual(checkout_state.trees(inner), [inner])
+        apart = self.base / "apart"
+        self.git(self.base, "clone", "-q", "--separate-git-dir", str(self.base / "store"), str(self.base / "origin.git"), str(apart))
+        self.assertEqual(checkout_state.trees(apart), [apart])
+        tree = self.base / "of-apart"
+        self.git(apart, "worktree", "add", "-q", "--detach", str(tree))
+        self.assertEqual(checkout_state.trees(apart), [apart, tree])
+        self.assertEqual(checkout_state.trees(tree), [tree])     # git keeps nowhere where the first one is
+
+    def test_a_bare_repository_is_no_checkout(self):
+        self.git(self.base, "clone", "-q", "--bare", str(self.repo), "bare.git")
+        tree = self.base / "first"
+        self.git(self.base / "bare.git", "worktree", "add", "-q", str(tree), "main")
+        self.assertEqual(checkout_state.trees(tree), [tree])
+
+
 class Worktrees(CheckoutTests):
     def test_one_that_is_behind_with_unfinished_work(self):
         tree = self.base / "worktrees" / "w"
