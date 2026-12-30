@@ -155,5 +155,7 @@ theirs by the agent that moved them, for the owner to revise.
   same files or rules into one session, and keep apart one that is large or needs sources of its own. **Say which can run side by
   side** (none changes another's files), which must follow one another, and what each may wait on: a claim another session holds,
   the gate's one run at a time. The wording is the agent's, for the owner to revise.
+- **Before acting on a change in a shared checkout that is not yours**, ask whose it is: `python -m phobos_modkit claims files --root REPO`
+  (kit 1.366.0). "Nobody's" is a question for the other sessions, never leave to throw it away.
 - **A refused claim is a question for its holder**, sent as a message, never a reason to pick around it silently. A claim more than
   a day old is shown as old; take it over with `--force` only once the board says its session is not running and it will not come back, or it agreed.

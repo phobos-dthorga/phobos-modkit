@@ -31,6 +31,7 @@ round. They are the hard edge of the traps list, [rules/traps.md](../rules/traps
 | `ask-before-stopping-a-gate.js` | Before TaskStop or KillShell | A background task that is a gate and has run for less than 45 minutes: let it finish. **It never asks the owner** (30 Dec 2026: such a question once waited 59.6 hours while they slept) | Every other task; a gate still waiting its turn for the PC; a gate that has run longer, which has hung | Owner, 20 Dec 2026; decides by itself since 30 Dec 2026 |
 | `paths-as-written.js` | Before Read, Edit, Write, NotebookEdit, Grep or Glob | A shell-escaped path (`Google\ Drive`), and a near-miss folder name (`Google Guide` beside `Google Drive`: 6 letters or more, at most 3 off), naming the right path | Paths that exist; a new file; a new folder Write makes for its file; short names such as sibling worktrees | Owner, 20 Dec 2026 |
 | `check-decisions-file.js` | After Edit or Write | Tells the session at once when the kit's own decisions reader would refuse the `config/decisions.json` it just changed (a dotted or capital id stalls the owner's Decisions page) | Every other file | Owner, 20 Dec 2026 |
+| `note-edit.js` | After Edit, Write or NotebookEdit | Nothing: it writes a note of the file's path, the session and the time beside the claims board, for [`claims files`](../docs/claims.md#whose-each-changed-file-is). Nothing of the file; kept seven days, on this PC | Files in no git checkout | Owner, 30 Dec 2026 |
 
 `shell-guards.js` runs the first five. Before each guard was switched on, it was run over the owner's past tool calls (53,548
 commands and 52,981 file paths, 20 Dec 2026) and narrowed until what it stopped was a real case of its trap.
@@ -50,7 +51,9 @@ In `~/.claude/settings.json`, with the path to this checkout as `<kit>`:
 ],
 "PostToolUse": [
   {"matcher": "Edit|Write", "hooks": [
-    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/check-decisions-file.js"], "timeout": 30}]}
+    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/check-decisions-file.js"], "timeout": 30}]},
+  {"matcher": "Edit|Write|NotebookEdit", "hooks": [
+    {"type": "command", "command": "node", "args": ["<kit>/claude-hooks/note-edit.js"], "timeout": 10}]}
 ]
 ```
 

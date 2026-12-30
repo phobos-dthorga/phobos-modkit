@@ -67,4 +67,4 @@ function inOwnTree(command, data) {
   return OWN.test(command) || OWN.test(` ${data?.cwd ?? ''}`);
 }
 
-module.exports = { bare, guard, toolGuard, afterGuard, inOwnTree };
+module.exports = { bare, guard, toolGuard, afterGuard, readInput, inOwnTree };

@@ -205,6 +205,7 @@ def _record(line, claim, passed, code=None, now=None):
     run = claim["run"]
     line["runs"].append({"id": run["id"], "what": claim["what"], "by": claim["by"], "began": run["began"], "ended": _stamp(now),
                          "passed": passed, "code": code,
+                         **({"session": claim["session"]} if claim.get("session") else {}),
                          **{k: run[k] for k in ("repository", "command", "key", "lands", "more", "note") if run.get(k)}})
 
 

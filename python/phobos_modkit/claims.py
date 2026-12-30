@@ -5,6 +5,7 @@
     claims release WHAT --by SESSION [--force]          lets it go (--force: one another session left behind)
     claims release --all --by SESSION                   lets go of everything a session holds
     claims mine [--by SESSION] [--session-start]        what this session still holds; silent at a session's start when it holds nothing
+    claims files [--root REPO]                          whose each changed file of a checkout is, and its worktrees (checkout_state.py)
     claims run WHAT --by SESSION [--after X] -- COMMAND  waits in line for WHAT, runs COMMAND, lets go however it ends (claims_run.py)
 
 WHAT is a few plain words naming the thing: "phobos-modkit 1.44.0", "phobos-rimworld row 237", "D'thorga Framework 0.174.0".
@@ -615,6 +616,8 @@ def _parser():
     m.add_argument("--by", help="the session's name, where its agent program gives no ID of its own")
     m.add_argument("--session-start", action="store_true",
                    help="for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again")
+    f = sub.add_parser("files", help="whose each changed file of a shared checkout is, and which of its worktrees are behind")
+    f.add_argument("--root", default=".", help="the checkout, or any folder in it (default: the current folder)")
     w = sub.add_parser("run", help="waits in line for a thing, runs a command in its turn, and lets go however it ends")
     w.add_argument("what", help='the thing only one may use at a time ("PC heavy run")')
     w.add_argument("command", nargs="*", help="after --: the command and its arguments; its exit code is this one's too")
@@ -626,7 +629,7 @@ def _parser():
     w.add_argument("--more", action="store_true", help="another run of this session is coming, so one waiting for it waits on")
     w.add_argument("--note", help="what it is for, in a few words")
     w.add_argument("--limit", type=float, metavar="MINUTES", help="end the command after so long (exit code 124); without it nothing does")
-    for parser in (s, t, r, m):
+    for parser in (s, t, r, m, f):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -700,6 +703,66 @@ def _mine(args, path, session, environ, answer):
     return EXIT_OK
 
 
+WHOSE = {"one": "one session's", "nobody": "nobody's", "two": "two sessions'"}
+FILES_SHOWN = 100
+
+
+def _file_words(found, now):
+    """Who holds a file and who last edited it, in words."""
+    words = [f"{c['by']}" + ("" if c["state"] == agent_programs.RUNNING else f" (its session: {c['words']})") for c in found["claims"]]
+    last = found["lastEdit"]
+    if last and (not found["claims"] or found["whose"] == "two"):
+        words.append(f"last edit by {last['by']}, {_ago(last['at'], now)}")
+    if last and found["changedLater"]:
+        words.append("changed again since by something that leaves no note")
+    return "; ".join(words)
+
+
+def _ago(when, now=None):
+    hours = _hours(when, _now(now))
+    return "?" if hours is None else f"{_age(hours)} ago"
+
+
+def _files(args, path, answer):
+    """`claims files`: the state of a shared checkout. It says whose a change is, never that one may be thrown away."""
+    from . import checkout_state
+    found = checkout_state.look(args.root, path)
+    files, trees = found["files"], found["worktrees"]
+    counts = {kind: sum(f["whose"] == kind for f in files) for kind in ("two", "nobody", "one")}
+    told = ", ".join(f"{n} {WHOSE[kind]}" for kind, n in counts.items() if n)
+    report = Report(f"{found['repository']}: {len(files)} changed file{'' if len(files) == 1 else 's'} ({told})" if files
+                    else f"{found['repository']}: nothing changed")
+    if found["boardTrouble"]:
+        report.lines.append(f"**{found['boardTrouble']}**")
+    order = ("two", "nobody", "one")
+    rows = [[f["path"], f["change"], WHOSE[f["whose"]], _file_words(f, None)]
+            for f in sorted(files, key=lambda f: (order.index(f["whose"]), f["path"]))]
+    if rows:
+        more = [f"And {len(rows) - FILES_SHOWN} more: --json lists every one."] if len(rows) > FILES_SHOWN else []
+        report.section("Changed files", Table(["File", "Change", "Whose", "Who"], rows[:FILES_SHOWN]), *more)
+    main_name, here = found["main"] or "its main branch", trees[0]
+    if here["behind"] or here["ahead"]:
+        report.lines.append(f"This checkout is {_far(here)} {main_name}, as last fetched.")
+    others = [t for t in trees[1:] if t["behind"] or t["ahead"] or t["unfinished"]]
+    if others:
+        report.section("Its worktrees", Table(["Worktree", f"Against {main_name}", "Unfinished files", "Last edit"],
+                                              [[t["folder"], _far(t), "cannot tell" if t["unfinished"] is None else t["unfinished"],
+                                                f"{t['lastEdit']['by']}, {_ago(t['lastEdit']['at'])}" if t["lastEdit"] else ""] for t in others]))
+    if found["leftBehind"]:
+        report.section("Turns left behind", Bullets([f"{t['what']}, by {t['by']}: its run was left behind, and the next in line takes it"
+                                                     for t in found["leftBehind"]]))
+    report.section("What this cannot see", Bullets([
+        "An edit made by a script or a shell command leaves no note, so \"nobody's\" is a question to ask, not an answer.",
+        "It says whose a change is. Whether it may go is for its session, or the owner, to say."]))
+    answer(report, found)
+    return EXIT_OK
+
+
+def _far(tree):
+    parts = [f"{tree[side]} {side}" for side in ("behind", "ahead") if tree[side]]
+    return " and ".join(parts) or ("level" if tree["behind"] is not None else "cannot tell")
+
+
 def main(argv=None, out=None, environ=None, cwd=None):
     out = out or sys.stdout
     given = list(sys.argv[1:] if argv is None else argv)
@@ -762,6 +825,8 @@ def main(argv=None, out=None, environ=None, cwd=None):
                 report.section("Kept, as a run has it now and lets go by itself", Bullets([c["what"] for c in still]))
             answer(report, {"ok": True, "released": gone, "places": [e["what"] for e in places]})
             return EXIT_OK
+        if args.report == "files":
+            return _files(args, path, answer)
         if args.report == "mine":
             return _mine(args, path, session, environ, answer)
     except ClaimError as refused:

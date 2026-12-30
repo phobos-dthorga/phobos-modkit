@@ -30,6 +30,7 @@ python -m phobos_modkit claims take "phobos-modkit 1.44.0" --by phobos-rimworld-
 python -m phobos_modkit claims release "phobos-modkit 1.44.0" --by phobos-rimworld-11
 python -m phobos_modkit claims release --all --by phobos-rimworld-11
 python -m phobos_modkit claims mine                   what this session still holds
+python -m phobos_modkit claims files --root REPO      whose each uncommitted change in a shared checkout is
 python -m phobos_modkit claims run "PC heavy run" --by phobos-rimworld-11 -- python scripts/check-all.py
 ```
 
@@ -44,6 +45,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `take` | Holds a thing for a session. Adds or refreshes one claim on the board, putting a damaged board's last good copy back first. | writes |
 | `release` | Lets a thing go. Removes a session's claims from the board, putting a damaged board's last good copy back first. | writes |
 | `mine` | What this session still holds. Writes down on this session's claims that it runs again, in this process. | writes, with `--session-start` |
+| `files` | Whose each changed file of a shared checkout is, and which of its worktrees are behind. | reads only |
 | `run` | Waits in line for a thing, runs a command in its turn, and lets go however it ends. Runs the command given, in its turn; puts one claim on the board and takes it off again. | runs other programs |
 
 | Option | Reports | What it does | Default |
@@ -60,6 +62,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--force` | `release` | let go of a claim another session left behind |  |
 | `--by VALUE` | `mine` | the session's name, where its agent program gives no ID of its own |  |
 | `--session-start` | `mine` | for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again |  |
+| `--root VALUE` | `files` | the checkout, or any folder in it (default: the current folder) | `.` |
 | `WHAT` | `run` | the thing only one may use at a time ("PC heavy run") |  |
 | `COMMAND ...` | `run` | (optional) after --: the command and its arguments; its exit code is this one's too |  |
 | `--after X` | `run` | what must come first: a version once main holds it ("phobos-modkit 1.365.0"), or a session once its run passed (repeatable) |  |
@@ -68,7 +71,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--limit MINUTES` | `run` | end the command after so long (exit code 124); without it nothing does |  |
 
 - Names in capitals are given bare, without a flag, in the order shown.
-- [Common options](common-options.md) explains `--json` and `--no-redact`, which many commands share.
+- [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
 
 ## Outputs
@@ -103,6 +106,22 @@ macOS does not say when a process began, so a reused number is taken for the ses
 
 **At a session's start**, one hook in the owner's own Claude settings says what it still holds, and nothing when it holds nothing:
 `claims mine --session-start`.
+
+### Whose each changed file is
+
+`claims files` answers it for every file git sees as changed (1.366.0), and changes nothing:
+
+| It says | When |
+| --- | --- |
+| one session's | A claim names the file, or a folder it lies in |
+| nobody's | No claim does. Its last editor is named where there is a note |
+| two sessions' | Two claims do, or another session than the claim's edited it last |
+
+- **The notes** come from a hook, `claude-hooks/note-edit.js`: a file's path, the session and the time, nothing of the file. They lie in
+  `edit-notes` beside the board, on this PC only, and count for seven days.
+- **An edit made by a script or a shell command leaves no note.** So "nobody's" is a question to ask, never leave to throw a file away.
+- **Its worktrees** are listed when they are behind or ahead of the main branch as last fetched, or hold unfinished files, and so is
+  a turn left behind.
 
 ### A damaged board
 

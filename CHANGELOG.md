@@ -4,6 +4,19 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.366.0] - 2026-12-30
+
+**Whose is this change? `claims files` answers for every changed file of a shared checkout** (slice sc-s4 of phobos-rimworld's list; the
+owner's go of 30 Dec 2026). The design is phobos-companion's `docs/session-coordination.md`, SC39 to SC42.
+
+### Added
+
+- **`claims files --root REPO`**: each changed file is one session's, nobody's or two sessions', with who claims it, who edited it last, and
+  whether that session runs. It lists worktrees that are behind or hold unfinished work, and a turn left behind. It changes nothing, and
+  never says a file may be thrown away. [docs/claims.md](docs/claims.md#whose-each-changed-file-is).
+- **A hook notes each edit a session makes**: the file's path, the session and the time, nothing of the file, kept seven days on this PC.
+  `claude-hooks/note-edit.js`.
+
 ## [1.365.0] - 2026-12-30
 
 **One line for the PC's one heavy run, and a run that always lets go** (slice sc-s3 of phobos-rimworld's list; the owner's go of 30 Dec
