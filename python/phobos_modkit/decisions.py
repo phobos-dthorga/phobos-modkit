@@ -401,6 +401,8 @@ def _parser():
     r.add_argument("--from", dest="source", help="where it was raised, such as the Companion's Code health page")
     b = sub.add_parser("brief", help="a few lines for a session's start: answers to act on, by the record that asked; nothing when none")
     b.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: the current folder)")
+    b.add_argument("--session-start", action="store_true",
+                   help="for a start-up hook: silent in an agent program this kit does not know")
     t = sub.add_parser("settle", help="a raised question is written into the repository's config/decisions.json")
     t.add_argument("--root", required=True, help="the repository the question is about")
     t.add_argument("--id", required=True, help="the raised question")

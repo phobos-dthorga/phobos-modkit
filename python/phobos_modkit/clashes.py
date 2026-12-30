@@ -492,7 +492,7 @@ def at_edit(data, environ=None, now=None):
     of in that repository and has not been told here. The edit stands, whatever is said."""
     given = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
     file, identity = given.get("file_path") or given.get("notebook_path"), str(data.get("session_id") or "")
-    if not isinstance(file, str) or not re.fullmatch(r"[\w-]{1,200}", identity):
+    if not isinstance(file, str) or not re.fullmatch(r"[\w-]{1,200}", identity) or not agent_programs.asking(data, environ):
         return None
     board = claims.board_file(environ)
     memory = checkout_state.notes_folder(board) / f"{identity}{TOLD_FILE}"

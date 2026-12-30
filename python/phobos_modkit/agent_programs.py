@@ -8,6 +8,11 @@ A session is never said to have ended, since a closed one can be resumed days la
 - **running**: its process is there, and began before the session was last seen (a number given to another program is told apart).
 - **notRunning**: its process has gone, or the same process has since been seen with another session (Claude Code's /clear does that).
 - **unknown**: no process number, or nothing was written down, as by an older kit.
+
+**A hook of ours answers only a program it knows** (1.381.0, slice cc-s21 of phobos-rimworld's list): others read Claude Code's hook files too,
+and what an answer means, or silence, is each program's own. `asking` says which program a hook runs in, `at_start` the same for a line that
+runs as a session starts, and claude-hooks/lib/guard.js asks as `asking` does, from the same table. **Silence is not "no" everywhere: in JetBrains
+Junie a permission hook that says nothing approves.** So no program gets `hookSession` in the table before somebody has read what its silence means.
 """
 from __future__ import annotations
 
@@ -50,6 +55,25 @@ def current(environ=None, now=None):
         found["seen"] = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
         return found
     return None
+
+
+def asking(data, environ=None):
+    """The row of the program whose hook this is, or None where ours have nothing to say. A program started from another's terminal holds that
+    one's variables, so the ID in the hook's input must be the variable's own."""
+    environ = os.environ if environ is None else environ
+    if isinstance(data, dict):
+        for program in programs():
+            field = program.get("hookSession")
+            identity = str(environ.get(program["session"]) or "").strip()
+            if field and identity and data.get(field) == identity:
+                return program
+    return None
+
+
+def at_start(environ=None):
+    """The same for a line that runs as a session starts, which reads no input: by the variable alone."""
+    found = current(environ)
+    return next((p for p in programs() if found and p["id"] == found["program"] and p.get("hookSession")), None)
 
 
 def seconds(when):

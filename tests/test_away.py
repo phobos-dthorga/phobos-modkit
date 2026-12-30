@@ -24,7 +24,7 @@ class AwayTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.environ = support.isolated_environ(temp.name, PHOBOS_CLAIMS=str(Path(temp.name) / "claims.json"))
+        self.environ = support.isolated_environ(temp.name, PHOBOS_CLAIMS=str(Path(temp.name) / "claims.json"), CLAUDE_CODE_SESSION_ID="s-1")
         self.now = START
 
     def look(self, idle, minutes=0):
@@ -93,6 +93,17 @@ class WhatASessionIsTold(AwayTests):
         for data in ({**CARD, "tool_name": "Bash"}, {**CARD, "hook_event_name": "PostToolUse"}, {}, {"tool_name": None}):
             self.assertIsNone(self.judge(data, 99))
         self.assertFalse(away.record_file(self.environ).exists())
+
+    def test_a_program_whose_hooks_are_not_known_is_told_nothing(self):
+        """GitHub Copilot CLI and Grok Build read Claude Code's hook files (cc-s21), and Codex has no answer of ours yet (cc-s12)."""
+        away.press(True, self.environ, self.now)
+        none = {k: v for k, v in self.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        for data in (CARD, PLAN, ASKED):
+            self.assertIsNotNone(away.judge(data, self.environ, self.now, lambda: 0))
+            for environ in (none, {**none, "CODEX_THREAD_ID": "s-1"}, {**none, "CLAUDE_CODE_SESSION_ID": "the terminal it was started from"}):
+                self.assertIsNone(away.judge(data, environ, self.now, lambda: 0))
+            self.assertIsNone(away.judge({**data, "session_id": None}, self.environ, self.now, lambda: 0))
+        self.assertEqual(len(away.turned(self.environ)), 3)      # and what was not turned back is not kept as if it were
 
     def test_a_card_and_a_plan_are_turned_back_with_where_to_write(self):
         said = self.judge(CARD, 47)["hookSpecificOutput"]

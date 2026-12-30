@@ -51,6 +51,9 @@ The second was tried in VS Code on 30 Dec 2026 (Claude Code 2.1.358): its answer
 dialog. A fault in the hook lets the question reach you, as it always did. **Lines outside the `hooks` object do nothing**, and `away show` then
 says that nothing is turned back.
 
+**Only Claude Code is answered** (1.381.0). Another agent program may read the same file; it is told nothing, and what was asked there goes its
+usual way. What silence means is each program's own: in JetBrains Junie it approves.
+
 ## Examples
 
 ```text

@@ -167,7 +167,7 @@ class WhatANoteSays(CheckoutTests):
         def edit(file, who="hook-session", **more):
             done = subprocess.run([NODE, str(HOOK)], input=json.dumps({"session_id": who, "cwd": str(self.repo), "tool_input": {"file_path": file},
                                                                       **more}), capture_output=True, text=True, timeout=30,
-                                  env={**os.environ, "PHOBOS_CLAIMS": str(self.board), "CLAUDE_PID": str(os.getpid())})
+                                  env={**os.environ, "PHOBOS_CLAIMS": str(self.board), "CLAUDE_PID": str(os.getpid()), "CLAUDE_CODE_SESSION_ID": who})
             self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
         old = checkout_state.notes_folder(self.board) / "old.jsonl"
         old.parent.mkdir()

@@ -1,6 +1,7 @@
 """The owner's guards for Claude Code sessions (claude-hooks/): their own case list passes, and each guard, run as a session
 runs it, refuses (or asks, or tells) what it should, lets the rest through, and lets the tool run when its input is not what it
 expects. None of them asks: a question waits for ever while the owner sleeps. Needs Node.js; skipped where it is not on the PATH."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
@@ -18,6 +19,13 @@ NODE = shutil.which("node")
 
 
 def run(hook, stdin, **more):
+    """As Claude Code runs it: the session's ID in the input, and the same one in its own variable."""
+    given = json.loads(stdin)
+    given.setdefault("session_id", "s-1")
+    return run_as_it_is(hook, json.dumps(given), **{"CLAUDE_CODE_SESSION_ID": given["session_id"], **more})
+
+
+def run_as_it_is(hook, stdin, **more):
     env = {**os.environ, "PHOBOS_HOOK_PYTHON": sys.executable, **more}
     done = subprocess.run([NODE, str(HOOKS / hook)], input=stdin, capture_output=True, text=True, timeout=30, env=env)
     return done.returncode, done.stdout
@@ -61,6 +69,52 @@ class TheGuards(unittest.TestCase):
         ]:
             with self.subTest(command=command):
                 self.assertEqual(ask("shell-guards.js", command, cwd), (0, ""))
+
+    def test_nothing_is_said_to_a_program_whose_hooks_are_not_known(self):
+        """Every hook file here, given what it answers in Claude Code, as GitHub Copilot CLI (its session_id, no variable of Claude Code's), as
+        Grok Build (conversation_id), and from a Claude Code terminal (another session's variable). Each ends with 0 and no word."""
+        with tempfile.TemporaryDirectory() as tmp:
+            at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            (Path(tmp) / "away.json").write_text(json.dumps({"pressed": at, "lastKey": at, "turned": []}), encoding="utf-8")
+            repo = Path(tmp) / "repo"
+            (repo / "config").mkdir(parents=True)
+            (repo / ".git").mkdir()
+            file = repo / "config" / "decisions.json"
+            file.write_text(json.dumps({"schemaVersion": 1, "decisions": [{"id": "Bad.Id", "question": "q?"}]}), encoding="utf-8")
+            (Path(tmp) / "Google Drive").mkdir()
+            transcript = Path(tmp) / "t.jsonl"
+            transcript.write_text("\n".join(json.dumps(line) for line in (
+                {"timestamp": at, "message": {"content": [{"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": "python scripts/check-all.py"}}]}},
+                {"message": {"content": [{"type": "tool_result", "tool_use_id": "u1", "content": "Command running in background with ID: bg1. Output is"}]}})),
+                encoding="utf-8")
+            before = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(repo)}
+            traps = {"shell-guards.js": {**before, "tool_input": {"command": "git stash"}},
+                     "no-python-dash.js": {**before, "tool_input": {"command": "python -"}},
+                     "no-commit-on-pipe.js": {**before, "tool_input": {"command": "gate | tail && git push"}},
+                     "no-shared-checkout.js": {**before, "cwd": "D:/repo", "tool_input": {"command": "git stash"}},
+                     "no-history-rewrite.js": {**before, "tool_input": {"command": "git push -f"}},
+                     "no-home-made-line.js": {**before, "tool_input": {"command": 'until claims take "PC heavy run" --by a; do sleep 9; done'}},
+                     "ask-before-stopping-a-gate.js": {**before, "tool_name": "TaskStop", "transcript_path": str(transcript), "tool_input": {"task_id": "bg1"}},
+                     "paths-as-written.js": {**before, "tool_name": "Read", "tool_input": {"file_path": (Path(tmp) / "Google Guide" / "a.txt").as_posix()}},
+                     "check-decisions-file.js": {**before, "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": str(file)}},
+                     "note-edit.js": {**before, "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": str(file)}},
+                     "while-away.js": {**before, "tool_name": "AskUserQuestion"}}
+            self.assertEqual(set(traps), {p.name for p in HOOKS.glob("*.js")} - {"test-guards.js"}, "a new hook needs a row here")
+            traps["shell-guards.js"]["cwd"] = "D:/repo"
+            where = {"PHOBOS_CLAIMS": str(Path(tmp) / "claims.json"), "PHOBOS_AWAY_AFTER": "never"}
+            others = (({"session_id": "s-1"}, {"CLAUDE_CODE_SESSION_ID": ""}), ({"conversation_id": "s-1"}, {"CLAUDE_CODE_SESSION_ID": ""}),
+                      ({"session_id": "s-1"}, {"CLAUDE_CODE_SESSION_ID": "s-2"}), ({"session_id": "s-1"}, {"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": "s-1"}))
+
+            def each(one):
+                hook, data = one
+                return hook, [run_as_it_is(hook, json.dumps({**data, **given}), **where, **env) for given, env in others], run(hook, json.dumps(data), **where)
+            with ThreadPoolExecutor(6) as pool:
+                for hook, said, known in pool.map(each, traps.items()):
+                    self.assertEqual(said, [(0, "")] * len(others), hook)
+                    if hook != "note-edit.js":
+                        self.assertTrue(known[1], f"{hook} is not tried with what it answers in Claude Code")
+            self.assertEqual([p.name for p in (Path(tmp) / "edit-notes").glob("*.jsonl")], ["s-1.jsonl"])
+            self.assertEqual((Path(tmp) / "edit-notes" / "s-1.jsonl").read_text(encoding="utf-8").count("\n"), 1)       # Claude Code's alone
 
     def test_each_shell_guard_still_runs_alone(self):
         for hook, command in [("no-python-dash.js", "python -"), ("no-commit-on-pipe.js", "gate | tail && git push"),
@@ -161,7 +215,7 @@ class TheGuards(unittest.TestCase):
                      "no-history-rewrite.js", "no-home-made-line.js", "paths-as-written.js", "ask-before-stopping-a-gate.js", "check-decisions-file.js",
                      "while-away.js", "note-edit.js"):
             with self.subTest(hook=hook):
-                self.assertEqual(run(hook, "not json"), (0, ""))
+                self.assertEqual(run_as_it_is(hook, "not json"), (0, ""))
                 self.assertEqual(run(hook, json.dumps({"tool_input": {}})), (0, ""))
 
 

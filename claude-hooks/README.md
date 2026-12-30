@@ -10,6 +10,11 @@ round. They are the hard edge of the traps list, [rules/traps.md](../rules/traps
   change**, and keep each guard able to load at every moment.
 - **A fault in a guard lets the tool run**: bad input, an exception or a missing file never blocks a session. In
   `shell-guards.js` a faulting guard is passed over and the others still judge.
+- **Nothing is said to an agent program whose hooks we do not know** (1.381.0). GitHub Copilot CLI reads a repository's `.claude/settings.json`,
+  and Grok Build's window reads your own `~/.claude/settings.json` too, by default. `readInput` in `lib/guard.js` lets a hook go on only where its
+  input's `session_id` is the one in `CLAUDE_CODE_SESSION_ID`.
+- **Silence is not "no" everywhere.** Here it lets things go their usual way; **in JetBrains Junie a permission hook that says nothing approves**.
+  So a program gets `hookSession` in `agent-programs.json` only once somebody has read what its silence means.
 - **Text that only mentions a trap is let through**: quoted arguments, commit messages, heredoc bodies and PowerShell here-strings
   (`lib/guard.js`, shared by every guard).
 - **A tree of a session's own is let through** by the shared-checkout guard: a path under a `worktrees` folder, anything on K:
@@ -63,7 +68,8 @@ In `~/.claude/settings.json`, with the path to this checkout as `<kit>`:
 Hooks already in the file stay: join these to them, event by event. What a session is told as it starts, and what is turned back while you are
 away, need no guard: `python -m phobos_modkit sessions setup` prints those lines.
 
-The traps list is printed by a SessionStart hook in the same file: `cat "<kit>/rules/traps.md" 2>/dev/null || true`.
+The traps list is printed by a SessionStart hook in the same file: `python "<kit>/python" rules traps --session-start`. **Write a start-up hook as
+one plain command, as that is**: `cd ... && ... || true` is an error in PowerShell, which other programs run hooks with.
 
 ## Adding a guard
 
@@ -72,5 +78,5 @@ it (the owner, 30 Dec 2026: "Decide by itself, never ask").
 
 A guard is for a trap that costs real work when it happens and keeps happening although `rules/traps.md` names it. Write it as
 `no-<trap>.js`. A shell guard exports `judge(command, input)` (a reason, or null) and is listed in `shell-guards.js`; any other
-uses `toolGuard` or `afterGuard` from `lib/guard.js`. Add cases to `test-guards.js` (stopped and let through), replay it over
+uses `toolGuard`, `afterGuard` or `readInput` from `lib/guard.js`, never standard input by itself. Add cases to `test-guards.js` (stopped and let through), replay it over
 past tool calls before switching it on, add a row above, and add it to the settings.

@@ -58,6 +58,11 @@ class ProgramTests(unittest.TestCase):
         codex = agent_programs.current({"CODEX_THREAD_ID": "t1"})
         self.assertEqual((codex["program"], "pid" in codex), ("codex", False))
         self.assertIsNone(agent_programs.current({}))
+        asking = lambda data, **environ: (agent_programs.asking(data, environ) or {}).get("id")
+        self.assertEqual(asking({"session_id": "a"}, CLAUDE_CODE_SESSION_ID="a"), "claude-code")
+        for data in ({"session_id": "b"}, {"conversation_id": "a"}, {}, None, [], {"session_id": ["a"]}):
+            self.assertIsNone(asking(data, CLAUDE_CODE_SESSION_ID="a"), data)
+        self.assertIsNone(asking({"session_id": "t1"}, CODEX_THREAD_ID="t1"))          # its silence is not read yet
         self.assertIsNone(agent_programs.current({"CLAUDE_CODE_SESSION_ID": " "}))
         self.assertNotIn("pid", agent_programs.current({"CLAUDE_CODE_SESSION_ID": "a", "CLAUDE_PID": "none"}))
 

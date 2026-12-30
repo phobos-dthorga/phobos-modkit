@@ -121,10 +121,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `list` | The shared rule files, when each is read and what it covers. | reads only |
 | `check` | Whether a repository reads the shared rules. Fails when the repository's CLAUDE.md or AGENTS.md does not read the shared rules. | reads only |
+| `traps` | The mistakes sessions keep repeating, with the way round each, as rules/traps.md has them. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root VALUE` | `check` | the repository (default: the current folder) |  |
+| `--session-start` | `traps` | for a start-up hook: silent in an agent program this kit does not know |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](../docs/common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.

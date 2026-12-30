@@ -28,11 +28,11 @@ python -m phobos_modkit decisions brief --root ../phobos-rimworld
 
 `--at-work` needs no games list. A session's own worktree adds the questions that main never had. `told` says whether a repository's sessions hear of answers.
 
-A repository's start-up hook, in its `.claude/settings.json` (a consumer pinning the kit at `external/phobos-modkit`):
+A repository's start-up hook, in its `.claude/settings.json` (a consumer pinning kit 1.381.0 or later at `external/phobos-modkit`):
 
 ```json
 {"hooks": {"SessionStart": [{"hooks": [{"type": "command",
-  "command": "cd \"$CLAUDE_PROJECT_DIR/external/phobos-modkit/python\" && python -m phobos_modkit decisions brief --root \"$CLAUDE_PROJECT_DIR\""}]}]}}
+  "command": "python \"$CLAUDE_PROJECT_DIR/external/phobos-modkit/python\" decisions brief --session-start"}]}]}}
 ```
 
 ## Reports and options
@@ -62,6 +62,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--question VALUE` | `raise` | the question, in a line. Required. |  |
 | `--context VALUE` | `raise` | what it is about: the finding, where it is |  |
 | `--from VALUE` | `raise` | where it was raised, such as the Companion's Code health page |  |
+| `--session-start` | `brief` | for a start-up hook: silent in an agent program this kit does not know |  |
 | `--id VALUE` | `settle` | the raised question. Required. |  |
 | `--root VALUE` | `check` | the repository. Required. |  |
 

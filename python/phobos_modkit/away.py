@@ -243,7 +243,11 @@ WORDS = {
 
 
 def judge(data, environ=None, now=None, idle=idle_seconds):
-    """A hook's answer for one of its events, as Claude Code reads it, or None to let things go their usual way."""
+    """A hook's answer for one of its events, as Claude Code reads it, or None to let things go their usual way. None too for a program whose
+    hooks are not known: what its silence means is its own (agent_programs.py), and no answer of ours is written for it."""
+    program = agent_programs.asking(data, environ)
+    if program is None:
+        return None
     event, tool = data.get("hook_event_name"), str(data.get("tool_name") or "")
     kind = CARDS.get(tool) or (PERMISSION if event == "PermissionRequest" else None)
     if event not in ("PreToolUse", "PermissionRequest") or kind is None:
@@ -252,7 +256,7 @@ def judge(data, environ=None, now=None, idle=idle_seconds):
     state = look(environ, now, idle)
     if not state["away"]:
         return None
-    session = agent_programs.current(environ) or {"program": "claude-code", "id": str(data.get("session_id") or "")[:agent_programs.MAX_ID]}
+    session = agent_programs.current(environ) or {"program": program["id"], "id": data[program["hookSession"]][:agent_programs.MAX_ID]}
     with _change(environ, now) as record:
         record["turned"].append({"at": _stamp(now), "kind": kind, "tool": tool[:80], "folder": str(data.get("cwd") or "")[:300], "session": session})
     said = f"The owner is away ({why(state)}), {WORDS[kind]}"

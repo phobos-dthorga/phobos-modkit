@@ -102,6 +102,9 @@ it was before that change stays beside it as `claims.json.last-good`.
 Each claim keeps its `session`: the agent program, the session's own ID, its process number and when it was last seen. Which programs, and
 which environment variables say so, are rows of `python/phobos_modkit/agent-programs.json`: a new program is a new row.
 
+**Our hooks answer only a row with `hookSession`** (1.381.0), the field of their input that holds the same ID. **Read first what that program
+takes silence for**: in JetBrains Junie it approves.
+
 | The board says | When |
 | --- | --- |
 | running | Its process is there, and began before the session was last seen, so a number given to another program is told apart |

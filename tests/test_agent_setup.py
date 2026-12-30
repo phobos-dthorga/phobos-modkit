@@ -156,13 +156,13 @@ class SetUpTests(unittest.TestCase):
         self.assertTrue(agent_setup.look(self.environ, [repo])["parts"][1]["set"])
         self.assertFalse(agent_setup.look(self.environ, [repo, self.base])["parts"][1]["set"])
 
-    def run_hook(self, event, data, folder):
+    def run_hook(self, event, data, folder, known={"CLAUDE_CODE_SESSION_ID": "s"}):
         """Every hook of an event, run as Claude Code does: its program with its words, the event on standard input."""
         said = []
         for group in agent_setup.lines([part[0] for part in agent_setup.PARTS])["hooks"][event]:
             for hook in group["hooks"]:
                 done = subprocess.run([hook["command"], *hook["args"]], input=json.dumps(data).encode(), capture_output=True, cwd=folder, timeout=60,
-                                      env={**os.environ, **{k: v for k, v in self.environ.items() if v is not None}, "PYTHONPATH": ""})
+                                      env={**os.environ, **{k: v for k, v in self.environ.items() if v is not None}, "PYTHONPATH": "", **known})
                 self.assertEqual(done.returncode, 0, done.stderr)
                 said.append(done.stdout.decode("utf-8"))
         return said
@@ -197,12 +197,27 @@ class SetUpTests(unittest.TestCase):
         label = next(o["label"] for d in decisions.listed(repo, self.environ) for o in d["options"] if o["id"] == "json")
         self.assertIn(f"ANSWERED {label}", said)                                                 # the answer itself, and how to ask for more
         self.assertIn(agent_setup.typed(), said)
+        elsewhere = {"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": ""}
+        self.assertEqual(self.run_hook("SessionStart", {}, repo / "src", elsewhere), ["", "", ""])          # another program reads the same file
         away.press(True, self.environ)
         card = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "session_id": "s", "cwd": str(repo)}
         said, = self.run_hook("PreToolUse", card, repo)
         self.assertEqual(json.loads(said)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(self.run_hook("PreToolUse", card, repo, elsewhere), [""])
         said, = self.run_hook("PermissionRequest", {**card, "hook_event_name": "PermissionRequest", "tool_name": "Bash"}, repo)
         self.assertEqual(json.loads(said)["hookSpecificOutput"]["decision"]["behavior"], "deny")
+
+    def test_a_start_up_line_is_one_plain_command(self):
+        """The kit by its folder alone, from any folder: what every shell reads alike, and what each program is told."""
+        def start(*words, session="s"):
+            return subprocess.run([sys.executable, str(support.ROOT / "python"), *words, "--session-start"], capture_output=True, cwd=self.base, timeout=60,
+                                  stdin=subprocess.DEVNULL, env={**os.environ, **{k: v for k, v in self.environ.items() if v is not None},
+                                                                 "CLAUDE_CODE_SESSION_ID": session, "CODEX_THREAD_ID": ""})
+        done = start("rules", "traps")
+        self.assertEqual((done.returncode, done.stdout.decode("utf-8").split("\n")[0].startswith("# Traps")), (0, True), done.stderr)
+        for words in (("rules", "traps"), ("decisions", "brief"), ("screen-notes", "brief"), ("claims", "mine"), ("design-progress", "queue-brief")):
+            done = start(*words, session="")
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""), words)
 
 
 if __name__ == "__main__":

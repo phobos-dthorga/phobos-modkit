@@ -11,6 +11,10 @@ if isinstance(sys._xoptions.get("pycache_prefix"), str):
 from .commands import COMMANDS  # noqa: E402
 
 
+# A word of every line a session's start-up hook runs. Another agent program may read the same hook files (agent_programs.py).
+SESSION_START = "--session-start"
+
+
 # The oldest Python the kit runs on (the owner's choice of 28 Nov 2026: 3.14, for its built-in zstd compression).
 OLDEST_PYTHON = (3, 14)
 
@@ -38,6 +42,10 @@ def main(argv=None):
         for name, (_, summary) in COMMANDS.items():
             print(f"  {name:14} {summary}")
         return 0 if argv and argv[0] in ("-h", "--help") else 2
+    if SESSION_START in argv[1:] and "--json" not in argv[1:]:
+        from . import agent_programs
+        if not agent_programs.at_start():
+            return 0
     module, _ = COMMANDS[argv[0]]
     return import_module(module, __package__).main(argv[1:])
 

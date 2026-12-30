@@ -48,7 +48,7 @@ The start-up hook, once, in the owner's own `~/.claude/settings.json`, run from 
 
 ```json
 {"hooks": {"SessionStart": [{"hooks": [
-  {"type": "command", "command": "cd \"KIT/python\" && python -m phobos_modkit screen-notes brief --root \"$CLAUDE_PROJECT_DIR\" --session-start 2>/dev/null || true"}]}]}}
+  {"type": "command", "command": "python \"KIT/python\" screen-notes brief --session-start"}]}]}}
 ```
 
 ## Reports and options

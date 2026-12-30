@@ -481,7 +481,7 @@ The start-up hook, beside the screen notes' one in the owner's own `~/.claude/se
 (`KIT` is its folder):
 
 ```json
-{"type": "command", "command": "cd \"KIT/python\" && python -m phobos_modkit design-progress queue-brief --root \"$CLAUDE_PROJECT_DIR\" --session-start 2>/dev/null || true"}
+{"type": "command", "command": "python \"KIT/python\" design-progress queue-brief --session-start"}
 ```
 
 ## Examples

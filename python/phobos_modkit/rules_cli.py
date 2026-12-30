@@ -2,6 +2,7 @@
 
     rules list                    the shared rule files: when each is read, what it covers, how many rules it holds
     rules check --root REPO       whether REPO reads them: the import in its CLAUDE.md and the pointer in its AGENTS.md
+    rules traps                   the mistakes sessions keep repeating, whole: rules/traps.md, for a session's start
 
 The rules live in this repository's rules/ folder (rules/README.md says how a rule is changed and how a repository takes them up).
 check fails when a line is missing, so a repository's gate can hold it to reading them. It only reads.
@@ -25,10 +26,14 @@ def _parser():
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     sub = p.add_subparsers(dest="report", required=True)
     for name, helptext in (("list", "the shared rule files, when each is read and what it covers"),
-                           ("check", "whether a repository reads the shared rules")):
+                           ("check", "whether a repository reads the shared rules"),
+                           ("traps", "the mistakes sessions keep repeating, with the way round each, as rules/traps.md has them")):
         s = sub.add_parser(name, help=helptext)
         if name == "check":
             s.add_argument("--root", help="the repository (default: the current folder)")
+        if name == "traps":
+            s.add_argument("--session-start", action="store_true",
+                           help="for a start-up hook: silent in an agent program this kit does not know")
         s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -74,6 +79,10 @@ def main(argv=None, environ=None, out=None, folder=None):
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact else home_redactor()
+    if args.report == "traps":
+        text = (Path(folder or rules.FOLDER) / "traps.md").read_text(encoding="utf-8")
+        out.write((envelope_text("rules", Report("Traps"), redact, {"text": text}) if args.json else text.rstrip()) + "\n")
+        return EXIT_OK
     if args.report == "list":
         report, data, failed = list_report(folder or rules.FOLDER)
     else:
@@ -84,4 +93,5 @@ def main(argv=None, environ=None, out=None, folder=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which rules do all my repositories share?"},
-                        "check": {"note": "fails when the repository's CLAUDE.md or AGENTS.md does not read the shared rules"}}}
+                        "check": {"note": "fails when the repository's CLAUDE.md or AGENTS.md does not read the shared rules"},
+                        "traps": {"question": "Which mistakes do agent sessions keep repeating, and what is the way round each?"}}}

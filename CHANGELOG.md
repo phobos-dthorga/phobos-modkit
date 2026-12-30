@@ -4,6 +4,25 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.381.0] - 2026-12-31
+
+**Hooks answer only an agent program they know** (slice cc-s21 of phobos-rimworld's list; the owner's go of 31 Dec 2026). GitHub Copilot CLI reads a
+repository's Claude Code hooks, and Grok Build's window reads the person's own too, so ours could run there and answer in Claude Code's shape.
+
+### Fixed
+
+- **Every guard, `away judge` and each start-up line says nothing, and ends cleanly, in a program whose hooks the kit does not know.** Claude Code is
+  told by its session's ID, which must be the same in the hook's input and in its own variable. That held in a new, a resumed and a forked session,
+  after /clear and in a helper agent (Claude Code 2.1.358). Neither of the other programs was run.
+- **No note of an edit, and none of a question turned back, is kept for such a program** as if it were Claude Code.
+
+### Added
+
+- **`rules traps`** prints the list of mistakes sessions keep repeating, and `decisions brief` takes `--session-start`, as the other start-up lines do.
+- **`python KIT/python COMMAND`** runs the kit by its folder alone, so a start-up hook is one plain command that every shell reads alike.
+- **`hookSession`** in `agent-programs.json`: the row's hooks are known. The rule for adding one stands beside it: read first what that program takes
+  silence for, since in JetBrains Junie a permission hook that says nothing approves.
+
 ## [1.380.0] - 2026-12-31
 
 **Whether a player guide is whole, and which of its pages have fallen behind** (slice wz-s6 of phobos-rimworld's list; the owner's cards of 31 Dec

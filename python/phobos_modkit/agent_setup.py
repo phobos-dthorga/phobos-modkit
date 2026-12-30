@@ -29,7 +29,7 @@ PARTS = (
      {"PreToolUse": (CARDS, tuple(CARDS.split("|")), ("away", "judge")), "PermissionRequest": (None, EVERY_TOOL, ("away", "judge"))},
      (("away", "judge"), ("while-away.js",))),
     (ANSWERS, "As it starts, a session reads your answers to the questions of its repository",
-     {"SessionStart": (None, STARTS, ("decisions", "brief"))}, (("decisions", "brief"),)),
+     {"SessionStart": (None, STARTS, ("decisions", "brief", "--session-start"))}, (("decisions", "brief"),)),
     (NOTES, "As it starts, a session reads the notes you left on the Companion's pages of its project",
      {"SessionStart": (None, STARTS, ("screen-notes", "brief", "--session-start"))}, (("screen-notes", "brief", "--session-start"),)),
     (HOLDS, "As it starts, a session reads what it still holds, and where its work would clash with another's",
