@@ -47,6 +47,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `mine` | What this session still holds. Writes down on this session's claims that it runs again, in this process. | writes, with `--session-start` |
 | `files` | Whose each changed file of a shared checkout is, and which of its worktrees are behind. | reads only |
 | `run` | Waits in line for a thing, runs a command in its turn, and lets go however it ends. Runs the command given, in its turn; puts one claim on the board and takes it off again. | runs other programs |
+| `next` | The person's own press: puts one waiting session next, or takes its mark off again. Marks one waiting session to go next, or takes its mark off again. | only on the owner's own press |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -69,6 +70,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--lands VERSION` | `run` | the version this run brings ("D'thorga Framework 0.1018.0"), so a lower number goes first (repeatable) |  |
 | `--more` | `run` | another run of this session is coming, so one waiting for it waits on |  |
 | `--limit MINUTES` | `run` | end the command after so long (exit code 124); without it nothing does |  |
+| `WHO` | `next` | the waiting session's name, or its place's ID as `--json` lists it |  |
+| `--what VALUE` | `next` | the line it waits in (default: "PC heavy run") | `PC heavy run` |
 
 - Names in capitals are given bare, without a flag, in the order shown.
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.

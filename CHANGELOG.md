@@ -4,6 +4,21 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.371.0] - 2026-12-30
+
+**Every agent session in one report, and one of them put next in the line** (slice sc-s7.1 of phobos-rimworld's list, with the kit's part of
+sc-s8; the owner's go of 30 Dec 2026). The design is phobos-companion's `docs/session-coordination.md`, SC29 and SC50 to SC59.
+
+### Added
+
+- **`sessions show`**: who has the PC and who waits, the last runs, every session with what it is doing and holds, the landings not done, and
+  whether the owner is away. Names and "waits for you" come from Claude Code's own files, read leniently and never used to decide anything.
+  [docs/sessions.md](docs/sessions.md).
+- **`sessions checkouts`**: whose each unfinished file is, in every repository on the games list, whatever the game.
+- **`claims next SESSION`**: marks one waiting session to go next, and the same again takes the mark off. Only on the owner's own press, and
+  never past something the session said it waits for: that is refused with its reason.
+- `claims list` says of each place in the line how long that command usually takes and which repository it is for, where it is known.
+
 ## [1.370.0] - 2026-12-30
 
 **While you are away, agents' questions are turned back and their requests for permission answered no** (slice sc-s5.1 of phobos-rimworld's

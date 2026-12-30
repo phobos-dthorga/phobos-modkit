@@ -32,7 +32,7 @@ Each rule decides only what the one before left open. `claims_line.py` holds the
 | # | Rule |
 | --- | --- |
 | 1 | One whose `--after` is not met never goes |
-| 2 | What the owner put next (the button for it comes with slice sc-s8) |
+| 2 | What the owner put next: **Put next** in D'thorga Companion, or `claims next SESSION`. One mark at a time, never past rule 1; the same press again takes it back |
 | 3 | One that three later sessions have passed already |
 | 4 | The lower version of one product (`--lands`), so a higher number never strands it |
 | 5 | The one most others wait for |

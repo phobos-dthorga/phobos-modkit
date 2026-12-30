@@ -790,7 +790,8 @@ def standing(held, line, what, landed, now=None):
             words = (f"running {minutes:g} min of about {usual:g}" if usual else f"running {minutes:g} min, usual not known yet")
             words += "; looks stuck" if stuck else ""
         holder = {"by": has["by"], "minutes": minutes, "usual": usual, "stuck": stuck, "words": words, "byHand": not run,
-                  "keptUntil": run.get("keptUntil"), "began": run.get("began"), "command": run.get("command")}
+                  "keptUntil": run.get("keptUntil"), "began": run.get("began"), "command": run.get("command"),
+                  "repository": run.get("repository"), "note": run.get("note")}
         current = views([{**run["place"], "by": has["by"]}])[0] if run.get("place") else None
     by_id, waiting = {e["id"]: e for e in entries}, []
     others = [*claims.sessions_on(held), *(e["session"] for e in entries if e.get("session"))]
@@ -805,7 +806,9 @@ def standing(held, line, what, landed, now=None):
         waiting.append({"id": entry["id"], "place": place, "by": entry["by"], "why": words, "stuck": stuck, "state": state,
                         "kept": entry.get("kept"), "joinedAt": entry.get("joinedAt"),
                         "minutes": round((_since(entry.get("joinedAt"), now) or 0) / 60, 1), "after": entry.get("after") or [],
-                        "lands": entry.get("lands") or [], "note": entry.get("note"), "command": entry.get("command")})
+                        "lands": entry.get("lands") or [], "note": entry.get("note"), "command": entry.get("command"),
+                        "marked": bool(entry.get("marked")), "repository": entry.get("repository"),
+                        "usual": usual_minutes(line["runs"], entry.get("key"))})
     return {"what": what, "holder": holder, "waiting": waiting}
 
 
@@ -816,6 +819,30 @@ def lines(board, held, landed=None, now=None):
     for item in [*(c for c in held if c.get("run")), *line["line"]]:
         things.setdefault(claims.same_thing(item["what"]), item["what"])
     return [standing(held, line, what, landed or {}, now) for what in things.values()], line["runs"]
+
+
+def put_next(board, who, what, main=None):
+    """The person's own press (SC29): marks one waiting session, by its place's ID or its name, to go next, and takes the mark off any other.
+    On the one that has it, takes it off. Never past a stated wait: one that cannot go yet is refused, with its reason. Returns
+    (the entry, whether it is marked now)."""
+    waits = [w for e in read_line(board)["line"] for w in e.get("after") or []]
+    landed = (main or Main({})).landed(waits, fetch=False) if waits else {}
+    with change(board) as books:
+        entries, name = _in_line(books.line, what), claims.same_thing(who)
+        entry = next((e for e in entries if e["id"] == who), None) or min(
+            (e for e in entries if claims.same_thing(e["by"]) == name), key=lambda e: e["joined"], default=None)
+        if entry is None:
+            raise claims.ClaimError(f"{who} waits in no line for {what} now")
+        if entry.get("marked"):
+            entry.pop("marked")
+            return dict(entry), False
+        place = next(w for w in standing(books.claims, books.line, what, landed)["waiting"] if w["id"] == entry["id"])
+        if place["stuck"]:
+            raise claims.ClaimError(f"{entry['by']} cannot go yet: {place['why']}")
+        for other in entries:
+            other.pop("marked", None)
+        entry["marked"] = True
+        return dict(entry), True
 
 
 # ---------------------------------------------------------------- the command

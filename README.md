@@ -130,6 +130,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`screen-notes`](docs/screen-notes.md) | any | what the owner flagged or asked about in D'thorga Companion; marks a note dealt with |
 | [`screen-preview`](docs/screen-preview.md) | any | our mods' own windows drawn to pictures without the game: what changed since last time, and what looks wrong |
 | [`search`](docs/search.md) | any | everything the tools read for a game, overview first: counts by source and by mod, then the matches |
+| [`sessions`](docs/sessions.md) | any | every agent session at work on this PC: who has it, who waits, what each one does and holds, and whose each unfinished file is |
 | [`settings`](docs/settings.md) | any | the settings the tools read, where each value comes from, and the central settings file |
 | [`steam-publish`](docs/workshop-publishing.md) | any | release notes, staging and the owner-run Workshop uploader |
 | [`steam-reviews`](docs/steam-reviews.md) | any | what players say about a game or one of its DLCs on Steam: how many recommend it, and the newest reviews |

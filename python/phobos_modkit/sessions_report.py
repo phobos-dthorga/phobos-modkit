@@ -1,0 +1,277 @@
+"""sessions: every agent session at work on this PC in one report, as D'thorga Companion's Sessions page draws it (1.371.0;
+phobos-companion's docs/session-coordination.md, SC50 to SC59).
+
+    sessions show         who has the PC, who waits, the last runs, every session and what it holds, and whether the person is away
+    sessions checkouts    whose each changed file is, in every repository on the games list
+
+It gathers what others keep, and changes nothing: the claims board, the line, the landings, the edit notes, and Claude Code's own small file
+for each running session (its name, whether it is busy, and since when).
+
+- **Claude Code's files are not a promise** (SC55): their shape may change with any version. So they are read leniently, they give a name
+  and a state of mind only, and nothing is ever decided by them. When none can be read, the names are those typed on the board.
+- **Other files beside them hold keys, and are never opened**: only names of the form `<number>.json` are read.
+- **No session is ever said to have ended**: it runs, does not run, or cannot be told.
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+from . import agent_programs, away, checkout_state, claims, claims_run, file_lock, games_list
+from .manifest import READS
+from .report import Report, Table, envelope_text, home_redactor, keep, render_markdown
+
+EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
+CLAUDE_CODE = "claude-code"
+YOU, WORKING, LINE, IDLE, OFF, UNKNOWN = "you", "working", "line", "idle", "off", "unknown"
+DOING = {YOU: "waits for you", WORKING: "working", LINE: "in the line", IDLE: "finished its turn", OFF: "not running", UNKNOWN: "cannot tell"}
+OWN_FILE = re.compile(r"\d+\.json")
+MAX_OWN_FILE = 64 * 1024
+AT_ONCE = 4
+
+
+# ---------------------------------------------------------------- Claude Code's own files
+
+def own_folder(environ=None):
+    """Where Claude Code keeps its running sessions' files."""
+    from . import paths, safe_copies
+    environ = os.environ if environ is None else environ
+    return Path(paths.resolve(*safe_copies.CLAUDE_HOME, Path(environ.get("USERPROFILE") or environ.get("HOME") or Path.home()) / ".claude",
+                              None, environ)) / "sessions"
+
+
+def _mood(status):
+    """What its own word for itself means here; an unknown word is no state."""
+    status = str(status or "").casefold()
+    if status in ("busy", "working"):
+        return WORKING
+    if status == "idle":
+        return IDLE
+    return YOU if status.startswith(("wait", "requires", "needs", "blocked")) else None
+
+
+def _when(milliseconds):
+    try:
+        return datetime.fromtimestamp(milliseconds / 1000, timezone.utc).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None
+
+
+def own_files(folder, running=file_lock.running):
+    """(what each running session's own file says, whether any file at all could be read)."""
+    found, readable = [], False
+    try:
+        files = sorted(p for p in Path(folder).iterdir() if OWN_FILE.fullmatch(p.name))
+    except OSError:
+        return found, readable
+    for file in files:
+        try:
+            if file.stat().st_size > MAX_OWN_FILE:
+                continue
+            # One written over a longer one keeps the old one's end for a moment: what comes first is whole.
+            told, _ = json.JSONDecoder().raw_decode(file.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff \r\n"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(told, dict) or not isinstance(told.get("sessionId"), str) or not isinstance(told.get("pid"), int):
+            continue
+        readable = True
+        began = agent_programs.seconds(_when(told.get("startedAt")))
+        if not running(told["pid"], began):
+            continue
+        words = " ".join(str(told["name"]).split())[:120] if isinstance(told.get("name"), str) else None
+        found.append({"program": CLAUDE_CODE, "id": told["sessionId"], "pid": told["pid"], "name": words or None,
+                      "folder": Path(told["cwd"]).name if isinstance(told.get("cwd"), str) else None,
+                      "mood": _mood(told.get("status")), "since": _when(told.get("statusUpdatedAt"))})
+    return found, readable
+
+
+# ---------------------------------------------------------------- every session once
+
+class _Sessions:
+    """Every session once: by its ID where one is known, else by the name typed on the board."""
+
+    def __init__(self):
+        self.all = []
+
+    def of(self, session, by):
+        name = claims.same_thing(by) if by else None
+        for one in self.all:
+            same = agent_programs.same(one["session"], session)
+            if same or (same is None and name and name in one["names"]):
+                break
+        else:
+            one = {"session": None, "names": {}, "holds": [], "places": [], "has": [], "own": None}
+            self.all.append(one)
+        if session and (one["session"] is None or (agent_programs.seconds(session.get("seen")) or 0)
+                        > (agent_programs.seconds(one["session"].get("seen")) or 0)):
+            one["session"] = session
+        if name:
+            one["names"][name] = by
+        return one
+
+
+def _told(one, others, now):
+    """One session as the page shows it."""
+    own, place = one["own"], next(iter(one["places"]), None)
+    state = agent_programs.RUNNING if own else agent_programs.state(one["session"], others)
+    if own and own["mood"] == YOU:
+        doing, words = YOU, "waits for your answer"
+    elif one["has"]:
+        doing, words = WORKING, f"has {one['has'][0]}"
+    elif state == agent_programs.NOT_RUNNING:
+        doing, words = OFF, "not running" + ("; its place in the line is kept" if place else "")
+    elif place and not place["stuck"]:
+        doing, words = LINE, "waits its turn" + (", and works meanwhile" if own and own["mood"] == WORKING else "")
+    elif own and own["mood"]:
+        doing, words = own["mood"], place["why"] if place else {WORKING: "working", IDLE: "finished its turn"}[own["mood"]]
+    elif place:
+        doing, words = LINE, place["why"]
+    elif state == agent_programs.RUNNING:
+        doing, words = UNKNOWN, "runs, and says no more of itself"
+    else:
+        doing, words = UNKNOWN, "typed by hand, or by an older kit" if not one["session"] else "its program gives no process number"
+    typed = list(one["names"].values())
+    since = own["since"] if own and own["mood"] == doing else (one["session"] or {}).get("seen") if doing == OFF else None
+    return {"name": (own or {}).get("name") or (typed[-1] if typed else "A session with no name"), "typed": typed,
+            "program": agent_programs.name_of(own or one["session"]), "folder": (own or {}).get("folder"), "state": state, "doing": doing,
+            "words": words, "since": since, "holds": one["holds"], "place": place["place"] if place else None}
+
+
+def _landings(environ):
+    from . import landing
+    return [{"id": x.data["id"], "by": x.data["by"], "repository": x.data["repository"], "what": x.data["message"].splitlines()[0][:160],
+             "stage": x.data["stage"], "stopped": (x.data.get("stopped") or {}).get("why", "").split("\n")[0][:300] or None,
+             "at": (x.data.get("stopped") or {}).get("at") or x.data.get("began")} for x in landing.Landing.all(environ) if x.unfinished]
+
+
+def show(environ=None, now=None, running=file_lock.running, idle=away.idle_seconds):
+    """All of the page but the checkouts, as plain data."""
+    board = claims.board_file(environ)
+    held, trouble = claims.board_or_copy(board)
+    lines, runs, damaged = claims._standing(board, held, environ)
+    own, readable = own_files(own_folder(environ), running)
+    sessions = _Sessions()
+    for claim in held:
+        one = sessions.of(claim.get("session"), claim["by"])
+        (one["has"] if claim.get("run") else one["holds"]).append(claim["what"])
+    try:
+        entries = {e["id"]: e for e in claims_run.read_line(board)["line"]}
+    except (claims_run.LineUnreadable, claims.ClaimError):
+        entries = {}
+    for waiting in (w for line in lines for w in line["waiting"]):
+        sessions.of((entries.get(waiting["id"]) or {}).get("session"), waiting["by"])["places"].append(waiting)
+    for run in runs:                                            # a run gives a session its typed name, and makes no session of its own
+        known = next((s for s in sessions.all if agent_programs.same(s["session"], run.get("session"))), None)
+        if known or any(agent_programs.same(o, run.get("session")) for o in own):
+            sessions.of(run.get("session"), run["by"])
+    for told in own:
+        sessions.of({"program": told["program"], "id": told["id"], "pid": told["pid"]}, None)["own"] = told
+    others = claims.sessions_on(held)
+    found = [_told(one, others, now) for one in sessions.all]
+    order = list(DOING)
+    found.sort(key=lambda s: (order.index(s["doing"]), s["name"].casefold()))
+    state = away.look(environ, now, idle)
+    return {"lines": lines, "runs": [{k: v for k, v in r.items() if k != "session"} for r in runs], "sessions": found,
+            "counts": {doing: sum(s["doing"] == doing for s in found) for doing in DOING},
+            "claims": [{**c, "state": claims.state_of(c, held)} for c in claims._aged(held, claims._now(now))], "oldHours": claims.OLD_HOURS,
+            "landings": _landings(environ), "namesOnlyAsTyped": not readable,
+            "away": {**state, "canTell": state["idleSeconds"] is not None, "turned": away.turned_back(environ)},
+            "trouble": {"why": trouble.why, "asOf": trouble.copied, "copy": trouble.copy is not None} if trouble else None,
+            "lineTrouble": damaged, "at": claims._now(now).isoformat(timespec="seconds")}
+
+
+# ---------------------------------------------------------------- the checkouts
+
+def _checkout(folder, board):
+    try:
+        told = checkout_state.look(folder, board)
+    except (claims.ClaimError, OSError) as refused:
+        return {"repository": Path(folder).name, "root": str(folder), "refusal": str(refused)}
+    here, trees = told["worktrees"][0], told["worktrees"][1:]
+    return {"repository": told["repository"], "root": told["root"], "main": told["main"], "behind": here["behind"], "ahead": here["ahead"],
+            "files": [{k: f[k] for k in ("path", "change", "whose", "who", "lastEdit", "changedLater")} for f in told["files"]],
+            "worktrees": [t for t in trees if t["behind"] or t["ahead"] or t["unfinished"]]}
+
+
+def checkouts(folders, board):
+    """The state of each repository's checkout, those with something to say first."""
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        found = list(pool.map(lambda folder: _checkout(folder, board), folders))
+    return sorted(found, key=lambda c: (-len(c.get("files", ())), not (c.get("behind") or c.get("ahead")), c["repository"].casefold()))
+
+
+# ---------------------------------------------------------------- the command
+
+def _show(environ):
+    data = show(environ)
+    line = data["lines"][0] if data["lines"] else None
+    holder, waiting = (line["holder"], line["waiting"]) if line else (None, [])
+    report = Report((f"{holder['by']} has {line['what']}" if holder else "The PC is free")
+                    + (f"; {len(waiting)} wait{'s' if len(waiting) == 1 else ''}" if waiting else "; nobody waits"))
+    for trouble in filter(None, (data["trouble"] and f"The claims board {data['trouble']['why']}.", data["lineTrouble"])):
+        report.lines.append(f"**{trouble}**")
+    if data["away"]["away"]:
+        report.lines.append(f"The owner is away: {away.why(data['away'])}.")
+    if data["namesOnlyAsTyped"]:
+        report.lines.append("Names only as typed: no session's own file could be read.")
+    if waiting:
+        report.section("Who goes next", Table(["Place", "Who", "Why"], [[w["place"], w["by"], w["why"]] for w in waiting]))
+    if data["sessions"]:
+        report.section("Every session", Table(["Who", "Now", "More", "Holds"], [
+            [s["name"], DOING[s["doing"]], s["words"], len(s["holds"])] for s in data["sessions"]]))
+    if data["landings"]:
+        report.section("Landings not done", Table(["Who", "What", "What stopped it"], [
+            [x["by"], x["what"], x["stopped"] or "nothing: it goes on"] for x in data["landings"]]))
+    return report, data
+
+
+def _checkouts(args, environ):
+    folders = args.root or games_list.repositories(games_list.games_file(environ=environ))
+    found = checkouts([Path(f) for f in folders], claims.board_file(environ))
+    report = Report(f"{sum(bool(c.get('files')) for c in found)} of {len(found)} checkouts hold unfinished files")
+    report.section("Checkouts", Table(["Repository", "Behind", "One session's", "Nobody's", "Two sessions'"], [
+        [c["repository"], c.get("behind"), *(sum(f["whose"] == whose for f in c.get("files", ()))
+                                             for whose in (checkout_state.ONE, checkout_state.NOBODY, checkout_state.TWO))] for c in found]))
+    return report, {"checkouts": found}
+
+
+def _parser():
+    p = argparse.ArgumentParser(prog="sessions", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="report", required=True)
+    s = sub.add_parser("show", help="who has the PC and who waits, the last runs, every session and what it holds, and whether the person is away")
+    c = sub.add_parser("checkouts", help="whose each changed file is, in every repository on the games list")
+    c.add_argument("--root", action="append", metavar="FOLDER", help="only this checkout (repeatable)")
+    for parser in (s, c):
+        parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+        parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    return p
+
+
+def main(argv=None, out=None, environ=None):
+    out = out or sys.stdout
+    try:
+        args = _parser().parse_args(argv)
+    except SystemExit as stop:
+        return EXIT_USAGE if stop.code else EXIT_OK
+    redact = keep if args.no_redact else home_redactor()
+    try:
+        report, data = _show(environ) if args.report == "show" else _checkouts(args, environ)
+        code = EXIT_OK
+    except (claims.ClaimError, games_list.GamesListError) as refused:
+        report, data, code = Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)}, EXIT_REFUSED
+    out.write((envelope_text("sessions", report, redact, data) if args.json else render_markdown(report, redact)) + "\n")
+    return code
+
+
+MANIFEST = {"game": None, "parser": _parser, "effect": READS,
+            "reports": {"show": {"question": "Which agent sessions are at work, who waits, and does one wait for me?"},
+                        "checkouts": {"question": "Whose is each unfinished file in my repositories?"}}}
+
+if __name__ == "__main__":
+    sys.exit(main())

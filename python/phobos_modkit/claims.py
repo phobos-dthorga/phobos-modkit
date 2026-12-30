@@ -51,7 +51,7 @@ import sys
 
 from . import agent_programs, file_lock
 from .files import atomic_write
-from .manifest import READS, RUNS, WRITES
+from .manifest import OWNER_PRESS, READS, RUNS, WRITES
 from .paths import companion_data, resolve
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
@@ -629,7 +629,10 @@ def _parser():
     w.add_argument("--more", action="store_true", help="another run of this session is coming, so one waiting for it waits on")
     w.add_argument("--note", help="what it is for, in a few words")
     w.add_argument("--limit", type=float, metavar="MINUTES", help="end the command after so long (exit code 124); without it nothing does")
-    for parser in (s, t, r, m, f):
+    n = sub.add_parser("next", help="the person's own press: puts one waiting session next, or takes its mark off again")
+    n.add_argument("who", help="the waiting session's name, or its place's ID as --json lists it")
+    n.add_argument("--what", default="PC heavy run", help='the line it waits in (default: "PC heavy run")')
+    for parser in (s, t, r, m, f, n):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -825,6 +828,11 @@ def main(argv=None, out=None, environ=None, cwd=None):
                 report.section("Kept, as a run has it now and lets go by itself", Bullets([c["what"] for c in still]))
             answer(report, {"ok": True, "released": gone, "places": [e["what"] for e in places]})
             return EXIT_OK
+        if args.report == "next":
+            entry, marked = claims_run.put_next(path, args.who, args.what, claims_run.Main.of(environ))
+            answer(Report(f"{entry['by']} goes next" if marked else f"{entry['by']} waits its usual turn again"),
+                   {"ok": True, "id": entry["id"], "by": entry["by"], "marked": marked})
+            return EXIT_OK
         if args.report == "files":
             return _files(args, path, answer)
         if args.report == "mine":
@@ -861,6 +869,7 @@ def main(argv=None, out=None, environ=None, cwd=None):
 
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"list": {"question": "Which agent session is working on what?"},
+                        "next": {"effect": OWNER_PRESS, "note": "marks one waiting session to go next, or takes its mark off again"},
                         "mine": {"effect": WRITES, "when": "--session-start",
                                  "note": "writes down on this session's claims that it runs again, in this process"},
                         "take": {"effect": WRITES, "note": "adds or refreshes one claim on the board, putting a damaged board's last good copy back first"},
