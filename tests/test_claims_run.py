@@ -201,7 +201,7 @@ class LettingGo(RunTests):
         self.assertFalse(claims_run.inside(PC, [], {claims_run.INSIDE: "nonsense"}))
 
     def test_a_forced_takeover_is_left_alone(self):
-        runner = self.background("a", command=self.writes("a", seconds=0.8))
+        runner = self.background("a", command=self.writes("a", seconds=2))
         until(self.done)
         claims.take(self.board, PC, "b", force=True)
         said = runner.communicate(timeout=30)[1]
@@ -210,7 +210,7 @@ class LettingGo(RunTests):
         self.assertEqual(self.has()["by"], "b")
 
     def test_a_claim_something_lost_is_put_back(self):
-        runner = self.background("a", command=self.writes("a", seconds=1.5))
+        runner = self.background("a", command=self.writes("a", seconds=2.5))
         until(lambda: self.has() and self.has()["run"].get("child"))
         claims._write_board(self.board, [])
         self.assertEqual(until(self.has)["by"], "a")
@@ -303,7 +303,7 @@ class Waiting(RunTests):
         self.put({"by": "b"})
         thread = threading.Thread(target=self.run_it, args=("a", "--after", "b"))
         thread.start()
-        until(lambda: self.waiting() == ["a"])                   # as it joined, it gave b the free turn
+        until(lambda: self.waiting() == ["a"] and self.has())      # as it joined, it gave b the free turn
         self.assertEqual((self.has()["by"], self.done()), ("b", []))
         b = claims_run.Run(self.board, PC, "b", ["gate"])
         b.entry = {"id": "e1"}
