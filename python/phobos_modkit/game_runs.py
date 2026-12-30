@@ -8,6 +8,7 @@
     game-runs accept --root REPO [--kind screens] (--screen KEY ... | --all)   makes the last run's pictures the accepted ones
     game-runs flag --root REPO [--kind screens] --screen KEY [--words W]   notes that something is wrong with a screen
     game-runs publish --root REPO [--kind screens] [--apply]               accepted pictures to the docs, and to the Picks page
+    game-runs pictures --root REPO [--kind pictures]                       the largest picture the game took, and what each size held
 
 A repository lists its runs in `config/game-runs.json`: the game, the argument its own code answers (`{kind}` and `{folder}` in it),
 the marks that make a log message ours, and each kind of run. The first kind is `startup` (GR1): the game loads, waits at its main
@@ -38,6 +39,11 @@ list loads only with it); a kind with a save is due like a run of ours, when an 
 puts away and brings back many times on the copy, printing each before and after; `place_trips` compares the prints, and a trip
 that came back changed is a finding of the run. How is in `game_trips`; the result keeps each place's tally under `trips`.
 
+**Test pictures** (1.362.0, phobos-rimworld's huge pictures, HM78 to HM81): a kind may list `pictures`, sizes the tools draw and the
+game holds one at a time, while Windows' own counter is read from outside; `pictures` shows what each came to. How is in
+`game_pictures` and `graphics_memory`. Such a kind measures the game and checks nothing of ours: it is due only when it has never run
+to its end or the game's build changed, and what it finds holds no commit and no upload.
+
 **A finding holds commits to its mod** (1.236.0, the owner's choice of 13 Dec 2026, "Block commits to that mod only"): the commit
 guard (`gate --verify-staged`) refuses a commit that changes a mod's files (its folder, and the `paths` of config/products.json) while
 the last run that loaded the version the mod's changelog still names found a problem naming it. Raising the mod's version in the
@@ -60,9 +66,12 @@ import re
 import subprocess
 import sys
 
+from . import game_pictures
 from . import game_screens
 from . import game_trips
+from .game_pictures import PicturesError
 from .game_screens import ScreensError
+from .graphics_memory import Watch
 from .log_guard import LogGuard, LogGuardError
 from .manifest import READS, RUNS, WRITES
 from .paths import cache_root
@@ -175,12 +184,17 @@ def last(root, kind, mods, environ=None):
 def state(root, config, kind, mods, adapter, environ=None, now=None):
     """(FRESH, DUE or NEVER, why) for one run."""
     result = last(root, kind, mods, environ)
-    by_installs = mods == OURS or bool(next((k for k in config["kinds"] if k["name"] == kind), {}).get("save"))
+    run_kind = next((k for k in config["kinds"] if k["name"] == kind), {})
+    by_installs = mods == OURS or bool(run_kind.get("save"))
     if result is None:
         return NEVER, "it has never run"
     build = adapter.game_build() if hasattr(adapter, "game_build") else ""
     if build and result.get("gameBuild") != build:
         return DUE, f"the game is now {build}, not {result.get('gameBuild') or 'unknown'}"
+    if run_kind.get("pictures") is not None:
+        if not (result.get("pictures") or {}).get("finished"):
+            return DUE, "its last run did not come to the end of its list"
+        return FRESH, "the game has not changed since"
     if by_installs:
         changed = sorted(f for f, v in installed_now(root, environ).items() if (result.get("installed") or {}).get(f) != v)
         if changed:
@@ -297,9 +311,10 @@ def guard_folder(game, environ=None):
     return Path(cache_root(environ=environ)) / "game-runs" / "log-guard" / game
 
 
-def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run, running=None, adapter=None, now=None):
+def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run, running=None, adapter=None, now=None,
+         watch=None):
     """Starts the game for one run and reads its log. Without apply, says what it would do. Returns the run's result (or plan).
-    `mods` None is the kind's first mod list."""
+    `mods` None is the kind's first mod list; `watch` runs a kind with test pictures in `runner`'s place and reads its graphics memory."""
     from .installs import game_running
     config = load(root)
     run_kind = kind_of(config, kind)
@@ -310,9 +325,11 @@ def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run
         adapter, program = _adapter(config["game"], environ)
     else:
         program = Path(adapter.program())
-    busy = (running or game_running)(list(getattr(adapter, "processes", ())))
-    if busy:
-        raise GameRunsError(f"{adapter.name} is running ({', '.join(sorted(busy))}): close it first")
+    def refuse_while_running():
+        busy = (running or game_running)(list(getattr(adapter, "processes", ())))
+        if busy:
+            raise GameRunsError(f"{adapter.name} is running ({', '.join(sorted(busy))}): close it first")
+    refuse_while_running()
     place = folder_of(root, kind, mods, environ)
     data, written, kept = place / "data", place / "run", place / "logs"
     products = _products(root)
@@ -331,6 +348,14 @@ def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run
         raise GameRunsError(str(refused)) from None
     if trips and not run_kind.get("save"):
         raise GameRunsError(f"{kind} lists trips, which need a save: give it \"save\": true")
+    try:
+        pictures = game_pictures.pictures_of(run_kind, adapter)
+    except PicturesError as refused:
+        raise GameRunsError(str(refused)) from None
+    if pictures and screens:
+        raise GameRunsError(f"{kind} lists pictures beside a save or screens: give the pictures a kind of their own")
+    if pictures:
+        plan["pictures"] = [p["key"] for p in pictures["pictures"]]
     if screens:
         try:
             game_screens.screens_of(run_kind)
@@ -350,6 +375,15 @@ def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run
             game_screens.prepare(root, run_kind, adapter, data, written, environ)
         except ScreensError as refused:
             raise GameRunsError(str(refused)) from None
+    if pictures:
+        try:
+            lines = game_pictures.prepare(pictures, adapter, place, written)
+        except PicturesError as refused:
+            raise GameRunsError(str(refused)) from None
+        (written / game_screens.REQUEST_FILE).write_text(game_screens.request_text("", (), lines), encoding="utf-8", newline="\n")
+        watch = watch or Watch()
+        runner = watch.run
+        refuse_while_running()       # drawing and packing them takes minutes, and the player may have started the game meanwhile
     for old in kept.glob("*") if kept.is_dir() else []:
         if old.is_file():
             old.unlink()
@@ -389,6 +423,9 @@ def take(root, kind, mods=None, apply=False, environ=None, runner=subprocess.run
         if run_kind.get("save") and not result["screens"]["loaded"] and run is not None:
             found.insert(0, {"level": "FATAL", "headline": "The game did not load the standard save, so no screens were opened",
                              "count": 1, "line": 0, "id": "save-not-loaded", "mods": [], "marks": [], "why": "the run did not finish"})
+    if pictures:
+        result["measures"] = True
+        result["pictures"] = game_pictures.collect(place, written, pictures, watch, closed)
     if trips:
         result["trips"], trip_findings = game_trips.collect(written, trips)
         found.extend(trip_findings)
@@ -442,6 +479,22 @@ def screen_rows(root, kind, environ=None):
         raise GameRunsError(str(refused)) from None
 
 
+def pictures_report(root, kind, environ=None):
+    """(the report, the last result) of a kind that holds test pictures."""
+    config = load(root)
+    run_kind = kind_of(config, kind)
+    if run_kind.get("pictures") is None:
+        raise GameRunsError(f"{kind} holds no test pictures")
+    result = last(root, kind, mods_of(run_kind)[0], environ)
+    out = Report(f"Test pictures of {kind}")
+    if not (result or {}).get("pictures"):
+        out.section("The run", Bullets([f"It has never run: game-runs take --root REPO --kind {kind} --apply, in the night queue"]))
+        return out, result
+    for heading, part in game_pictures.sections(result["pictures"], result.get("finished")):
+        out.section(heading, part)
+    return out, result
+
+
 def screens_report(run_kind, result, rows):
     states = [r["state"] for r in rows]
     out = Report(f"Screens of {run_kind['name']}: {states.count(game_screens.UNEXPLAINED)} changed with no change to their code, "
@@ -478,6 +531,11 @@ def _results(root, environ=None):
     return [(path, _read_json(path) or {}) for path in sorted(base.glob(f"*/{RESULT_FILE}"))] if base.is_dir() else []
 
 
+def _checking_results(root, environ=None):
+    """The results that may hold a commit or an upload: none of a run that only measures the game (1.362.0)."""
+    return [(path, result) for path, result in _results(root, environ) if not result.get("measures")]
+
+
 def _accepted(root):
     try:
         return load(root)["accepted"]
@@ -510,7 +568,7 @@ def commit_holds(root, paths, read=None, environ=None):
             if touched:
                 owned[product.folder] = (product, touched)
     holds = []
-    for _, result in _results(root, environ) if owned else []:
+    for _, result in _checking_results(root, environ) if owned else []:
         for folder, (product, touched) in owned.items():
             ran = str((result.get("installed") or {}).get(folder, "")).split(" ")[0]
             mine = [f for f in result.get("findings") or [] if folder in (f.get("mods") or [])
@@ -535,7 +593,7 @@ def release_blockers(root, folder, version, environ=None):
     no mod at all, by its files or its assemblies, refuses every mod that run loaded (the owner's choice of 6 Dec 2026)."""
     accepted = _accepted(root)
     blockers = []
-    for _, result in _results(root, environ):
+    for _, result in _checking_results(root, environ):
         if not str((result.get("installed") or {}).get(folder, "")).startswith(f"{version} "):
             continue
         mine = [f for f in result.get("findings") or [] if (not f.get("mods") or folder in f["mods"])
@@ -604,6 +662,11 @@ def _parser():
             s.add_argument("--apply", action="store_true", help="copy and offer; without it, what it would do")
         s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
+    s = sub.add_parser("pictures", help="the largest picture the game took at the last run, and what each size held in graphics memory")
+    s.add_argument("--root", required=True, help="the repository whose config/game-runs.json lists the runs")
+    s.add_argument("--kind", default="pictures", help="the kind of run")
+    s.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    s.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
 
 
@@ -669,6 +732,11 @@ def main(argv=None, out=None, environ=None):
             return EXIT_OK
         if args.report in ("standard", "screens", "accept", "flag", "publish"):
             return _screens_main(args, out, redact, environ)
+        if args.report == "pictures":
+            shown, result = pictures_report(args.root, args.kind, environ)
+            data = {"kind": args.kind, "result": result}
+            out.write((envelope_text("game-runs", shown, redact, data) if args.json else render_markdown(shown, redact)) + "\n")
+            return EXIT_OK
         config = load(args.root)
         kind_of(config, args.kind)
         if args.stale:
@@ -686,10 +754,12 @@ def main(argv=None, out=None, environ=None):
             lines.append(f"{r['kind']} with {r['mods']} ({why}): " + ("reached the main menu" if r["reachedMainMenu"] else "did NOT reach the main menu")
                          + f", {len(r['findings'])} finding(s), {r['otherErrors']} other error(s); {r['loaded']} mods loaded."
                          + (f" Screens: {len(r['screens']['taken'])} taken, {len(r['screens']['passed'])} passed over"
-                            " (game-runs screens compares them)." if r.get("screens") else ""))
+                            " (game-runs screens compares them)." if r.get("screens") else "")
+                         + (" " + game_pictures.summary(r["pictures"]) if r.get("pictures") else ""))
         else:
             lines.append(f"{r['kind']} with {r['mods']} ({why}): runs {r['program']} " + " ".join(r["arguments"])
-                         + (f", loading {r['loads']} mods" if r["loads"] else ", loading the player's whole list") + ".")
+                         + (f", loading {r['loads']} mods" if r["loads"] else ", loading the player's whole list")
+                         + (", holding " + ", ".join(r["pictures"]) if r.get("pictures") else "") + ".")
         if r.get("leftOut"):
             lines.append("Left out, as they are not in the player's active list: " + ", ".join(r["leftOut"]) + ".")
     if not args.apply and done:
@@ -708,4 +778,5 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "screens": {"question": "Which of our screens look different from the accepted pictures?"},
                         "accept": {"effect": WRITES, "note": "writes the kit's cache only"},
                         "flag": {"effect": WRITES, "note": "writes the kit's cache only"},
+                        "pictures": {"question": "What is the largest picture the game takes, and what does each size hold in graphics memory?"},
                         "publish": {"effect": WRITES, "when": "--apply", "note": "copies pictures into the repository's docs and its Picks list"}}}

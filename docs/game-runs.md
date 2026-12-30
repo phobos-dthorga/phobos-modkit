@@ -53,6 +53,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `accept` | Makes the last run's pictures of these screens the accepted ones. Writes the kit's cache only. | writes |
 | `flag` | Notes that something is wrong with a screen, until it is accepted again. Writes the kit's cache only. | writes |
 | `publish` | Accepted pictures to their docs paths, and offered on the Picks page for the Workshop. Copies pictures into the repository's docs and its Picks list. | writes, with `--apply` |
+| `pictures` | The largest picture the game took at the last run, and what each size held in graphics memory. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -69,6 +70,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--all` | `accept` | every screen the last run took |  |
 | `--words VALUE` | `flag` | what is wrong with it |  |
 | `--apply` | `publish` | copy and offer; without it, what it would do |  |
+| `--kind VALUE` | `pictures` | the kind of run | `pictures` |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
@@ -185,9 +187,29 @@ trip that came back changed, a refused trip, a run whose first and last prints d
 unreadable `trips.jsonl` are findings, so they hold the mod's commits and uploads. The result keeps each place's tally under `trips`.
 First for phobos-rimworld's rooms that close (step 5, RL8: "a hundred times, on a copy of the owner's save").
 
+## Test pictures: the largest a game takes, and what each holds (1.362.0)
+
+A kind may list `pictures`: `{"sizes": [4096, 8192, 16384], "forms": ["png", "packed", "raw"], "cells": 16, "settle": 8, "hold": 10}`.
+The tools draw each size (Pillow) and keep it in each form, in a mod-shaped folder of its own in the kit's cache, never in a mod or a
+repository, and take them away after the run. In RimWorld `png` is a plain PNG, `packed` a DDS alone, by todds with RimSort's preset, and
+`raw` a PNG the engine is told to leave unpacked.
+
+- The game holds one at a time, a building on a new colony's map, and writes what it came to in `pictures.jsonl` (the module's
+  docstring gives the lines). It names each picture before trying it, so one that closes the game is still known.
+- **Graphics memory is read from outside**, by Windows' own counter of each program (`GPU Process Memory`), twice a second. Nothing is
+  attached to the game. A picture's cost is the middle reading while it was held, less that just before (Rose by) and just after (Fell by).
+  The report states the measuring's own cost. Off Windows it says why there are no figures.
+- **It measures the game and checks nothing of ours**: it holds no commit and no upload, and is due only until it has run to its end,
+  or when the game's build changes.
+
+```text
+python -m phobos_modkit game-runs take --root ../phobos-rimworld --kind pictures --apply      # in the night queue
+python -m phobos_modkit game-runs pictures --root ../phobos-rimworld                          # what the last run found
+```
+
 ## For a new game
 
 A game's adapter answers `log_folder`, `run_mods`, `prepare_run`, `run_arguments`, `run_logs` and `parse_log` (RimWorld's, in
 `games/rimworld/mod_list.py`, is the first), and the game's own code answers the run argument and writes `run.json`. For screens,
 the adapter also answers `saves` (the player's saves, newest first) and `place_run_save` (the standard save into a run's data
-folder, and the name the game loads it by), and the game's code reads `request.txt` and writes `screens.json` and the pictures.
+folder, and the name the game loads it by), and the game's code reads `request.txt` and writes `screens.json` and the pictures. For test pictures, the adapter answers `picture_forms` and `place_test_picture`.

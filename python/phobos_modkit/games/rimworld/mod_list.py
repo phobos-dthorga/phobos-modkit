@@ -646,6 +646,30 @@ class RimWorld:
             partial.replace(target)
         return RUN_SAVE
 
+    def picture_forms(self):
+        """The forms the pictures run may hold a test picture in (1.362.0), in the order it takes them. The engine packs a PNG itself as it
+        loads, unless the file's name ends in _Uncompressed (Waylith, read in a decompile, 30 Dec 2026); packed is todds' DDS alone."""
+        return ("png", "packed", "raw")
+
+    def place_test_picture(self, folder, name, form, master):
+        """Puts a copy of the test picture `master` in a folder laid out as a mod's; returns (its path as a Def gives it, why it could
+        not or "")."""
+        import shutil
+        from . import textures
+        path = f"DthorgaRun/{name}" + ("_Uncompressed" if form == "raw" else "")
+        file = Path(folder) / "Textures" / f"{path}.png"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(master, file)
+        if form == "packed":
+            todds = textures.todds_path(None, self.environ, self.settings)
+            if todds is None:
+                return path, "todds was not found, and it packs the pictures: set toddsPath"
+            code, said = textures.encode(folder, todds)
+            if code or not file.with_suffix(".dds").is_file():
+                return path, f"todds made no DDS (exit {code}): {said}"
+            file.unlink()            # the game loads a DDS alone as well, and a PNG left beside it could stand in for one it refused
+        return path, ""
+
     def run_logs(self, kept, data):
         """The log a run wrote: the copy the log guard kept, or one in the run's own data folder."""
         for path in (Path(kept) / LOG_NAME, Path(data) / "Logs" / LOG_NAME, Path(data) / LOG_NAME):
