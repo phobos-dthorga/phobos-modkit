@@ -186,6 +186,68 @@ class WhatEachSourceSays(StoryTests):
                          [("one in full", "words"), ("two in full", "words"), (None, None), (None, None), (None, None)])
         self.assertNotIn("More of it", json.dumps(told))
 
+    def names(self, told):
+        by = {s["key"]: s["name"].split()[0] for s in told["sessions"]}
+        return [(e["repository"], by.get(e["session"])) for e in self.of(told, "commit")]
+
+    def test_a_subject_is_known_however_it_was_written(self):
+        long = "A sword that glows in the dark, " * 14
+        top = self.repository()
+        for minutes, subject in ((60, long.strip()), (50, "A shield that is wrapped over two of the message's lines"), (40, 'The sword called "Dawn" glows in the dark')):
+            self.commit(top, subject, minutes)
+        (top / "a.txt").write_text("x", encoding="utf-8")
+        git(top, "add", "-A")
+        git(top, "commit", "-q", "-m", "In the very second it was written", when=at(30))
+        self.listed(top)
+        self.record("one", types(61, "Write", content=long.strip() + "\n\nMore"),
+                    types(51, "Bash", command="git commit -q -m \"$(cat <<'EOF'\nA shield that is wrapped over\ntwo of the message's lines\n\nMore\nEOF\n)\""),
+                    types(41, "Bash", command='git commit -q -m "The sword called \\"Dawn\\" glows in the dark"'),
+                    types(30 - 0.3 / 60, "Bash", command="git commit -q -m 'In the very second it was written'"))
+        self.assertEqual([who for _, who in self.names(self.tell())], ["one"] * 4)
+
+    def test_a_subject_read_or_written_for_something_else_names_nobody(self):
+        one, two = self.repository("one-repo"), self.repository("two-repo")
+        self.commit(one, "Bump the shared kit to 1.2.3", 60)
+        self.commit(two, "Bump the shared kit to 1.2.3", 50)
+        self.commit(two, "Something looked for days ago", 40)
+        self.commit(two, "Something that stood there already", 30)
+        self.listed(one, two)
+        self.record("one", types(49 * 60, "Bash", command="git log --grep \\\nSomething looked for days ago"),
+                    types(61, "Bash", command="Bump the shared kit to 1.2.3"), types(35, "Edit", old_string="Something that stood there already", new_string="x"),
+                    cwd=one)
+        self.assertEqual(self.names(self.tell()), [("one-repo", "one"), ("two-repo", None), ("two-repo", None), ("two-repo", None)])
+
+    def test_every_commit_of_a_long_stretch_is_told(self):
+        with mock.patch.object(night_story.checkout_state, "_git", side_effect=lambda top, *words, **more: (
+                "".join(f"\x1e{n:040x}\x1f{n:07x}\x1f{int(NOW.timestamp())}\x1fme@example.org\x1f\x1fSubject {n}\x1f\n" for n in range(450))
+                if "--shortstat" in words else "")):
+            self.assertEqual(len(night_story._commits(self.base, 0, NOW.timestamp())[0]), 450)
+
+    def test_an_interrupted_session_that_went_on_after_the_night_is_not_left_for_the_person(self):
+        self.record("one", asks(330), fault(320, error="rate_limit"), answers(100))
+        away.press(True, self.environ, NOW - timedelta(minutes=400))
+        away.press(False, self.environ, NOW - timedelta(minutes=200))
+        told = self.tell()
+        self.assertEqual((self.of(told, "stop")[0]["again"], told["needs"], told["sessions"][0]["last"]), (at(100), [], at(320)))
+
+    def test_what_does_not_read_is_passed_over(self):
+        self.record("one", asks(90), fault(80, error={"type": "new"}), (70, "assistant", {"cwd": 7, "message": {"content": "x"}}), answers(60))
+        self.runs(("one", "a", 60, 58, True))
+        file = self.board.with_name("claims-line.json")
+        line = json.loads(file.read_text(encoding="utf-8"))
+        file.write_text(json.dumps({**line, "runs": [*line["runs"], {"id": "r9", "began": at(50), "ended": at(49), "passed": True}]}), encoding="utf-8")
+        (landing.landings_folder(self.environ) / "cc").mkdir(parents=True)
+        (landing.landings_folder(self.environ) / "cc" / "landing.json").write_text("{}", encoding="utf-8")
+        told = self.tell()
+        self.assertEqual((told["counts"]["passed"], len(told["sessions"]), told["sessions"][0]["id"]), (1, 1, "id-one"))
+
+    def test_a_long_stretch_gives_the_day_with_each_time(self):
+        self.record("one", asks(3000), answers(90))
+        out = io.StringIO()
+        with mock.patch.object(claims, "_now", lambda now=None: now or NOW):
+            night_story.main(["show", "--hours", "120"], out, self.environ, lambda: 0)
+        self.assertRegex(out.getvalue(), r"\| one in full \| \w{3} \d+ Dec, ")
+
     def test_a_landing_says_whose(self):
         top = self.repository()
         done = self.commit(top, "Landed", 41)
@@ -261,6 +323,14 @@ class WhichNight(StoryTests):
         self.look(300, 80)
         self.look(110, 5)
         self.assertEqual([(n["from"], n["to"]) for n in night_story.nights(self.environ, NOW)], [(at(640), at(115))])
+
+    def test_the_list_says_an_end_as_the_story_does(self):
+        self.look(600, 40)
+        self.look(300, 340)
+        out = io.StringIO()
+        with mock.patch.object(claims, "_now", lambda now=None: now or NOW):
+            night_story.main(["nights"], out, self.environ, lambda: 0)
+        self.assertNotIn("still going", out.getvalue())
 
     def test_a_press_begins_and_ends_one(self):
         away.press(True, self.environ, NOW - timedelta(minutes=300))

@@ -148,12 +148,17 @@ class Config:
             raise Refused(f"{Path(top).name} has no {CONFIG.as_posix()}, which names its gate: docs/landing.md shows one") from None
         except ValueError as error:
             raise Refused(f"{CONFIG.as_posix()} does not read: {error}") from None
+        if not isinstance(read, dict) or not isinstance(read.get("gate") or {}, dict):
+            raise Refused(f"{CONFIG.as_posix()} does not read: it is no object that names a gate")
         self.gate = read.get("gate") or {}
         if not self.gate.get("run"):
             raise Refused(f"{CONFIG.as_posix()} names no gate")
         self.setup, self.prepare = read.get("setup") or [], read.get("prepare") or []
         self.lend, self.touch = read.get("lend") or [], read.get("touch") or []
-        self.rules = Rules(read.get("items") or (), read.get("versions") or (), bool(self.prepare), read.get("both") or (), read.get("lists") or ())
+        try:
+            self.rules = Rules(read.get("items") or (), read.get("versions") or (), bool(self.prepare), read.get("both") or (), read.get("lists") or ())
+        except (re.error, KeyError, TypeError, AttributeError, ValueError) as error:
+            raise Refused(f"{CONFIG.as_posix()} does not read: {error!r} among its items, versions, both or lists") from None
 
 
 # ---------------------------------------------------------------- the records
@@ -172,14 +177,19 @@ class Landing:
     def __init__(self, folder, data):
         self.folder, self.data = Path(folder), data
 
+    ALWAYS = ("id", "root", "repository", "by", "stage", "message")
+
     @staticmethod
     def all(environ=None):
+        """Every landing kept here. A record that does not read, or lacks what each has, is passed over by every reader."""
         found = []
         for file in sorted(landings_folder(environ).glob("*/landing.json")):
             try:
-                found.append(Landing(file.parent, json.loads(file.read_text(encoding="utf-8"))))
+                read = json.loads(file.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            if isinstance(read, dict) and all(isinstance(read.get(name), str) for name in Landing.ALWAYS):
+                found.append(Landing(file.parent, read))
         return found
 
     def save(self, **fields):
@@ -815,7 +825,7 @@ def start(args, environ):
 def _foreseen(landing, top, environ):
     """Says where this landing would clash with another session's unfinished work, before anybody has waited for it. It holds nothing up."""
     from . import clashes
-    for said in clashes.told(top, claims.board_file(environ), environ, landing.data.get("session"), landing.data["by"], (clashes.CLASH,)):
+    for said in clashes.told(top, claims.board_file(environ), environ, landed=landing.data["id"]):
         print(f"land: WOULD CLASH. {said}", flush=True)
 
 
@@ -857,9 +867,9 @@ def _look(args, environ):
     report.section("Files", Table(["File", "Change"], [[p, "deleted" if mine is None else "new" if base is None else "changed"]
                                                        for p, (mine, base) in sides.items()]))
     from . import clashes
-    clash = [said for said in clashes.told(top, claims.board_file(environ), environ, agent_programs.current(environ), args.by, (clashes.CLASH,))]
+    clash = clashes.told(top, claims.board_file(environ), environ, begun=(sides, agent_programs.current(environ), args.by))
     if clash:
-        report.section("Would clash with another session's work", Bullets(clash))
+        report.section("Would clash", Bullets(clash))
     left = [p for p in changed(top) if p not in sides]
     if left:
         report.section("Left alone", Bullets([*left[:40], *([f"and {len(left) - 40} more"] if len(left) > 40 else [])]))

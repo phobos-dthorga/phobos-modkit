@@ -26,7 +26,10 @@ HEAVY = (b'{"type":"api-request', b'{"type":"data-flow', b'{"type":"attachment')
 COMMIT = re.compile(r"^\[[^\]\n]{1,200}? ([0-9a-f]{7,40})\] ", re.M)
 WRITERS = ("Bash", "PowerShell", "Write", "Edit")           # the tools a commit's message passes through
 SUBJECT = 20                    # a shorter line may be anybody's
-QUOTED = re.compile(r'''(?:-a?m|--message)[ =]?(?:"([^"\n]+)|'([^'\n]+))''')
+QUOTED = re.compile(r'''(?:-a?m|--message)[ =]?(?:"((?:\\.|[^"\\\n])+)|'([^'\n]+))''')
+ESCAPED = re.compile(r"\\(.)")
+READ_NOT_WRITTEN = ("old_string", "description")
+WRAPPED = 3                     # git makes one line of a subject wrapped over so many
 LIMIT, OFFLINE, REFUSED, FAULT = "limit", "offline", "refused", "fault"
 MODEL = "model"
 STOPS = {"rate_limit": LIMIT, "billing_error": LIMIT, "credit_balance": LIMIT, "overloaded": FAULT}
@@ -42,7 +45,7 @@ def _why(line):
         return REFUSED
     if line.get("apiError") == "connection_failed":
         return OFFLINE
-    return STOPS.get(line.get("error"), FAULT)
+    return STOPS.get(str(line.get("error")), FAULT)
 
 
 def _text(content):
@@ -62,10 +65,17 @@ def _lines(content):
     for part in content if isinstance(content, list) else ():
         if not isinstance(part, dict) or part.get("type") != "tool_use" or part.get("name") not in WRITERS or not isinstance(part.get("input"), dict):
             continue
-        for text in part["input"].values():
-            if isinstance(text, str):
-                yield from (line for line in text.splitlines() if len(line) >= SUBJECT)
-                yield from (a or b for a, b in QUOTED.findall(text))
+        for name, text in part["input"].items():
+            if isinstance(text, str) and name not in READ_NOT_WRITTEN:
+                lines = [" ".join(line.split()) for line in text.splitlines()]
+                for at in range(len(lines)):
+                    for more in range(1, WRAPPED + 1):
+                        if at + more > len(lines) or not lines[at + more - 1]:
+                            break
+                        together = " ".join(lines[at:at + more])
+                        if len(together) >= SUBJECT:
+                            yield together
+                yield from (ESCAPED.sub(r"\1", a) if a else b for a, b in QUOTED.findall(text))
 
 
 def _claude_file(file, since, until):
@@ -94,14 +104,18 @@ def _claude_file(file, since, until):
             first = at if first is None else min(first, at)
             if kind == "assistant" and at <= until and isinstance(line.get("message"), dict):
                 for text in _lines(line["message"].get("content")):
-                    found["wrote"].setdefault(written(text), at)
+                    found["wrote"].setdefault(written(text), set()).add(at)
+            if at > until and kind == "assistant" and not line.get("isSidechain") and not line.get("isApiErrorMessage"):
+                for stop in found["stops"]:                     # it went on after the time told of: a stop is over all the same
+                    stop["again"] = stop["again"] or _stamp(at)
             if not since <= at <= until:
                 continue
             if kind == "file-history-delta" and isinstance(line.get("trackingPath"), str):
                 found["edits"].add(line["trackingPath"])
             if kind not in ("user", "assistant", "system") or line.get("isSidechain"):
                 continue
-            found["cwd"] = line.get("cwd") or found["cwd"]
+            if isinstance(line.get("cwd"), str):
+                found["cwd"] = line["cwd"] or found["cwd"]
             if line.get("isApiErrorMessage"):
                 found["stops"].append({"at": _stamp(at), "kind": _why(line), "again": None})
                 mid = False
@@ -155,8 +169,8 @@ def claude_code(since, until, environ=None):
     for file in files[:MAX_FILES]:
         try:
             told = _claude_file(Path(file), since, until)
-        except OSError:
-            continue
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            continue                                            # a shape nobody has seen yet: the story is told from the rest
         if told:
             found.append(told)
     return found, max(0, len(files) - MAX_FILES)

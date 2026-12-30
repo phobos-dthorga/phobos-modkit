@@ -26,6 +26,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -42,7 +43,8 @@ NIGHT = timedelta(hours=2)                      # a shorter time away is no nigh
 BRIEFLY = timedelta(minutes=30)                 # back for no longer than this: one night, not two
 UNSURE = timedelta(minutes=15)                  # nobody looked for so long before the first key: the end is said as "some time after"
 RECENT = timedelta(hours=24)
-AT_ONCE, MAX_COMMITS, SHOWN = 6, 400, 60
+AT_ONCE, SHOWN = 6, 60
+WROTE_S = 12 * 3600                             # a subject written longer before its commit was written for something else
 BEFORE_S, SLACK_S = 120, 30                     # a commit chained on a check is made as its run ends: so long before, or after, at most
 LANDED, BRANCH, HERE = "main", "branch", "here"
 WHERE = {LANDED: "on main", BRANCH: "pushed, not on main", HERE: "on this PC only"}
@@ -134,10 +136,10 @@ def _commits(top, since, until):
             others += 1
             continue
         numbers = [int((re.search(rf"(\d+) {word}", rest) or [0, 0])[1]) for word in ("file", "insertion", "deletion")]
-        found.append({"hash": full, "short": short, "at": _utc(int(at)), "subject": subject[:400], "files": numbers[0], "added": numbers[1],
+        found.append({"hash": full, "short": short, "at": _utc(int(at)), "subject": subject[:400], "line": session_records.written(subject), "files": numbers[0], "added": numbers[1],
                       "removed": numbers[2], "tags": [n.strip()[5:] for n in names.split(",") if n.strip().startswith("tag: ")],
                       "where": LANDED if full in on_main else BRANCH if full in pushed else HERE})
-    return found[:MAX_COMMITS], others
+    return found, others
 
 
 # ---------------------------------------------------------------- the PC itself
@@ -189,6 +191,17 @@ class _Cast:
         return one["key"]
 
 
+def _worked_in(record, top):
+    """Whether a session stood in a repository, or edited a file of it."""
+    start = checkout_state._key(top)
+    return any(key == start or key.startswith(start + os.sep) for key in map(checkout_state._key, [*([record["cwd"]] if record["cwd"] else []), *record["edits"]]))
+
+
+def _whole(records, *names):
+    """Those of the kit's own records that hold what is told from them. One cut short, or of another version's shape, is passed over."""
+    return [r for r in records if isinstance(r, dict) and all(isinstance(r.get(n), str) and r[n] for n in names)]
+
+
 def _name(one):
     return (one["record"] or {}).get("name") or next(reversed(one["typed"].values()), None) or f"A session with no name ({str(one['id'])[:8]})"
 
@@ -206,14 +219,14 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
     say("Reading what each session kept")
     records, programs, left_out = session_records.read(datetime.fromtimestamp(since, timezone.utc), datetime.fromtimestamp(until, timezone.utc), environ)
     board = claims.board_file(environ)
-    every_run = claims_run.kept_runs(board, datetime.fromtimestamp(since, timezone.utc))
+    every_run = _whole(claims_run.kept_runs(board, datetime.fromtimestamp(since, timezone.utc)), "by", "what", "began", "ended")
     runs = [r for r in every_run if inside(r["ended"])]
     from . import landing
     landings = [x.data for x in landing.Landing.all(environ)]
     turned = [t for t in away.turned_back(environ) if inside(t["at"])]
 
     names = {}
-    for run in [*claims_run.kept_runs(board), *landings]:
+    for run in [*_whole(claims_run.kept_runs(board), "by"), *landings]:
         if (run.get("session") or {}).get("id"):
             names[run["session"]["id"]] = run["by"]
     cast = _Cast(names)
@@ -241,6 +254,10 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
     for record in records:
         for short in record["commits"]:
             shown.setdefault(short[:7], []).append((short, record))
+    where = {}                                                  # a commit's subject: every repository it was committed in
+    for top, (commits, _) in zip(tops, gits):
+        for commit in commits:
+            where.setdefault(commit["line"], set()).add(top)
     for top, (commits, others) in zip(tops, gits):
         name = claims._repository_of(top)[0] if (top / ".git").exists() else top.name
         if commits or others:
@@ -256,8 +273,10 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
                 if record:
                     session, how = cast.of(record), "record"
             if session is None and len(commit["subject"]) >= session_records.SUBJECT:
-                line = session_records.written(commit["subject"])
-                wrote = [r for r in records if r.get("wrote", {}).get(line, at + 1) <= at]
+                # git's times are whole seconds, so what was written within the commit's own second was written before it
+                wrote = [r for r in records if any(at - WROTE_S <= w < at + 1 for w in r.get("wrote", {}).get(commit["line"], ()))]
+                if len(where[commit["line"]]) > 1:              # one subject in several repositories: only of one that worked in this one
+                    wrote = [r for r in wrote if _worked_in(r, top)]
                 if len(wrote) == 1:
                     session, how = cast.of(wrote[0]), "words"
             if session is None:
@@ -331,7 +350,7 @@ def _sessions(cast, events, environ, now, idle):
             continue
         times = [_at(e.get("began") or e["at"]) for e in its] + [_at(e["at"]) for e in its] + [_at(t) for span in record.get("spans", ()) for t in span]
         now_ = standing.get(one["id"])
-        found.append({"key": one["key"], "name": _name(one), "typed": list(one["typed"].values()),
+        found.append({"key": one["key"], "id": one["id"], "name": _name(one), "typed": list(one["typed"].values()),
                       "program": agent_programs.name_of(one if one["program"] else None),
                       "folder": Path(record["cwd"]).name if record.get("cwd") else next((e["repository"] for e in its if e["repository"]), None),
                       "first": _utc(min(times)), "last": _utc(max(times)), "began": record.get("began"), "spans": record.get("spans") or [],
@@ -380,18 +399,18 @@ STOP_WORDS = {session_records.LIMIT: "reached its usage limit", session_records.
               session_records.MODEL: "was moved to another model"}
 
 
-def _event_words(e):
+def _event_words(e, say):
     if e["kind"] == "commit":
         return ("Landed" if e["where"] == LANDED else f"Committed, {WHERE[e['where']]}"), f"{e['short']} {e['subject'][:160]}"
     if e["kind"] == "run":
         word = {True: "Passed", False: "Failed", None: "Ended, nobody knows how"}[e["passed"]]
-        return word, f"{e['minutes']:g} min" + (f"; put right at {_local(e['mended'])}" if e["mended"] else "")
+        return word, f"{e['minutes']:g} min" + (f"; put right at {say(e['mended'])}" if e["mended"] else "")
     if e["kind"] == "stopped":
         return "Landing stopped", e["why"][:200]
     if e["kind"] == "turned":
         return "Turned back", f"a {e['what']}"
     if e["kind"] == "stop":
-        again = "" if e["why"] == session_records.MODEL else f"; went on at {_local(e['again'])}" if e["again"] else "; it has not gone on"
+        again = "" if e["why"] == session_records.MODEL else f"; went on at {say(e['again'])}" if e["again"] else "; it has not gone on"
         return "Interrupted", STOP_WORDS[e["why"]] + (f" ({e['to']})" if e.get("to") else "") + again
     return "The PC", "was started"
 
@@ -414,6 +433,10 @@ def _show(args, environ, idle, say):
                             + f". {_many(counts['turned'], 'question or request', 'questions or requests')} turned back.")
     if told["why"] == "hours" and not args.hours:
         report.lines.append(f"Nobody noted when you were last away, so these are the last {told['hours']} hours.")
+    if data["leftOut"]:
+        report.lines.append(f"The records of {_many(data['leftOut'], 'older session')} were not read.")
+    ended, long_ = _at(told["to"]), _at(told["to"]) - _at(told["from"]) > 24 * 3600
+    say_when = lambda when: _local(when, long_ or _at(when) > ended)            # the day too, wherever the time alone could be another day's
     if not data["programs"]:
         report.lines.append("No agent program's own records were found, so only git and the line are told from.")
     if data["needs"]:
@@ -423,19 +446,21 @@ def _show(args, environ, idle, say):
             + (f"its landing stopped. {n['why'][:200]}" if n["kind"] == "stopped" else NEED_WORDS[n["kind"]]) for n in data["needs"]]))
     if data["sessions"]:
         report.section("Each session", Table(["Session", "From", "To", "Landed", "Failed", "Turned back", "Files edited", "Now"], [
-            [s["name"], _local(s["first"]), _local(s["last"]), s["landed"], s["failed"], s["turned"], s["edits"], (s["now"] or {}).get("words", "not running")]
+            [s["name"], say_when(s["first"]), say_when(s["last"]), s["landed"], s["failed"], s["turned"], s["edits"], (s["now"] or {}).get("words", "not running")]
             for s in data["sessions"]]))
     shown = [e for e in data["events"] if not (e["kind"] == "run" and e["passed"])]
     if shown:
-        rows = [[_local(e["at"]), names.get(e["session"], "nobody named"), *_event_words(e), e["repository"] or ""] for e in shown[-SHOWN:]]
+        rows = [[say_when(e["at"]), names.get(e["session"], "nobody named"), *_event_words(e, say_when), e["repository"] or ""] for e in shown[-SHOWN:]]
         report.section("In order", Table(["When", "Who", "What", "More", "Where"], rows))
         if len(shown) > SHOWN:
             report.sections[-1].blocks.append(f"The first {len(shown) - SHOWN} are left out here; --json has every one.")
     return report, data
 
 
-def _nights(environ):
-    found = nights(environ)
+def _nights(environ, idle):
+    now = claims._now()
+    away.look(environ, now, idle)                               # as show does, so both say the same of a time away that has just ended
+    found = nights(environ, now)
     report = Report(f"Times away: {len(found)} kept" if found else "Times away: none kept yet")
     if found:
         report.section("Newest first", Table(["From", "To", "Began", "To ask for it"], [
@@ -473,7 +498,7 @@ def main(argv=None, out=None, environ=None, idle=away.idle_seconds):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact else home_redactor()
     try:
-        report, data = _nights(environ) if args.report == "nights" else _show(args, environ, idle, Progress(environ))
+        report, data = _nights(environ, idle) if args.report == "nights" else _show(args, environ, idle, Progress(environ))
         code = EXIT_OK
     except (claims.ClaimError, NoSuchNight) as refused:
         report, data, code = Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)}, EXIT_REFUSED

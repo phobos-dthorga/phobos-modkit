@@ -695,7 +695,9 @@ def _mine(args, path, session, environ, answer, cwd=None):
         own = set()
     places = [{**w, "what": line["what"]} for line in _standing(path, read_board(path), environ)[0] for w in line["waiting"]
               if w["id"] in own] if own else []
-    clash = clashes.told(cwd or os.getcwd(), path, environ, session, args.by)
+    # A hook may run from any folder, the kit's own say: what the program names as the session's folder comes first.
+    here = cwd or (args.session_start and (os.environ if environ is None else environ).get("CLAUDE_PROJECT_DIR")) or os.getcwd()
+    clash = clashes.told(here, path, environ, session, args.by)
     if not found and not places and not clash and args.session_start:
         return EXIT_OK
     report = Report(f"This session holds {_held(found)}" if found else "This session holds nothing")
@@ -709,7 +711,7 @@ def _mine(args, path, session, environ, answer, cwd=None):
         report.section("How", Bullets(["Let go of what is committed or no longer needed: claims release WHAT --by SESSION.",
                                        "Keep using the same name with --by, so other sessions know whom to ask."]))
     if clash:
-        report.section("Would clash with another session's work", Bullets(clash), "Settle it now, by a message to the session named: whoever lands second is stopped there.")
+        report.section("Would clash", Bullets(clash), "Settle it now, with a message to the session named, where one is: whoever lands second is stopped there.")
     answer(report, {"claims": found, "places": places, "clashes": clash})
     return EXIT_OK
 

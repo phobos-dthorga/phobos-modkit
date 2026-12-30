@@ -8,6 +8,7 @@ the commands they run anyway. The design is phobos-companion's `docs/coordinator
 - **It rehearses**: each piece of unfinished work is joined with every other one, in memory, by the rules [`land`](landing.md) joins files by.
   What `land` would stop at later is named now, with the file, the place and both sessions.
 - **It only reads.** It fetches nothing and stops nobody. No AI decides anything: the same work always gives the same answer.
+- **A repository with no main on a remote is not looked at**, and the first line says how many were not.
 - **It needs only git.** With no claims, no notes and no `config/landing.json`, sessions are told apart by their worktrees' folders.
 - **It cannot see** what a session means to do and has not written yet, or two changes that join as text and are wrong together. The gate
   finds the second.
@@ -17,24 +18,27 @@ the commands they run anyway. The design is phobos-companion's `docs/coordinator
 | Kind | It means | What next |
 | --- | --- | --- |
 | `clash` | Two pieces cannot be joined, or gave different things one number (a version, a test row) | One of the two changes theirs, by the rule below |
-| `main` | main changed the same place since the piece was begun. One row for a piece, with its files | Bring that checkout forward, and mend it there |
-| `shared` | Two sessions changed one file of one checkout. Nothing but they can tell their lines apart | `land start --rows` or `--own`, or both agree |
+| `main` | main changed the same place since the piece was begun. One row for a piece, with its files | Make the file read as main has it, `land forward`, and put the change back. A worktree with commits of its own merges main |
+| `shared` | Two sessions changed one file of one checkout, or one changed it and another holds a claim on it. Nothing but they can tell their lines apart | `land start --rows` or `--own`, or both agree |
 
-A **piece** is what a checkout or a worktree holds that main does not, its own commits too, or a landing that is kept and not done.
+A **piece** is what a checkout or a worktree holds that main does not, its own commits too, or a landing that is kept and not done. A landing
+and the checkout it came from are one piece of work, told once. What two worktrees both hold already is no difference between them.
 
 ## Who changes theirs
 
 The first of these that settles it:
 
 1. **A landing that has its files already stands**; the other changes. Of two landings, the later one changes.
-2. **One whose session is not running is not asked** while the other's runs.
-3. **Whoever changed the file last** changes it again.
+2. **One whose session is known not to run is not asked** while the other's runs.
+3. **Whoever changed the file last** changes it again. Nobody can say it of a file that was taken away.
 4. Otherwise nobody is named: they agree, by a message.
 
 ## When a session hears of it
 
-- **`land start`, `land resume` and `land look`** say where that landing would clash, before anybody has waited in the line. They go on all the same.
-- **`claims mine`**, which a hook runs as a session starts, adds a part for it, and stays silent when there is nothing.
+- **`land start`, `land resume` and `land look`** say where that landing would clash, with main too, before anybody has waited in the line. They
+  go on all the same.
+- **`claims mine`**, which a hook runs as a session starts, adds a part for it, and stays silent when there is nothing. It looks in the folder
+  the session works in (`CLAUDE_PROJECT_DIR`), wherever the hook itself runs.
 - **Only of its own**: a session hears what it is one side of, five places at most.
 
 ## Examples

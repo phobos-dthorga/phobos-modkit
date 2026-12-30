@@ -28,8 +28,10 @@ The design is phobos-companion's `docs/night-story.md`.
   less than half an hour does not end a night. Where nobody noted a time away, it is the last 12 hours, and the story says so.
 - **When you came back** is the first key anybody looked after. Where nobody looked for over 15 minutes before it, the story says "some time after".
 - **Whose a commit is**: its landing says so; else that session's own record shows it; else that session, and no other, wrote the commit's
-  subject in a command or a file before it was made; else it was made as that session's run in the same repository ended and passed.
-  Otherwise nobody is named.
+  subject in a command or a file in the 12 hours before it was made; else it was made as that session's run in the same repository ended and
+  passed. Otherwise nobody is named. Of one subject in several repositories, only a session that worked in this one is named.
+- **An interrupted session went on** once it answered again, after you came back too.
+- **Files edited** are those a session edited itself, its scratch files among them. What helpers it started edited is not counted.
 - **A failed check was put right** when a later check of the same session in the same repository passed.
 - **Commits another person made** are counted for each repository, not told.
 - **A stretch of work** goes on through a quiet of up to 15 minutes, since a check can take so long.

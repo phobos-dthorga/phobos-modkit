@@ -4,6 +4,37 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.374.1] - 2026-12-30
+
+**The clash report and the night's story say what is true in the cases they got wrong** (toward slices cc-s1 and cc-s4). A review of 1.373.0 and
+1.374.0 tried each in throwaway repositories and on real records; every fault it could prove is mended, with a test for each.
+
+### Fixed
+
+- **`claims mine` looked at the kit's own checkout as a session started**, whichever repository the session worked in. It takes the folder from
+  `CLAUDE_PROJECT_DIR` now; the hook's own line needs no change.
+- **One kept landing whose worktree was gone switched `clashes` off everywhere**, under "Nothing would clash". Only that landing is passed over
+  now. The first line says how many repositories could not be looked at, and `--mine` speaks of this session's work alone.
+- **Files taken away, given another name, or committed under names with `@` or non-Latin letters were missed** by `clashes`.
+- **A worktree made from another's commit is no longer said to clash** with the work it already holds.
+- **A clash is told once after `land start`**, with one side to change. It was told again of the checkout, with the other side to change.
+- **`land look`, `land start` and `land resume` speak of that landing's files alone**, and say where main has gone past them.
+- **A file somebody only claimed is no longer said to be changed by them**, and such a claim hides no clash. Where nobody knows whose a piece is,
+  nobody is said "not running".
+- **What to do about a clash with main can be done**: `land forward` refuses in that case, so the words say what comes first.
+- **A `config/landing.json` with a broken rule is refused by name**, in place of a fault with no words. A landing's record that lacks what each has
+  is passed over by every reader.
+- **`story` said a session "did not go on"** where it went on after the person came back.
+- **`story` left out a repository's oldest commits past 400**, so a week's count was too low.
+- **`story` knows more commits, and names fewer wrongly**: subjects over 400 letters, wrapped over lines, with quotes in them, or committed in the
+  second they were written; and only what was written in the 12 hours before. Of one subject in several repositories it names only who worked there.
+- **`story nights` says "still going" only while it is**, and times of a stretch longer than a day come with their day.
+
+### Added
+
+- `story show --json` gives each session's `id`, so two with one name are told apart. A side of a clash says whether it has commits of its own
+  (`ahead`), and which of its sessions only claims the file (`claim`).
+
 ## [1.374.0] - 2026-12-30
 
 **Two sessions whose work would clash hear of it before either lands** (slice cc-s4.1 of phobos-rimworld's list, and more of slice cc-s1.1; the
