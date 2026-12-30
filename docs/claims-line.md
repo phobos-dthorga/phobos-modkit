@@ -36,7 +36,7 @@ Each rule decides only what the one before left open. `claims_line.py` holds the
 | 2 | What the owner put next: **Put next** in D'thorga Companion, or `claims next SESSION`. One mark at a time, never past rule 1; the same press again takes it back |
 | 3 | One that three later sessions have passed already |
 | 4 | The lower version of one product (`--lands`), so a higher number never strands it |
-| 5 | The one most others wait for |
+| 5 | The one most runs of other sessions wait for |
 | 6 | The longest wait |
 
 - **`--after` with a version** is met once `origin/main`'s changelog holds it or a newer one, for a product of a repository on the games list.

@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.372.1] - 2026-12-30
+
+**Queueing two runs of one session no longer puts it ahead of the others in the line** (toward phobos-rimworld's sc-s3, SC32).
+
+### Fixed
+
+- A run that others wait for goes first, and a session's own next run was counted among those others. So a session with one landing queued
+  behind another passed everybody who had waited longer; it did just that on 30 Dec 2026, and gave the place back. Only other sessions count now.
+
 ## [1.372.0] - 2026-12-30
 
 **A check that fails for want of another session's work says whose, and the next try waits for it by itself** (slice sc-s10 of

@@ -76,18 +76,18 @@ def bringer(wait, line):
 
 
 def waiters_on(entry, line, world):
-    """How many in the line wait for this one, straight or through others."""
-    seen, looking = set(), [entry]
+    """How many runs of other sessions wait for this one, straight or through others. A session's own next run counts for nothing, or
+    queueing it would put the session ahead of everybody (30 Dec 2026)."""
+    seen, looking = {}, [entry]
     while looking:
         one = looking.pop()
         for other in line:
             if other is one or identity(other) in seen:
                 continue
             if any(bringer(w, line) is one for w in unmet(other, world)):
-                seen.add(identity(other))
+                seen[identity(other)] = other
                 looking.append(other)
-    seen.discard(identity(entry))
-    return len(seen)
+    return sum(other["who"] != entry["who"] for other in seen.values())
 
 
 def ring(entry, line, world):

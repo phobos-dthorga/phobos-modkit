@@ -71,6 +71,13 @@ class OrderTests(unittest.TestCase):
     def test_the_one_most_others_wait_for_goes_first(self):
         self.assertEqual(names([entry("x", 1), entry("a", 2), entry("b", 3, after=["a"]), entry("c", 4, after=["b"])]), "a b x c")
 
+    def test_a_sessions_own_next_run_does_not_put_it_ahead(self):
+        first, own = entry("b", 2, id="b1", lands=["kit 1.1"], more=True), entry("b", 3, id="b2", after=["kit 1.1"])
+        self.assertEqual(names([entry("a", 1), first, own]), "a b b")
+        # Another's wait on it still does, and one that waits through the session's own next run too.
+        self.assertEqual(names([entry("a", 1), first, own, entry("c", 4, after=["kit 1.1"])]).split()[0], "b")
+        self.assertEqual(names([entry("a", 1), first, {**own, "lands": ["mod 2.0"]}, entry("c", 4, after=["mod 2.0"])]).split()[0], "b")
+
     def test_a_stated_wait_is_never_overtaken_even_by_the_owners_press(self):
         self.assertEqual(names([entry("a", 1), entry("b", 2, after=["a"], marked=True), entry("c", 3, marked=True)]), "c a b")
 
