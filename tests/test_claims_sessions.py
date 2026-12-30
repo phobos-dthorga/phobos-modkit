@@ -13,10 +13,15 @@ import unittest
 import support  # noqa: F401  (puts the package on the path)
 from phobos_modkit import agent_programs, claims, file_lock
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(timezone.utc)      # set again as these tests begin: on GitHub the whole suite is loaded minutes before
 
 
-def claude(identity, pid=None, seen=NOW):
+def setUpModule():
+    global NOW
+    NOW = datetime.now(timezone.utc)
+
+
+def claude(identity, pid=None, seen=None):
     return agent_programs.current({"CLAUDE_CODE_SESSION_ID": identity, "CLAUDE_PID": str(pid or os.getpid())}, seen)
 
 
