@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.377.3] - 2026-12-31
+
+### Fixed
+
+- **A shared checkout stayed behind `main` where its files held what had just landed beside a session's own new lines.** `land` took that for a clash.
+  A copy that already holds the other side's change now stands, so the checkout comes forward by itself. A line one side changed and the other took out
+  is still a clash.
+- **GitHub's own check of the kit was cut off at its time limit on Windows.** It runs several test files at once now, as the gate does.
+
 ## [1.377.2] - 2026-12-31
 
 ### Fixed

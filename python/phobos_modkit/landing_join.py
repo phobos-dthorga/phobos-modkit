@@ -10,7 +10,8 @@ Three copies go in: `mine`, `base` (what mine was made from) and `theirs` (main'
 - **`both`**: where both sides added such lines at one place, all are kept: mine first, as the newer.
 - **`lists`**: one line that holds a JSON list. What each side added to it or took out of it is done to one list.
 - **`generated`**: a block between generated marks is taken from main's side, since the repository's own tool writes it again.
-- Anything else is git's own three-way join of text.
+- Anything else is git's own three-way join of text. **A side that already holds the other's change stands** (1.377.3): two sessions that share a
+  checkout both write in one copy of a file, so what the first one landed is in the second one's too.
 
 What cannot be joined so is a `Clash`, naming the place. Nothing is ever split or chosen by guess.
 """
@@ -137,22 +138,28 @@ def _put(line, text, settled):
 
 # ---------------------------------------------------------------- text
 
-def _merge(mine, base, theirs, *options):
+def _git_on(*named):
+    """git with these words on texts written out for it: (name, text) pairs, then its words."""
+    texts, words = [n for n in named if isinstance(n, tuple)], [n for n in named if isinstance(n, str)]
     with tempfile.TemporaryDirectory() as folder:
-        files = []
-        for name, text in (("mine", mine), ("base", base), ("theirs", theirs)):
-            file = Path(folder) / name
-            file.write_bytes(text.encode("utf-8"))
-            files.append(str(file))
-        return subprocess.run(["git", "merge-file", "-p", *options, "-L", "mine", "-L", "base", "-L", "main", *files], capture_output=True,
-                              stdin=subprocess.DEVNULL, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
+        for name, text in texts:
+            (Path(folder) / name).write_bytes(text.encode("utf-8"))
+        return subprocess.run(["git", *words, *(name for name, _ in texts)], capture_output=True, cwd=folder, stdin=subprocess.DEVNULL,
+                              env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
+
+
+def _merge(mine, base, theirs, *options):
+    return _git_on(("mine", mine), ("base", base), ("theirs", theirs), "merge-file", "-p", *options, "-L", "mine", "-L", "base", "-L", "main")
 
 
 def three_way(path, mine, base, theirs, both=()):
-    """git's own three-way join; Clash naming the first place both changed. Where both only added lines that match one of `both`, all are kept."""
+    """git's own three-way join; Clash naming the first place both changed. Where both only added lines that match one of `both`, all are kept, and
+    where one side holds the other's change already, that side stands."""
     done = _merge(mine, base, theirs)
-    if both and 0 < done.returncode <= 127:
+    if 0 < done.returncode <= 127:
         kept = _all_kept(_merge(mine, base, theirs, "--diff3").stdout.decode("utf-8"), both)
+        if kept is None:                        # git cuts up a file of brackets at places of its own, so the whole is asked too
+            kept = next((one for one, other in ((mine, theirs), (theirs, mine)) if _holds_whole(one, base, other)), None)
         if kept is not None:
             return kept
     joined = done.stdout.decode("utf-8")
@@ -171,14 +178,38 @@ def three_way(path, mine, base, theirs, both=()):
 PLACE = re.compile(r"^<<<<<<< mine\n(.*?)^\|\|\|\|\|\|\| base\n(.*?)^=======\n(.*?)^>>>>>>> main\n", re.S | re.M)
 
 
+def _holds(one, before, other):
+    """Whether one side of a place holds all that the other changed there: each line it added, in its order, and none that it took out."""
+    added = [line for line in other if line not in before]
+    left = iter(one)
+    return any(re.search(r"\w", line) for line in added) and all(line in left for line in added) and not any(
+        line in one for line in before if line not in other)
+
+
+def _holds_whole(one, base, other):
+    """The same of a whole file: each run of lines the other put in stands in it as one run, and none that it took out does. Where the other only
+    took lines out it is no answer: whoever changed those lines may want them."""
+    changes = []
+    for line in _git_on(("base", base), ("other", other), "diff", "--no-index", "--no-color", "--no-ext-diff", "-U0").stdout.decode("utf-8").split("\n"):
+        if line.startswith("@@"):
+            changes.append({"-": "\n", "+": "\n"})
+        elif changes and line[:1] in ("-", "+"):
+            changes[-1][line[0]] += line[1:] + "\n"
+    whole = f"\n{one}" + ("" if one.endswith("\n") else "\n")
+    return bool(changes) and all(re.search(r"\w", put["+"]) and put["+"] in whole and (put["-"] == "\n" or put["-"] not in whole) for put in changes)
+
+
 def _all_kept(joined, both):
     """git's join with every place settled where nothing stood before and both sides added only such lines: mine, then main's that are not
-    among them. None when one place is anything else."""
+    among them; or where one side holds the other's change. None when one place is anything else."""
     other = False
 
     def settled(place):
         nonlocal other
         mine, before, theirs = (side.splitlines(keepends=True) for side in place.groups())
+        for one, other_side in ((mine, theirs), (theirs, mine)):
+            if _holds(one, before, other_side):
+                return "".join(one)
         if before or not all(any(line.match(text) for line in both) for text in [*mine, *theirs]):
             other = True
             return place[0]

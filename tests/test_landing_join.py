@@ -47,6 +47,34 @@ class TextTests(unittest.TestCase):
         with self.assertRaisesRegex(Clash, r"a\.txt: both sides changed line 2\. Mine: \"mine\"\. Main's: \"main's\""):
             join("a.txt", "1\nmine\n3\n", "1\n2\n3\n", "1\nmain's\n3\n")
 
+    def test_a_side_that_holds_the_others_change_stands(self):
+        """Two sessions share a checkout: what one of them landed is in the other's copy of the file too."""
+        base = "[\n  old\n]\n"
+        for mine, theirs, joined in (
+                ("[\n  mine\n  landed\n  old\n]\n", "[\n  landed\n  old\n]\n", "[\n  mine\n  landed\n  old\n]\n"),          # only added
+                ("[\n  landed\n  old, better\n]\n", "[\n  landed\n  old\n]\n", "[\n  landed\n  old, better\n]\n"),          # and one of its own changed
+                ("[\n  mine\n  landed\n]\n", "[\n  landed\n]\n", "[\n  mine\n  landed\n]\n")):                               # the old one gone on both
+            self.assertEqual(join("a.txt", mine, base, theirs), joined)
+            self.assertEqual(join("a.txt", theirs, base, mine), joined)
+        for mine, theirs in (("[\n  mine\n]\n", "[\n]\n"),                               # what main took out is no line to look for
+                             ("[\n  landed\n  old\n  mine\n]\n", "[\n  landed\n]\n"),   # it still holds what main took out
+                             ("[\n  two\n  one\n]\n", "[\n  one\n  two\n]\n")):          # in another order
+            with self.assertRaises(Clash):
+                join("a.txt", mine, base, theirs)
+
+    def test_a_list_of_cards_that_holds_the_others_new_card_stands(self):
+        """Its own old cards gone and new ones put in, right beside the one that landed (31 Dec 2026)."""
+        def cards(*names, more=""):
+            return "[\n" + ",\n".join(f'  {{\n    "id": "{n}",\n    "options": [\n      {{\n        "id": "a"\n      }}\n    ],\n    "why": "{n}{more}"\n  }}'
+                                       for n in names) + "\n]\n"
+        base, theirs = cards("old", "older"), cards("landed", "old", "older")
+        for mine in (cards("landed", "one", "two"), cards("landed", "one", "two", "old")):
+            self.assertEqual(join("a.json", mine, base, theirs), mine)
+            self.assertEqual(join("a.json", theirs, base, mine), mine)
+        for mine in (cards("one", "two"), cards("landed", "one", "two", more="!")):
+            with self.assertRaises(Clash):
+                join("a.json", mine, base, theirs)
+
     def test_what_cannot_be_joined_as_text(self):
         for mine, base, theirs, words in ((None, "1", "2", "deleted"), ("1", "2", None, "deleted"), ("1", None, "2", "new on both"),
                                           ("\0a", "\0b", "\0c", "not text")):

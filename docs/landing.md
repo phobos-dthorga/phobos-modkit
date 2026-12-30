@@ -48,8 +48,8 @@ Who works on a file comes from the claims and from the notes a hook makes at eac
 7. **Committed and pushed.** When `main` moved meanwhile, back to 4, twice at most.
 8. **Tagged**, with `--tag`.
 9. **The shared checkout comes forward**, and the one its worktrees belong to. Everybody's unfinished files keep every line they have, joined
-   with what `main` changed in them; what stood there before is kept a week. Where both changed one place, **nothing** in the checkout is
-   touched, and it says so. The landing still counts as done; `land forward` tries again.
+   with what `main` changed in them; what stood there before is kept a week. A file that holds main's change already stays as it is (1.377.3).
+   Where both changed one place otherwise, **nothing** in the checkout is touched, and it says so. The landing still counts as done; `land forward` tries again.
 
 Every step is written down in the landing's own folder (`landings` in `cleanCopiesPath`), so `resume` goes on after a crash or a power cut
 from the last one, and never commits twice. A finished landing's record goes after a week.

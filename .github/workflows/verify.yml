@@ -19,7 +19,7 @@ jobs:
           - os: windows-latest
             python: python
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned Rust toolchain
@@ -47,13 +47,15 @@ jobs:
       - name: Install Pillow, the kit's library for pictures (THIRD_PARTY_NOTICES.md names its version)
         shell: bash
         run: ${{ matrix.python }} -m pip install Pillow==12.3.0
+      # One after another they took 15 to 18 minutes on Windows, and were cut off at 20 (31 Dec 2026): several files at once, as the gate does.
       - name: Run the Python tests, with the Rust tools required
         shell: bash
+        working-directory: python
         env:
           PHOBOS_REQUIRE_NATIVE: "1"
         run: |
           ${{ matrix.python }} --version
-          ${{ matrix.python }} -W error::DeprecationWarning -m unittest discover -s tests -v
+          ${{ matrix.python }} -m phobos_modkit python-tests --root .. -W error::DeprecationWarning
       - name: Check every command's doc lists its reports and options
         shell: bash
         working-directory: python
