@@ -29,7 +29,7 @@ import tempfile
 import threading
 import time
 
-from . import agent_programs, child_runs, claims, claims_line, file_lock, installs, paths
+from . import agent_programs, child_runs, claims, claims_line, file_lock, installs, paths, this_pc
 from .files import atomic_write
 
 FORMAT = 1
@@ -207,7 +207,10 @@ def turn(held, what):
     return next((c for c in held if claims.same_thing(c["what"]) == key), None)
 
 
-def _alive(pid, seen):
+def _alive(pid, seen, pc=None):
+    """Whether a process is there. A number written by another PC says nothing on this one: its run counts as going for a day (1.384.0)."""
+    if this_pc.elsewhere(pc):
+        return isinstance(pid, int) and (_since(seen) or 0) < CLOSED_KEPT.total_seconds()
     return isinstance(pid, int) and file_lock.running(pid, agent_programs.seconds(seen))
 
 
@@ -219,7 +222,8 @@ def left_behind(claim, now=None):
         return False
     if run.get("keptUntil"):
         return (_since(run["keptUntil"], now) or 0) >= 0
-    return not _alive(run.get("pid"), run.get("seen")) and not _alive(run.get("child"), run.get("childSeen"))
+    pc = (run.get("pc") or {}).get("id")
+    return not _alive(run.get("pid"), run.get("seen"), pc) and not _alive(run.get("child"), run.get("childSeen"), pc)
 
 
 def going(claim, now=None):
@@ -236,14 +240,15 @@ def _in_line(line, what):
 def _waiting(entry):
     """Whether somebody is there to take the turn for a place."""
     runner = entry.get("runner") or {}
-    return not entry.get("kept") and _alive(runner.get("pid"), runner.get("seen"))
+    return not entry.get("kept") and _alive(runner.get("pid"), runner.get("seen"), runner.get("pc"))
 
 
 def views(entries):
     """The entries as claims_line reads them."""
     return [{"id": e["id"], "who": claims.same_thing(e["by"]), "joined": e["joined"], "lands": e.get("lands") or [],
              "after": [w for w in e.get("after") or [] if w not in (e.get("met") or [])], "more": bool(e.get("more")),
-             "passedBy": e.get("passedBy") or 0, "marked": bool(e.get("marked")), "alive": _waiting(e)} for e in entries]
+             "passedBy": e.get("passedBy") or 0, "marked": bool(e.get("marked")), "alive": _waiting(e),
+             "lets": e.get("lets") or []} for e in entries]
 
 
 def _tidy(line, now):
@@ -266,7 +271,7 @@ def _record(line, claim, passed, code=None, now=None):
     line["runs"].append({"id": run["id"], "what": claim["what"], "by": claim["by"], "began": run["began"], "ended": _stamp(now),
                          "passed": passed, "code": code,
                          **({"session": claim["session"]} if claim.get("session") else {}),
-                         **{k: run[k] for k in ("repository", "command", "key", "lands", "more", "note") if run.get(k)}})
+                         **{k: run[k] for k in ("repository", "command", "key", "lands", "more", "note", "pc") if run.get(k)}})
 
 
 def _back_in_line(line, claim, now, kept=None):
@@ -317,7 +322,7 @@ def _claim_of(entry, now=None):
     place = {k: v for k, v in entry.items() if k not in ("by", "session", "goneSince", "kept", "keptUntil")}
     claim = {"what": entry["what"], "by": entry["by"], "taken": _stamp(now),
              "run": {"id": entry["id"], "pid": runner["pid"], "seen": runner["seen"], "began": _stamp(now), "place": place,
-                     **{k: entry[k] for k in ("repository", "command", "key", "lands", "more", "note") if entry.get(k)}}}
+                     **{k: entry[k] for k in ("repository", "command", "key", "lands", "more", "note", "pc") if entry.get(k)}}}
     if entry.get("note"):
         claim["note"] = entry["note"]
     if entry.get("session"):
@@ -456,12 +461,13 @@ class Run:
     """One `claims run`: joins the line, waits, runs its command, lets go."""
 
     def __init__(self, board, what, by, command, *, after=(), lands=(), more=False, note=None, limit=None, session=None, known=None,
-                 main=None, after_failure=LET_GO, go_anyway=False, cwd=None, say=None, environ=None):
+                 main=None, after_failure=LET_GO, go_anyway=False, cwd=None, say=None, environ=None, let_pass=()):
         self.board, self.command = Path(board), list(command)
         self.what, self.by = claims._check_words(what, by)
         self.session, self.known, self.main = session, known or claims.Known(), main or Main({})
         self.after = list(dict.fromkeys(meaning(w, self.known) for w in after))
         self.lands = list(dict.fromkeys(meaning(w, self.known, True) for w in lands))
+        self.lets = [w for w in dict.fromkeys(meaning(w, self.known) for w in let_pass) if w not in self.after]
         self.more, self.note, self.limit = more, " ".join(str(note or "").split())[:claims.MAX_NOTE] or None, limit
         self.after_failure, self.say, self.environ = after_failure, say or (lambda _: None), dict(os.environ if environ is None else environ)
         self.cwd = Path(cwd or os.getcwd())
@@ -474,7 +480,7 @@ class Run:
         home = claims._repository_of(self.cwd.resolve())
         shown = " ".join(self.command)[:SHOWN_COMMAND]
         entry = {"id": secrets.token_hex(6), "what": self.what, "by": self.by, "joined": line["next"], "joinedAt": _stamp(),
-                 "repository": home[0] if home else None, "command": shown,
+                 "repository": home[0] if home else None, "command": shown, "pc": this_pc.record(self.environ),
                  "key": " ".join([home[0] if home else "", *(w.replace("\\", "/").rsplit("/", 1)[-1] for w in self.command)])[:SHOWN_COMMAND]}
         return entry
 
@@ -486,7 +492,11 @@ class Run:
 
     def _filled(self, entry):
         entry = {k: v for k, v in entry.items() if k not in ("kept", "keptUntil", "goneSince", "session", "note", "met", "needs")}
-        entry.update(by=self.by, runner={"pid": os.getpid(), "seen": _stamp()}, after=self.after, lands=self.lands, more=self.more)
+        entry.update(by=self.by, runner={"pid": os.getpid(), "seen": _stamp(), "pc": this_pc.identity(self.environ)}, after=self.after,
+                     lands=self.lands, more=self.more)
+        entry.pop("lets", None)
+        if self.lets:
+            entry["lets"] = self.lets
         if self.session:
             entry["session"] = self.session
         if self.note:
@@ -552,6 +562,9 @@ class Run:
                          + ". This waits for it. To go without: --go-anyway.")
             self._refuse_circle(entry, others, held, landed)
             self._refuse_nobody(entry, others, held, books, landed)
+            for wait in self.lets:
+                if not claims_line.bringer(wait, views(others)):
+                    self.say(f"{wait} does not stand in the line now, so there is nobody to let past yet.")
             if not old:
                 books.line["next"] += 1
             books.line["line"] = [e for e in books.line["line"] if e is not old] + [entry]
@@ -974,6 +987,7 @@ def standing(held, line, what, landed, now=None):
         current = views([{**run["place"], "by": has["by"]}])[0] if run.get("place") else None
     by_id, waiting = {e["id"]: e for e in entries}, []
     others = [*claims.sessions_on(held), *(e["session"] for e in entries if e.get("session"))]
+    seen, names = views(entries), {e["id"]: e["by"] for e in entries}
     for place, (view, why, stuck) in enumerate(claims_line.forecast(views(entries), {"passed": [], "landed": landed}, current), 1):
         entry = by_id[view["id"]]
         state = agent_programs.state(entry.get("session"), others)
@@ -983,9 +997,14 @@ def standing(held, line, what, landed, now=None):
             words = f"its run failed{f': it needs {wants}' if wants else ''}; its place is kept until {entry.get('keptUntil')}"
         elif stuck and why[0] == claims_line.AWAY:
             words = f"nobody waits there now (its session: {claims.state_words(state, entry.get('session'), now)}); its place is kept for a day"
+        polite = [names[other["id"]] for other in claims_line.let_past(next(v for v in seen if v["id"] == entry["id"]), seen,
+                                                                        {"passed": [], "landed": landed})]
+        if polite:
+            words += f"; it lets {' and '.join(polite)} go first while it can"
         waiting.append({"id": entry["id"], "place": place, "by": entry["by"], "why": words, "stuck": stuck, "state": state,
                         "kept": entry.get("kept"), "joinedAt": entry.get("joinedAt"),
                         "minutes": round((_since(entry.get("joinedAt"), now) or 0) / 60, 1), "after": entry.get("after") or [],
+                        "lets": entry.get("lets") or [],
                         "lands": entry.get("lands") or [], "note": entry.get("note"), "command": entry.get("command"),
                         "marked": bool(entry.get("marked")), "repository": entry.get("repository"),
                         "usual": usual_minutes(line["runs"], entry.get("key"))})
@@ -1062,7 +1081,8 @@ def main(args, board, session, environ=None, cwd=None, err=None):
             return subprocess.call([shutil.which(command[0], path=environ.get("PATH")) or command[0], *command[1:]], cwd=cwd, env=environ)
         run = Run(board, args.what, args.by, command, after=args.after or (), lands=args.lands or (), more=args.more, note=args.note,
                   limit=args.limit, session=session, known=claims.known_names(environ), main=Main.of(environ),
-                  after_failure=after_failure(environ), go_anyway=args.go_anyway, cwd=cwd, say=say, environ=environ)
+                  after_failure=after_failure(environ), go_anyway=args.go_anyway, cwd=cwd, say=say, environ=environ,
+                  let_pass=args.let_pass or ())
         if sys.platform != "win32" and threading.current_thread() is threading.main_thread():
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         run.join()

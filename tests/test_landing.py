@@ -143,6 +143,80 @@ class WhatIsMadeAgain(Case):
         self.assertIn(new, self.git(self.repo, "ls-tree", "HEAD", "external/kit"))
 
 
+class BeforeTheLine(Case):
+    """The quick checks (1.384.0)."""
+
+    def setUp(self):
+        super().setUp()
+        self.config["quick"] = {"run": ["{python}", "quick.py"]}
+        self.write("config/landing.json", json.dumps(self.config))
+        self.write("quick.py", "import pathlib, sys\nsys.exit('a.txt says wrong' if 'WRONG' in pathlib.Path('a.txt').read_text() else 0)\n")
+        self.git(self.repo, "add", ".")
+        self.git(self.repo, "commit", "-q", "-m", "quick")
+        self.git(self.repo, "push", "-q", "origin", "main")
+        self.lined = []
+        inner = landing._in_the_line
+        self.patched(mock.patch.object(landing, "_in_the_line", lambda *given: self.lined.append(1) or inner(*given)))
+
+    def test_a_fault_stops_it_before_the_wait_and_mending_goes_on(self):
+        self.edit("a.txt", "WRONG\n")
+        code, said = self.start("a.txt")
+        self.assertEqual((code, self.lined), (1, []), said)
+        self.assertIn("Before the wait for the PC", said)
+        self.assertIn("a.txt says wrong", said)
+        self.assertIn("Before the wait", self.landings()[0].data["stopped"]["why"])
+        self.edit("a.txt", "right\n")
+        code, said = self.resume()
+        self.assertEqual((code, self.lined, self.on_main("a.txt")), (0, [1], "right\n"), said)
+
+    def test_a_clash_with_main_is_found_before_the_wait_too(self):
+        self.edit("a.txt", "mine\n")
+        self.main_gets("a.txt", "another's\n")
+        code, said = self.start("a.txt")
+        self.assertEqual((code, self.lined), (1, []), said)
+
+    def test_a_fault_that_may_be_what_it_waits_for_is_only_said(self):
+        self.edit("a.txt", "WRONG\n")
+        code, said = self.start("a.txt", options=("--after", OTHER))
+        self.assertEqual((code, self.lined), (0, [1]), said)
+        self.assertIn("It may be what this landing waits for", said)
+
+    def test_checks_that_cannot_be_made_ready_hold_nothing_up(self):
+        self.edit("a.txt", "two\n")
+        with mock.patch.object(landing, "lend", side_effect=OSError("no room")):
+            code, said = self.start("a.txt")
+        self.assertEqual((code, self.on_main("a.txt")), (0, "two\n"), said)
+        self.assertIn("could not be made ready", said)
+
+
+class WhatIsSaid(Case):
+    def test_a_newer_version_of_a_pinned_submodule_in_the_line(self):
+        self.git(self.repo, "tag", "v1.0.0")
+        self.git(self.repo, "submodule", "--quiet", "add", str(self.base / "origin.git"), "external/kit")
+        kit = self.repo / "external" / "kit"
+        self.git(kit, "tag", "v1.0.0")
+        pin = self.git(kit, "rev-parse", "HEAD").strip()
+        known = claims.Known((("kit", ("kit",)),), (("kit", "kit", frozenset(["kit"])),))
+        claims_line_file = self.board.with_name("claims-line.json")
+        books = {"format": 1, "next": 2, "runs": [], "line": [{"id": "e1", "what": "PC heavy run", "by": OTHER, "joined": 1, "lands": ["kit 1.1.0"]}]}
+        claims_line_file.write_text(json.dumps(books), encoding="utf-8")
+        with mock.patch.object(claims, "known_names", return_value=known):
+            said = landing.newer_pins(self.repo, {"external/kit": (("commit", pin), None)}, self.environ)
+            self.assertEqual(said, [f'{OTHER} brings kit 1.1.0, and this pins 1.0.0. To take it along, wait for it: --after "kit 1.1.0"'])
+            books["line"][0]["lands"] = ["kit 1.0.0"]
+            claims_line_file.write_text(json.dumps(books), encoding="utf-8")
+            self.assertEqual(landing.newer_pins(self.repo, {"external/kit": (("commit", pin), None)}, self.environ), [])
+
+    def test_the_time_of_touch_files_is_renewed_in_the_checkout_too(self):
+        self.config["touch"] = ["gone.*"]
+        self.edit("config/landing.json", json.dumps(self.config))
+        old = 1_000_000_000
+        os.utime(self.repo / "gone.txt", (old, old))
+        code, said = self.start("config")
+        self.assertEqual((code, self.landings()[0].data["where"]), (0, "checkout"), said)
+        self.assertGreater((self.repo / "gone.txt").stat().st_mtime, old + 1)
+
+
 class ThroughTheLine(unittest.TestCase):
     """The whole command as a session runs it, each part in a process of its own."""
 

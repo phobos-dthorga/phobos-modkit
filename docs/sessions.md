@@ -60,6 +60,10 @@ turns every one off. Whole paths are printed, never `~`. A fault in a line lets 
 | Holds | As it starts, a session reads what it still [holds](claims.md), and where its work would [clash](clashes.md) |
 | Messages | At its next step, a session hears that a [message](messages.md) is kept for it (1.382.0) |
 
+**Or one command** (1.384.0): **D'thorga Sessions**, a plugin of Claude Code with the same parts, from
+[its own repository](https://github.com/phobos-dthorga/dthorga-sessions). `setup` shows the command where the kit is D'thorga Companion's own, counts the
+plugin as set up, and says so when both ways are on, since each part then runs twice. `plugin --out` writes that repository from this kit's table.
+
 A session takes a claim, or waits its turn, only where instructions say so. `setup` prints words for your own `CLAUDE.md`, with whole
 commands (1.377.0).
 
@@ -73,10 +77,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `show` | Who has the PC and who waits, the last runs, every session and what it holds, and whether the person is away. | reads only |
 | `checkouts` | Whose each changed file is, in every repository on the games list and every one a session works in. | reads only |
 | `setup` | The lines that let sessions work together on this PC, and which of them are in Claude Code's settings. | reads only |
+| `plugin` | Writes the plugin that holds those lines, and the marketplace that offers it, for its own repository. Writes the plugin's own files in the folder named, and nothing else. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root FOLDER` | `checkouts` | only this checkout (repeatable) |  |
+| `--out FOLDER` | `plugin` | the checkout of that repository. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.

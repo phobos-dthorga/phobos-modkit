@@ -20,6 +20,9 @@ A step may say it "holds" a lock by name ("holds": "build", 1.103.0): its lane t
 A step may name its "inputs" (glob patterns of the files it reads, 1.226.0): it then runs only when one of them, or its command,
 changed since its last passing run, and otherwise passes saying its inputs are unchanged (inputs.py).
 
+A step may be marked "quick" (1.384.0, slice sc-s11 of phobos-rimworld's list): one that needs seconds, no build and nothing set up. `--quick` runs
+those alone, which `land start` does before it waits for the PC. The kit's own steps are quick.
+
 A step may be run "atCommit" (1.235.0): true runs its own command again, a list runs that command instead (a quicker part of it). The
 commit guard runs these with PHOBOS_TREE=staged, reading what the commit would hold through tree.py, whenever the commit leaves out
 a file the passing run saw or HEAD moved since it ran; one that fails refuses the commit (cli.py).
@@ -81,6 +84,7 @@ class Step:
     advisory: bool = False            # an error exit is a note in the report, never a failure (1.187.0)
     inputs: tuple = ()                # glob patterns of the files it reads: run again only when they change (1.226.0)
     at_commit: tuple = ()             # the command the commit guard runs on what is staged (1.235.0)
+    quick: bool = False               # needs seconds and nothing built: `--quick` runs these alone (1.384.0)
 
 
 @dataclass
@@ -136,6 +140,8 @@ def load(root, config=CONFIG, environ=None):
                 at_commit = spec["run"]
             if at_commit is not False and not (isinstance(at_commit, list) and at_commit and all(isinstance(p, str) for p in at_commit)):
                 raise GateError(f"{config}: a step's atCommit is true or a run list ({spec['name']!r})")
+            if not isinstance(spec.get("quick", False), bool):
+                raise GateError(f"{config}: a step's quick is true or false ({spec['name']!r})")
             patterns = spec.get("each")
             patterns = [patterns] if isinstance(patterns, str) else patterns
             matches = [None]
@@ -160,7 +166,8 @@ def load(root, config=CONFIG, environ=None):
                     holds=str(spec.get("holds", "")),
                     advisory=bool(spec.get("advisory", False)),
                     inputs=tuple(substitute(p, values, environ) for p in given),
-                    at_commit=tuple(substitute(part, values, environ) for part in (at_commit or ()))))
+                    at_commit=tuple(substitute(part, values, environ) for part in (at_commit or ())),
+                    quick=spec.get("quick", False)))
         stages.append((stage_name, steps))
     return with_kit_steps(root, stages)
 
@@ -182,7 +189,7 @@ def kit_steps(root, taken=()):
             continue
         run = [sys.executable, "-m", "phobos_modkit", command, "check", "--root", str(root)]
         # No inputs: a pin that brings a stricter reader must read an unchanged file again, and a reading takes a moment.
-        found.append(Step(name=name, run=run, stage=KIT_STAGE, lane=name, cwd=str(KIT_PYTHON), at_commit=tuple(run)))
+        found.append(Step(name=name, run=run, stage=KIT_STAGE, lane=name, cwd=str(KIT_PYTHON), at_commit=tuple(run), quick=True))
     return found
 
 
@@ -197,9 +204,11 @@ def with_kit_steps(root, stages):
     return [(first, steps + [replace(s, stage=first) for s in added]), *rest]
 
 
-def select(stages, only=(), skip=()):
-    """Keep the steps whose name matches any --only pattern (all when none) and no --skip pattern."""
+def select(stages, only=(), skip=(), quick=False):
+    """Keep the steps whose name matches any --only pattern (all when none) and no --skip pattern; with `quick`, only those marked so."""
     def wanted(step):
+        if quick and not step.quick:
+            return False
         if only and not any(fnmatch.fnmatchcase(step.name, p) for p in only):
             return False
         return not any(fnmatch.fnmatchcase(step.name, p) for p in skip)

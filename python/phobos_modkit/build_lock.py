@@ -20,7 +20,7 @@ from pathlib import Path
 import re
 import time
 
-from . import cache, file_lock
+from . import cache, file_lock, this_pc
 
 NAMESPACE = "locks"
 DEFAULT_NAME = "build"
@@ -107,7 +107,7 @@ def held(root, purpose, name=DEFAULT_NAME, wait_s=DEFAULT_WAIT_S, stale_s=DEFAUL
             raise BuildBusy(path, read_holder(path) or waited_for, clock() - start) from None
     taken = Taken(path, clock() - start, waited_for)
     try:
-        holder = {"purpose": purpose, "pid": pid if pid is not None else os.getpid(),
+        holder = {"purpose": purpose, "pid": pid if pid is not None else os.getpid(), "pc": this_pc.identity(),
                   "since": datetime.fromtimestamp(now(), timezone.utc).isoformat(timespec="seconds")}
         file_lock.patiently(lambda: path.write_text(json.dumps(holder), encoding="utf-8"), sleep)
         if waited_for is not None and log is not None:

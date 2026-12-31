@@ -132,6 +132,9 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `messages.py` | Words left for a session, and the one line its hook gives ([messages](messages.md)) |
 | `sessions_report.py` | Every agent session in one report, gathered from the board, the line, the landings and Claude Code's own files ([sessions](sessions.md)) |
 | `night_story.py`, `session_records.py` | The story of a time away: git, the runs, the landings, what was turned back, and what an agent program's own records say, never their words ([story](story.md)) |
+| `this_pc.py` | Which PC wrote a record, by an ID worked out at each start |
+| `phone_summary.py` | What needs the person and how the PC is, with nothing private in it ([phone-summary](phone-summary.md)) |
+| `agent_plugin.py` | The Claude Code plugin D'thorga Sessions, written from `agent_setup.py`'s table ([sessions](sessions.md)) |
 | `clashes.py` | Every session's unfinished work joined with every other's by `landing_join.py`'s rules, in memory: where they would clash, and who changes theirs ([clashes](clashes.md)) |
 | `landing.py`, `landing_join.py` | A session's finished files kept, joined with main, checked, committed and pushed; the joining rules alone, which touch no file ([landing](landing.md)) |
 | `claims.py`, `decisions.py`, `picks.py`, `screen_notes.py` | The boards agent sessions and the owner share: claims, questions, picture and sound picks, notes on the Companion |

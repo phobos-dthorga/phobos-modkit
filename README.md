@@ -94,6 +94,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`mod-review`](docs/mod-review.md) | any | which mods are new, switched or updated since the last review, and whether each is safe |
 | [`patch-watch`](docs/patch-watch.md) | any | our patches waiting on another mod gaining a feature, and whether an update brought it |
 | [`patterns`](docs/patterns.md) | any | floors and other surfaces that repeat, drawn from a description so they meet themselves at every edge; and whether any picture does |
+| [`phone-summary`](docs/phone-summary.md) | any | what needs the person, and how the PC and its sessions are, small enough for a phone and with nothing private in it |
 | [`picks`](docs/picks.md) | any | the pictures and sounds waiting for the owner to pick one, with their tries; records picks |
 | [`picture-budget`](docs/picture-budget.md) | any | the graphics memory a plan's pictures would hold, reckoned before any is drawn, and the canvas each should have |
 | [`pictures`](docs/pictures.md) | any | whether the pictures a game takes of our own screens are older than the code that draws them; starts the game to take them again |

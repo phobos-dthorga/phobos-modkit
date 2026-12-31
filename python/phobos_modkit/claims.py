@@ -49,7 +49,7 @@ import re
 import shutil
 import sys
 
-from . import agent_programs, file_lock
+from . import agent_programs, file_lock, this_pc
 from .files import atomic_write
 from .manifest import OWNER_PRESS, READS, RUNS, WRITES
 from .paths import companion_data, resolve, store_name
@@ -502,7 +502,7 @@ def _check_words(what, by):
     return what, by
 
 
-def take(path, what, by, note=None, now=None, force=False, known=None, session=None):
+def take(path, what, by, note=None, now=None, force=False, known=None, session=None, environ=None):
     """Holds a thing for a session; the same session taking it again refreshes it. Refused while another session holds the same thing
     or one that clashes with it (clash, with what known says of names). `session` is the agent session asking, as
     agent_programs.current gives it. Returns the claim."""
@@ -522,7 +522,7 @@ def take(path, what, by, note=None, now=None, force=False, known=None, session=N
             raise ClaimError(f"{held['what']} is held by {held['by']} since {held.get('taken', '?')}{same}{_whether_running(held, claims, now)}; "
                              "ask them, or use --force if that session is not running and will not come back to it")
         claims = _seen([c for c in claims if same_thing(c["what"]) != key], session)
-        claim = {"what": what, "by": by, "taken": _now(now).isoformat(timespec="seconds")}
+        claim = {"what": what, "by": by, "taken": _now(now).isoformat(timespec="seconds"), "pc": this_pc.record(environ)}
         if note:
             claim["note"] = note
         if session:
@@ -616,6 +616,8 @@ def _parser():
     m.add_argument("--by", help="the session's name, where its agent program gives no ID of its own")
     m.add_argument("--session-start", action="store_true",
                    help="for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again")
+    m.add_argument("--how", action="store_true",
+                   help="says how sessions work together too, for one whose own instructions do not (the plugin's start asks for it)")
     f = sub.add_parser("files", help="whose each changed file of a shared checkout is, and which of its worktrees are behind")
     f.add_argument("--root", default=".", help="the checkout, or any folder in it (default: the current folder)")
     w = sub.add_parser("run", help="waits in line for a thing, runs a command in its turn, and lets go however it ends")
@@ -624,6 +626,8 @@ def _parser():
     w.add_argument("--by", required=True, help="the session, as other sessions address it")
     w.add_argument("--after", action="append", metavar="X",
                    help='what must come first: a version once main holds it ("phobos-modkit 1.365.0"), or a session once its run passed (repeatable)')
+    w.add_argument("--let-pass", action="append", metavar="X",
+                   help="let this one go first while it can, and wait no longer once it fails, leaves or is not running (repeatable)")
     w.add_argument("--lands", action="append", metavar="VERSION",
                    help='the version this run brings ("D\'thorga Framework 0.1018.0"), so a lower number goes first (repeatable)')
     w.add_argument("--more", action="store_true", help="another run of this session is coming, so one waiting for it waits on")
@@ -698,7 +702,7 @@ def _mine(args, path, session, environ, answer, cwd=None):
     # A hook may run from any folder, the kit's own say: what the program names as the session's folder comes first.
     here = cwd or (args.session_start and (os.environ if environ is None else environ).get("CLAUDE_PROJECT_DIR")) or os.getcwd()
     clash = clashes.told(here, path, environ, session, args.by)
-    if not found and not places and not clash and args.session_start:
+    if not found and not places and not clash and args.session_start and not args.how:
         return EXIT_OK
     report = Report(f"This session holds {_held(found)}" if found else "This session holds nothing")
     if places:
@@ -712,6 +716,9 @@ def _mine(args, path, session, environ, answer, cwd=None):
                                        "Keep using the same name with --by, so other sessions know whom to ask."]))
     if clash:
         report.section("Would clash", Bullets(clash), "Settle it now, with a message to the session named, where one is: whoever lands second is stopped there.")
+    if args.how:
+        from . import agent_setup
+        report.section("How sessions work together here", agent_setup.told("the person").split("\n", 2)[2].rstrip())
     answer(report, {"claims": found, "places": places, "clashes": clash})
     return EXIT_OK
 
@@ -813,7 +820,7 @@ def main(argv=None, out=None, environ=None, cwd=None):
                 return EXIT_OK
         if args.report == "take":
             claim = take(path, in_repository(args.what, cwd), args.by, args.note, force=args.force, known=known_names(environ),
-                         session=session)
+                         session=session, environ=environ)
             answer(Report(f"Claimed: {claim['what']}, by {claim['by']}"), {"ok": True, "claim": claim})
             return EXIT_OK
         if args.report == "release":
@@ -875,7 +882,9 @@ def main(argv=None, out=None, environ=None, cwd=None):
     if found:
         report.section("Held", Table(["What", "By", "For", "Its session", "Note"],
                                      [[c["what"], c["by"], _age(c["hours"]) + (" (old)" if c["old"] else ""),
-                                       state_words(c["state"], c.get("session"), now), c.get("note", "")] for c in found]))
+                                       state_words(c["state"], c.get("session"), now)
+                                       + (f", on {this_pc.other_name(c.get('pc'))}" if this_pc.elsewhere(c.get("pc")) else ""), c.get("note", "")]
+                                      for c in found]))
     lines, runs, damaged = _standing(path, held, environ)
     data.update(lines=lines, runs=runs, **({"lineUnreadable": damaged} if damaged else {}))
     _line_sections(report, lines, damaged)

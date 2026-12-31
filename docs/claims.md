@@ -34,6 +34,8 @@ python -m phobos_modkit claims files --root REPO      whose each uncommitted cha
 python -m phobos_modkit claims run "PC heavy run" --by phobos-rimworld-11 -- python scripts/check-all.py
 ```
 
+**Each record names its PC** (1.384.0), and another PC's session is never called ended here. **Do not share the folder of records between two PCs.**
+
 ## Reports and options
 
 <!-- generated: options claims -->
@@ -64,10 +66,12 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--force` | `release` | let go of a claim another session left behind |  |
 | `--by VALUE` | `mine` | the session's name, where its agent program gives no ID of its own |  |
 | `--session-start` | `mine` | for a hook at a session's start: says nothing when it holds nothing, and writes down that the session runs again |  |
+| `--how` | `mine` | says how sessions work together too, for one whose own instructions do not (the plugin's start asks for it) |  |
 | `--root VALUE` | `files` | the checkout, or any folder in it (default: the current folder) | `.` |
 | `WHAT` | `run` | the thing only one may use at a time ("PC heavy run") |  |
 | `COMMAND ...` | `run` | (optional) after --: the command and its arguments; its exit code is this one's too |  |
 | `--after X` | `run` | what must come first: a version once main holds it ("phobos-modkit 1.365.0"), or a session once its run passed (repeatable) |  |
+| `--let-pass X` | `run` | let this one go first while it can, and wait no longer once it fails, leaves or is not running (repeatable) |  |
 | `--lands VERSION` | `run` | the version this run brings ("D'thorga Framework 0.1018.0"), so a lower number goes first (repeatable) |  |
 | `--more` | `run` | another run of this session is coming, so one waiting for it waits on |  |
 | `--limit MINUTES` | `run` | end the command after so long (exit code 124); without it nothing does |  |

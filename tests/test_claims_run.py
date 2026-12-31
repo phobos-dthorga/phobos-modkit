@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 import support  # noqa: F401  (puts the package on the path)
-from phobos_modkit import agent_programs, claims, claims_run, kit_settings
+from phobos_modkit import agent_programs, claims, claims_run, kit_settings, this_pc
 
 PC = "PC heavy run"
 PYTHON = Path(claims.__file__).resolve().parents[1]
@@ -526,6 +526,34 @@ class HowItStands(RunTests):
         out = io.StringIO()
         claims.main(["mine", "--session-start"], out, self.environ("a"))
         self.assertIn("Its places in line", out.getvalue())
+
+
+class Courtesy(RunTests):
+    """--let-pass, and the PC a run was on (1.384.0)."""
+
+    def test_it_lets_the_one_it_named_go_first(self):
+        # Another that joined later stands in the line; this one gives way to it, and the list says so.
+        self.put({"by": "big", "lets": ["small"]}, {"by": "small"})
+        found = claims_run.standing(claims.read_board(self.board), self.line(), PC, {})
+        self.assertEqual([w["by"] for w in found["waiting"]], ["small", "big"])
+        self.assertIn("it lets small go first while it can", found["waiting"][1]["why"])
+        # Once small is not running there, the courtesy is over by itself.
+        self.put({"by": "small", "runner": {"pid": gone_pid(), "seen": ago()}})
+        code, said = self.run_it("big", "--let-pass", "small")
+        self.assertEqual((code, self.done()), (0, ["big", "/big"]), said)
+
+    def test_nobody_of_that_name_is_said_and_holds_nothing_up(self):
+        code, said = self.run_it("big", "--let-pass", "small")
+        self.assertEqual((code, self.done()), (0, ["big", "/big"]))
+        self.assertIn("nobody to let past yet", said)
+
+    def test_a_run_says_its_pc_and_another_pcs_is_not_called_ended(self):
+        self.run_it("a")
+        self.assertEqual(self.line()["runs"][-1]["pc"]["id"], this_pc.identity())
+        run = {"pid": gone_pid(), "seen": ago()}
+        self.assertTrue(claims_run.left_behind({"run": run}))
+        self.assertFalse(claims_run.left_behind({"run": {**run, "pc": {"id": "another", "name": "SERVER"}}}))
+        self.assertTrue(claims_run.left_behind({"run": {**run, "seen": ago(days=2), "pc": {"id": "another"}}}))
 
 
 class MainHolds(unittest.TestCase):

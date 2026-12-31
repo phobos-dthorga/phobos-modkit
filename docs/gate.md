@@ -51,6 +51,7 @@ Effect: runs other programs. Builds the repository and runs its tests.
 | `--config VALUE` | the step list, relative to the root (default config/gate.json) | `config/gate.json` |
 | `--only PATTERN` | run only steps whose name matches (wildcards \* and ?); repeatable |  |
 | `--skip PATTERN` | leave out matching steps; repeatable |  |
+| `--quick` | run only the steps the list marks quick: seconds, before a wait for the whole gate, which still decides |  |
 | `--jobs N` | lanes run at once (default up to 4) | `4` |
 | `--keep-going` | run later stages even when a stage failed |  |
 | `--fresh` | run every step, even one whose inputs are unchanged since it last passed |  |
@@ -92,6 +93,7 @@ Effect: runs other programs. Builds the repository and runs its tests.
 | `timeout` | Seconds before the step is ended, with everything it started (default 1800) |
 | `advisory` | `true` for a step that reports and never fails (1.187.0): an error exit shows its last lines under "Note" in the report, the step counts as "noted", and the gate still passes. For a report the owner wants to see at every run, such as [pictures](pictures.md) older than their code |
 | `holds` | A lock the step's lane holds while it runs, by name, such as `build` (1.103.0): the lane waits while another tool builds the same repository (an install script, another session's gate) and fails, naming the holder, after 15 minutes. Give every step that builds into the repository's own output folders `"holds": "build"`; see [the build lock](#the-build-lock) |
+| `quick` | `true` for a step that needs seconds, builds nothing and needs nothing set up (1.384.0). `--quick` runs those alone, and `land start` does so before it waits for the PC. The kit's own steps are quick |
 | `inputs` | Glob patterns of the files the step reads, relative to the root, such as `["src/**/*.cs", "docs/reference/**"]` (1.226.0). The step runs only when one of them, a new one, or the step's own `run`, `cwd`, `env` or `inputs` changed since its last passing run; otherwise it passes saying its inputs are unchanged. In a git repository the files are those git tracks or would track, so ignored build output never counts; a submodule is one entry to git, so name its folder itself, and it counts by the commit it has checked out (1.226.2). **List everything the step reads**, its own script included: a file left out is a change the gate cannot see. Fingerprints are kept in the kit's cache folder, `gate-inputs/`; a failed run is never remembered. For a step slow enough to matter and whose inputs are few and known, such as a documentation site's build |
 | `atCommit` | `true`, or a run list (1.235.0): the commit guard runs the step again, or this command instead (a quicker part of it), on what is staged, whenever the commit is not the tree its passing run saw. For a quick check whose answer depends on which files exist or what they say, such as links between documents; it must read through `phobos_modkit.gate.tree` to see what is staged ([checks that read what the commit holds](#checks-that-read-what-the-commit-holds)) |
 

@@ -3,7 +3,10 @@ docs/session-coordination.md, SC28 to SC38). claims_run.py keeps the line and as
 
 An entry is a dict: `id` (else `who`), `who`, `joined` (its number, lower is earlier), `after` (what it waits for), `lands` (the versions it
 brings), and optionally `more` (another run of its session is coming), `passedBy`, `marked` (the owner put it next) and `alive`
-(False: its place is kept, but nobody is there to take a turn).
+(False: its place is kept, but nobody is there to take a turn), and `lets` (1.384.0, slice sc-s13: what it lets go first out of courtesy).
+
+**A courtesy is no wait.** It gives way to what it names only while that one stands in the line and could go now. Once that one fails, leaves or
+is not running, or waits for something itself, the courtesy is over by itself. The owner's mark goes before it.
 
 What an entry waits for is a version ("rimworld-framework 0.1015.0"), met once the world holds that version or a newer one, or another's
 name, met once that one's run has passed. The world is {"passed": [names], "landed": {product: version}}.
@@ -112,6 +115,16 @@ def ring(entry, line, world):
     return walk(entry, [entry])
 
 
+def let_past(entry, line, world):
+    """What an entry gives way to right now: those it named that stand in the line and could go this moment."""
+    found = []
+    for wait in entry.get("lets") or ():
+        other = bringer(wait, [e for e in line if identity(e) != identity(entry)])
+        if other and other.get("alive") is not False and not unmet(other, world) and all(other is not f for f in found):
+            found.append(other)
+    return found
+
+
 def pick(line, world):
     """(the entry that goes next, (why, a count or None)), or None when nobody can go."""
     free = [e for e in line if e.get("alive") is not False and not unmet(e, world)]
@@ -124,6 +137,8 @@ def pick(line, world):
     marked = [e for e in free if e.get("marked")]
     if marked:
         return first(marked), (PUT_NEXT, None)
+    # Two that each let the other go first would hold each other for ever: the courtesy is then left out.
+    free = [e for e in free if not let_past(e, line, world)] or free
     patient = [e for e in free if (e.get("passedBy") or 0) >= PASSED_LIMIT]
     if patient:
         return first(patient), (PATIENT, PASSED_LIMIT)
@@ -153,8 +168,9 @@ def pick(line, world):
 
 
 def passed_over(chosen, line, world):
-    """The entries a turn goes past: able to go, and joined before the one that got it."""
-    return [e for e in line if e is not chosen and e["joined"] < chosen["joined"] and not unmet(e, world)]
+    """The entries a turn goes past: able to go, and joined before the one that got it. One that let it go first was not passed."""
+    return [e for e in line if e is not chosen and e["joined"] < chosen["joined"] and not unmet(e, world)
+            and all(other is not chosen for other in let_past(e, line, world))]
 
 
 def after_pass(entry, world):

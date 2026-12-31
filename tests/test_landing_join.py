@@ -9,7 +9,8 @@ RULES = Rules(items=[{"path": "list.md", "start": r"\| (\d+) \|", "order": "up"}
                      {"path": "evidence.json", "start": r'    "(\d+)": [\[{]', "until": r'    "|  \}', "comma": True},
                      {"path": "mods/*/CHANGELOG.md", "start": r"## \[(\d+\.\d+\.\d+)\]", "until": r"## \[", "order": "down"}],
               versions=[{"path": "README.md", "line": r"^Version (\d+\.\d+\.\d+), built .*$"},
-                        {"path": "names.md", "line": r"^\| [\w ]+ \| (\d+\.\d+\.\d+) \|"}], generated=True)
+                        {"path": "names.md", "line": r"^\| [\w ]+ \| (\d+\.\d+\.\d+) \|"}],
+              adds=[{"path": "budget.json", "line": r'^ +"[^"]+": (\d+),?$'}], generated=True)
 
 
 def join(path, mine, base, theirs):
@@ -188,6 +189,15 @@ class VersionAndGeneratedTests(unittest.TestCase):
             return f"# A\n\nVersion {version}, built {day} December.\n\nWords.\n"
         for mine, theirs in ((("0.3.0", 30), ("0.2.0", 29)), (("0.2.0", 29), ("0.3.0", 30))):
             self.assertEqual(join("README.md", readme(*mine), readme("0.1.0", 1), readme(*theirs)), readme("0.3.0", 30))
+
+    def test_two_raises_of_one_number_add_up(self):
+        def budget(a, b=300):
+            return f'{{\n  "a.md": {a},\n  "b.md": {b}\n}}\n'
+        self.assertEqual(join("budget.json", budget(7150), budget(7000), budget(7325)), budget(7475))
+        self.assertEqual(join("budget.json", budget(7150), budget(7000), budget(7150)), budget(7150))       # one change, on both sides
+        self.assertEqual(join("budget.json", budget(7150, 320), budget(7000), budget(7000, 310)), budget(7150, 330))
+        with self.assertRaises(Clash):                                       # one raised it and one lowered it: a question for a reader
+            join("budget.json", budget(7150), budget(7000), budget(6900))
 
     def test_neighbouring_products_do_not_clash(self):
         def names(a, b):

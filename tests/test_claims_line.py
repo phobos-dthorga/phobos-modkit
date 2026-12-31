@@ -56,6 +56,26 @@ def random_line(chance, size=8):
     raise AssertionError("never reached")
 
 
+class CourtesyTests(unittest.TestCase):
+    """`lets`: one that lets another go first (1.384.0)."""
+
+    def test_it_gives_way_only_while_the_other_could_go(self):
+        big, small = entry("big", 1, lets=["small"]), entry("small", 2)
+        self.assertEqual(names([big, small]), "small big")
+        self.assertEqual(names([big]), "big")                                                # it never came, or left
+        self.assertEqual(names([big, {**small, "alive": False}]).split()[0], "big")
+        self.assertEqual(names([big, {**small, "after": ["fw 0.1099.0"]}]).split()[0], "big")
+        self.assertEqual(line.passed_over(small, [big, small], world()), [])                # nobody was passed: it was asked for
+
+    def test_two_that_let_each_other_past_do_not_wait_for_ever(self):
+        self.assertEqual(sorted(names([entry("a", 1, lets=["b"]), entry("b", 2, lets=["a"])]).split()), ["a", "b"])
+
+    def test_a_version_names_whoever_brings_it_and_the_owners_mark_goes_before(self):
+        big, small = entry("big", 1, lets=["fw 0.1015.0"]), entry("small", 2, lands=["fw 0.1015.0"])
+        self.assertEqual(names([big, small]), "small big")
+        self.assertEqual(names([{**big, "marked": True}, small]), "big small")
+
+
 class OrderTests(unittest.TestCase):
     def test_the_longest_wait_goes_first(self):
         self.assertEqual(names([entry("a", 2), entry("b", 1)]), "b a")

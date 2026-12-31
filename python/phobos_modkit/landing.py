@@ -15,6 +15,8 @@ What a repository's landing needs is data, config/landing.json: its gate, and ho
 - **The files are kept as they are at `start`**, so the checkout is free for the next piece of work at once.
 - **A file two sessions changed is never split by guess.** It is refused at `start`, naming who: `--rows` takes a session's own rows of a
   numbered list, `--own PATH=COPY` a copy the session made itself, `--whole PATH` says that all of it goes.
+- **The quick checks come before the wait** (1.384.0, slice sc-s11): the files joined with main in a small clean copy of their own, and the steps
+  the gate marks `quick` run there. A fault stops the landing in seconds. The whole gate still decides, in its turn.
 - **main moved**: joined and checked again, twice at most.
 - **The shared checkout is then brought forward**: its unfinished files keep every line they have. A place both changed stops that step
   alone, with nothing written.
@@ -35,7 +37,7 @@ import subprocess
 import sys
 import time
 
-from . import agent_programs, checkout_state, claims, claims_line, claims_run, installs_committed
+from . import agent_programs, checkout_state, claims, claims_line, claims_run, file_lock, installs_committed, this_pc
 from .files import atomic_write
 from .landing_join import Clash, Rules, is_text, lf
 from .manifest import READS, RUNS, WRITES
@@ -155,12 +157,16 @@ class Config:
         self.gate = read.get("gate") or {}
         if not self.gate.get("run"):
             raise Refused(f"{CONFIG.as_posix()} names no gate")
+        self.quick = read.get("quick") or {}
+        if not isinstance(self.quick, dict) or (self.quick and not self.quick.get("run")):
+            raise Refused(f"{CONFIG.as_posix()} does not read: its quick names no command to run")
         self.setup, self.prepare = read.get("setup") or [], read.get("prepare") or []
         self.lend, self.touch = read.get("lend") or [], read.get("touch") or []
         try:
-            self.rules = Rules(read.get("items") or (), read.get("versions") or (), bool(self.prepare), read.get("both") or (), read.get("lists") or ())
+            self.rules = Rules(read.get("items") or (), read.get("versions") or (), bool(self.prepare), read.get("both") or (), read.get("lists") or (),
+                               read.get("adds") or ())
         except (re.error, KeyError, TypeError, AttributeError, ValueError) as error:
-            raise Refused(f"{CONFIG.as_posix()} does not read: {error!r} among its items, versions, both or lists") from None
+            raise Refused(f"{CONFIG.as_posix()} does not read: {error!r} among its items, versions, both, lists or adds") from None
 
 
 # ---------------------------------------------------------------- the records
@@ -445,17 +451,18 @@ def main_checkout(top):
     return Path(nul(git(top, "worktree", "list", "--porcelain", "-z"))[0].removeprefix("worktree "))
 
 
-def copy_folder(top, environ=None):
+def copy_folder(top, environ=None, kind="land"):
     own = main_checkout(top)
     # The folder's own name is the repository's, which tools read; short, since Windows' paths are.
-    return landings_folder(environ).parent / f"land-{hashlib.sha256(str(own).casefold().encode('utf-8')).hexdigest()[:8]}" / own.name
+    return landings_folder(environ).parent / f"{kind}-{hashlib.sha256(str(own).casefold().encode('utf-8')).hexdigest()[:8]}" / own.name
 
 
-def clean_copy(landing, top, environ=None):
-    """The lasting clean worktree, at the newest main. It is this command's own: whatever an earlier landing left in it goes."""
-    folder = copy_folder(top, environ)
+def clean_copy(landing, top, environ=None, kind="land"):
+    """The lasting clean worktree, at the newest main. It is this command's own: whatever an earlier landing left in it goes. The quick checks
+    have another of their own, since they run while somebody else's landing may be using this one."""
+    folder = copy_folder(top, environ, kind)
     if not (folder / ".git").exists():
-        landing.did("Making the clean copy (once)")
+        landing.did("Making the clean copy (once)" if kind == "land" else "Making the clean copy the quick checks use (once)")
         folder.parent.mkdir(parents=True, exist_ok=True)
         git(top, "worktree", "prune")
         git(top, "worktree", "add", "--detach", str(folder), "origin/main")
@@ -466,13 +473,18 @@ def clean_copy(landing, top, environ=None):
     return folder
 
 
-def get_ready(landing, config, folder, top):
-    """What a clean copy needs that git does not carry: lent settings, and set-up commands whose files changed."""
+def lend(config, folder, top):
+    """Copies the ignored files a clean copy borrows from the checkout, such as its local settings."""
     for path in config.lend:
         own = main_checkout(top) / path
         if own.is_file():
             (folder / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(own, folder / path)
+
+
+def get_ready(landing, config, folder, top):
+    """What a clean copy needs that git does not carry: lent settings, and set-up commands whose files changed."""
+    lend(config, folder, top)
     ran_file = folder.parent / f"{folder.name}.setup.json"
     try:
         ran = json.loads(ran_file.read_text(encoding="utf-8"))
@@ -617,13 +629,89 @@ def attempt(landing, config, top, whose, environ):
         joined.update({p: disk_side(folder, p) for p in made})
         if made:
             landing.did(f"Written again on the newest main: {', '.join(made[:6])}{' and more' if len(made) > 6 else ''}")
-    for pattern in config.touch if where == COPY else ():       # a build folder two checkouts share takes the newer build for both
+    # A build folder two checkouts share takes the newer build for both. That holds for a session's own worktree and for the shared checkout as
+    # it does for the clean copy, so all are renewed (31 Dec 2026: a landing from a worktree failed on a function that was plainly there).
+    for pattern in config.touch:
         for file in folder.glob(pattern):
             os.utime(file)
     landing.did(f"Checking {len(joined)} file{'' if len(joined) == 1 else 's'} on {line(folder, 'rev-parse', '--short', 'HEAD')}")
     run_step(landing, config.gate, folder, "gate.txt")
     commit(landing, folder, where, joined)
     push(landing, top)
+
+
+QUICK_WAIT_S, QUICK_STALE_S = 300.0, 1800.0
+
+
+def check_quickly(landing, config, top, environ, waits=False):
+    """The steps the gate marks quick, on the files joined with main, before the wait for the PC; Stopped at a fault. With `waits` (what must
+    land first is not on main yet, and may be what is missing) a fault is only said. Whatever keeps the checks themselves from running is said,
+    and holds nothing up: the whole gate comes in its turn."""
+    if not config.quick or landing.data["stage"] != "taken":
+        return
+    folder = copy_folder(top, environ, "quick")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with file_lock.held(folder.parent / "quick.lock", QUICK_WAIT_S, QUICK_STALE_S):
+            try:
+                git(top, "fetch", "--quiet", "origin")
+                clean_copy(landing, top, environ, "quick")
+                lend(config, folder, top)
+            except (Stopped, OSError) as fault:
+                landing.did(f"The quick checks could not be made ready, so the whole check decides in its turn: {fault}")
+                return
+            refuse_taken(landing, environ)
+            began = time.monotonic()
+            try:
+                lay(folder, join_all(config.rules, folder, landing.sides(), "origin/main",
+                                     not is_ancestor(top, line(top, "rev-parse", "HEAD"), "origin/main")))
+                run_step(landing, config.quick, folder, "quick.txt")
+            except Stopped as fault:
+                if not waits:
+                    raise Stopped(f"Before the wait for the PC: {fault}") from None
+                landing.did(f"The quick checks found a fault. It may be what this landing waits for, so it goes on: {fault}")
+                return
+            landing.did(f"The quick checks passed, in {time.monotonic() - began:.0f} s")
+    except file_lock.LockBusy:
+        landing.did("Another landing's quick checks took too long, so the whole check decides in its turn")
+
+
+def _quickly(landing, config, top, args, environ):
+    """Whether a landing may join the line: the quick checks' answer, said and written down as a stop in the turn is."""
+    try:
+        check_quickly(landing, config, top, environ, bool(args.after))
+    except (Stopped, claims.ClaimError, OSError) as stopped:
+        landing.save(stopped={"at": claims_run._stamp(), "why": str(stopped)})
+        print(f"land: STOPPED. {stopped}\nland: nobody waited for this. Mend it, then: land resume --by \"{landing.data['by']}\"", flush=True)
+        return False
+    return True
+
+
+def newer_pins(top, sides, environ=None):
+    """In a sentence each: a submodule these files move, where somebody in the line brings a newer version of it than the one they pin (SC72).
+    Only said: the newer of two pins stands anyway, and what a late one costs is a landing of its own."""
+    known, found = claims.known_names(environ), []
+    try:
+        board = claims.board_file(environ)
+        held, _ = claims.board_or_copy(board)
+        coming = [*claims_run.read_line(board)["line"], *({**c["run"], "by": c["by"]} for c in held if c.get("run"))]
+    except (claims_run.LineUnreadable, claims.ClaimError):
+        return []
+    for path, (mine, _) in sorted(sides.items()):
+        inside = Path(top) / path
+        if not isinstance(mine, tuple) or not (inside / ".git").exists():
+            continue
+        try:
+            pinned = line(inside, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", mine[1]).removeprefix("v")
+        except Stopped:
+            continue
+        ours = {product for product, repository, _ in known.products if repository == inside.name}
+        newer = [(product, version, entry["by"]) for entry in coming for product, version in map(claims_line.split, entry.get("lands") or [])
+                 if product in ours and version and claims_line.number(pinned) and claims_line.older(pinned, version)]
+        if newer:
+            product, version, by = max(newer, key=lambda n: claims_line.number(n[1]))
+            found.append(f"{by} brings {product} {version}, and this pins {pinned}. To take it along, wait for it: --after \"{product} {version}\"")
+    return found
 
 
 def _committed_before(landing, top):
@@ -764,6 +852,8 @@ def _parser():
     for parser in (s, r):
         parser.add_argument("--by", required=True, help="the session, as other sessions address it")
         parser.add_argument("--after", action="append", metavar="X", help="what must come first, as claims run takes it (repeatable)")
+        parser.add_argument("--let-pass", action="append", metavar="X",
+                            help="let this one go first while it can, and wait no longer once it fails, leaves or is not running (repeatable)")
         parser.add_argument("--limit", type=float, metavar="MINUTES", help="end it after so long (exit code 124)")
     k.add_argument("--by", help="the session, as other sessions address it")
     s.add_argument("-F", "--message-file", required=True, metavar="FILE", help="a file with the commit's message")
@@ -793,6 +883,7 @@ def _versions(given, environ):
 def _in_the_line(landing, args, environ):
     data = landing.data
     words = ["run", PC, "--by", data["by"], *(w for x in args.after or () for w in ("--after", x)),
+             *(w for x in args.let_pass or () for w in ("--let-pass", x)),
              *(w for x in data.get("landsAs") or () for w in ("--lands", x)), *(["--more"] if data.get("more") else []),
              *(["--go-anyway"] if getattr(args, "go_anyway", False) else []),
              *(["--limit", f"{args.limit:g}"] if args.limit else []), "--note", data["message"].splitlines()[0][:120],
@@ -825,13 +916,13 @@ def start(args, environ):
     tidy(environ)
     identity = secrets.token_hex(4)
     landing = Landing(landings_folder(environ) / identity, {
-        "format": 1, "id": identity, "root": str(top), "repository": whose.repository, "by": args.by, "session": session, "stage": "taken",
+        "format": 1, "id": identity, "pc": this_pc.record(environ), "root": str(top), "repository": whose.repository, "by": args.by, "session": session, "stage": "taken",
         "began": claims_run._stamp(), "message": _message(args.message_file), "lands": _versions(args.lands, environ), "landsAs": args.lands,
         "more": args.more, "tag": args.tag, "named": args.paths, "rows": args.rows, "own": args.own, "whole": args.whole, "steps": []})
     landing.keep_files(sides)
     landing.did(f"Landing {identity}: took {len(sides)} file{'' if len(sides) == 1 else 's'}. This checkout is free for other work now")
     _foreseen(landing, top, environ)
-    return _in_the_line(landing, args, environ)
+    return _in_the_line(landing, args, environ) if _quickly(landing, config, top, args, environ) else EXIT_STOPPED
 
 
 def _foreseen(landing, top, environ):
@@ -839,6 +930,9 @@ def _foreseen(landing, top, environ):
     from . import clashes
     for said in clashes.told(top, claims.board_file(environ), environ, landed=landing.data["id"]):
         print(f"land: WOULD CLASH. {said}", flush=True)
+    if landing.data["stage"] == "taken":
+        for said in newer_pins(top, landing.sides(), environ):
+            print(f"land: A NEWER VERSION IS COMING. {said}", flush=True)
 
 
 def resume(args, environ):
@@ -865,7 +959,7 @@ def resume(args, environ):
         landing.save(tag=args.tag)
     landing.save(session=session)
     _foreseen(landing, top, environ)
-    return _in_the_line(landing, args, environ)
+    return _in_the_line(landing, args, environ) if _quickly(landing, Config(top), top, args, environ) else EXIT_STOPPED
 
 
 def _look(args, environ):
@@ -882,10 +976,13 @@ def _look(args, environ):
     clash = clashes.told(top, claims.board_file(environ), environ, begun=(sides, agent_programs.current(environ), args.by))
     if clash:
         report.section("Would clash", Bullets(clash))
+    pins = newer_pins(top, sides, environ)
+    if pins:
+        report.section("A newer version is coming", Bullets(pins))
     left = [p for p in changed(top) if p not in sides]
     if left:
         report.section("Left alone", Bullets([*left[:40], *([f"and {len(left) - 40} more"] if len(left) > 40 else [])]))
-    return report, {"where": where, "why": why, "files": list(sides), "left": left, "clashes": clash}
+    return report, {"where": where, "why": why, "files": list(sides), "left": left, "clashes": clash, "newerPins": pins}
 
 
 def _list(environ):

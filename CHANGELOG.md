@@ -4,10 +4,39 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.384.0] - 2026-12-31
+
+Slice sc-s11, slice sc-s13, slice sc-s14, slice cc-s22, slice sq-s2, slice cc-s17.1 and slice cc-s17.2 of phobos-rimworld's design lists.
+
+### Added
+
+- **A landing checks the quick things before it waits for the PC.** `land start` and `resume` join your files with `main` in a small clean copy and run
+  the steps the gate marks `quick`. A long status line or a clash now costs seconds instead of a turn. The whole gate still decides, in its turn. A
+  repository names the command in `config/landing.json` (`quick`), and marks its steps in `config/gate.json`; `gate --quick` runs them alone.
+- **A run can let another go first out of courtesy**: `--let-pass` on `claims run` and `land`. Unlike `--after` it holds nobody up: once the other
+  fails, leaves or is not running, the turn is yours again.
+- **Two sessions that each raise one word budget no longer clash**: the raises add up (`adds` in `config/landing.json`).
+- **A landing says when a newer version of a submodule it pins is on its way**, and who brings it.
+- **Every record names the PC that wrote it**: claims, runs, landings, messages, locks and the night's story. Another PC's session is never called
+  ended because its process is not found on this one. Edit notes and the away record do not name theirs yet.
+- **`phone-summary`**: what needs you, the sessions, the line, the last night and the PC in one small reading with no path and no words of a
+  conversation. Its `needs` report is the one place that counts what needs you.
+- **D'thorga Sessions, a plugin for Claude Code**, holds the lines that let sessions work together, for one command instead of copying. `sessions
+  plugin` writes its repository from the same table as the lines, `sessions setup` shows the command, and both say when the two ways are on at once.
+- **`claims mine --how`** says how sessions work together, for a session whose own instructions do not.
+
 ### Changed
+
+- **A question two hooks turn back is counted once, and a message two hooks look for is shown once**, for someone with both the lines and the plugin.
+- **A lock file is JSON and names its PC.** Kits from 1.363.0 on read it.
 
 - **A trap for sessions: run a repository's small text checks before waiting for the PC.** Half the landings that failed on 30 and 31 Dec 2026 fell on
   one that takes seconds. `rules/traps.md` gives the command, and the 90 words a record's status may have. Words only.
+
+### Fixed
+
+- **A landing from a session's own worktree could build another worktree's code.** The files in `touch` were renewed only in the clean copy, so a
+  build folder two checkouts share kept the newer build for both. They are now renewed wherever the gate runs.
 
 ## [1.383.2] - 2026-12-31
 

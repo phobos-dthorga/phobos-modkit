@@ -42,6 +42,8 @@ Each rule decides only what the one before left open. `claims_line.py` holds the
 - **`--after` with a version** is met once `origin/main`'s changelog holds it or a newer one, for a product of a repository on the games list.
   That is read at most every two minutes.
 - **`--after` with a session's name** is met when its run passes, unless that run said `--more`.
+- **`--let-pass X` is a courtesy, not a wait** (1.384.0): X goes first while it stands in the line and could go. Once it fails, leaves or is not
+  running, you wait no longer. For a long run that a short one should slip past.
 - **A wait nobody brings and nobody claims is refused at once**, and so is one that would close a circle, naming the ring.
 - **After ten minutes with nobody there to meet it**, a wait ends with the facts and exit code 75. Your place is kept: run it again, with
   or without that `--after`.

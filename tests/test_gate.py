@@ -330,6 +330,22 @@ class Runner(unittest.TestCase):
         stages = load(self.root, environ=self.env)
         self.assertEqual([s.name for _, steps in select(stages, only=["build *"], skip=["* b"]) for s in steps], ["build a"])
 
+    def test_quick_runs_the_marked_steps_alone_and_says_every_fault(self):
+        env = dict(self.env, PHOBOS_MODKIT_CACHE=str(self.root / "cache"))
+        failing = script("print('wrong'); raise SystemExit(1)")
+        self.write([{"name": "One", "steps": [{"name": "slow", "run": failing}, {"name": "words", "quick": True, "run": failing}]},
+                    {"name": "Two", "steps": [{"name": "links", "quick": True, "run": failing}]}])
+        out = io.StringIO()
+        self.assertEqual(main(["--root", str(self.root), "--quick"], out=out, environ=env), EXIT_FAILED)
+        self.assertIn("(2 of 2 steps)", out.getvalue())
+        self.write([{"name": "One", "steps": [{"name": "slow", "run": failing}]}])
+        out = io.StringIO()
+        self.assertEqual(main(["--root", str(self.root), "--quick"], out=out, environ=env), EXIT_OK)
+        self.assertIn("marks no step quick", out.getvalue())
+        self.write([{"name": "One", "steps": [{"name": "slow", "run": failing, "quick": "yes"}]}])
+        with self.assertRaises(GateError):
+            load(self.root, environ=self.env)
+
     def test_command_line_report(self):
         self.write([{"name": "One", "steps": [
             {"name": "unit", "parser": "unittest", "run": script("import sys; sys.stderr.write('Ran 3 tests in 0.1s\\n\\nOK\\n')")},

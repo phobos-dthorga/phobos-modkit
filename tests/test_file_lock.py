@@ -11,7 +11,7 @@ import time
 import unittest
 
 import support  # noqa: F401  (the package on the import path)
-from phobos_modkit import __version__, dotnet_tools, file_lock, native, progress
+from phobos_modkit import __version__, dotnet_tools, file_lock, native, progress, this_pc
 
 
 class Held(unittest.TestCase):
@@ -54,7 +54,14 @@ class Held(unittest.TestCase):
         self.lock.parent.mkdir(parents=True)
         self.lock.write_text(f"{file_lock.HOLDER}{self.ended()}\n", encoding="utf-8")
         with file_lock.held(self.lock, 0, 3600):
-            self.assertEqual(self.lock.read_text(encoding="utf-8"), f"{file_lock.HOLDER}{os.getpid()}\n")
+            self.assertEqual(json.loads(self.lock.read_text(encoding="utf-8")), {"pid": os.getpid(), "pc": this_pc.identity()})
+
+    def test_another_pcs_lock_is_never_broken_for_a_process_that_is_not_here(self):
+        self.lock.parent.mkdir(parents=True)
+        self.lock.write_text(json.dumps({"pid": self.ended(), "pc": "another"}), encoding="utf-8")
+        with self.assertRaises(file_lock.LockBusy):
+            with file_lock.held(self.lock, 0.1, 3600, poll_s=0.01):
+                pass
 
     def test_a_lock_whose_process_still_runs_is_kept(self):
         other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)

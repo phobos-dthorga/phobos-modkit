@@ -30,7 +30,7 @@ from pathlib import Path
 import re
 import sys
 
-from . import agent_programs, file_lock, paths
+from . import agent_programs, file_lock, paths, this_pc
 from .files import atomic_write
 from .manifest import OWNER_PRESS, READS, WRITES
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -269,7 +269,7 @@ def _keep(environ, sender, to, words, now):
         taken, stamp = {m["id"] for m in known}, now.astimezone().strftime("%Y%m%d-%H%M%S")
         name = next(n for n in (stamp, *(f"{stamp}-{i}" for i in range(2, 1000))) if n not in taken)
         record = {"format": FORMAT, "id": name, "from": sender, "to": {"kind": SESSION, "program": to["program"], "id": to["id"], "name": to["name"]},
-                  "words": words, "kept": _stamp(now), "shown": None, "read": None, "takenBack": None}
+                  "words": words, "pc": this_pc.record(environ), "kept": _stamp(now), "shown": None, "read": None, "takenBack": None}
         _write(_box(environ, to) / f"{name}.json", record)
     return record
 
@@ -301,13 +301,16 @@ def at_step(data, environ=None, now=None, say=print):
         found = [m for m in found if which == ANY or (which == MINE and m["from"]["kind"] == PERSON)]
     if not found:
         return False
-    say(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": _line(found)}}))
     now = now or datetime.now(timezone.utc)
     with _changing(environ):
-        for name in [m["id"] for m in found if not m["shown"]]:
-            fresh = _read_file(_box(environ, session) / f"{name}.json")     # it may have been taken back meanwhile
-            if fresh:
-                _move(environ, {**fresh, "shown": _stamp(now)})
+        # Looked at again inside the lock: it may have been taken back meanwhile, or shown by the same hook of the plugin beside this one (CC65).
+        fresh = {m["id"]: _read_file(_box(environ, session) / f"{m['id']}.json") for m in found if not m["shown"]}
+        found = [m for m in found if m["shown"] or fresh[m["id"]]]
+        if not found:
+            return False
+        say(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": _line(found)}}))
+        for one in filter(None, fresh.values()):
+            _move(environ, {**one, "shown": _stamp(now)})
     return True
 
 

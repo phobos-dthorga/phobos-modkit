@@ -2,6 +2,8 @@
   "schemaVersion": 1,
   "description": "How a session's finished work lands on main from here: the land command (docs/landing.md; AGENTS.md says when). The gate is the one AGENTS.md names.",
   "gate": {"run": ["{python}", "-m", "phobos_modkit", "gate", "--root", ".."], "cwd": "python"},
+  "quick": {"run": ["{python}", "-m", "phobos_modkit", "gate", "--root", "..", "--quick"], "cwd": "python"},
+  "adds": [{"path": "config/doc-budget.json", "line": "^ +\"[^\"]+\": (\\d+),?$"}],
   "prepare": [{"run": ["{python}", "-m", "phobos_modkit", "command-docs", "--root", "..", "--write"], "cwd": "python"}],
   "touch": ["crates/*/src/*.rs"],
   "items": [

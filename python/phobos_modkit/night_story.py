@@ -35,7 +35,7 @@ import subprocess
 import sys
 import time
 
-from . import agent_programs, away, checkout_state, claims, claims_run, games_list, messages, paths, session_records, work_folders
+from . import agent_programs, away, checkout_state, claims, claims_run, games_list, messages, paths, session_records, this_pc, work_folders
 from .manifest import READS
 from .progress import Progress
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -333,7 +333,8 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
                            and cast.of(r.get("session"), r["by"]) == session), None)
         events.append({"kind": "run", "at": run["ended"], "began": run["began"], "session": session, "repository": run.get("repository"),
                        "passed": run.get("passed"), "what": run["what"], "note": run.get("note"), "command": run.get("command"),
-                       "minutes": round((_at(run["ended"]) - _at(run["began"])) / 60, 1), "mended": mended})
+                       "minutes": round((_at(run["ended"]) - _at(run["began"])) / 60, 1), "mended": mended,
+                       **({"pc": other} if (other := this_pc.other_name(run.get("pc"), environ)) else {})})
     for data in landings:
         stopped = data.get("stopped") or {}
         if data["stage"] != "done" and stopped.get("at") and inside(stopped["at"]):
@@ -367,7 +368,7 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
               "sessions": len(sessions)}
     return {"window": told, "nights": nights(environ, now), "counts": counts, "events": events, "sessions": sessions,
             "needs": _needs(events, sessions, standing), "waitingKnown": known, "repositories": sorted(repositories, key=lambda r: (-r["commits"], r["name"].casefold())),
-            "programs": [agent_programs.name_of({"program": p}) for p in programs], "leftOut": left_out, "at": _utc(now.timestamp())}
+            "programs": [agent_programs.name_of({"program": p}) for p in programs], "leftOut": left_out, "pc": this_pc.record(environ), "at": _utc(now.timestamp())}
 
 
 def _joined(stops):

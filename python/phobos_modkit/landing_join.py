@@ -9,6 +9,8 @@ Three copies go in: `mine`, `base` (what mine was made from) and `theirs` (main'
 - **`versions`**: a line that states a version. Where both sides changed it, the higher version's line stands.
 - **`both`**: where both sides added such lines at one place, all are kept: mine first, as the newer.
 - **`lists`**: one line that holds a JSON list. What each side added to it or took out of it is done to one list.
+- **`adds`**: a line that ends in a number both sides may raise, such as a page's word budget (1.384.0, slice sc-s14): 7,000 raised to 7,150 and
+  to 7,325 becomes 7,475. Only two raises add up; the same new number on both sides is one change.
 - **`generated`**: a block between generated marks is taken from main's side, since the repository's own tool writes it again.
 - Anything else is git's own three-way join of text. **A side that already holds the other's change stands** (1.377.3): two sessions that share a
   checkout both write in one copy of a file, so what the first one landed is in the second one's too.
@@ -56,13 +58,14 @@ def is_text(data):
 
 
 class Rules:
-    """config/landing.json's `items`, `versions`, `both`, `lists` and `generated`."""
+    """config/landing.json's `items`, `versions`, `both`, `lists`, `adds` and `generated`."""
 
-    def __init__(self, items=(), versions=(), generated=False, both=(), lists=()):
+    def __init__(self, items=(), versions=(), generated=False, both=(), lists=(), adds=()):
         self.items = [(compile_glob(i["path"]), Items(**{k: v for k, v in i.items() if k != "path"})) for i in items]
         self.versions = [(compile_glob(v["path"]), re.compile(v["line"], re.M)) for v in versions]
         self.both = [(compile_glob(b["path"]), re.compile(b["line"])) for b in both]
         self.lists = [(compile_glob(i["path"]), re.compile(i["line"], re.M)) for i in lists]
+        self.adds = [(compile_glob(a["path"]), re.compile(a["line"], re.M)) for a in adds]
         self.generated = generated
 
     def items_of(self, path):
@@ -85,7 +88,7 @@ class Rules:
         if base is None and rule is None:
             raise Clash(f"{path} is new on both sides, with different words")
         mine, base, theirs = (("" if side is None else side.decode("utf-8")) for side in (mine, base, theirs))
-        mine, base, theirs = self._lists(path, *self._versions(path, mine, base, theirs))
+        mine, base, theirs = self._lists(path, *self._adds(path, *self._versions(path, mine, base, theirs)))
         if self.generated:
             blocks = {m[2]: m[3] for m in GENERATED.finditer(theirs)}
             mine, base = (GENERATED.sub(lambda m: m[1] + blocks.get(m[2], m[3]) + m[4], side) for side in (mine, base))
@@ -106,6 +109,21 @@ class Rules:
                        for here, was, there in zip(*found)]
             mine, base, theirs = (_put(line, text, settled) for text in (mine, base, theirs))
         return mine, base, theirs
+
+    def _adds(self, path, *sides):
+        """The three with every number both sides raised as the two raises together. A line is known by its words before the number."""
+        for glob, line in self.adds:
+            if not glob.match(path):
+                continue
+            mine, base, theirs = ({text[m.start():m.start(1)]: int(m[1]) for m in line.finditer(text)} for text in sides)
+            sums = {name: mine[name] + theirs[name] - was for name, was in base.items()
+                    if name in mine and name in theirs and mine[name] > was and theirs[name] > was and mine[name] != theirs[name]}
+            if sums:
+                def put(m, sums=sums):
+                    name = m.string[m.start():m.start(1)]
+                    return m[0] if name not in sums else f"{name}{sums[name]}{m.string[m.end(1):m.end()]}"
+                sides = [line.sub(put, text) for text in sides]
+        return sides
 
     def _lists(self, path, *sides):
         """The three with every line that holds a list as it will be, where both sides changed it."""

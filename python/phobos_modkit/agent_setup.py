@@ -125,21 +125,55 @@ def turned_off(environ=None, root=None):
     return bool(said and said[-1])
 
 
+def _plugin(file):
+    """What one settings file says of our plugin (agent_plugin.py): (on, off or None where it says nothing, the Python it was told or None)."""
+    from . import agent_plugin
+    try:
+        told = json.loads(Path(file).read_text(encoding="utf-8-sig"))
+        on = (told.get("enabledPlugins") or {}).get(agent_plugin.FULL)
+        python = (((told.get("pluginConfigs") or {}).get(agent_plugin.FULL) or {}).get("options") or {}).get(agent_plugin.OPTION)
+    except (OSError, ValueError, AttributeError):
+        return None, None
+    return on if isinstance(on, bool) else None, python if isinstance(python, str) and python else None
+
+
+def plugin(environ=None, root=None):
+    """Our plugin as the settings have it: {"on", "python" (what it was told), "works" (that file is there)}. The nearest file that speaks of it stands."""
+    said = [_plugin(file) for file in _files(environ, root)]
+    on = next((one for one, _ in reversed(said) if one is not None), False)
+    python = next((path for _, path in reversed(said) if path), None)
+    return {"on": on, "python": python, "works": on and bool(python) and Path(python).is_file()}
+
+
+def by_lines(part, environ=None, root=None):
+    """Whether the lines of a part stand in the settings themselves, whatever a plugin does."""
+    return _set_up(part, environ, root, plugins=False)
+
+
 def set_up(part, environ=None, root=None):
-    """Whether a part is in the person's settings, or in a repository's own: True, False, or None where a file that is there cannot be read."""
+    """Whether a part is in the person's settings, or in a repository's own, or comes with our plugin: True, False, or None where a file that is
+    there cannot be read."""
+    return _set_up(part, environ, root)
+
+
+def _set_up(part, environ, root, plugins=True):
     part = next(p for p in PARTS if p[0] == part)
     read = [_read(file) for file in _files(environ, root)]
     if turned_off(environ, root):
         return False
-    if any(one and _has(one[0], part, own=at > 0) for at, one in enumerate(read)):
+    if any(one and _has(one[0], part, own=at > 0) for at, one in enumerate(read)) or (plugins and plugin(environ, root)["works"]):
         return True
     return None if None in read else False
 
 
+def bundled():
+    """Whether this Python is the one D'thorga Companion brings, which knows where the kit lies."""
+    return any(Path(sys.executable).parent.glob("python*._pth"))
+
+
 def _started(start):
     """The words after this Python that run this kit. A bundled Python knows where the kit lies; any other is given its folder."""
-    bundled = any(Path(sys.executable).parent.glob("python*._pth"))
-    return ["-m", "phobos_modkit"] if bundled else ["-P", "-c", start, str(Path(__file__).resolve().parents[1])]
+    return ["-m", "phobos_modkit"] if bundled() else ["-P", "-c", start, str(Path(__file__).resolve().parents[1])]
 
 
 def _command(words, timeout):
@@ -180,15 +214,16 @@ def fitting(found, size, room=ROOM):
     return told
 
 
-def told():
-    """Words for the person's own CLAUDE.md: what no hook can do for a session, each with its whole command."""
+def told(person="me"):
+    """Words for the person's own CLAUDE.md: what no hook can do for a session, each with its whole command. The plugin has them said as a session
+    starts, and then `person` is not "me"."""
     begin, by = typed(), '--by "YOUR SESSION\'S NAME"'
     return f"""## Several agent sessions may work on this computer at once
 
 - Before you rework a file, or take a number that another session could take too, such as a version, claim it. Let it go once your work is committed:
   - `{begin} claims take "REPOSITORY FILE" {by}`
   - `{begin} claims release "REPOSITORY FILE" {by}`
-- Where a claim is refused, another session holds it. Say which one, and work on something else, or ask me.
+- Where a claim is refused, another session holds it. Say which one, and work on something else, or ask {person}.
 - Run a check or a build that keeps the whole computer busy in its turn:
   - `{begin} claims run "PC heavy run" {by} -- COMMAND`
 - To tell another session something it should know, leave it a message. It hears of it at its next step:
@@ -215,6 +250,12 @@ def look(environ=None, asking=()):
     for part in found:
         if part["id"] == ANSWERS and not part["set"] and asking and all(set_up(ANSWERS, environ, root) for root in asking):
             part["set"] = True
+    from . import agent_plugin
+    ours = plugin(environ)
+    # The lines a person has beside the plugin: each of those parts runs twice at every step.
+    twice = [p["id"] for p in found if ours["on"] and by_lines(p["id"], environ)]
     missing = [p["id"] for p in found if not p["set"]]
-    return {"file": str(claude_home(environ) / "settings.json"), "off": turned_off(environ), "parts": found, "begins": typed(), "told": told(),
+    return {"plugin": {**ours, "name": agent_plugin.SHOWN, "command": agent_plugin.command(environ), "twice": twice,
+                       "remove": f"claude plugin uninstall {agent_plugin.FULL}", "page": agent_plugin.HOME},
+            "file": str(claude_home(environ) / "settings.json"), "off": turned_off(environ), "parts": found, "begins": typed(), "told": told(),
             "toldFile": str(claude_home(environ) / "CLAUDE.md"), "lines": json.dumps(lines(missing), indent=2, ensure_ascii=False) if missing else None}

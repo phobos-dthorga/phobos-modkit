@@ -28,6 +28,8 @@ def build_parser():
     parser.add_argument("--only", action="append", default=[], metavar="PATTERN",
                         help="run only steps whose name matches (wildcards * and ?); repeatable")
     parser.add_argument("--skip", action="append", default=[], metavar="PATTERN", help="leave out matching steps; repeatable")
+    parser.add_argument("--quick", action="store_true",
+                        help="run only the steps the list marks quick: seconds, before a wait for the whole gate, which still decides")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="lanes run at once (default up to 4)")
     parser.add_argument("--keep-going", action="store_true", help="run later stages even when a stage failed")
     parser.add_argument("--fresh", action="store_true",
@@ -107,7 +109,7 @@ def result_report(results, seconds, verbose=False):
 
 
 REFUSED = ("**Commit refused: the gate has not passed on these files as they are staged.** Run the gate and chain the commit on "
-           "it (`gate && git commit ...`). A run narrowed with --only or --skip does not count.")
+           "it (`gate && git commit ...`). A run narrowed with --only, --skip or --quick does not count.")
 
 
 AT_COMMIT_SHOWN = 10
@@ -240,13 +242,17 @@ def main(argv=None, out=None, environ=None, runner=None, which=None, git=subproc
     if which is not None:
         options["which"] = which
     try:
-        stages = select(load(root, args.config, environ), args.only, args.skip)
+        stages = select(load(root, args.config, environ), args.only, args.skip, args.quick)
         if not any(steps for _, steps in stages):
+            if args.quick and not (args.only or args.skip):
+                report = Report("Gate: no quick steps", [f"{args.config} marks no step quick, so there is nothing to run before the whole gate."])
+                print(envelope_text("gate", report, redact) if args.json else render_markdown(report, redact), file=out)
+                return EXIT_OK
             raise GateError("No steps match")
         if args.list:
             report, code = list_report(stages), EXIT_OK
         else:
-            full = not (args.only or args.skip)
+            full = not (args.only or args.skip or args.quick)
             before = _state(root, git) if full else None
             started = time.monotonic()
             logs = cache.folder("gate-logs", environ=environ) / root.name
@@ -257,7 +263,8 @@ def main(argv=None, out=None, environ=None, runner=None, which=None, git=subproc
                 options["git"] = git
             # Every step reads afresh too: nothing a tool kept of a file stands in for reading it (filepieces.py, 1.314.0).
             asked = {**environ, filepieces.FRESH: "1"} if args.fresh else environ
-            results = run(stages, root, asked, args.jobs, args.keep_going, logs, **options)
+            # A quick run says every fault at once: stopping at the first stage would save no time and cost another round.
+            results = run(stages, root, asked, args.jobs, args.keep_going or args.quick, logs, **options)
             try:
                 inputs.save(remembered_at, remembered, results)
             except OSError as error:

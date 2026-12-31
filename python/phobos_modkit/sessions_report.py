@@ -24,8 +24,8 @@ from pathlib import Path
 import re
 import sys
 
-from . import agent_programs, agent_setup, away, checkout_state, claims, claims_run, file_lock, games_list, messages, work_folders
-from .manifest import READS
+from . import agent_programs, agent_setup, away, checkout_state, claims, claims_run, file_lock, games_list, messages, this_pc, work_folders
+from .manifest import READS, WRITES
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
@@ -115,7 +115,7 @@ class _Sessions:
         return one
 
 
-def _told(one, others, environ):
+def _told(one, others, environ, pcs=None):
     """One session as the page shows it."""
     own, place = one["own"], next(iter(one["places"]), None)
     state = agent_programs.RUNNING if own else agent_programs.state(one["session"], others)
@@ -142,6 +142,7 @@ def _told(one, others, environ):
     return {"id": (own or one["session"] or {}).get("id"), "name": (own or {}).get("name") or (typed[-1] if typed else unnamed), "typed": typed,
             "program": agent_programs.name_of(own or one["session"]), "folder": folder, "state": state, "doing": doing,
             "words": words, "since": since, "holds": one["holds"], "place": place["place"] if place else None,
+            "pc": (pcs or {}).get(pc, "another PC") if this_pc.elsewhere(pc := (one["session"] or {}).get("pc"), environ) else None,
             "deaf": messages.deaf(own or one["session"], environ, (own or {}).get("cwd"))}      # why no message can be left for it, or None
 
 
@@ -175,7 +176,9 @@ def show(environ=None, now=None, running=file_lock.running, idle=away.idle_secon
     for told in own:
         sessions.of({"program": told["program"], "id": told["id"], "pid": told["pid"]}, None)["own"] = told
     others = claims.sessions_on(held)
-    found = [_told(one, others, environ) for one in sessions.all]
+    # Named only where it is another one: on the one PC most people have, every row would say the same.
+    pcs = {r["pc"]["id"]: r["pc"].get("name") or "another PC" for r in [*held, *runs, *entries.values()] if isinstance(r.get("pc"), dict) and r["pc"].get("id")}
+    found = [_told(one, others, environ, pcs) for one in sessions.all]
     order = list(DOING)
     found.sort(key=lambda s: (order.index(s["doing"]), s["name"].casefold()))
     state = away.look(environ, now, idle)
@@ -185,7 +188,7 @@ def show(environ=None, now=None, running=file_lock.running, idle=away.idle_secon
             "landings": _landings(environ), "namesOnlyAsTyped": not readable,
             "away": {**state, "hook": away.hook_set_up(environ), "canTell": state["idleSeconds"] is not None, "turned": away.turned_back(environ)},
             "trouble": {"why": trouble.why, "asOf": trouble.copied, "copy": trouble.copy is not None} if trouble else None,
-            "lineTrouble": damaged, "at": claims._now(now).isoformat(timespec="seconds")}
+            "lineTrouble": damaged, "pc": this_pc.record(environ), "at": claims._now(now).isoformat(timespec="seconds")}
 
 
 # ---------------------------------------------------------------- the checkouts
@@ -238,7 +241,7 @@ def _show(environ):
         report.section("Who goes next", Table(["Place", "Who", "Why"], [[w["place"], w["by"], w["why"]] for w in waiting]))
     if data["sessions"]:
         report.section("Every session", Table(["Who", "Now", "More", "Holds"], [
-            [s["name"], DOING[s["doing"]], s["words"], len(s["holds"])] for s in data["sessions"]]))
+            [s["name"], DOING[s["doing"]], s["words"] + (f"; on {s['pc']}" if s["pc"] else ""), len(s["holds"])] for s in data["sessions"]]))
     if data["landings"]:
         report.section("Landings not done", Table(["Who", "What", "What stopped it"], [
             [x["by"], x["what"], x["stopped"] or "nothing: it goes on"] for x in data["landings"]]))
@@ -275,9 +278,20 @@ def _setup(environ):
     if os.environ.get(agent_setup.SERVED):              # what goes through the reports server has ~ for the home folder, and a line with that in it never runs
         report.section("The lines to add", Bullets(["They hold this PC's own paths, so they are not given here: copy them on D'thorga Companion's Sessions "
                                                     "page, or run sessions setup in a terminal"]))
-        return report, {**data, "lines": None, "told": None, "begins": None}
+        return report, {**data, "lines": None, "told": None, "begins": None, "plugin": {**data["plugin"], "command": None, "python": None}}
+    ours = data["plugin"]
+    if ours["on"] and not ours["works"]:
+        report.lines.append(f"**{ours['name']} is on and does nothing**: " + ("the file it was told is not there." if ours["python"] else
+                            "it was never told where D'thorga Companion's Python is."))
+    if ours["twice"]:
+        report.lines.append(f"**Both ways are on, so {len(ours['twice'])} of the parts run twice.** Take our lines out of {data['file']}, or the plugin out with: "
+                            f"{ours['remove']}")
+    if missing and ours["command"]:
+        report.section("One command", Bullets(["It has Claude Code install all the parts as a plugin, and nothing is copied by hand. Start a new session afterwards",
+                                               *(["It is for PowerShell"] if sys.platform == "win32" else [])]))
+        report.sections[-1].blocks.append("```text\n" + ours["command"] + "\n```")
     if missing:
-        report.section("The lines to add", Bullets([
+        report.section("The lines to add" if not ours["command"] else "Or the lines to add", Bullets([
             "They hold this PC's own paths, as they must",
             f"They go in {data['file']}. Where it holds hooks already, join these to them, event by event; or ask a session of yours to do it",
             "A session started afterwards works by them"]))
@@ -290,6 +304,13 @@ def _setup(environ):
     return report, data
 
 
+def _write_plugin(folder):
+    from . import agent_plugin
+    changed = agent_plugin.write(folder)
+    return (Report(f"{agent_plugin.SHOWN} {agent_plugin.VERSION}: {len(changed) or 'no'} file{'' if len(changed) == 1 else 's'} written", blocks=[Bullets(changed)] if changed else []),
+            {"changed": changed, "version": agent_plugin.VERSION})
+
+
 def _parser():
     p = argparse.ArgumentParser(prog="sessions", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="report", required=True)
@@ -297,7 +318,9 @@ def _parser():
     c = sub.add_parser("checkouts", help="whose each changed file is, in every repository on the games list and every one a session works in")
     c.add_argument("--root", action="append", metavar="FOLDER", help="only this checkout (repeatable)")
     u = sub.add_parser("setup", help="the lines that let sessions work together on this PC, and which of them are in Claude Code's settings")
-    for parser in (s, c, u):
+    g = sub.add_parser("plugin", help="writes the plugin that holds those lines, and the marketplace that offers it, for its own repository")
+    g.add_argument("--out", required=True, metavar="FOLDER", help="the checkout of that repository")
+    for parser in (s, c, u, g):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -311,7 +334,7 @@ def main(argv=None, out=None, environ=None):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact or args.report == "setup" else home_redactor()      # a hook is run as it is written: ~ is no folder to it
     try:
-        report, data = _show(environ) if args.report == "show" else _setup(environ) if args.report == "setup" else _checkouts(args, environ)
+        report, data = _show(environ) if args.report == "show" else _write_plugin(args.out) if args.report == "plugin" else _setup(environ) if args.report == "setup" else _checkouts(args, environ)
         code = EXIT_OK
     except (claims.ClaimError, games_list.GamesListError) as refused:
         report, data, code = Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)}, EXIT_REFUSED
@@ -322,6 +345,7 @@ def main(argv=None, out=None, environ=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"show": {"question": "Which agent sessions are at work, who waits, and does one wait for me?"},
                         "checkouts": {"question": "Whose is each unfinished file in my repositories?"},
+                        "plugin": {"effect": WRITES, "note": "writes the plugin's own files in the folder named, and nothing else", "offered": False},
                         "setup": {"question": "What must I add to Claude Code's settings so that my sessions work together?"}}}
 
 if __name__ == "__main__":

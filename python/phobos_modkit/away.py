@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -43,6 +44,7 @@ KEPT, KEPT_FOR = 200, timedelta(days=7)
 SPELLS_FOR = timedelta(days=8)
 SEEN_EVERY_S = 300              # an open spell is written again no more often than this
 LOCK_WAIT_S, LOCK_STALE_S = 3.0, 30.0
+SAME_ASKING_S = 10             # two hooks that answer one asking stand this close together
 PRESS, CLOCK = "press", "clock"
 QUESTION, PLAN, PERMISSION = "question", "plan", "permission"
 CARDS = {"AskUserQuestion": QUESTION, "ExitPlanMode": PLAN}
@@ -257,8 +259,13 @@ def judge(data, environ=None, now=None, idle=idle_seconds):
     if not state["away"]:
         return None
     session = agent_programs.current(environ) or {"program": program["id"], "id": data[program["hookSession"]][:agent_programs.MAX_ID]}
+    asked = hashlib.sha256(json.dumps([data.get("tool_use_id"), data.get("tool_input")], sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
     with _change(environ, now) as record:
-        record["turned"].append({"at": _stamp(now), "kind": kind, "tool": tool[:80], "folder": str(data.get("cwd") or "")[:300], "session": session})
+        # The same hook may stand in the settings and come with the plugin: both then answer, and it was turned back once (CC65).
+        if not any(t.get("asked") == asked and agent_programs.same(t.get("session"), session) and
+                   abs(now.timestamp() - (agent_programs.seconds(t["at"]) or 0)) < SAME_ASKING_S for t in record["turned"][-20:]):
+            record["turned"].append({"at": _stamp(now), "kind": kind, "tool": tool[:80], "folder": str(data.get("cwd") or "")[:300], "session": session,
+                                     "asked": asked})
     said = f"The owner is away ({why(state)}), {WORDS[kind]}"
     if event == "PreToolUse":
         return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "deny", "permissionDecisionReason": said}}

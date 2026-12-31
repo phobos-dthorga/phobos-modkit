@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 
+from . import this_pc
 from .progress import Progress
 
 POLL_S = 0.05
@@ -29,7 +30,8 @@ SAY_EVERY_S = 3.0
 # Windows can refuse a rename or a delete for a moment while a virus scanner or the indexer holds a file just written.
 HELD_TRIES = 50
 HELD_WAIT_S = 0.02
-# What a lock file starts with, before the process holding it. A lock that says anything else is judged by its age alone.
+# What a lock file of an older kit starts with, before the process holding it. Since 1.384.0 it is JSON, as build_lock's always was, which kits from
+# 1.363.0 on read too, and names the PC: another PC's process is never looked for here. A lock that says anything else is judged by its age alone.
 HOLDER = "process "
 # How many polls between two looks at whether the holder still runs.
 POLLS_A_LOOK = 20
@@ -144,7 +146,7 @@ def _left_behind(lock):
     except (OSError, ValueError):
         return False
     pid = _named(said)
-    if pid is None or running(pid, since):
+    if pid is None or this_pc.elsewhere(_pc(said)) or running(pid, since):
         return False
     try:
         return lock.read_text(encoding="utf-8") == said            # still the same one, not a new holder's
@@ -172,10 +174,18 @@ def _named(said):
     return pid if isinstance(pid, int) else None
 
 
+def _pc(said):
+    """The PC a lock's words name, or None."""
+    try:
+        return json.loads(said).get("pc")
+    except (ValueError, AttributeError):
+        return None
+
+
 def _take(lock):
     handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     try:
-        os.write(handle, f"{HOLDER}{os.getpid()}\n".encode("utf-8"))
+        os.write(handle, (json.dumps({"pid": os.getpid(), "pc": this_pc.identity()}) + "\n").encode("utf-8"))
     finally:
         os.close(handle)
 
