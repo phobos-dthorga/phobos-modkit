@@ -46,6 +46,10 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   sessions in the tree that night). Staging only your own paths does not help: that step, the changelog checks and the Def checks
   read the whole tree. **`land start` takes a clean copy by itself then** (kit 1.369.0). By hand: gate and commit from a **clean worktree at `origin/main` holding
   only your own files**, then say in the reply that you did and why. Copy your files in, never `git checkout` over theirs.
+- **Run the small text checks before you wait for the PC** (30 and 31 Dec 2026: 17 of 35 failed landings fell on one, after the wait). In phobos-rimworld
+  they take 6 seconds together: `python scripts/check-all.py --only "doc links" --only "doc status" --only "doc index" --only "doc budget" --only
+  "design progress" --only words --only "code guards" --only "research tree" --only "picture edges"`; elsewhere `--list` names the steps. **A
+  record's status is at most 90 words**: that alone failed seven.
 - **Windows Python prints in the console's old code page**: a script printing arrows or other non-Latin text fails with
   `UnicodeEncodeError` at its first such line. Start it with `sys.stdout.reconfigure(encoding="utf-8")`.
 

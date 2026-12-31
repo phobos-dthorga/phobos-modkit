@@ -4,6 +4,11 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+### Changed
+
+- **A trap for sessions: run a repository's small text checks before waiting for the PC.** Half the landings that failed on 30 and 31 Dec 2026 fell on
+  one that takes seconds. `rules/traps.md` gives the command, and the 90 words a record's status may have. Words only.
+
 ## [1.383.2] - 2026-12-31
 
 ### Fixed
