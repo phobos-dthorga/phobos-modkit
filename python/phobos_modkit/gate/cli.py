@@ -78,8 +78,9 @@ def result_report(results, seconds, verbose=False):
     report.lines.append(line + (f"; tests run: {tests}." if tests else "."))
     unchanged = [r.step.name for r in results if r.unchanged]
     if unchanged:
-        report.lines.append(f"Not run again, their inputs unchanged since they last passed: {', '.join(unchanged)} "
-                            "(`--fresh` runs them).")
+        more = len(unchanged) - UNCHANGED_SHOWN
+        report.lines.append(f"Not run again, their inputs unchanged since they last passed: {', '.join(unchanged[:UNCHANGED_SHOWN])}"
+                            + (f" and {more} more" if more > 0 else "") + " (`--fresh` runs them; `--verbose` names each).")
     for r in failed:
         problems = r.parsed.problems
         shown = problems[:PROBLEMS_PER_STEP]
@@ -113,6 +114,7 @@ REFUSED = ("**Commit refused: the gate has not passed on these files as they are
 
 
 AT_COMMIT_SHOWN = 10
+UNCHANGED_SHOWN = 6
 
 
 def at_commit(root, config, environ, git, runner=subprocess.run, which=None):

@@ -10,6 +10,16 @@ as obj/ never counts; elsewhere, with the patterns as globs. A submodule is one 
 files inside it): it counts by the commit it has checked out (1.226.2). The fingerprints live in the kit's cache folder, outside the
 repository, one file for each repository folder; a clone with none, CI's included, runs every step. `gate --fresh` runs every
 step whatever was remembered.
+
+**What git does not keep** (1.386.0, slice sc-s16 of phobos-rimworld's list): a build that is not run again must still have what it made.
+
+- "outputs" names what the step makes, ignored files too. It is skipped only while they are byte for byte as its last pass left them, so a
+  file cleaned away, or built since from other code by another tool, makes it run.
+- "builtInputs" names files it reads that other steps make. They count by their bytes, whoever made them.
+- "state" is a command whose answer counts as an input: the versions of programs, or files outside the repository, such as a library an
+  update replaces. It runs once in a gate run, from the root, whichever steps name it.
+
+A pattern of the first two that finds nothing, or a state command that fails, never excuses a step: it runs, and is not remembered.
 """
 from __future__ import annotations
 
@@ -18,11 +28,34 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import threading
 import time
 
-from .. import cache
+from .. import cache, child_runs
 
 NAMESPACE = "gate-inputs"
+STATE_TIMEOUT = 120       # seconds: a state command only looks
+
+
+class Known:
+    """What one gate run has already looked up, so eighty steps that read the same files do not hash them eighty times. A file is hashed
+    again once its size or time differs, and a list of files is taken once for each set of patterns: a file that appears later in the run is
+    in the next run's list, whose fingerprint then differs."""
+
+    def __init__(self):
+        self._lock, self._answers, self._asked = threading.Lock(), {}, {}
+
+    def answer(self, key, work):
+        with self._lock:                  # held a moment only: a slow state command keeps no other lane waiting but one that asks the same
+            asked = self._asked.setdefault(key, threading.Lock())
+        with asked:
+            if key not in self._answers:
+                self._answers[key] = work()
+            return self._answers[key]
+
+    def digest(self, path):
+        now = path.stat()
+        return self.answer(("file", str(path), now.st_size, now.st_mtime_ns), lambda: hashlib.sha256(path.read_bytes()).digest())
 
 
 def files(root, patterns, git=subprocess.run):
@@ -47,21 +80,61 @@ def _is_top(root, git):
     return bool(top) and os.path.normcase(os.path.realpath(top)) == os.path.normcase(os.path.realpath(root))
 
 
-def fingerprint(root, step, git=subprocess.run):
-    """A hash of the step's command, folder and environment, and of each input file's path and bytes."""
+def fingerprint(root, step, git=subprocess.run, known=None, environ=None, runner=child_runs.run):
+    """A hash of the step's command, folder and environment, and of each input file's path and bytes; "" when what it reads beyond git
+    cannot be told (a built input that is not there, a state command that fails), so that the step runs and is not remembered."""
+    known = known or Known()
     whole = hashlib.sha256()
-    whole.update(json.dumps([step.run, step.cwd, sorted(step.env.items()), list(step.inputs)]).encode("utf-8"))
-    for name in files(root, step.inputs, git):
+    said = [step.run, step.cwd, sorted(step.env.items()), list(step.inputs)]
+    if step.built_inputs or step.outputs or step.state:
+        said.append([list(step.built_inputs), list(step.outputs), list(step.state)])
+    whole.update(json.dumps(said).encode("utf-8"))
+    for name in known.answer(("files", step.inputs), lambda: files(root, step.inputs, git)):
         whole.update(b"\0" + name.encode("utf-8") + b"\0")
         path = Path(root) / name
         if path.is_dir():                 # a submodule, which git lists as one entry: it counts by the commit checked out
-            whole.update(b"submodule " + _checked_out(path, git).encode("utf-8"))
+            whole.update(b"submodule " + known.answer(("submodule", name), lambda: _checked_out(path, git)).encode("utf-8"))
             continue
         try:
-            whole.update(hashlib.sha256(path.read_bytes()).digest())
+            whole.update(known.digest(path))
         except OSError:
             whole.update(b"missing")      # listed by git, gone from the folder: a change like any other
+    if step.built_inputs:
+        built = made(root, step.built_inputs, known)
+        if not built:
+            return ""
+        whole.update(b"built " + built.encode("utf-8"))
+    if step.state:
+        answer = known.answer(("state", step.state), lambda: _state(root, step.state, environ, runner))
+        if answer is None:
+            return ""
+        whole.update(b"state " + answer)
     return whole.hexdigest()
+
+
+def made(root, patterns, known=None):
+    """A hash of the paths and bytes of the files the patterns find on the disk, whatever git makes of them; "" when a pattern finds none."""
+    root, known, whole = Path(root), known or Known(), hashlib.sha256()
+    for pattern in patterns:
+        found = sorted(p for p in root.glob(pattern) if p.is_file())
+        if not found:
+            return ""
+        for path in found:
+            try:
+                whole.update(b"\0" + path.relative_to(root).as_posix().encode("utf-8") + b"\0" + known.digest(path))
+            except OSError:
+                return ""
+    return whole.hexdigest()
+
+
+def _state(root, command, environ, runner):
+    """What a state command prints, or None when it fails or prints nothing."""
+    env = child_runs.without_watcher({**(os.environ if environ is None else environ), "PYTHONIOENCODING": "utf-8"})
+    try:
+        done = runner(list(command), cwd=root, env=env, capture_output=True, timeout=STATE_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return hashlib.sha256(done.stdout).digest() if done.returncode == 0 and (done.stdout or b"").strip() else None
 
 
 def _checked_out(folder, git):
@@ -93,6 +166,8 @@ def save(path, remembered, results):
     for r in results:
         if r.fingerprint and r.state == "passed" and not r.unchanged:
             remembered[r.step.name] = {"fingerprint": r.fingerprint, "at": time.strftime("%Y-%m-%d %H:%M", time.localtime())}
+            if r.step.outputs:
+                remembered[r.step.name]["outputs"] = r.outputs
             changed = True
     if not changed:
         return

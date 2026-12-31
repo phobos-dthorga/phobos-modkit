@@ -10,6 +10,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   name; it now looks for a path to a Python. No tool changed.
 - **The session plugin's page names the Companion's panel as it is called**: Let your sessions work together.
 
+## [1.386.0] - 2026-12-31
+
+Slice sc-s16 of phobos-rimworld's design lists.
+
+### Added
+
+- **A build can be left out of a gate without a stale file standing in for it** ([gate](docs/gate.md); the owner's go of
+  31 Dec 2026: "Yes please, create a session for documents-only landings too"). A step with `inputs` can now also name:
+  - `outputs`, what it makes. It is skipped only while they are byte for byte as its last pass left them.
+  - `builtInputs`, files it reads that other steps make and git ignores.
+  - `state`, a command whose answer counts as an input, for program versions and files outside the repository.
+  - Whatever cannot be told, such as a pattern that finds nothing or a command that fails, makes the step run.
+
+### Changed
+
+- **A gate with many steps that name their inputs hashes each file once a run**, and its report names six steps it left out and counts the rest.
+  `--verbose` still names every one.
+
 ## [1.385.0] - 2026-12-31
 
 ### Added

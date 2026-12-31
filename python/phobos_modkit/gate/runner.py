@@ -18,7 +18,8 @@ A step may say it "holds" a lock by name ("holds": "build", 1.103.0): its lane t
 (build_lock), so a gate and another tool building the same projects into the same folders never build at once; the second waits.
 
 A step may name its "inputs" (glob patterns of the files it reads, 1.226.0): it then runs only when one of them, or its command,
-changed since its last passing run, and otherwise passes saying its inputs are unchanged (inputs.py).
+changed since its last passing run, and otherwise passes saying its inputs are unchanged (inputs.py). Beside them it may name what git
+does not keep (1.386.0): its "outputs", its "builtInputs", and a "state" command.
 
 A step may be marked "quick" (1.384.0, slice sc-s11 of phobos-rimworld's list): one that needs seconds, no build and nothing set up. `--quick` runs
 those alone, which `land start` does before it waits for the PC. The kit's own steps are quick.
@@ -62,6 +63,8 @@ from .parsers import PARSERS, Parsed
 
 CONFIG = "config/gate.json"
 DEFAULT_TIMEOUT = 1800
+LISTS = {"inputs": "a list of glob patterns", "builtInputs": "a list of glob patterns", "outputs": "a list of glob patterns",
+         "state": "a run list"}
 PLACEHOLDER = re.compile(r"\{(env:[A-Za-z_][A-Za-z0-9_]*|[a-z_]+)\}")
 
 
@@ -83,6 +86,9 @@ class Step:
     holds: str = ""                   # a lock the step's lane holds while it runs (build_lock; 1.103.0)
     advisory: bool = False            # an error exit is a note in the report, never a failure (1.187.0)
     inputs: tuple = ()                # glob patterns of the files it reads: run again only when they change (1.226.0)
+    built_inputs: tuple = ()          # the same for files other steps make, which git ignores (1.386.0)
+    outputs: tuple = ()               # what it makes: skipped only while that is as its last pass left it (1.386.0)
+    state: tuple = ()                 # a command whose answer counts as an input: programs, files outside the repository (1.386.0)
     at_commit: tuple = ()             # the command the commit guard runs on what is staged (1.235.0)
     quick: bool = False               # needs seconds and nothing built: `--quick` runs these alone (1.384.0)
 
@@ -96,6 +102,7 @@ class Result:
     reason: str = ""                  # why a step was skipped
     log: str = ""                     # where a failed step's full output was kept
     fingerprint: str = ""             # its inputs' fingerprint when it has inputs (1.226.0)
+    outputs: str = ""                 # a hash of what it made, when it names its outputs (1.386.0)
     unchanged: bool = False           # passed without running: the same inputs passed before
 
 
@@ -132,9 +139,11 @@ def load(root, config=CONFIG, environ=None):
                 raise GateError(f"{config}: every step needs a name and a run list ({spec!r})")
             if spec.get("parser", "text") not in PARSERS:
                 raise GateError(f"{config}: unknown parser {spec['parser']!r}; one of {', '.join(sorted(PARSERS))}")
-            given = spec.get("inputs", [])
-            if not isinstance(given, list) or not all(isinstance(p, str) and p for p in given):
-                raise GateError(f"{config}: a step's inputs are a list of glob patterns ({spec['name']!r})")
+            for key, what in LISTS.items():
+                if not isinstance(spec.get(key, []), list) or not all(isinstance(p, str) and p for p in spec.get(key, [])):
+                    raise GateError(f"{config}: a step's {key} are {what} ({spec['name']!r})")
+                if spec.get(key) and not spec.get("inputs"):
+                    raise GateError(f"{config}: a step's {key} mean nothing without its inputs ({spec['name']!r})")
             at_commit = spec.get("atCommit", False)
             if at_commit is True:
                 at_commit = spec["run"]
@@ -165,7 +174,10 @@ def load(root, config=CONFIG, environ=None):
                     timeout=int(spec.get("timeout", DEFAULT_TIMEOUT)),
                     holds=str(spec.get("holds", "")),
                     advisory=bool(spec.get("advisory", False)),
-                    inputs=tuple(substitute(p, values, environ) for p in given),
+                    inputs=tuple(substitute(p, values, environ) for p in spec.get("inputs", [])),
+                    built_inputs=tuple(substitute(p, values, environ) for p in spec.get("builtInputs", [])),
+                    outputs=tuple(substitute(p, values, environ) for p in spec.get("outputs", [])),
+                    state=tuple(substitute(p, values, environ) for p in spec.get("state", [])),
                     at_commit=tuple(substitute(part, values, environ) for part in (at_commit or ())),
                     quick=spec.get("quick", False)))
         stages.append((stage_name, steps))
@@ -220,18 +232,23 @@ def _log_name(step):
 
 
 def run_step(step, root, environ, logs=None, which=shutil.which, runner=child_runs.run, clock=time.monotonic, remembered=None,
-             git=subprocess.run):
+             git=subprocess.run, known=None):
     if step.requires and not which(step.requires):
         return Result(step, "skipped", reason=f"{step.requires} is not on the PATH")
     fingerprint = ""
     if step.inputs and remembered is not None:
-        fingerprint = inputs_module.fingerprint(root, step, git)
+        fingerprint = inputs_module.fingerprint(root, step, git, known, environ)
         before = remembered.get(step.name) or {}
-        if before.get("fingerprint") == fingerprint:
+        same = bool(fingerprint) and before.get("fingerprint") == fingerprint
+        if same and (not step.outputs or before.get("outputs") == inputs_module.made(root, step.outputs, known)):
             return Result(step, "passed", parsed=Parsed(summary=f"inputs unchanged since its pass at {before.get('at', '?')}"),
                           fingerprint=fingerprint, unchanged=True)
     result = _run_step(step, root, environ, logs, runner, clock)
     result.fingerprint = fingerprint
+    if fingerprint and step.outputs and result.state == "passed":
+        result.outputs = inputs_module.made(root, step.outputs, known)
+        if not result.outputs:
+            result.fingerprint = ""       # what it says it makes is not there, so nothing could show that it still is
     return result
 
 
@@ -301,6 +318,7 @@ def run(stages, root, environ=None, jobs=4, keep_going=False, logs=None, lock_op
     """Every stage in order; inside one, each lane's steps in order and the lanes side by side. Returns all results."""
     environ = os.environ if environ is None else environ
     results, stopped = [], False
+    step_options.setdefault("known", inputs_module.Known())
     for _, steps in stages:
         if stopped:
             results += [Result(s, "skipped", reason="an earlier stage failed") for s in steps]

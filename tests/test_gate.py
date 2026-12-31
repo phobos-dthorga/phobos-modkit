@@ -319,6 +319,73 @@ class Runner(unittest.TestCase):
             commit("two")
             self.assertNotEqual(inputs.fingerprint(self.root, step), first)
 
+    def builds_gate(self, **more):
+        """A gate whose one step builds made/a.dll from data/a.txt, and says what it makes."""
+        (self.root / "data").mkdir(exist_ok=True)
+        (self.root / "data" / "a.txt").write_text("one", encoding="utf-8")
+        gate = self.inputs_gate()
+        tally, made = (self.root / "ran.txt").as_posix(), (self.root / "made").as_posix()
+        body = (f"open({tally!r}, 'a').write('x'); import os; os.makedirs({made!r}, exist_ok=True); "
+                f"open({made + '/a.dll'!r}, 'w').write('built')")
+        self.write([{"name": "One", "steps": [{"name": "build", "inputs": ["data/*.txt"], "run": script(body), **more}]}])
+        return gate
+
+    def test_a_build_is_skipped_only_while_what_it_made_is_as_it_left_it(self):
+        gate, made = self.builds_gate(outputs=["made/**/*.dll"]), self.root / "made" / "a.dll"
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        made.unlink()
+        self.assertEqual(gate()[::2], (EXIT_OK, 2))         # cleaned away
+        made.write_text("built from other code", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 3))         # built since by another tool
+        self.assertEqual(gate()[::2], (EXIT_OK, 3))
+
+    def test_a_step_whose_outputs_are_never_there_is_never_skipped(self):
+        gate = self.builds_gate(outputs=["made/a.dll", "made/b.dll"])
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        self.assertEqual(gate()[::2], (EXIT_OK, 2))
+
+    def test_a_built_file_counts_by_its_bytes_and_must_be_there(self):
+        gate = self.builds_gate(builtInputs=["lib/*.dll"])
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        self.assertEqual(gate()[::2], (EXIT_OK, 2))         # nothing built yet: it cannot be told, so it runs
+        (self.root / "lib").mkdir()
+        (self.root / "lib" / "x.dll").write_text("1", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 3))
+        self.assertEqual(gate()[::2], (EXIT_OK, 3))
+        (self.root / "lib" / "x.dll").write_text("2", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 4))
+
+    def test_a_state_commands_answer_is_an_input_and_its_failure_excuses_nothing(self):
+        outside = self.root / "outside.txt"
+        outside.write_text("1.6", encoding="utf-8")
+        gate = self.builds_gate(state=script(f"print(open({outside.as_posix()!r}).read())"))
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        self.assertEqual(gate()[::2], (EXIT_OK, 1))
+        outside.write_text("1.7", encoding="utf-8")
+        self.assertEqual(gate()[::2], (EXIT_OK, 2))
+        outside.unlink()
+        self.assertEqual(gate()[::2], (EXIT_OK, 3))
+        self.assertEqual(gate()[::2], (EXIT_OK, 4))
+
+    def test_one_gate_run_asks_for_the_state_and_reads_each_file_once(self):
+        (self.root / "data").mkdir()
+        (self.root / "data" / "a.txt").write_text("one", encoding="utf-8")
+        asked = (self.root / "asked.txt").as_posix()
+        state = script(f"open({asked!r}, 'a').write('x'); print('1')")
+        self.write([{"name": "One", "steps": [{"name": n, "inputs": ["data/*.txt"], "state": state, "run": script("pass")}
+                                              for n in ("a", "b", "c")]}])
+        env = dict(self.env, PHOBOS_MODKIT_CACHE=str(self.root / "cache"))
+        self.assertEqual(main(["--root", str(self.root)], out=io.StringIO(), environ=env), EXIT_OK)
+        self.assertEqual((self.root / "asked.txt").read_text(encoding="utf-8"), "x")
+
+    def test_what_a_step_makes_or_asks_means_nothing_without_inputs(self):
+        for key in ("outputs", "builtInputs", "state"):
+            for step in ({key: ["x"]}, {"inputs": ["a"], key: "x"}):
+                self.write([{"name": "One", "steps": [{"name": "slow", "run": ["x"], **step}]}])
+                with self.assertRaises(GateError):
+                    load(self.root, environ=self.env)
+
     def test_inputs_must_be_a_list_of_patterns(self):
         self.write([{"name": "One", "steps": [{"name": "slow", "inputs": "data/*.txt", "run": ["x"]}]}])
         with self.assertRaises(GateError):
