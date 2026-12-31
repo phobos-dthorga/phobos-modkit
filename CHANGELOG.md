@@ -4,6 +4,14 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.383.0] - 2026-12-31
+
+### Added
+
+- **A RimWorld mod's settings page can be drawn without the game.** `screen-preview` stands in for the game's list of rows, `Listing` and
+  `Listing_Standard`, which every settings page is built on; before, all its rows were drawn on one spot. It also has the colours of a section's
+  heading and the frame round a page's name, and a choice that is switched off is grey.
+
 ## [1.382.0] - 2026-12-31
 
 **A handoff can be opened in an editor, and a session can be left a message** (slice cc-s5 and slice cc-s6 of phobos-rimworld's list; the owner's

@@ -81,6 +81,7 @@ public static partial class Widgets
 {
     public static readonly Color WindowBGFillColor = new(0.082f, 0.098f, 0.114f), WindowBGBorderColor = new(0.38f, 0.42f, 0.45f);
     public static readonly Color MenuSectionBGFillColor = new(0.165f, 0.169f, 0.173f), MenuSectionBGBorderColor = new(0.53f, 0.53f, 0.53f);
+    public static readonly Color SeparatorLabelColor = new(0.8f, 0.8f, 0.8f), SeparatorLineColor = new(0.3f, 0.3f, 0.3f);
     public static readonly Color InactiveColor = new(0.37f, 0.37f, 0.37f, 0.8f);
     static readonly Color ButtonEdge = new(0.12f, 0.10f, 0.09f), ButtonFill = new(0.36f, 0.29f, 0.22f), ButtonLit = new(0.50f, 0.42f, 0.30f), ButtonOff = new(0.23f, 0.21f, 0.20f);
     public const float CheckboxSize = 24f, RadioButtonSize = 24f, InfoCardButtonSize = 24f;
@@ -152,6 +153,8 @@ public static partial class Widgets
     public static void DrawAltRect(Rect rect) => GUI.Fill(rect, new Color(1f, 1f, 1f, 0.05f));
     public static void DrawHighlightSelected(Rect rect) => GUI.Fill(rect, new Color(1f, 0.94f, 0.5f, 0.18f));
     public static void DrawHighlightIfMouseover(Rect rect) { if (Mouse.IsOver(rect)) DrawHighlight(rect); }
+    public static void DrawOptionBackground(Rect rect, bool selected) =>
+        DrawBoxSolidWithOutline(rect, selected ? new Color(0.32f, 0.28f, 0.21f) : new Color(0.21f, 0.21f, 0.21f), MenuSectionBGBorderColor);
     public static void DrawMenuSection(Rect rect) => DrawBoxSolidWithOutline(rect, MenuSectionBGFillColor, MenuSectionBGBorderColor);
     public static void DrawWindowBackground(Rect rect) => DrawBoxSolidWithOutline(rect, WindowBGFillColor, WindowBGBorderColor);
     public static void DrawTextureFitted(Rect outerRect, Texture tex, float scale, float alpha = 1f)
@@ -249,7 +252,7 @@ public static partial class Widgets
 
     public static bool RadioButtonLabeled(Rect rect, string labelText, bool chosen, bool disabled = false)
     {
-        using (new TextBlock(TextAnchor.MiddleLeft)) Label(rect.LeftPartPixels(rect.width - RadioButtonSize), labelText);
+        using (new TextBlock(null, TextAnchor.MiddleLeft, null, disabled ? InactiveColor : null)) Label(rect.LeftPartPixels(rect.width - RadioButtonSize), labelText);
         bool on = RadioButton(rect.xMax - RadioButtonSize, rect.y + (rect.height - RadioButtonSize) / 2f, chosen, disabled);
         return on || !disabled && ButtonInvisible(rect);
     }
