@@ -8,6 +8,7 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 - **The kit's own tests pass on Linux again.** One looked for the bare word "python" in what the reports server says, where the plugin's option has that
   name; it now looks for a path to a Python. No tool changed.
+- **The session plugin's page names the Companion's panel as it is called**: Let your sessions work together.
 
 ## [1.384.0] - 2026-12-31
 

@@ -61,7 +61,7 @@ the Companion.
 
 ## Install it
 
-Open the Companion, then **Sessions**, then **Set your sessions up to work together**. It shows one command with this PC's own path in it. It looks like this:
+Open the Companion, then **Sessions**, then **Let your sessions work together**. It shows one command with this PC's own path in it. It looks like this:
 
 ```text
 claude plugin install {PLUGIN} --marketplace {REPOSITORY} --config "{OPTION}=PATH TO THE COMPANION'S PYTHON"
