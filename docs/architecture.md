@@ -88,6 +88,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `file_lock.py`, `build_lock.py` | A lock shared between runs of the kit; one build at a time per repository |
 | `filepieces.py` | What one file gave a reader, kept until that file changes, for tools that join pieces afresh (`connections`, `code guards`); many patterns matched in one walk (1.314.0) |
 | `game_folders.py`, `github.py` | Where games keep the player's files; GitHub read keyless, paced and cached |
+| `drive_walk.py`, `drive_kinds.py`, `drive_space.py` | What fills a drive: every folder read by its listing alone, what each is by a table of data (`drive-kinds.json`), and the kept looks ([drive-space](drive-space.md)) |
 | `sizes.py`, `xml_parts.py` | Sizes in words, and columns of them that sort as numbers; what fills a large XML file by size, from xml-index's census: named parts from a game's data file, and paths a level at a time (1.225.0; RimWorld's `games/rimworld/save_parts.py` and `save-parts.json`) |
 
 ### Game-free tool families

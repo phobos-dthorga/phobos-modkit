@@ -6,6 +6,7 @@ each may go.
 ## Read this first
 
 - **It deletes nothing unless you add `--apply`.**
+- **It lists only what our tools left.** For everything on a drive, see [drive-space](drive-space.md).
 - **Sizes are the room deleting gives back** (1.341.0). A large file the disk [keeps small](safe-copies.md#kept-small-in-place) takes
   less than its length, which `plain` gives in the JSON.
 

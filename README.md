@@ -73,6 +73,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`design-progress`](docs/design-progress.md) | any | how far along each design project is, slice by slice, and what each slice waits on |
 | [`doc-budget`](docs/doc-budget.md) | any | a word budget for each documentation page, so a tidied page stays tidy |
 | [`doc-tables`](docs/doc-tables.md) | any | tables in a repository's own docs filled from its files: projects, Harmony patches, mod requirements, settings, and the fact columns and cells of hand-written tables |
+| [`drive-space`](docs/drive-space.md) | any | what fills a drive, opened level by level, what changed since the last look, and how full each drive is; never deletes |
 | [`effects`](docs/effects.md) | any | what a repository's data says a thing does, and whether anything reads it |
 | [`feeds`](docs/feeds.md) | any | a feed folder's index and checks, and reading feeds from GitHub with the last good copy kept |
 | [`game-files`](docs/game-files.md) | any | what a game writes and what Steam records: what changed since you last played, saves, screenshots, space |

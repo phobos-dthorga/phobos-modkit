@@ -26,6 +26,7 @@ _REST = {
                           "in one place, and repeated or drifted blocks"),
     "bills": (".bill_tree", "what a work built in stages really costs: its goods opened down to raw goods and days at each bench"),
     "cleanup": (".cleanup_cli", "what the tools, builds and tests left behind; deletes only with --apply"),
+    "drive-space": (".drive_space", "what fills a drive, opened level by level, what changed since the last look, and how full each drive is; never deletes"),
     "changes": (".changes_cli", "what the changelogs say changed lately, and the code behind any one entry"),
     "connections": (".connections_cli", "how a repository's code fits together: calls, holds, builds on, overrides, patches, uses"),
     "history": (".history_cli", "what happened to a game's products over time, and any changelog as it stood at any moment"),

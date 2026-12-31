@@ -10,6 +10,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   name; it now looks for a path to a Python. No tool changed.
 - **The session plugin's page names the Companion's panel as it is called**: Let your sessions work together.
 
+## [1.385.0] - 2026-12-31
+
+### Added
+
+- **`drive-space` says what fills a drive** ([drive-space](docs/drive-space.md); the owner's go of 31 Dec 2026: "make it a proper part of the
+  toolkit"). `look` reads a whole drive and keeps the answer; `open` shows one folder's level at once; `changed` says what grew and shrank between
+  looks; `drives` says how full each drive is. It only reads, and never says a thing may go.
+  - It names what it recognises in plain words (git repositories, build output, node_modules, safe copies, AI models, Steam and more), from a table
+    of data, `drive-kinds.json`. Each byte counts under one kind.
+  - It counts room on the disk: a hard-linked file once, a packed file at its packed size, a file kept only online as what is here. It follows no
+    link, and never makes a sync program fetch anything, tried against a stand-in one on Windows.
+  - Getting full is under 50 GB or 10% free, whichever is less; nearly full under 20 GB or 5% (the owner's card, "Two steps").
+  - Read in 10 s for a drive of 956,000 files, and 106 s for one of 4.4 million. On the first, it accounts for 922.1 GB of the 923.9 GB taken.
+  - No report of it is offered to AI programs, since each shows the names of a person's own files.
+  - Linux is read by the same command; tried on one Ubuntu drive.
+
 ## [1.384.0] - 2026-12-31
 
 Slice sc-s11, slice sc-s13, slice sc-s14, slice cc-s22, slice sq-s2, slice cc-s17.1 and slice cc-s17.2 of phobos-rimworld's design lists.
