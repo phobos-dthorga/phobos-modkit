@@ -16,6 +16,9 @@ import support
 
 HOOKS = Path(__file__).resolve().parent.parent / "claude-hooks"
 NODE = shutil.which("node")
+# On Windows the first bash on the PATH may be the Linux subsystem's, which has no part in this.
+BASH = shutil.which("bash") if os.name != "nt" else next(
+    (str(up / "bin" / "bash.exe") for up in Path(shutil.which("git") or "/").resolve().parents if (up / "bin" / "bash.exe").is_file()), None)
 
 
 def run(hook, stdin, **more):
@@ -27,7 +30,7 @@ def run(hook, stdin, **more):
 
 def run_as_it_is(hook, stdin, **more):
     env = {**os.environ, "PHOBOS_HOOK_PYTHON": sys.executable, **more}
-    done = subprocess.run([NODE, str(HOOKS / hook)], input=stdin, capture_output=True, text=True, timeout=30, env=env)
+    done = subprocess.run([NODE, str(HOOKS / hook)], input=stdin, capture_output=True, encoding="utf-8", timeout=30, env=env)
     return done.returncode, done.stdout
 
 
@@ -43,7 +46,8 @@ class TheGuards(unittest.TestCase):
 
     def test_the_shell_runner_refuses_each_shell_trap_as_a_session_runs_it(self):
         for command, words in [
-            ("python - <<EOF\nprint(1)\nEOF", "lone dash"),
+            ("cat a.py | python -", "lone dash"),
+            ("python - </dev/null; git stash", "git stash"),
             ("python scripts/check-all.py 2>&1 | tail -2 && git commit -m x", "after a pipe"),
             ("git checkout -- config/decisions.json", "git checkout or git restore"),
             ("git stash -u", "git stash"),
@@ -59,6 +63,23 @@ class TheGuards(unittest.TestCase):
                 self.assertEqual(decision["permissionDecision"], "deny")
                 self.assertIn("Blocked by the owner's guard", decision["permissionDecisionReason"])
                 self.assertIn(words, decision["permissionDecisionReason"])
+
+    def test_a_lone_dash_is_mended_and_the_rest_of_the_command_runs(self):
+        """The changed input holds everything the tool was given, and no decision: the person's own permission rules still judge it."""
+        for hook in ("shell-guards.js", "no-python-dash.js"):
+            with self.subTest(hook=hook):
+                given = {"command": "ls; python - 2>/dev/null </dev/null; ls", "description": "Look", "timeout": 5000}
+                code, out = run(hook, json.dumps({"tool_name": "Bash", "tool_input": given, "cwd": "D:/repo"}))
+                self.assertEqual((code, json.loads(out)["hookSpecificOutput"]),
+                                 (0, {"hookEventName": "PreToolUse", "updatedInput": {**given, "command": "ls; true; ls"}}))
+
+    @unittest.skipUnless(BASH, "bash is not on the PATH")
+    def test_a_mended_heredoc_runs_the_same_script(self):
+        script = "python - one 'two three' <<'E' || echo failed\nimport sys\nprint(sys.argv[1:], __name__, len('d\u00e9j\u00e0'))\nsys.exit(3)\nE\n"
+        command = json.loads(ask("shell-guards.js", script)[1])["hookSpecificOutput"]["updatedInput"]["command"]
+        done = subprocess.run([BASH, "-c", 'python() { "$PHOBOS_HOOK_PYTHON" "$@"; }\n' + command], capture_output=True, timeout=30,
+                              stdin=subprocess.DEVNULL, env={**os.environ, "PHOBOS_HOOK_PYTHON": sys.executable.replace("\\", "/")})
+        self.assertEqual(done.stdout.decode().split(), "['one', 'two three'] __main__ 4 failed".split(), done.stderr)
 
     def test_the_shell_runner_lets_the_safe_way_through(self):
         for command, cwd in [
@@ -117,7 +138,7 @@ class TheGuards(unittest.TestCase):
             self.assertEqual((Path(tmp) / "edit-notes" / "s-1.jsonl").read_text(encoding="utf-8").count("\n"), 1)       # Claude Code's alone
 
     def test_each_shell_guard_still_runs_alone(self):
-        for hook, command in [("no-python-dash.js", "python -"), ("no-commit-on-pipe.js", "gate | tail && git push"),
+        for hook, command in [("no-python-dash.js", "cat a.py | python -"), ("no-commit-on-pipe.js", "gate | tail && git push"),
                               ("no-shared-checkout.js", "git stash"), ("no-history-rewrite.js", "git push -f"),
                               ("no-home-made-line.js", 'until claims take "PC heavy run" --by a; do sleep 9; done')]:
             with self.subTest(hook=hook):

@@ -28,7 +28,7 @@ round. They are the hard edge of the traps list, [rules/traps.md](../rules/traps
 
 | Guard | Runs | Stops | Lets through | Since |
 | --- | --- | --- | --- | --- |
-| `no-python-dash.js` | Before a shell command | Python with a lone dash as its script (`python -`, `python - <<EOF`), which reads its program from standard input and twice filled the disk | `python file.py </dev/null` | Owner, 4 Dec 2026 |
+| `no-python-dash.js` | Before a shell command | Python with a lone dash as its script, which reads its program from standard input and twice filled the disk. **In Bash it mends what it can, and the command runs** ([below](#a-guard-that-mends)); a pipe or a file into it, and PowerShell, are refused | `python file.py </dev/null` | Owner, 4 Dec 2026; mends since 31 Dec 2026 |
 | `no-commit-on-pipe.js` | Before a shell command | A `git commit`, `push` or `tag` chained after a pipe that hides a command doing real work (`gate \| tail && git commit`): `&&` sees only the pipe's last command | Pipes that only show something (`git status \| head`, `grep`, `awk`); `pipefail`; output written to a file | Owner, 20 Dec 2026 |
 | `no-shared-checkout.js` | Before a shell command | In a shared checkout: `git checkout -- FILE`, `checkout .`, `checkout -f`, `git restore FILE` (throw changes away); `git stash` (hides everyone's changes); `reset --hard`, `clean -f` (throw everything away); `git add -A`, `.`, `-u`, `commit -a` (sweep others' work into a commit) | Switching or making a branch; `restore --staged`; `stash list`, `pop`, `apply`; named paths; a tree of a session's own | Owner, 20 Dec 2026 |
 | `no-history-rewrite.js` | Before a shell command | A force-push (`-f`, `--force`, `--force-with-lease`, `+ref`); moving or deleting a pushed tag (`tag -f`, `push --delete`, `push :ref`, `tag -d` then push, `gh release delete --cleanup-tag`); `--no-verify` | Ordinary pushes and new tags; deleting a tag that was never pushed | Owner, 20 Dec 2026 |
@@ -70,6 +70,26 @@ away, need no guard: `python -m phobos_modkit sessions setup` prints those lines
 
 The traps list is printed by a SessionStart hook in the same file: `python "<kit>/python" rules traps --session-start`. **Write a start-up hook as
 one plain command, as that is**: `cd ... && ... || true` is an error in PowerShell, which other programs run hooks with.
+
+## A guard that mends
+
+`no-python-dash.js` changes the command rather than refusing it, where that is safe (1.387.0; the owner, 31 Dec 2026: "It's happening literally all
+the time"). It had refused 1,003 commands since 9 December, about three in four of them for an empty Python between two real commands.
+
+| Written | What runs |
+| --- | --- |
+| `ls; python - 2>/dev/null </dev/null; git log` | `ls; true; git log` |
+| `python - <<'EOF'` and its script | The same script, read by `python -c`, which has no prompt to start |
+
+- **The session's record shows the command as written, not as run.** Look here when the two seem to differ.
+- **A change goes with no decision, never with "allow"**, so the other guards and the person's own permission rules judge what will run. Tried on Claude
+  Code 2.1.358, in its default and auto modes.
+- **In auto mode, a call sent in the same answer can lose its approval** ("another call in this response was changed after auto mode reviewed it"). Seen
+  once on 31 Dec 2026, and in none of four batches tried for it. Nothing is lost: that call is sent again by itself.
+- **Only one hook may change a command**: Claude Code's pages do not say what happens when two do.
+
+A guard mends when what was meant is plain and the mended form cannot do the harm. It returns `{ change: command }`; every other guard then
+judges the new command.
 
 ## Adding a guard
 

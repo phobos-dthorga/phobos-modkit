@@ -7,15 +7,17 @@ const { guard } = require('./lib/guard.js');
 const GUARDS = ['./no-python-dash.js', './no-commit-on-pipe.js', './no-shared-checkout.js', './no-history-rewrite.js',
   './no-home-made-line.js'];
 
-/** The first refusal any shell guard gives a command, or null. */
+/** The first refusal any shell guard gives a command, { change } when one mended it and the rest let that through, or null. */
 function judgeAll(command, data) {
+  let now = command;
   for (const file of GUARDS) {
     try {
-      const reason = require(file).judge(command, data);
-      if (reason) return reason;
+      const reason = require(file).judge(now, data);
+      if (reason?.change) now = reason.change;
+      else if (reason) return reason;
     } catch { /* this guard faulted: let the others judge */ }
   }
-  return null;
+  return now === command ? null : { change: now };
 }
 
 if (require.main === module) guard(judgeAll);

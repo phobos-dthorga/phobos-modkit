@@ -19,10 +19,10 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 
 ## Shell commands
 
-- **Never run Python with a lone dash as its script** (`python -`, `python - <<EOF`, `cat x | python -`): the owner's guard
-  refuses it (440 refusals), because it once filled C: with an 89 GB log. Write the script to a file in the scratchpad with the
-  Write tool, then `python path/to/script.py </dev/null`. **`python - </dev/null` is the worst form**: on Windows
-  it prints errors for ever (279 MB in two minutes, 30 Dec 2026). A line with no script to run is left out.
+- **A Python script goes in a file**: the Write tool, in the scratchpad, then `python path/to/script.py </dev/null`. **A command with no
+  script needs no Python in it at all**: nearly 800 held an empty one, for nothing, and one such filled C: with an 89 GB log. The owner's
+  guard mends most by itself since 31 Dec 2026 (your record shows the command as you wrote it), and refuses a script piped into Python. In
+  auto mode a mended call can cost one sent beside it its approval: send that one again by itself.
 - **Never chain a commit on a pipe** (`gate | tail && git commit`): `&&` sees `tail`'s exit code, and a failed gate's commit has
   gone through. Write the output to a file and chain on the gate itself: `gate > out.txt 2>&1 && git commit ...; tail out.txt`.
 - **Never write a loop that waits for "PC heavy run"** (221 in one week of Dec 2026; one kept the PC for hours after its session closed):

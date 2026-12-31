@@ -1,5 +1,6 @@
 // Tests for the owner's command guards: node test-guards.js prints each case that went wrong and exits 1 if any did.
-const { isLoneDash } = require('./no-python-dash.js');
+const { isLoneDash, judge: dash, mended } = require('./no-python-dash.js');
+const { judgeAll } = require('./shell-guards.js');
 const { pipedIntoGit } = require('./no-commit-on-pipe.js');
 const { trapOf, discardsFiles, inOwnWorktree } = require('./no-shared-checkout.js');
 const { ruleBroken } = require('./no-history-rewrite.js');
@@ -22,6 +23,30 @@ for (const [c, want] of [
   ['python - </dev/null', true],
   ['cd x; python - </dev/null 2>/dev/null; grep -n a b', true],
 ]) expect('lone dash', isLoneDash(c), want, c);
+
+// What it mends, and what the command becomes; null where it still refuses.
+const READS = `-c 'import sys; exec(compile(sys.stdin.buffer.read(), "<stdin>", "exec"))'`;
+for (const [c, want] of [
+  ['cd "D:/a b" && python - 2>/dev/null </dev/null; grep -n "python -" a.md', 'cd "D:/a b" && true; grep -n "python -" a.md'],
+  ['ls\npython - </dev/null 2>/dev/null\nls', 'ls\ntrue\nls'],
+  ['python -', 'true'],
+  ['python -I - >/dev/null 2>&1 </dev/null & wait', 'true & wait'],
+  ['python - --version </dev/null 2>/dev/null; ls', 'true; ls'],
+  ['for l in a b; do python - "$l" </dev/null; done', 'for l in a b; do true; done'],
+  ['python - <<<"" 2>/dev/null || true', 'true || true'],
+  ["python - 2>/dev/null; cat > a.py <<'EOF'\npython - </dev/null\nEOF", "true; cat > a.py <<'EOF'\npython - </dev/null\nEOF"],
+  ["x=1; python - one 2>&1 <<'EOF' && ls\nprint(1)\nEOF", `x=1; python ${READS} one 2>&1 <<'EOF' && ls\nprint(1)\nEOF`],
+  ['python -I - <<EOF\nprint(1)\nEOF\npython - </dev/null', `python -I ${READS} <<EOF\nprint(1)\nEOF\ntrue`],
+  ['cat x.py | python -', null],
+  ['cat x.py | python - 2>/dev/null; ls', null],
+  ['python - < x.py', null],
+  ['python - <<< "print(1)"', null],
+  ['python - </dev/null; cat x.py | python -', null],
+]) expect('mended', mended(c), want, c);
+expect('mended', typeof dash('python - 2>$null; ls', { tool_name: 'PowerShell' }), 'string', 'PowerShell is refused');
+expect('mended', judgeAll('python - </dev/null; ls', { tool_name: 'Bash' }).change, 'true; ls', 'through every guard');
+expect('mended', typeof judgeAll('python - </dev/null; git stash', { tool_name: 'Bash', cwd: 'D:/repo' }), 'string', 'another guard still refuses');
+expect('mended', judgeAll('ls', { tool_name: 'Bash' }), null, 'nothing to say');
 
 for (const [c, want] of [
   ['python scripts/check-all.py 2>&1 | tail -2 && git add a && git commit -m x', true],

@@ -21,6 +21,21 @@ function bare(command) {
     .replace(/(^|\s)#[^\n]*/g, '$1');
 }
 
+const blank = text => text.replace(/[^\n]/g, 'T');
+
+/**
+ * A Bash command with its heredoc bodies, comments and quoted text blanked out, every character keeping its place: what is found in it can be
+ * changed in the command itself. An empty pair of quotes stays as it is.
+ */
+function masked(command) {
+  return command
+    .replace(/(<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\2[^\n]*\n)([\s\S]*?\n)?([ \t]*\3)(?=\r?\n|$)/g,
+      (_, first, quote, word, body = '', end) => first + blank(body) + blank(end))
+    .replace(/'[^']+'/g, blank)
+    .replace(/"(?:\\[\s\S]|[^"\\])+"/g, blank)
+    .replace(/(^|\s)(#[^\n]*)/g, (_, before, note) => before + blank(note));
+}
+
 // The agent programs whose hooks ours know, by the kit's own table: a second copy here would drift.
 const PROGRAMS = path.resolve(__dirname, '..', '..', 'python', 'phobos_modkit', 'agent-programs.json');
 
@@ -55,11 +70,19 @@ function readInput(then) {
   });
 }
 
-/** Before a tool runs: judge(input) returns null to let it run, a reason to refuse it, or { ask: reason } to ask the owner. */
+/**
+ * Before a tool runs: judge(input) returns null to let it run, a reason to refuse it, { ask: reason } to ask the owner, or { input } to have it
+ * run with that input instead. A changed input goes with no decision, so it meets the person's own permission rules as any other would (tried on
+ * Claude Code 2.1.358, 31 Dec 2026). Never send "allow" with it: that would skip them.
+ */
 function toolGuard(judge) {
   readInput(data => {
     const verdict = judge(data);
     if (!verdict) return;
+    if (verdict.input) {
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: verdict.input } }));
+      return;
+    }
     const ask = typeof verdict === 'object';
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {
@@ -70,11 +93,12 @@ function toolGuard(judge) {
   });
 }
 
-/** Before a shell command runs: judge(command, input) returns a reason to refuse it, or null. */
+/** Before a shell command runs: judge(command, input) returns a reason to refuse it, { change: command } to run that instead, or null. */
 function guard(judge) {
   toolGuard(data => {
     const command = data.tool_input?.command;
-    return typeof command === 'string' ? judge(command, data) : null;
+    const verdict = typeof command === 'string' ? judge(command, data) : null;
+    return verdict?.change ? { input: { ...data.tool_input, command: verdict.change } } : verdict;
   });
 }
 
@@ -95,4 +119,4 @@ function inOwnTree(command, data) {
   return OWN.test(command) || OWN.test(` ${data?.cwd ?? ''}`);
 }
 
-module.exports = { bare, programOf, guard, toolGuard, afterGuard, readInput, inOwnTree };
+module.exports = { bare, masked, programOf, guard, toolGuard, afterGuard, readInput, inOwnTree };

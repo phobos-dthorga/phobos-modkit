@@ -10,6 +10,16 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   name; it now looks for a path to a Python. No tool changed.
 - **The session plugin's page names the Companion's panel as it is called**: Let your sessions work together.
 
+## [1.387.0] - 2026-12-31
+
+### Changed
+
+- **The guard against Python with a lone dash mends the command instead of refusing it** ([claude-hooks](claude-hooks/README.md#a-guard-that-mends); the owner,
+  31 Dec 2026: "It's happening literally all the time"). An empty one is left out and the rest of the command runs; one with a heredoc runs the same
+  script in a form that has no prompt to start. A script piped in, and PowerShell, are refused as before. Replayed over the 1,003 commands it had
+  refused since 9 December, 998 now run.
+- **The traps list says what to do instead**, and no longer spells out the form to avoid.
+
 ## [1.386.0] - 2026-12-31
 
 Slice sc-s16 of phobos-rimworld's design lists.
