@@ -4,6 +4,13 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.383.2] - 2026-12-31
+
+### Fixed
+
+- **`guide coverage` failed where the game is not installed**, as on GitHub, when `leaveOut` named a thing whose parent the game defines: it could not
+  tell that thing for one of ours, and said the row named nothing. There, a row is at fault only when none of our Defs has the name at all.
+
 ## [1.383.1] - 2026-12-31
 
 ### Fixed

@@ -369,6 +369,13 @@ class Coverage(Fixture):
         result = coverage.judge([page], [thing], {"ExampleKettle": "why", "ExampleGone": "why", "ExampleKettl*": " "})
         self.assertEqual(len(result.faults), 3)
 
+    def test_without_the_game_a_row_may_name_a_thing_it_could_not_tell(self):
+        # phobos-rimworld's check on GitHub, 31 Dec 2026: a test stand whose parent the game defines was "called nothing of ours" there.
+        page = pages.read(self.root)[0]
+        faults = lambda **more: coverage.judge([page], [], {"ExampleTestRig_*": "a test stand"}, {"ExampleTestRig_Small"}, **more).faults
+        self.assertEqual((len(faults()), faults(partial=True)), (1, []))
+        self.assertEqual(len(coverage.judge([page], [], {"ExampleGone": "why"}, {"ExampleTestRig_Small"}, partial=True).faults), 1)
+
     def test_a_bracket_in_a_covers_line_is_a_plain_letter(self):
         self.assertFalse(coverage.matches("Example[AB]", "ExampleA"))
         self.assertTrue(coverage.matches("Example_*", "Example_Large"))

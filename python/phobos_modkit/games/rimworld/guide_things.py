@@ -62,4 +62,4 @@ def read(root, asked, game=None) -> Reading:
                 things.append(Thing(name, label, kind, mod, (folder_of[mod] / inside).relative_to(root).as_posix()))
     known = {text(node, "defName") for m in mods for node, _ in m.xml.defs if text(node, "defName")}
     notes = [] if game_read else ["The game is not installed here, so things whose parents the game defines were not found."]
-    return Reading(things, known, notes)
+    return Reading(things, known, notes, partial=not game_read)

@@ -41,6 +41,7 @@ class Reading:
     things: list
     known: set = field(default_factory=set)     # every name of ours, met by players or not
     notes: list = field(default_factory=list)
+    partial: bool = False                       # read without the game, so some of our things could not be told from its own
 
 
 @dataclass
@@ -86,8 +87,9 @@ def windows(root, asked):
     return list(found.values())
 
 
-def judge(pages, things, leave_out, known=()):
-    """Every thing against the pages' covers lines and the things left out on purpose."""
+def judge(pages, things, leave_out, known=(), partial=False):
+    """Every thing against the pages' covers lines and the things left out on purpose. `partial`: some of `known` may be things too, so a row of
+    leaveOut that names one of those is no fault."""
     patterns = [(page.name, name) for page in pages for cover in page.covers for name in cover.names]
     covered, left, missing, used, both = 0, 0, [], set(), set()
     for thing in things:
@@ -101,7 +103,8 @@ def judge(pages, things, leave_out, known=()):
             left += 1
         else:
             missing.append(thing)
-    faults = [f"{p}: no thing of ours is called this; take it out of leaveOut" for p in leave_out if p not in used]
+    faults = [f"{p}: no thing of ours is called this; take it out of leaveOut" for p in leave_out
+              if p not in used and not (partial and any(matches(p, n) for n in known))]
     faults += [f"{p}: a page covers it now; take it out of leaveOut" for p in sorted(both)]
     faults += [f"{p}: leaveOut gives no reason" for p, why in leave_out.items() if not str(why).strip()]
     names = {*known, *(t.name for t in things)}

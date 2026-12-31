@@ -70,7 +70,7 @@ def _things(root, config, args, environ):
 def _coverage(root, config, args, environ):
     asked, reading = _things(root, config, args, environ)
     found = guide_pages.read(root, config)
-    result = guide_coverage.judge(found, reading.things, asked.get("leaveOut") or {}, reading.known)
+    result = guide_coverage.judge(found, reading.things, asked.get("leaveOut") or {}, reading.known, reading.partial)
     failed = bool(result.missing or result.faults)
     report = Report(f"In-game guide of {root.name}: " + (f"{len(result.missing):,} things no page covers" if result.missing
                                                          else "every thing a player meets has its page"))
