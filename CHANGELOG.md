@@ -4,6 +4,29 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.382.0] - 2026-12-31
+
+**A handoff can be opened in an editor, and a session can be left a message** (slice cc-s5 and slice cc-s6 of phobos-rimworld's list; the owner's
+goes of 31 Dec 2026: "open in VS Code, I press Enter" and "a pointer, read at its next step"). D'thorga Companion 0.244.0 has the page.
+
+### Added
+
+- **`messages`** (`docs/messages.md`) keeps words for an agent session: `send` from another session, `leave` by the person's press. A hook tells the
+  session at its next step who left one and which command prints it, **never a word of it**. `list` says whether each was kept, shown or read, and
+  `take-back` works until it was read. A message approves nothing. At most five an hour go from one session to another.
+- **A fifth part of `sessions setup`**: the lines for that hook, at four events. It costs a step about 0.2 seconds, and nothing at all is said where
+  nothing is kept, in a helper agent, or in a program the kit does not know.
+- **A handoff in the person's own words, for any project** (`design-progress queue-write`), with no design list. `queue-page` and `queue-beside` give
+  the queue to a page, the second with what cannot run side by side, by `plan`'s own reckoning. `queue-opened` notes that one was opened, and
+  `queue-not-needed` takes one off the list and deletes nothing.
+- **Three settings**: *Which window a handoff opens in* (its project's own), *A message at the end of a session's turn* (the person's own keeps it
+  working, once) and *How long a message's words are kept* (a week after they were read).
+- **`sessions show` says why no message can be left for a session**, and the night's `story` tells which were left and never read.
+
+### Changed
+
+- **A handoff's file is pressed to the disk before it counts as saved**, so a power cut leaves the whole of it or none.
+
 ## [1.381.0] - 2026-12-31
 
 **Hooks answer only an agent program they know** (slice cc-s21 of phobos-rimworld's list; the owner's go of 31 Dec 2026). GitHub Copilot CLI reads a

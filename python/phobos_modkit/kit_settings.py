@@ -55,6 +55,9 @@ NAMES = {
     "claimsPath": "Agent sessions' claims board",
     "claimsAfterFailure": "When an agent's check fails",
     "awayAfter": "When I count as away",
+    "handoffOpensIn": "Which window a handoff opens in",
+    "messagesAtTurnEnd": "A message at the end of a session's turn",
+    "messagesKept": "How long a message's words are kept",
     "cleanCopiesPath": "Clean copies for installing",
     "companionDecisionsPath": "Your answers to decisions",
     "steamPath": "Steam's own folder",
@@ -97,7 +100,8 @@ def _known():
 
 def _declared_by_kit():
     """The settings the kit itself reads, each from the module that owns it."""
-    from . import assembly_archive, away, cache, claims, claims_run, companion_speed, decisions, game_files, game_folders, history, installs_committed, mod_list
+    from . import assembly_archive, away, cache, claims, claims_run, companion_speed, decisions, design_queue, game_files, game_folders, history
+    from . import installs_committed, messages, mod_list
     from . import records, safe_copies, testpass_saved
     from . import safe_copies_daily
     from .code import compare
@@ -130,6 +134,13 @@ def _declared_by_kit():
         Setting(*away.AFTER, "When agents' questions are turned back and their requests for permission answered no, because you are not at this "
                 "PC. Where the system cannot tell when a key was last pressed, only the button I'm off to sleep works", CHOICE,
                 default=lambda environ: away.CHOICES[0][0], choices=away.CHOICES),
+        Setting(*design_queue.OPENS_IN, "Which Visual Studio Code window D'thorga Companion opens a waiting handoff in. A session works in the folder of "
+                "the window its tab is in, and reads the rules of that folder", CHOICE,
+                default=lambda environ: design_queue.PROJECT, choices=design_queue.OPENS_IN_CHOICES),
+        Setting(*messages.AT_END, "What a session does as it finishes its turn while a message is kept for it that it has not heard of", CHOICE,
+                default=lambda environ: messages.MINE, choices=messages.AT_END_CHOICES),
+        Setting(*messages.KEEP, "How long the words of a message are kept once its session has read them, or you took it back. One that was never read "
+                "stays", CHOICE, default=lambda environ: messages.WEEK, choices=messages.KEEP_CHOICES),
         Setting(*installs_committed.CLEAN, "Where clean copies of your repositories are kept, to build and install only what is "
                 "committed and on GitHub: a local disk with room for one copy of each repository's files", "folder",
                 default=lambda environ: cache.folder(installs_committed.CLEAN_FOLDER, environ=environ)),

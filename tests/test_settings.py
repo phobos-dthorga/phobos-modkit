@@ -99,5 +99,16 @@ class SetTests(unittest.TestCase):
             self.assertFalse((Path(tmp) / "settings.json").exists())
 
 
+class ChoicesOfTheSessionsPage(unittest.TestCase):
+    def test_a_handoff_s_window_and_a_message_s_two_are_choices_that_start_at_the_first(self):
+        """1.382.0, slices cc-s5 and cc-s6: the owner's three answers of 31 Dec 2026, "A configurable setting for the end-user"."""
+        environ = support.isolated_environ()
+        found = {r.setting.key: r for r in kit_settings.read((), environ)}
+        for key, first in (("handoffOpensIn", "project"), ("messagesAtTurnEnd", "mine"), ("messagesKept", "week")):
+            reading = found[key]
+            self.assertEqual((reading.value, reading.layer, reading.setting.kind, reading.setting.choices[0][0]), (first, "default", "choice", first))
+            self.assertTrue(reading.setting.name)
+
+
 if __name__ == "__main__":
     unittest.main()

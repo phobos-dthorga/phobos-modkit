@@ -13,6 +13,10 @@ rewrites its file whole, through a `.partial` file moved over it. docs/design-pr
 
 The editor add-ons read the same queue through the language server (1.306.0, slice ho-s6, HO9): `listed` is what `queue-list` and
 the server both answer, `to_give` the prompt with its first line, and `record_places` where a slice's rows are in its record.
+
+**A handoff in somebody's own words** (1.382.0; phobos-companion's docs/starting-and-speaking.md, CC38) needs no design list: `queue-write` saves
+a name, a project's folder and the words, as format 2, which an older kit lists as unread. D'thorga Companion's Sessions page opens a handoff in
+an editor, and notes that (`queue-opened`): opened is not taken. handoff_page.py answers that page.
 """
 from __future__ import annotations
 
@@ -22,21 +26,32 @@ import os
 from pathlib import Path
 import re
 
+from . import agent_setup
+from .files import atomic_write
 from .paths import companion_data
 from .report import Bullets, Report, Table
 
 FOLDER_NAME = "handoffs"
 VARIABLE = "PHOBOS_HANDOFFS"
-FORMAT = 1
+FORMAT, OWN_FORMAT = 1, 2
 BUILD, PLAN = "build", "plan"
 MODES = (BUILD, PLAN)
 COMPANION = "D'thorga Companion"
 # A handoff's id: the local time it was queued, `-N` when two land in one second, then the slice's ID.
 HANDOFF_ID = re.compile(r"^(?P<time>[0-9]{8}-[0-9]{6})(?:-(?P<n>[1-9][0-9]{0,2}))?-(?P<slice>[a-z][a-z0-9-]*-s[1-9][0-9]*)$")
+OWN_ID = re.compile(r"^[0-9]{8}-[0-9]{6}(-[1-9][0-9]{0,2})?-own$")
 FIELDS = ("format", "id", "repository", "listRepository", "project", "slice", "name", "mode", "stops", "prompt", "queued", "queuedBy",
           "taken")
 LIST = "listRepository"     # since 1.312.0 (HO10): the repository whose list holds the slice; a file without it, its `repository`
+# Only where there is something to say: the project's folder (own words), when an editor last opened it, and that nobody needs it any more.
+MAYBE = ("root", "opened", "notNeeded")
 MAX_BY = 200
+MAX_NAME, MAX_WORDS = 120, 60000
+NOBODY = "nobody: it was not needed"
+OPENS_IN = ("handoffOpensIn", "PHOBOS_HANDOFF_OPENS_IN")
+PROJECT, FRONT, BOTH = "project", "front", "both"
+OPENS_IN_CHOICES = ((PROJECT, "Its project's own window, opened or brought to the front first"),
+                    (FRONT, "The window that is in front already"), (BOTH, "Two buttons, so I choose each time"))
 ROW_RANGE = re.compile(r"^(?P<letters>[A-Za-z]+)(?P<first>[0-9]{1,4})-(?P=letters)(?P<last>[0-9]{1,4})$")    # LC7-LC14
 MAX_RANGE = 200
 
@@ -60,16 +75,26 @@ def _utc(now=None):
     return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
+def own(record):
+    """Whether a handoff is in somebody's own words, with no slice of a design list."""
+    return record.get("format") == OWN_FORMAT
+
+
+def called(record):
+    """A handoff in a few words: its slice and name, or its name alone."""
+    return record["name"] if own(record) else f"{record['slice']}: {record['name']}"
+
+
 def _problem(record, name):
     """Why a file is not a handoff this reader takes, or None."""
     if not isinstance(record, dict):
         return "not a JSON object"
-    if record.get("format") != FORMAT:
-        return f"format {record.get('format')!r}, not {FORMAT}"
+    if record.get("format") not in (FORMAT, OWN_FORMAT):
+        return f"format {record.get('format')!r}, not {FORMAT} or {OWN_FORMAT}"
     missing = [f for f in FIELDS if f not in record and f != LIST]
     if missing:
         return "no " + ", ".join(missing)
-    if record["id"] != name or not HANDOFF_ID.match(name):
+    if record["id"] != name or not (OWN_ID if own(record) else HANDOFF_ID).match(name):
         return f"its id {record['id']!r} is not its file's name"
     if record["mode"] not in MODES:
         return f"mode {record['mode']!r}, not build or plan"
@@ -84,6 +109,8 @@ def _problem(record, name):
     if taken is not None and not (isinstance(taken, dict) and isinstance(taken.get("by"), str)
                                   and isinstance(taken.get("time"), str)):
         return "taken is neither null nor {by, time}"
+    if own(record) and not isinstance(record.get("root"), str):
+        return "no root, the folder of its project"
     return None
 
 
@@ -103,16 +130,13 @@ def read_all(where):
         if why:
             unread.append({"file": child.name, "why": why})
             continue
-        found.append({k: record["repository"] if k == LIST and not record.get(k) else record[k] for k in FIELDS})
+        found.append({k: record["repository"] if k == LIST and not record.get(k) else record[k] for k in FIELDS}
+                     | {k: record[k] for k in MAYBE if record.get(k)})
     return sorted(found, key=lambda h: (h["queued"], h["id"]), reverse=True), unread
 
 
 def _write(where, record):
-    where.mkdir(parents=True, exist_ok=True)
-    target = where / f"{record['id']}.json"
-    partial = where / f"{record['id']}.json.partial"
-    partial.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-    os.replace(partial, target)
+    atomic_write(where / f"{record['id']}.json", (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
 def _new_id(where, slice_id, local):
@@ -147,6 +171,48 @@ def add(where, data, prompt, by=None, now=None):
     return record
 
 
+def write_own(where, root, name, words, by=None, now=None):
+    """Queues one in somebody's own <words>, for the project in the folder <root>. Returns the record as saved."""
+    root, name, words = Path(root).resolve(), " ".join(str(name or "").split()), str(words or "").replace("\r\n", "\n").strip()
+    if not root.is_dir():
+        raise QueueError(f"{root} is not a folder on this PC")
+    if not name or not words:
+        raise QueueError("it needs a name" if not name else "it needs words: what the session should do")
+    if len(name) > MAX_NAME or len(words) > MAX_WORDS:
+        raise QueueError(f"its name has {len(name)} letters, and there is room for {MAX_NAME}" if len(name) > MAX_NAME else
+                         f"it has {len(words)} letters, and there is room for {MAX_WORDS}: write the rest in a file, and name that file")
+    now = now or datetime.now(timezone.utc)
+    record = {"format": OWN_FORMAT, "id": _new_id(where, "own", now.astimezone()), "repository": root.name, LIST: root.name, "project": "", "slice": "",
+              "name": name, "mode": BUILD, "stops": [], "prompt": words + "\n", "queued": _utc(now), "queuedBy": (by or COMPANION).strip()[:MAX_BY] or COMPANION,
+              "taken": None, "root": str(root)}
+    _write(where, record)
+    return record
+
+
+def _waiting(where, wanted):
+    """The handoff of this ID that nobody has taken; it is refused with who has it."""
+    record = next((h for h in read_all(where)[0] if h["id"] == wanted), None)
+    if record is None:
+        raise QueueError(f"no queued handoff is {wanted}")
+    if record["taken"] is not None:
+        raise QueueError(f"{wanted} is taken already, by {record['taken']['by']}")
+    return record
+
+
+def opened(where, wanted, now=None):
+    """Notes that an editor opened it, its words in a session's box. Nobody has it yet: whoever does says so with queue-take."""
+    record = {**_waiting(where, wanted), "opened": {"time": _utc(now)}}
+    _write(where, record)
+    return record
+
+
+def not_needed(where, wanted, now=None):
+    """Marks one as needed no more. Nothing is deleted, and an older kit reads it as taken by nobody."""
+    record = {**_waiting(where, wanted), "taken": {"by": NOBODY, "time": _utc(now)}, "notNeeded": True}
+    _write(where, record)
+    return record
+
+
 def take(where, wanted, by, force=False, now=None):
     """Marks one handoff taken by <by>: <wanted> is its id, or a slice's ID for its newest untaken one. Refuses one taken already
     unless <force>. Returns the record as it now reads."""
@@ -156,9 +222,9 @@ def take(where, wanted, by, force=False, now=None):
     found, _ = read_all(where)
     record = next((h for h in found if h["id"] == wanted), None)
     if record is None:
-        record = next((h for h in found if h["slice"] == wanted and h["taken"] is None), None)
+        record = next((h for h in found if wanted and h["slice"] == wanted and h["taken"] is None), None)
         if record is None:
-            taken = next((h for h in found if h["slice"] == wanted), None)
+            taken = next((h for h in found if wanted and h["slice"] == wanted), None)
             if taken is None:
                 raise QueueError(f"no queued handoff is {wanted}, by its id or its slice")
             if not force:
@@ -166,7 +232,7 @@ def take(where, wanted, by, force=False, now=None):
             record = taken
     if record["taken"] is not None and not force:
         raise QueueError(f"{record['id']} is taken already, by {record['taken']['by']} at {record['taken']['time']}")
-    record = {**record, "taken": {"by": by[:MAX_BY], "time": _utc(now)}}
+    record = {**{k: v for k, v in record.items() if k != "notNeeded"}, "taken": {"by": by[:MAX_BY], "time": _utc(now)}}
     _write(where, record)
     return record
 
@@ -181,9 +247,17 @@ def listed(where, found, unread, every=True):
 def to_give(record):
     """A handoff's prompt as an editor gives it to a session: one first line telling the session to take it, then the prompt (the
     owner's card ho-ide-copy-takes, 20 Dec 2026: the session that gets it marks it taken, so a copy never pasted stays open)."""
-    return (f"Before anything else, take this handoff: from phobos-modkit's python folder (external/phobos-modkit/python in a game's "
-            f"repository), run `python -m phobos_modkit design-progress queue-take {record['id']} --by \"<your session's name>\"`. "
-            f"If it says another has taken it, stop and say so.\n\n{record['prompt']}")
+    return f"{_first(record)}\n\n{record['prompt']}"
+
+
+def _first(record):
+    return (f"Before anything else, take this handoff: run `{agent_setup.typed()} design-progress queue-take {record['id']} --by "
+            f"\"<your session's name>\"` (in PowerShell, with & in front). If it says another has taken it, stop and say so.")
+
+
+def to_give_short(record):
+    """The same in two lines, for a way in that has no room for the whole: taking it prints the rest."""
+    return f"{_first(record)}\nIt then prints the whole handoff, \"{called(record)}\": read that to its end, and do what it says."
 
 
 def each_row(named):
@@ -222,6 +296,8 @@ def record_places(where, wanted, environ=None):
     record = next((h for h in found if h["id"] == wanted), None)
     if record is None:
         raise QueueError(f"no queued handoff is {wanted}")
+    if own(record):
+        raise QueueError("it is in somebody's own words, so no design record holds it")
     name = record[LIST]
     try:
         root = next((e.folder for e in games_list.entries(games_list.games_file(environ=environ))
@@ -283,15 +359,18 @@ def session_start(found, start, environ=None):
         path = games_list.games_file(None, environ)
         listed, top = games_list.entries(path), games_list.root(path)
     except games_list.GamesListError:
-        return [], None
+        listed, top = [], None                      # no list: a handoff in somebody's own words names its own folder
     mine = max((e for e in listed if _within(start, e.folder)), key=lambda e: len(str(e.folder)), default=None)
     if mine is None:
-        return (found, None) if top is not None and _within(start, top) else ([], None)
+        if top is not None and _within(start, top):
+            return found, None
+        here = [h for h in found if h.get("root") and _within(start, Path(h["root"]))]
+        return here, here[0]["repository"] if here else None
     return for_repositories(found, [mine.name]), mine.name
 
 
 def _taken_words(h):
-    return f"{h['taken']['by']}, {h['taken']['time']}" if h["taken"] else "not taken"
+    return f"{h['taken']['by']}, {h['taken']['time']}" if h["taken"] else f"opened {h['opened']['time']}, not taken" if h.get("opened") else "not taken"
 
 
 def list_report(found, unread, every):
@@ -300,7 +379,7 @@ def list_report(found, unread, every):
     rep = Report(f"Handoff queue: {open_count} not taken" + (f", {len(found) - open_count} taken" if every else ""))
     if shown:
         rep.section("Handoffs", Table(["Handoff", "Repository", "Slice", "Mode", "Queued", "By", "Taken"], [
-            [h["id"], h["repository"], f"{h['slice']}: {h['name']}", h["mode"] + (" (with waits)" if h["stops"] else ""),
+            [h["id"], h["repository"], called(h), "own words" if own(h) else h["mode"] + (" (with waits)" if h["stops"] else ""),
              h["queued"], h["queuedBy"], _taken_words(h)] for h in shown]))
         rep.section("Taking one", Bullets([
             "design-progress queue-take ID --by \"<your session's name>\" marks it yours; ID may be the slice's ID",
@@ -319,7 +398,7 @@ def brief_report(found, repository):
     where = f"for {repository}" if repository else "across the owner's repositories"
     rep = Report(f"Handoffs: {len(found)} queued {where}, not taken yet")
     rep.section("Queued", Table(["Handoff", "Repository", "Slice", "Mode", "Queued"], [
-        [h["id"], h["repository"], f"{h['slice']}: {h['name']}", h["mode"] + (" (with waits)" if h["stops"] else ""), h["queued"]]
+        [h["id"], h["repository"], called(h), "own words" if own(h) else h["mode"] + (" (with waits)" if h["stops"] else ""), h["queued"]]
         for h in found]))
     rep.section("What to do", Bullets([
         "Mention them to the owner; take one only when the owner says so (\"take handoff ho-s4\")",
@@ -327,10 +406,35 @@ def brief_report(found, repository):
     return rep
 
 
-def run(args, write, environ, prompt_of):
-    """design_progress.main's part for the four queue reports. <write>(report, data) prints; <prompt_of>(roots, slice_id) gives
-    (handoff data, its Markdown) or raises design_progress.DesignError. Returns the exit code."""
+CHANGES = {"queue-write": "Not written", "queue-opened": "Not noted", "queue-not-needed": "Not marked"}
+
+
+def _change(args, where, words):
+    """(the record, the report's title) of queue-write, queue-opened and queue-not-needed."""
+    if args.report == "queue-write":
+        record = write_own(where, args.root, args.name, words(), args.by)
+        return record, f"Written: {record['id']}, for {record['repository']}"
+    record = opened(where, args.id) if args.report == "queue-opened" else not_needed(where, args.id)
+    return record, f"{'Noted as opened' if args.report == 'queue-opened' else 'Marked as not needed'}: {record['id']}"
+
+
+def run(args, write, environ, prompt_of, words=None):
+    """design_progress.main's part for the queue's reports. <write>(report, data) prints; <prompt_of>(roots, slice_id) gives
+    (handoff data, its Markdown) or raises design_progress.DesignError; <words>() what stands on standard input. Returns the exit code."""
     where = folder(environ)
+    if args.report in CHANGES:
+        try:
+            record, title = _change(args, where, words)
+        except (QueueError, OSError, UnicodeDecodeError) as refused:
+            write(Report(f"{CHANGES[args.report]}: {refused}"), {"ok": False, "refusal": str(refused)})
+            return 1
+        write(Report(title, [f"{called(record)}."]), {"ok": True, "handoff": record})
+        return 0
+    if args.report in ("queue-page", "queue-beside"):
+        from . import handoff_page
+        data = handoff_page.page(where, environ) if args.report == "queue-page" else handoff_page.beside(where, environ)
+        write(handoff_page.report(data) if args.report == "queue-page" else handoff_page.beside_report(data), data)
+        return 0
     if args.report == "queue-add":
         try:
             data, prompt = prompt_of(args.root, args.id)
@@ -352,7 +456,7 @@ def run(args, write, environ, prompt_of):
             write(Report(f"Not taken: {refused}"), {"ok": False, "refusal": str(refused)})
             return 1
         rep = Report(f"Taken: {record['id']}, by {record['taken']['by']}",
-                     [f"{record['slice']}: {record['name']} ({record['mode']}), in {record['repository']}. Its prompt follows."])
+                     [f"{called(record)} ({record['mode']}), in {record.get('root') or record['repository']}. Its prompt follows."])
         write(rep, {"ok": True, "handoff": record}, None if args.json else record["prompt"])
         return 0
     found, unread = read_all(where)

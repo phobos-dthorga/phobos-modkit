@@ -11,6 +11,8 @@
     design-progress queue-list [--all] [--root REPO ...] the queued handoffs not taken yet (--all: taken ones too)
     design-progress queue-take ID --by NAME [--force]    marks a queued handoff taken, by its id or its slice's ID
     design-progress queue-brief --root DIR [--session-start]  the untaken handoffs, for a session's start; nothing when none
+    design-progress queue-write --root FOLDER --name NAME    saves one in somebody's own words, from standard input (1.382.0)
+    design-progress queue-page, queue-beside    what D'thorga Companion's Sessions page shows of the queue (handoff_page.py)
 
 A repository lists each design project in its own file, config/designs/<project>.json (the owner's cards dp-where and dp-format,
 18 Dec 2026): the project, then its slices in the order they were planned, each with at most one level of pieces. **Only two things
@@ -60,7 +62,7 @@ import sys
 
 from . import games_list
 from .gate import tree
-from .manifest import READS, WRITES
+from .manifest import OWNER_PRESS, READS, WRITES
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
@@ -1610,7 +1612,18 @@ def _parser():
     qb.add_argument("--session-start", action="store_true",
                     help="for the start-up hook in the owner's own settings: --root is wherever the session opened, read by the "
                          "games list as screen-notes brief reads it")
-    for parser in (s, c, b, h, pl, qa, ql, qt, qb):
+    qw = sub.add_parser("queue-write", help="saves a handoff in somebody's own words, from standard input, for any project: no design list is needed")
+    qw.add_argument("--root", required=True, metavar="FOLDER", help="the project's folder, where the session is to work")
+    qw.add_argument("--name", required=True, help="what the work is, in a few words")
+    qw.add_argument("--by", help="who wrote it (default: D'thorga Companion)")
+    qo = sub.add_parser("queue-opened", help="notes that an editor opened a handoff's words in a session's box; nobody has taken it yet")
+    qn = sub.add_parser("queue-not-needed", help="marks a handoff nobody took as needed no more; nothing is deleted")
+    for parser in (qo, qn):
+        parser.add_argument("id", help="the handoff's id")
+    qp = sub.add_parser("queue-page", help="the handoffs that wait, each with its project's folder and the words a session is given, "
+                                           "and the projects one can be written for")
+    qs = sub.add_parser("queue-beside", help="which waiting handoffs cannot run beside which, by plan's own reckoning")
+    for parser in (s, c, b, h, pl, qa, ql, qt, qb, qw, qo, qn, qp, qs):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -1629,7 +1642,7 @@ def plan_roots(environ=None):
     return found, f"Planned across {len(found)} repositor{'y' if len(found) == 1 else 'ies'} on the games list with design lists."
 
 
-def main(argv=None, out=None, environ=None):
+def main(argv=None, out=None, environ=None, stdin=None):
     out = out or sys.stdout
     environ = os.environ if environ is None else environ
     try:
@@ -1675,7 +1688,7 @@ def main(argv=None, out=None, environ=None):
             data = handoff(found, wanted, environ)
             return data, render_markdown(handoff_report(data), home_redactor())
 
-        return design_queue.run(args, write, environ, prompt_of)
+        return design_queue.run(args, write, environ, prompt_of, lambda: (stdin or sys.stdin.buffer).read().decode("utf-8-sig"))
     roots, how = args.root, None
     if args.report == "plan" and not roots:
         roots, how = plan_roots(environ)
@@ -1732,6 +1745,11 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "queue-list": {"question": "Which handoffs wait in the queue for a session to take?"},
                         "queue-take": {"effect": WRITES, "note": "rewrites one handoff's file, saying who took it and when; nothing "
                                                                   "is deleted"},
+                        "queue-write": {"effect": WRITES, "note": "writes one handoff's file in D'thorga Companion's handoffs folder"},
+                        "queue-opened": {"effect": WRITES, "note": "rewrites one handoff's file, saying when an editor opened it"},
+                        "queue-not-needed": {"effect": OWNER_PRESS, "note": "rewrites one handoff's file, saying nobody needs it; nothing is deleted"},
+                        "queue-page": {"question": "Which handoffs wait to be started, and in which project's folder?"},
+                        "queue-beside": {"question": "Which of the waiting handoffs can run side by side?"},
                         "queue-brief": {"question": "Which queued handoffs has no session taken yet, as a session starts?"}}}
 
 

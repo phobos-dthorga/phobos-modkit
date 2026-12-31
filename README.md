@@ -89,6 +89,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`makeup`](docs/makeup.md) | any | what a repository is made of, how it grew, where the work goes, and what each product holds |
 | [`manifest`](docs/manifest.md) | any | every command, its reports and options, and what each one reads or changes |
 | [`mcp`](docs/mcp.md) | any | the kit's read-only reports offered to AI programs over the Model Context Protocol, and how to set one up |
+| [`messages`](docs/messages.md) | any | words left for an agent session, by the person or another session, which it hears of at its next step |
 | [`mod-list`](docs/mod-list.md) | any | what is wrong with a game's list of active mods and why; safe changes, each after a backup |
 | [`mod-review`](docs/mod-review.md) | any | which mods are new, switched or updated since the last review, and whether each is safe |
 | [`patch-watch`](docs/patch-watch.md) | any | our patches waiting on another mod gaining a feature, and whether an update brought it |

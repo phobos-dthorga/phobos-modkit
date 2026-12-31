@@ -24,7 +24,7 @@ from pathlib import Path
 import re
 import sys
 
-from . import agent_programs, agent_setup, away, checkout_state, claims, claims_run, file_lock, games_list, work_folders
+from . import agent_programs, agent_setup, away, checkout_state, claims, claims_run, file_lock, games_list, messages, work_folders
 from .manifest import READS
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
 
@@ -115,7 +115,7 @@ class _Sessions:
         return one
 
 
-def _told(one, others, now):
+def _told(one, others, environ):
     """One session as the page shows it."""
     own, place = one["own"], next(iter(one["places"]), None)
     state = agent_programs.RUNNING if own else agent_programs.state(one["session"], others)
@@ -141,7 +141,8 @@ def _told(one, others, now):
     since = own["since"] if own and own["mood"] == doing else (one["session"] or {}).get("seen") if doing == OFF else None
     return {"id": (own or one["session"] or {}).get("id"), "name": (own or {}).get("name") or (typed[-1] if typed else unnamed), "typed": typed,
             "program": agent_programs.name_of(own or one["session"]), "folder": folder, "state": state, "doing": doing,
-            "words": words, "since": since, "holds": one["holds"], "place": place["place"] if place else None}
+            "words": words, "since": since, "holds": one["holds"], "place": place["place"] if place else None,
+            "deaf": messages.deaf(own or one["session"], environ, (own or {}).get("cwd"))}      # why no message can be left for it, or None
 
 
 def _landings(environ):
@@ -174,7 +175,7 @@ def show(environ=None, now=None, running=file_lock.running, idle=away.idle_secon
     for told in own:
         sessions.of({"program": told["program"], "id": told["id"], "pid": told["pid"]}, None)["own"] = told
     others = claims.sessions_on(held)
-    found = [_told(one, others, now) for one in sessions.all]
+    found = [_told(one, others, environ) for one in sessions.all]
     order = list(DOING)
     found.sort(key=lambda s: (order.index(s["doing"]), s["name"].casefold()))
     state = away.look(environ, now, idle)

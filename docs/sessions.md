@@ -1,13 +1,13 @@
 # sessions: every agent session at work on this PC
 
-One answer to "who is doing what, and does one of them wait for me?". D'thorga Companion's Sessions page and Home's line are drawn from it.
+Who is doing what, and does one of them wait for you? D'thorga Companion's Sessions page and Home's line are drawn from it.
 
 ## Read this first
 
 - **It gathers and changes nothing**: the [claims board](claims.md), [the line](claims-line.md), [landings](landing.md), whether the person is
   [away](away.md), and Claude Code's own small file for each running session.
 - **Claude Code's files are not a promise.** Their shape may change with any version, so they give a name and what the session is doing,
-  and **nothing is ever decided by them**. When none can be read, names are those typed on the board, and the report says so.
+  and **nothing is ever decided by them**. When none can be read, names are those typed on the board.
 - **Other files beside them hold keys, and are never opened**: only names of the form `<number>.json` are read.
 - **One that gives itself no name is told by its folder**: "A session in my-mods".
 - **No session is said to have ended.** It runs, does not run, or nobody can tell. A closed one can be resumed days later.
@@ -22,6 +22,8 @@ One answer to "who is doing what, and does one of them wait for me?". D'thorga C
 | `idle` | It finished its turn |
 | `off` | Its process is not running. A place in the line and its claims are kept |
 | `unknown` | Typed by hand or by an older kit, or its program gives no process number |
+
+In `show --json`, `deaf` says why no [message](messages.md) can be left for a session.
 
 ## Examples
 
@@ -56,6 +58,7 @@ turns every one off. Whole paths are printed, never `~`. A fault in a line lets 
 | Answers | As it starts, a session reads your [answers](decisions.md) to the questions of its repository. A repository's own hook does as well |
 | Notes | As it starts, a session reads your [screen notes](screen-notes.md) on its project |
 | Holds | As it starts, a session reads what it still [holds](claims.md), and where its work would [clash](clashes.md) |
+| Messages | At its next step, a session hears that a [message](messages.md) is kept for it (1.382.0) |
 
 A session takes a claim, or waits its turn, only where instructions say so. `setup` prints words for your own `CLAUDE.md`, with whole
 commands (1.377.0).

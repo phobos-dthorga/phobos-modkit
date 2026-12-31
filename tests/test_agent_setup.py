@@ -1,6 +1,7 @@
 """agent_setup: the lines a person adds to Claude Code's settings: whether they are there, and whether they do what they say when run as a
 hook runs them, from any folder. No settings of this PC are read."""
 import contextlib
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -13,7 +14,7 @@ import unittest
 from unittest import mock
 
 import support
-from phobos_modkit import agent_setup, away, decisions, mcp, sessions_report
+from phobos_modkit import agent_setup, away, decisions, mcp, messages, sessions_report
 
 
 class SetUpTests(unittest.TestCase):
@@ -33,10 +34,10 @@ class SetUpTests(unittest.TestCase):
         return {p["id"]: p["set"] for p in agent_setup.look(self.environ)["parts"]}
 
     def test_nothing_there(self):
-        self.assertEqual(self.state(), {"away": False, "answers": False, "notes": False, "holds": False})
+        self.assertEqual(self.state(), {"away": False, "answers": False, "notes": False, "holds": False, "messages": False})
         out = io.StringIO()
         self.assertEqual(sessions_report.main(["setup"], out, self.environ), 0)
-        self.assertIn("4 of 4 parts are not set up", out.getvalue())
+        self.assertIn("5 of 5 parts are not set up", out.getvalue())
 
     def test_the_lines_themselves_are_known_again(self):
         told = agent_setup.look(self.environ)
@@ -49,7 +50,7 @@ class SetUpTests(unittest.TestCase):
         card = {"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": "node", "args": ["D:/kit/claude-hooks/while-away.js"]}]}
         start = {"hooks": [{"type": "command", "command": 'cd "D:/kit/python" && python -m phobos_modkit decisions brief --root "$X" || true'}]}
         self.write({"hooks": {"PreToolUse": [card], "SessionStart": [start]}})
-        self.assertEqual(self.state(), {"away": False, "answers": True, "notes": False, "holds": False})          # a permission would still wait
+        self.assertEqual(self.state(), {"away": False, "answers": True, "notes": False, "holds": False, "messages": False})   # a permission would still wait
         self.write({"hooks": {"PreToolUse": [card], "PermissionRequest": [{"hooks": card["hooks"]}]}})
         self.assertTrue(self.state()["away"])
         self.write({"hooks": {"PreToolUse": [{**card, "matcher": "Bash"}], "PermissionRequest": [{"hooks": card["hooks"]}]}})
@@ -114,10 +115,10 @@ class SetUpTests(unittest.TestCase):
         self.assertEqual(run("claims", "list").returncode, 0)
         self.assertEqual(run("claims", "--what").returncode, 2)          # how a command ended is passed on: `claims run` is chained on it
         told = agent_setup.look(self.environ)
-        self.assertEqual(told["told"].count(agent_setup.typed()), 3)
+        self.assertEqual(told["told"].count(agent_setup.typed()), 4)
         self.assertEqual(Path(told["toldFile"]), self.home / "CLAUDE.md")
         for line in told["told"].splitlines():
-            if line.startswith("  - `") and "COMMAND" not in line:
+            if line.startswith("  - `") and "COMMAND" not in line and "ITS NAME" not in line:
                 self.assertEqual(run(*shlex.split(line[5:-1])[len(begin):]).returncode, 0, line)
         with mock.patch.object(sys, "executable", str(self.base / "bundled" / "python.exe")):
             (self.base / "bundled").mkdir()
@@ -185,12 +186,27 @@ class SetUpTests(unittest.TestCase):
         (self.base / "json.py").write_text("raise SystemExit(2)", encoding="utf-8")              # the session's own folder is not looked in
         self.assertEqual(run(hook["args"]), 0)
 
+    def test_a_message_is_told_of_at_each_event_and_by_nobody_else(self):
+        """At its next step, as it is written to and as it starts: who left it and the command that prints it, once, and never a word of it."""
+        self.assertTrue(set(agent_setup.lines([agent_setup.MESSAGES])["hooks"]) == set(messages.EVENTS))
+        self.write(agent_setup.lines([agent_setup.MESSAGES]))
+        to = {"program": "claude-code", "id": "s", "name": "Boats"}
+        for event in ("PostToolBatch", "UserPromptSubmit", "SessionStart"):
+            messages._keep(self.environ, {"kind": messages.PERSON}, to, f"The lamp is blue: {event}", datetime.now(timezone.utc))
+            asked = {"hook_event_name": event, "session_id": "s", "cwd": str(self.base)}
+            elsewhere = {"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": ""}
+            self.assertEqual("".join(self.run_hook(event, asked, self.base, elsewhere)), "", event)
+            said = self.run_hook(event, asked, self.base)[-1]
+            self.assertIn("messages read", json.loads(said)["hookSpecificOutput"]["additionalContext"])
+            self.assertNotIn("lamp", said)
+            self.assertNotIn("messages read", self.run_hook("PostToolBatch", {**asked, "hook_event_name": "PostToolBatch"}, self.base)[-1])
+
     def test_the_lines_work_from_any_folder(self):
         repo = self.base / "my-mods"
         (repo / "config").mkdir(parents=True)
         (repo / ".git").mkdir()
         (repo / "src").mkdir()
-        self.assertEqual(self.run_hook("SessionStart", {}, repo / "src"), ["", "", ""])             # nothing waits, so nothing is said
+        self.assertEqual(self.run_hook("SessionStart", {}, repo / "src"), ["", "", "", ""])             # nothing waits, so nothing is said
         (repo / "config" / "decisions.json").write_text(away.EXAMPLE, encoding="utf-8")
         decisions.answer(repo, "save-format", "json", environ=self.environ)
         said = self.run_hook("SessionStart", {}, repo / "src")[0]
@@ -198,7 +214,7 @@ class SetUpTests(unittest.TestCase):
         self.assertIn(f"ANSWERED {label}", said)                                                 # the answer itself, and how to ask for more
         self.assertIn(agent_setup.typed(), said)
         elsewhere = {"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": ""}
-        self.assertEqual(self.run_hook("SessionStart", {}, repo / "src", elsewhere), ["", "", ""])          # another program reads the same file
+        self.assertEqual(self.run_hook("SessionStart", {}, repo / "src", elsewhere), ["", "", "", ""])          # another program reads the same file
         away.press(True, self.environ)
         card = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "session_id": "s", "cwd": str(repo)}
         said, = self.run_hook("PreToolUse", card, repo)

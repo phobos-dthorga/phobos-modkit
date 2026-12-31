@@ -235,7 +235,7 @@ def handoffs(environ=None):
     hands it over (`design_queue.to_give`)."""
     where = design_queue.folder(environ)
     said = design_queue.listed(where, *design_queue.read_all(where))
-    return {**said, "handoffs": [{**h, "give": design_queue.to_give(h)} for h in said["handoffs"]]}
+    return {**said, "handoffs": [{**h, "slice": h["slice"] or "In your own words", "give": design_queue.to_give(h)} for h in said["handoffs"]]}
 
 
 def take_handoff(wanted, by, environ=None):

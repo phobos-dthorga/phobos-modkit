@@ -79,9 +79,10 @@ def _held(entry, meanings):
     return found
 
 
-def plan(repositories, meanings=(), environ=None):
+def plan(repositories, meanings=(), environ=None, crossed=True):
     """The plan (HO4) from <repositories> as design_progress's `_each(... progress ...)` gives them, and <meanings>, the board's
-    claims as claims.meanings reads them. Returns data for the report and for D'thorga Companion's Run together view."""
+    claims as claims.meanings reads them. Returns data for the report and for D'thorga Companion's Run together view. Without
+    <crossed>, what built slices changed is not asked of git, which is most of the time it takes."""
     folders = {r["repository"]: Path(r["root"]) for r in repositories}
     single = len(repositories) == 1
     entries, held_back, waiting = {}, [], []
@@ -181,7 +182,7 @@ def plan(repositories, meanings=(), environ=None):
             clashes = [c for c in clashes if c["slice"] in entries]
             break
 
-    cross = crosscheck.cross_check(repositories, environ)
+    cross = crosscheck.cross_check(repositories, environ) if crossed else {"built": [], "planned": [], "limits": []}
 
     def overlaps(entry):
         found = crosscheck.find(cross, entry["repository"], entry["id"], "planned")

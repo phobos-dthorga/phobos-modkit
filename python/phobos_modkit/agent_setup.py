@@ -16,7 +16,7 @@ import sys
 
 from . import paths, safe_copies
 
-AWAY, ANSWERS, NOTES, HOLDS = "away", "answers", "notes", "holds"
+AWAY, ANSWERS, NOTES, HOLDS, MESSAGES = "away", "answers", "notes", "holds", "messages"
 CARDS = "AskUserQuestion|ExitPlanMode"
 TIMEOUT_S = 15
 START_S = 60                    # the first start of the day may be slow, and a start-up hook holds nothing up but its own session
@@ -34,6 +34,9 @@ PARTS = (
      {"SessionStart": (None, STARTS, ("screen-notes", "brief", "--session-start"))}, (("screen-notes", "brief", "--session-start"),)),
     (HOLDS, "As it starts, a session reads what it still holds, and where its work would clash with another's",
      {"SessionStart": (None, STARTS, ("claims", "mine", "--session-start"))}, (("claims", "mine", "--session-start"),)),
+    (MESSAGES, "At its next step, a session hears that you, or another session, left it a message",
+     {event: (None, STARTS if event == "SessionStart" else ("",), ("messages", "at-step"))
+      for event in ("PostToolBatch", "UserPromptSubmit", "Stop", "SessionStart")}, (("messages", "at-step"),)),
 )
 OFF = "disableAllHooks"
 OFF_WORDS = f"Claude Code's settings turn every hook off ({OFF}), so nothing here works until that is taken out"
@@ -188,6 +191,8 @@ def told():
 - Where a claim is refused, another session holds it. Say which one, and work on something else, or ask me.
 - Run a check or a build that keeps the whole computer busy in its turn:
   - `{begin} claims run "PC heavy run" {by} -- COMMAND`
+- To tell another session something it should know, leave it a message. It hears of it at its next step:
+  - `{begin} messages send --to "ITS NAME" {by} "WHAT IT SHOULD KNOW"`
 - In PowerShell, put & before each of these.
 """
 

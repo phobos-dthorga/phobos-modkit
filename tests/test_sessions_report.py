@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 import support
-from phobos_modkit import claims, claims_run, sessions_report
+from phobos_modkit import agent_setup, claims, claims_run, sessions_report
 
 NOW = datetime.now(timezone.utc)
 PC = "PC heavy run"
@@ -90,6 +90,23 @@ class EverySessionOnce(SessionsTests):
         self.file("alpha", "idle")
         self.assertEqual({n: s["typed"] for n, s in self.told().items()}, {"alpha in full": ["short name"]})
         self.assertNotIn("session", self.show()["runs"][0])
+
+
+class WhomAMessageReaches(SessionsTests):
+    """1.382.0: why none can be left for a session, or None."""
+
+    def test_only_one_with_our_lines_and_a_program_whose_hooks_are_known(self):
+        self.file("alpha")
+        self.put(("typed", []), ("other", []))
+        line = self.board.with_name("claims-line.json")
+        told = json.loads(line.read_text())
+        told["line"][0]["session"] = None
+        told["line"][1]["session"] = {"program": "codex", "id": "c-1"}
+        line.write_text(json.dumps(told))
+        why = lambda: {n: s["deaf"] for n, s in self.told().items()}
+        self.assertEqual(why(), {"alpha in full": "lines", "typed": "id", "other": "program"})
+        (self.base / "claude" / "settings.json").write_text(json.dumps(agent_setup.lines([agent_setup.MESSAGES])), encoding="utf-8")
+        self.assertIsNone(why()["alpha in full"])
 
 
 class ClaudeCodesOwnFiles(SessionsTests):

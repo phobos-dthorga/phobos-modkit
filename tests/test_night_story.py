@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 import support
-from phobos_modkit import away, claims, claims_run, landing, night_story, session_records
+from phobos_modkit import agent_setup, away, claims, claims_run, landing, messages, night_story, session_records
 
 NOW = datetime(2026, 12, 30, 20, 0, tzinfo=timezone.utc)
 PRIVATE = "a private sentence nobody else should read"
@@ -456,6 +456,39 @@ class WhatEachSourceSays(StoryTests):
         told = night_story.tell(self.environ, NOW, idle=lambda: 0, boot=lambda: (NOW - timedelta(hours=3)).timestamp())
         self.assertEqual([e["at"] for e in told["events"]], [at(180)])
         self.assertIsInstance(night_story.pc_began(), (int, float))
+
+
+class MessagesLeft(StoryTests):
+    """1.382.0, phobos-rimworld's slice cc-s6."""
+
+    def left(self, minutes, to, by=None):
+        sender = {"kind": "session", "program": "claude-code", "id": f"id-{by}", "name": by} if by else {"kind": "person"}
+        with mock.patch.object(agent_setup, "set_up", lambda *a: True), mock.patch.dict(messages.agent_programs.programs()[0], hookSession="session_id"):
+            return messages._keep(self.environ, sender, {"program": "claude-code", "id": f"id-{to}", "name": to}, PRIVATE, NOW - timedelta(minutes=minutes))["id"]
+
+    def test_who_left_whom_one_and_whether_it_was_read_and_never_a_word_of_it(self):
+        self.record("one", asks(90), answers(50))
+        self.left(80, "two", by="one")
+        self.left(70, "one")
+        messages.read(None, {**self.environ, "CLAUDE_CODE_SESSION_ID": "id-one"}, NOW - timedelta(minutes=60))
+        messages.take_back(self.left(65, "two"), self.environ)
+        self.left(9000, "two", by="one")
+        told = self.tell()
+        first, second = self.of(told, "message")
+        names = {s["key"]: s["name"] for s in told["sessions"]}
+        self.assertEqual((names[first["session"]], first["toName"], first["read"]), ("one in full", "two", None))
+        self.assertEqual((second["from"], names[second["session"]], second["read"]), (None, "one in full", at(60)))
+        self.assertEqual((told["counts"]["messages"], [(n["kind"], n["count"]) for n in told["needs"] if n["kind"] == "unread"]), (2, [("unread", 1)]))
+        self.assertNotIn(PRIVATE, str(told))
+
+    def test_the_report_tells_of_them(self):
+        self.record("one", asks(90), answers(50))
+        self.left(80, "two", by="one")
+        out = io.StringIO()
+        with mock.patch.object(claims, "_now", lambda now=None: NOW):
+            night_story.main(["show", "--hours", "12"], out, self.environ, lambda: 0)
+        for wanted in ("1 message left for sessions was never read", "Left a message", "for two; not shown yet"):
+            self.assertIn(wanted, out.getvalue())
 
 
 class WhichNight(StoryTests):

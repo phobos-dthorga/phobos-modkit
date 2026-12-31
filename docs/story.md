@@ -1,12 +1,12 @@
 # story: what happened while you were away
 
-One answer to "what did the sessions do last night, and what is left for me?". D'thorga Companion's page The night's story is drawn from it.
+What did the sessions do last night, and what is left for you? D'thorga Companion's page The night's story is drawn from it.
 The design is phobos-companion's `docs/night-story.md`.
 
 ## Read this first
 
 - **It gathers and changes nothing**, and no AI writes it: the same records always give the same story.
-- **Each source may be missing**, and the story is told from the rest. With one agent program and git, and nothing else of ours, it works.
+- **Each source may be missing**, and the story is told from the rest. One agent program and git are enough.
 - **None of the words of your conversations are read out or kept**, but for `last-words`, when you ask for one session's yourself. Of an agent program's own records it takes times, the title of a session,
   the paths of files edited, the short names of commits, and which kind of fault stopped an answer.
 - **"Landed" means it reached main.** A commit elsewhere says so: pushed but not on main, or on this PC only.
@@ -19,6 +19,7 @@ The design is phobos-companion's `docs/night-story.md`.
 | Checks that passed or failed | [the line](claims-line.md), in `claims-runs.jsonl` beside the board | 8 days |
 | Landings, and what stopped them | [land](landing.md) | a week |
 | Questions and requests turned back, and when you were away | [away](away.md) | a week |
+| [Messages](messages.md) left, and whether each was read | messages | as long as you set |
 | Which sessions worked and when, and what interrupted one | each agent program's own records (Claude Code's today) | as long as that program keeps them |
 | When the PC was started | the system | the last start only |
 

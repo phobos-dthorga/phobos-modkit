@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import support  # noqa: F401  (the package on the import path)
+import support
 from phobos_modkit import design_progress as dp
 from phobos_modkit import design_queue as dq
 from test_design_progress import CHANGELOG, PROJECT, write_product
@@ -224,6 +224,113 @@ class Queue(unittest.TestCase):
         self.assertNotIn("\n", first, "one line")
         self.assertIn(f"queue-take {record['id']} --by", first)
         self.assertEqual(record["prompt"], rest, "the prompt follows whole")
+        short = dq.to_give_short(record)
+        self.assertEqual((2, first), (len(short.splitlines()), short.splitlines()[0]))
+        self.assertNotIn(record["prompt"], short)
+
+
+class OwnWords(Queue):
+    """1.382.0, phobos-rimworld's slice cc-s5: a handoff that needs no design list, and what the Sessions page asks."""
+
+    def setUp(self):
+        super().setUp()
+        self.environ = {**support.isolated_environ(self.base), "CLAUDE_CONFIG_DIR": str(self.base / "claude"), **self.environ}
+
+    def written(self, name="Fix the gate", words="Look at the log first.\nThen mend it.", root=None):
+        out = io.StringIO()
+        code = dp.main(["queue-write", "--root", str(root or self.base / "other"), "--name", name, "--json"], out, self.environ, io.BytesIO(words.encode()))
+        return code, json.loads(out.getvalue())["data"]
+
+    def page(self):
+        return self.run_dp("queue-page", "--no-redact")[1]
+
+    def beside(self):
+        return {h["id"]: h for h in self.run_dp("queue-beside")[1]["handoffs"]}
+
+    def test_it_is_written_listed_told_of_and_taken_like_any_other(self):
+        code, data = self.written()
+        record = data["handoff"]
+        self.assertEqual((0, 2, "other", ""), (code, record["format"], record["repository"], record["slice"]))
+        self.assertRegex(record["id"], r"^[0-9]{8}-[0-9]{6}-own$")
+        self.assertEqual([record["id"]], [h["id"] for h in self.run_dp("queue-list")[1]["handoffs"]])
+        self.assertIn("Fix the gate", self.run_dp("queue-brief", "--root", str(self.base / "other"), as_json=False)[1])
+        code, said = self.run_dp("queue-take", record["id"], "--by", "session one", as_json=False)
+        self.assertTrue(said.endswith("Look at the log first.\nThen mend it.\n"), said)
+        self.assertEqual([], self.page()["handoffs"])
+
+    def test_a_session_starting_in_its_folder_is_told_with_no_games_list(self):
+        self.environ["PHOBOS_COMPANION_GAMES"] = str(self.base / "none.json")
+        self.written()
+        self.assertEqual("other", self.run_dp("queue-brief", "--root", str(self.base / "other"), "--session-start")[1]["repository"])
+        self.assertEqual(0, self.run_dp("queue-brief", "--root", str(self.root), "--session-start")[1]["open"])
+
+    def test_what_is_refused(self):
+        self.assertIn("a name", self.written(name="  ")[1]["refusal"])
+        self.assertIn("needs words", self.written(words=" \n")[1]["refusal"])
+        self.assertIn("not a folder", self.written(root=self.base / "nowhere")[1]["refusal"])
+        self.assertIn("60000", self.written(words="x" * 60001)[1]["refusal"])
+        wanted = self.written()[1]["handoff"]["id"]
+        with self.assertRaisesRegex(dq.QueueError, "somebody's own words"):
+            dq.record_places(self.queue, wanted, self.environ)
+
+    def test_the_page_gives_each_its_folder_and_its_words(self):
+        self.add("ab-s2")
+        self.written()
+        data = self.page()
+        self.assertEqual([("other", True), ("repo", False)], sorted((h["repository"], h["own"]) for h in data["handoffs"]))
+        for h in data["handoffs"]:
+            self.assertEqual(Path(h["folder"]).resolve(), (self.base / h["repository"]).resolve())
+            self.assertTrue(h["give"].endswith(h["prompt"]))
+        self.assertEqual({"repo", "other"}, {p["name"] for p in data["projects"]})
+        self.assertEqual("project", data["opensIn"])
+        self.environ["PHOBOS_HANDOFF_OPENS_IN"] = "both"
+        self.assertEqual("both", self.page()["opensIn"])
+
+    def test_the_editors_show_it_before_its_name_as_somebody_s_own_words(self):
+        from phobos_modkit.lsp import server
+        wanted = self.written()[1]["handoff"]["id"]
+        self.assertEqual("In your own words", server.handoffs(self.environ)["handoffs"][0]["slice"])
+        self.assertIn("own words", server.handoff_record(wanted, self.environ)["refusal"])
+
+    def test_opened_is_not_taken(self):
+        wanted = self.add("ab-s2")[1]["handoff"]["id"]
+        self.assertEqual(0, self.run_dp("queue-opened", wanted)[0])
+        shown = self.page()["handoffs"][0]
+        self.assertTrue(shown["opened"]["time"])
+        self.assertIsNone(shown["taken"])
+        self.assertEqual(0, self.run_dp("queue-take", wanted, "--by", "session one")[0])
+        self.assertIn("by session one", self.run_dp("queue-opened", wanted)[1]["refusal"])
+
+    def test_not_needed_leaves_the_page_and_deletes_nothing(self):
+        wanted = self.add("ab-s2")[1]["handoff"]["id"]
+        self.assertEqual(0, self.run_dp("queue-not-needed", wanted)[0])
+        self.assertEqual([], self.page()["handoffs"])
+        self.assertEqual(1, len(list(self.queue.glob("*.json"))))
+        self.assertIn("not needed", self.run_dp("queue-take", wanted, "--by", "x")[1]["refusal"])
+        self.assertNotIn("notNeeded", self.run_dp("queue-take", wanted, "--by", "x", "--force")[1]["handoff"])
+        self.assertEqual(0, self.add("ab-s2")[0], "its slice may be queued again")
+
+    def test_what_runs_beside_what_is_the_plan_s_own_word_read_from_either_end(self):
+        def one(number, touches, after=()):
+            return {"id": f"cd-s{number}", "name": f"Piece {number}", "state": "firm", "go": {"date": "2026-12-18", "words": "Go"}, "after": list(after), "touches": touches}
+        self.write("config/designs/cd.json", json.dumps({"schemaVersion": 1, "project": {"id": "cd", "title": "Made up", "records": ["docs/ab.md"]}, "slices": [
+            one(1, ["src/A.cs"]), one(2, ["src/A.cs", "src/B.cs"]), one(3, ["src/C.cs"]), one(4, []), one(5, ["src/D.cs"], ["cd-s3"]), one(6, ["src/C.cs"])]}))
+        ids = {n: self.add(f"cd-s{n}")[1]["handoff"]["id"] for n in (1, 2, 3, 4, 5)}
+        own = self.written()[1]["handoff"]["id"]
+        found = self.beside()
+
+        def told(n):
+            return [(c["kind"], c["with"]) for c in found[ids[n]]["clashes"]]
+        self.assertEqual([("files", "cd-s2")], told(1))
+        self.assertEqual([("files", "cd-s1")], told(2))
+        self.assertIn("src/A.cs", found[ids[1]]["clashes"][0]["words"])
+        self.assertEqual([("waitsForIt", "cd-s5")], told(3), "cd-s6 changes the same file, and nobody lined it up")
+        self.assertEqual([("after", "cd-s3")], told(5))
+        self.assertEqual(("noTouches", "own", None), (found[ids[4]]["unknown"], found[own]["unknown"], found[ids[1]]["unknown"]))
+        self.run_dp("queue-take", ids[1], "--by", "session one")
+        self.assertEqual("session one", self.beside()[ids[2]]["clashes"][0]["taken"], "one at work still counts")
+        self.run_dp("queue-not-needed", ids[2])
+        self.assertNotIn(ids[2], self.beside())
 
 
 if __name__ == "__main__":

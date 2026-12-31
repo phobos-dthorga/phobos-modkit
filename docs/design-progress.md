@@ -421,6 +421,19 @@ has it. Deterministic, with no AI.
 - **The editors show the queue too** (1.306.0, slice ho-s6): D'thorga Editor Link asks the language server for it, with Copy, Start
   in Claude Code, Open the record at its rows and Mark taken ([editors](editors.md#handoffs-13060)).
 
+### A handoff in somebody's own words
+
+Added in 1.382.0 (slice `cc-s5`; phobos-companion's `docs/starting-and-speaking.md`). It needs no design list: `queue-write` takes a name, a project's
+folder and words from standard input. D'thorga Companion's Sessions page writes them, and opens any waiting handoff in Visual Studio Code.
+
+- **It is format 2**: `slice` and `project` are empty, `root` is the project's whole path, and its id ends in `-own`. An older kit lists it as unread.
+- **Opened is not taken.** `queue-opened` notes when an editor last opened one, as `opened`. It leaves the list once a session takes it.
+- **`queue-not-needed`** marks one nobody needs: `notNeeded`, and taken by "nobody", which is how an older kit reads it. Nothing is deleted.
+- **`queue-page`** gives the page what waits, each with its folder (`null` where it is not on this PC), its words with the first line that takes it
+  (`give`), and two lines that say how to print the rest, for a link with no room (`giveShort`).
+- **`queue-beside`** says which of them cannot run side by side: `plan`'s own clashes, read from either end, and no second rule.
+- **Which window one opens in** is a setting, `handoffOpensIn`: `project` (its own, first brought to the front), `front`, or `both`.
+
 ### The folder and a handoff's file
 
 `handoffs/` in D'thorga Companion's own folder (`%LOCALAPPDATA%\<the Companion's id>\handoffs` on Windows, as `screen-notes`
@@ -449,7 +462,7 @@ is); `PHOBOS_HANDOFFS` names another folder, for tests only. It is not a setting
 
 | Field | What it is |
 | --- | --- |
-| `format` | `1`. A reader refuses another |
+| `format` | `1`, or `2` in somebody's own words. A reader refuses another |
 | `id` | The file's name without `.json`: `YYYYMMDD-HHMMSS`, an optional `-N`, then the slice's ID |
 | `repository` | The folder name of the repository the session works in, as the games list and claims board name it: [another than the list's](#a-slice-built-wholly-in-another-repository-ho10) for a slice built wholly there |
 | `listRepository` | The repository whose list and record hold the slice (1.312.0). A file saved before then has none, and is read as its `repository` |
@@ -522,6 +535,11 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `queue-list` | The queued handoffs not taken yet, newest first. | reads only |
 | `queue-take` | Marks a queued handoff taken, saying by whom, and prints its prompt. Rewrites one handoff's file, saying who took it and when; nothing is deleted. | writes |
 | `queue-brief` | The queued handoffs not taken yet, for a session's start; nothing when none. | reads only |
+| `queue-write` | Saves a handoff in somebody's own words, from standard input, for any project: no design list is needed. Writes one handoff's file in D'thorga Companion's handoffs folder. | writes |
+| `queue-opened` | Notes that an editor opened a handoff's words in a session's box; nobody has taken it yet. Rewrites one handoff's file, saying when an editor opened it. | writes |
+| `queue-not-needed` | Marks a handoff nobody took as needed no more; nothing is deleted. Rewrites one handoff's file, saying nobody needs it; nothing is deleted. | only on the owner's own press |
+| `queue-page` | The handoffs that wait, each with its project's folder and the words a session is given, and the projects one can be written for. | reads only |
+| `queue-beside` | Which waiting handoffs cannot run beside which, by plan's own reckoning. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
@@ -539,6 +557,10 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--force` | `queue-take` | take it even when another has it already |  |
 | `--root VALUE` | `queue-brief` | the repository (default: the current folder) | `.` |
 | `--session-start` | `queue-brief` | for the start-up hook in the owner's own settings: `--root` is wherever the session opened, read by the games list as screen-notes brief reads it |  |
+| `--root FOLDER` | `queue-write` | the project's folder, where the session is to work. Required. |  |
+| `--name VALUE` | `queue-write` | what the work is, in a few words. Required. |  |
+| `--by VALUE` | `queue-write` | who wrote it (default: D'thorga Companion) |  |
+| `ID` | `queue-opened`, `queue-not-needed` | the handoff's id |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - Names in capitals are given bare, without a flag, in the order shown.

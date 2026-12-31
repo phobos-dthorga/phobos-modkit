@@ -12,6 +12,7 @@ It gathers what others keep, and changes nothing. Each source may be missing, an
 - **git**, in every repository on the games list and every one a session worked in: the commits, and whether they reached main.
 - **The runs of the line** (`claims run`): what was checked, and whether it passed. **The landings** (`land`), and what stopped them.
 - **What was turned back** (`away`), and when the person was away.
+- **The messages left for sessions** (`messages`, 1.382.0): who left whom one, and whether it was read; never a word of them.
 - **Each agent program's own records** (session_records.py): which sessions worked and when, and what stopped an answer.
 
 Rules, fixed and the same each time: no AI writes this story.
@@ -34,7 +35,7 @@ import subprocess
 import sys
 import time
 
-from . import agent_programs, away, checkout_state, claims, claims_run, games_list, paths, session_records, work_folders
+from . import agent_programs, away, checkout_state, claims, claims_run, games_list, messages, paths, session_records, work_folders
 from .manifest import READS
 from .progress import Progress
 from .report import Bullets, Report, Table, envelope_text, home_redactor, keep, render_markdown
@@ -340,6 +341,12 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
                            "id": data["id"], "subject": data["message"].splitlines()[0][:400], "why": str(stopped.get("why") or "").split("\n")[0][:400]})
     for one in turned:
         events.append({"kind": "turned", "at": one["at"], "session": cast.of(one.get("session"), None), "repository": one["repository"], "what": one["kind"]})
+    for one in messages.lately(environ, now, since):
+        if inside(one["kept"]) and one["state"] != messages.AT_TAKEN_BACK:
+            sender, to = one["from"], one["to"]
+            whom, by = cast.of(to, to.get("name") or None), cast.of(sender, sender.get("name") or None) if sender["kind"] == messages.SESSION else None
+            events.append({"kind": "message", "at": one["kept"], "session": by or whom, "repository": None, "from": by, "to": whom,
+                           "toName": to.get("name") or None, "shown": one["shown"], "read": one["read"]})
     for record in records:
         for stop in _joined(record["stops"]):
             events.append({"kind": "stop", "session": cast.of(record), "repository": None, **stop})
@@ -356,6 +363,7 @@ def tell(environ=None, now=None, hours=None, night=None, idle=away.idle_seconds,
               "failed": sum(e["kind"] == "run" and e["passed"] is False for e in events),
               "mended": sum(e["kind"] == "run" and e["passed"] is False and bool(e["mended"]) for e in events),
               "turned": sum(e["kind"] == "turned" for e in events),
+              "messages": sum(e["kind"] == "message" for e in events),
               "sessions": len(sessions)}
     return {"window": told, "nights": nights(environ, now), "counts": counts, "events": events, "sessions": sessions,
             "needs": _needs(events, sessions, standing), "waitingKnown": known, "repositories": sorted(repositories, key=lambda r: (-r["commits"], r["name"].casefold())),
@@ -417,6 +425,9 @@ def _needs(events, sessions, standing):
     asked = [e for e in events if e["kind"] == "turned"]
     if asked:
         found.append({"kind": "turned", "count": len(asked), "at": asked[-1]["at"], "repositories": sorted({e["repository"] for e in asked if e["repository"]})})
+    unread = [e for e in events if e["kind"] == "message" and not e["read"]]
+    if unread:
+        found.append({"kind": "unread", "count": len(unread), "at": unread[-1]["at"], "sessions": sorted({e["to"] for e in unread})})
     found += [{"kind": "stopped", "session": e["session"], "at": e["at"], "repository": e["repository"], "subject": e["subject"], "why": e["why"]}
               for e in events if e["kind"] == "stopped"]
     found += [{"kind": "stop", "session": e["session"], "at": e["at"], "why": e["why"]} for e in events if e["kind"] == "stop" and not e["again"]]
@@ -458,6 +469,9 @@ def _event_words(e, say):
     if e["kind"] == "stop":
         again = "" if e["why"] == session_records.MODEL else f"; went on at {say(e['again'])}" if e["again"] else "; it has not gone on"
         return "Interrupted", STOP_WORDS[e["why"]] + (f" ({e['to']})" if e.get("to") else "") + again
+    if e["kind"] == "message":
+        return "Left a message" if e["from"] else "You left it a message", (f"for {e['toName'] or 'a session with no name'}; " if e["from"] else "") + (
+            f"read at {say(e['read'])}" if e["read"] else "shown, and never read" if e["shown"] else "not shown yet")
     return "The PC", "was started"
 
 
@@ -476,7 +490,8 @@ def _show(args, environ, idle, say):
         report.lines.append(f"{_many(counts['sessions'], 'session')} worked. {_many(counts['landed'], 'commit')} landed on main"
                             + (f", {counts['elsewhere']} stand elsewhere" if counts["elsewhere"] else "") + f". {_many(counts['failed'], 'check')} failed"
                             + (f", {counts['mended']} of them put right" if counts["mended"] else "") + (f"; {open_} still open" if open_ else "")
-                            + f". {_many(counts['turned'], 'question or request', 'questions or requests')} turned back.")
+                            + f". {_many(counts['turned'], 'question or request', 'questions or requests')} turned back."
+                            + (f" {_many(counts['messages'], 'message')} left for sessions." if counts["messages"] else ""))
     if told["why"] == "hours" and not args.hours:
         report.lines.append(f"Nobody noted when you were last away, so these are the last {told['hours']} hours.")
     if data["leftOut"]:
@@ -489,7 +504,8 @@ def _show(args, environ, idle, say):
     if data["needs"]:
         report.section("Left for you", Bullets([
             f"{_many(n['count'], 'question or request', 'questions or requests')} turned back: they are in {', '.join(n['repositories']) or 'their repositories'}"
-            if n["kind"] == "turned" else f"{n.get('name') or names.get(n['session'], 'A session')}: "
+            if n["kind"] == "turned" else f"{_many(n['count'], 'message')} left for sessions {'was' if n['count'] == 1 else 'were'} never read"
+            if n["kind"] == "unread" else f"{n.get('name') or names.get(n['session'], 'A session')}: "
             + (f"its landing stopped. {n['why'][:200]}" if n["kind"] == "stopped" else NEED_WORDS[n["kind"]]) for n in data["needs"]]))
     if not data["waitingKnown"]:
         report.lines.append("Whether a session waits for your answer now could not be told.")
