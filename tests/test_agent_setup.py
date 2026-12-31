@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -130,7 +131,7 @@ class SetUpTests(unittest.TestCase):
         told = lambda: mcp.run_report(["sessions", "setup", "--json"], str(self.base), environ={**os.environ, **{k: v for k, v in self.environ.items() if v is not None}})
         code, out, err = told()
         self.assertEqual(code, 0, err)
-        self.assertNotIn(Path(sys.executable).name, out)
+        self.assertNotRegex(out, r"[/\\]" + re.escape(Path(sys.executable).name))    # its bare name alone is a word: the plugin's option is "python"
         self.assertIn("Sessions page", out)
         with mock.patch.dict(os.environ, {agent_setup.SERVED: "1"}):
             self.assertEqual((agent_setup.begins(), agent_setup.with_begins("# A\n\nb")), ("", "# A\n\nb"))
