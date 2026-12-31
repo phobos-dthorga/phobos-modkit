@@ -17,6 +17,8 @@ What a repository's landing needs is data, config/landing.json: its gate, and ho
   numbered list, `--own PATH=COPY` a copy the session made itself, `--whole PATH` says that all of it goes.
 - **The quick checks come before the wait** (1.384.0, slice sc-s11): the files joined with main in a small clean copy of their own, and the steps
   the gate marks `quick` run there. A fault stops the landing in seconds. The whole gate still decides, in its turn.
+- **A file this session changed and did not name is said** (1.388.0, slice cc-s27): at once, in `look`, and again where the landing stops, since the
+  file left out is often why. It holds nothing up. A change made by a script leaves no note, so only a claim can tell of that one.
 - **main moved**: joined and checked again, twice at most.
 - **The shared checkout is then brought forward**: its unfinished files keep every line they have. A place both changed stops that step
   alone, with nothing written.
@@ -49,6 +51,7 @@ CONFIG = Path("config") / "landing.json"
 PC = "PC heavy run"
 AGAIN = 2                       # how often a landing is joined and checked again because main moved
 KEPT = timedelta(days=7)        # a finished landing's record, and what stood in a file before it was joined
+STOPS_KEPT = 20
 LANDING = "PHOBOS_LANDING"      # which landing the command in the turn is for: never in its words, so its usual time can be told
 MODULE = "160000"
 HERE, COPY = "checkout", "copy"
@@ -231,6 +234,14 @@ class Landing:
     def keep_files(self, sides):
         self.save(files=[{"path": p, "mine": self.keep_side(mine), "base": self.keep_side(base)} for p, (mine, base) in sorted(sides.items())])
 
+    def stopped_by(self, why):
+        """Writes a stop down, with those before it, so that the same one twice can be told; and returns what to say of a file left out."""
+        stop = {"at": claims_run._stamp(), "why": str(why)}
+        self.save(stopped=stop, stops=[*self.data.get("stops", []), stop][-STOPS_KEPT:])
+        left = self.data.get("notNamed")
+        return (f"\nland: NOT NAMED, and it may be why: you changed {_and_more(left)} too. `land resume` takes only what was named: land drop {self.data['id']}, "
+                "then land start with every file of yours") if left else ""
+
     @property
     def unfinished(self):
         return self.data["stage"] != "done"
@@ -298,6 +309,28 @@ class Whose:
         claimed = checkout_state._claims_on(self.held, self.repository, path)
         noted = self.notes.get(os.path.normcase(path).replace("\\", "/"), {})
         return bool(claimed) or any(self._mine(n["session"], self.names.of(n["session"])) for n in noted.values())
+
+    def touched(self, path):
+        """Whether this session claims a file, or edited it since it was last committed, whoever else did."""
+        if any(self._mine(c.get("session"), c["by"]) for c in checkout_state._claims_on(self.held, self.repository, path)):
+            return True
+        noted = [agent_programs.seconds(n["at"]) for n in self.notes.get(os.path.normcase(path).replace("\\", "/"), {}).values()
+                 if self._mine(n["session"], self.names.of(n["session"]))]
+        if not noted:
+            return False
+        told = line(self.top, "log", "-1", "--format=%ct", "--", path)
+        return max(noted) >= (int(told) if told.isdecimal() else 0)
+
+
+def not_named(top, whose, named, environ=None):
+    """The changed files this session touched and did not name, but for those another landing of its own holds."""
+    held = {f["path"] for x in Landing.all(environ) if x.unfinished and Path(x.data["root"]) == Path(top) and whose._mine(x.data.get("session"), x.data["by"])
+            for f in x.data.get("files", ())}
+    return [p for p in changed(top) if p not in named and p not in held and whose.touched(p)]
+
+
+def _and_more(paths, most=8):
+    return ", ".join(paths[:most]) + (f" and {len(paths) - most} more" if len(paths) > most else "")
 
 
 # ---------------------------------------------------------------- taking the files
@@ -681,8 +714,8 @@ def _quickly(landing, config, top, args, environ):
     try:
         check_quickly(landing, config, top, environ, bool(args.after))
     except (Stopped, claims.ClaimError, OSError) as stopped:
-        landing.save(stopped={"at": claims_run._stamp(), "why": str(stopped)})
-        print(f"land: STOPPED. {stopped}\nland: nobody waited for this. Mend it, then: land resume --by \"{landing.data['by']}\"", flush=True)
+        left = landing.stopped_by(stopped)
+        print(f"land: STOPPED. {stopped}\nland: nobody waited for this. Mend it, then: land resume --by \"{landing.data['by']}\"{left}", flush=True)
         return False
     return True
 
@@ -825,8 +858,8 @@ def go(identity, environ=None):
             landing.save(stage="pushed")
         afterwards(landing, config, top)
     except (Stopped, claims.ClaimError, OSError) as stopped:
-        landing.save(stopped={"at": claims_run._stamp(), "why": str(stopped)})
-        print(f"land: STOPPED. {stopped}\nland: mend it, then: land resume --by \"{data['by']}\"", flush=True)
+        left = landing.stopped_by(stopped)
+        print(f"land: STOPPED. {stopped}\nland: mend it, then: land resume --by \"{data['by']}\"{left}", flush=True)
         return EXIT_STOPPED
     print(f"land: done. {data['commit'][:9]} is on main.", flush=True)
     return EXIT_OK
@@ -931,6 +964,12 @@ def _foreseen(landing, top, environ):
     for said in clashes.told(top, claims.board_file(environ), environ, landed=landing.data["id"]):
         print(f"land: WOULD CLASH. {said}", flush=True)
     if landing.data["stage"] == "taken":
+        whose = Whose(top, claims.board_file(environ), landing.data["by"], landing.data.get("session"))
+        left = not_named(top, whose, {f["path"] for f in landing.data["files"]}, environ)
+        landing.save(notNamed=left)
+        if left:
+            print(f"land: NOT NAMED. You changed {_and_more(left)} too, and did not name {'it' if len(left) == 1 else 'them'}. It goes on without. Where "
+                  f"{'it belongs' if len(left) == 1 else 'they belong'} to this: land drop {landing.data['id']}, then land start with every file of yours", flush=True)
         for said in newer_pins(top, landing.sides(), environ):
             print(f"land: A NEWER VERSION IS COMING. {said}", flush=True)
 
@@ -979,10 +1018,12 @@ def _look(args, environ):
     pins = newer_pins(top, sides, environ)
     if pins:
         report.section("A newer version is coming", Bullets(pins))
-    left = [p for p in changed(top) if p not in sides]
+    left, forgot = [p for p in changed(top) if p not in sides], not_named(top, whose, sides, environ)
+    if forgot:
+        report.section("Yours too, and not named", Bullets(forgot[:40]))
     if left:
         report.section("Left alone", Bullets([*left[:40], *([f"and {len(left) - 40} more"] if len(left) > 40 else [])]))
-    return report, {"where": where, "why": why, "files": list(sides), "left": left, "clashes": clash, "newerPins": pins}
+    return report, {"where": where, "why": why, "files": list(sides), "left": left, "notNamed": forgot, "clashes": clash, "newerPins": pins}
 
 
 def _list(environ):

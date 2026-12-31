@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from landing_case import LandingTests as Case
+from landing_case import LONG, ME, OTHER, LandingTests as Case
 from phobos_modkit import landing
 
 
@@ -17,6 +17,37 @@ class StoppedAndResumed(Case):
         code, said = self.resume()
         self.assertEqual((code, self.on_main("a.txt")), (0, "mended\n"), said)
         self.assertIn("Took the files again: 1 changed since", said)
+
+    def test_a_file_of_mine_that_i_did_not_name_is_said_at_once_and_where_it_stops(self):
+        self.edit("a.txt", "BROKEN\n")
+        self.edit(LONG, "mine too\n")
+        self.edit("b.txt", "theirs\n", OTHER)
+        code, said = self.start("a.txt")
+        self.assertEqual(code, 1)
+        self.assertIn(f"NOT NAMED. You changed {LONG} too, and did not name it", said)
+        self.assertIn(f"NOT NAMED, and it may be why: you changed {LONG} too", said)
+        self.assertNotIn("b.txt too", said)
+        self.assertIn(f"## Yours too, and not named\n\n- {LONG}", self.land("look", "--by", ME, "--root", str(self.repo), "--", "a.txt")[1])
+        self.resume()
+        self.assertEqual(len(self.landings()[0].data["stops"]), 2, "each stop is kept, not only the last")
+
+    def test_nothing_is_said_of_a_file_i_committed_or_never_touched(self):
+        self.edit("b.txt", "mine, and done\n")
+        self.git(self.repo, "commit", "-q", "-m", "b", "--", "b.txt")
+        self.git(self.repo, "push", "-q", "origin", "main")
+        self.write("b.txt", "changed by nobody known\n")
+        with mock.patch.object(landing.checkout_state, "_claims_on", lambda *a: []), mock.patch.object(
+                landing.Whose, "touched", lambda whose, path, real=landing.Whose.touched: real(self.older(whose), path)):
+            self.edit("a.txt", "mine\n")
+            self.assertNotIn("NOT NAMED", self.start("a.txt")[1])
+
+    @staticmethod
+    def older(whose):
+        """Its notes, as if each had been made an hour ago: a commit's time counts whole seconds."""
+        for notes in whose.notes.values():
+            for note in notes.values():
+                note["at"] = "2020-01-01T00:00:00+00:00"
+        return whose
 
     def test_a_failed_gate_in_the_checkout(self):
         self.failed_and_mended()

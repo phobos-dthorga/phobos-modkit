@@ -17,6 +17,10 @@ the server both answer, `to_give` the prompt with its first line, and `record_pl
 **A handoff in somebody's own words** (1.382.0; phobos-companion's docs/starting-and-speaking.md, CC38) needs no design list: `queue-write` saves
 a name, a project's folder and the words, as format 2, which an older kit lists as unread. D'thorga Companion's Sessions page opens a handoff in
 an editor, and notes that (`queue-opened`): opened is not taken. handoff_page.py answers that page.
+
+**Which session wrote it, and which took it** (1.388.0; phobos-companion's docs/what-next.md, slice cc-s26): `queuedSession` and `taken.session`,
+each as agent_programs keeps a session, only where the command ran inside one. session_family.py joins sessions by them. An older kit passes
+over `queuedSession`, and leaves it out of a file it writes again.
 """
 from __future__ import annotations
 
@@ -26,7 +30,7 @@ import os
 from pathlib import Path
 import re
 
-from . import agent_setup
+from . import agent_programs, agent_setup
 from .files import atomic_write
 from .paths import companion_data
 from .report import Bullets, Report, Table
@@ -44,7 +48,7 @@ FIELDS = ("format", "id", "repository", "listRepository", "project", "slice", "n
           "taken")
 LIST = "listRepository"     # since 1.312.0 (HO10): the repository whose list holds the slice; a file without it, its `repository`
 # Only where there is something to say: the project's folder (own words), when an editor last opened it, and that nobody needs it any more.
-MAYBE = ("root", "opened", "notNeeded")
+MAYBE = ("root", "opened", "notNeeded", "queuedSession")
 MAX_BY = 200
 MAX_NAME, MAX_WORDS = 120, 60000
 NOBODY = "nobody: it was not needed"
@@ -148,7 +152,12 @@ def _new_id(where, slice_id, local):
     raise QueueError(f"a thousand handoffs of {slice_id} in one second: refused")
 
 
-def add(where, data, prompt, by=None, now=None):
+def _from(record, session):
+    """The record, with the session its command ran in where there was one."""
+    return {**record, "queuedSession": session} if session else record
+
+
+def add(where, data, prompt, by=None, now=None, session=None):
     """Queues one handoff from `design_progress.handoff`'s <data> and its rendered <prompt>. Refuses a built slice, and a slice
     with an untaken handoff already (QueueError.existing names it). Returns the record as saved."""
     if data["mode"] == "built":
@@ -167,11 +176,12 @@ def add(where, data, prompt, by=None, now=None):
               "name": (data["slice"].get("handed") or data["slice"])["name"],
               "mode": PLAN if data["mode"] == PLAN else BUILD, "stops": list(data["stops"]), "prompt": prompt,
               "queued": _utc(now), "queuedBy": by, "taken": None}
+    record = _from(record, session)
     _write(where, record)
     return record
 
 
-def write_own(where, root, name, words, by=None, now=None):
+def write_own(where, root, name, words, by=None, now=None, session=None):
     """Queues one in somebody's own <words>, for the project in the folder <root>. Returns the record as saved."""
     root, name, words = Path(root).resolve(), " ".join(str(name or "").split()), str(words or "").replace("\r\n", "\n").strip()
     if not root.is_dir():
@@ -185,6 +195,7 @@ def write_own(where, root, name, words, by=None, now=None):
     record = {"format": OWN_FORMAT, "id": _new_id(where, "own", now.astimezone()), "repository": root.name, LIST: root.name, "project": "", "slice": "",
               "name": name, "mode": BUILD, "stops": [], "prompt": words + "\n", "queued": _utc(now), "queuedBy": (by or COMPANION).strip()[:MAX_BY] or COMPANION,
               "taken": None, "root": str(root)}
+    record = _from(record, session)
     _write(where, record)
     return record
 
@@ -213,7 +224,7 @@ def not_needed(where, wanted, now=None):
     return record
 
 
-def take(where, wanted, by, force=False, now=None):
+def take(where, wanted, by, force=False, now=None, session=None):
     """Marks one handoff taken by <by>: <wanted> is its id, or a slice's ID for its newest untaken one. Refuses one taken already
     unless <force>. Returns the record as it now reads."""
     by = (by or "").strip()
@@ -232,7 +243,7 @@ def take(where, wanted, by, force=False, now=None):
             record = taken
     if record["taken"] is not None and not force:
         raise QueueError(f"{record['id']} is taken already, by {record['taken']['by']} at {record['taken']['time']}")
-    record = {**{k: v for k, v in record.items() if k != "notNeeded"}, "taken": {"by": by[:MAX_BY], "time": _utc(now)}}
+    record = {**{k: v for k, v in record.items() if k != "notNeeded"}, "taken": {"by": by[:MAX_BY], "time": _utc(now), **({"session": session} if session else {})}}
     _write(where, record)
     return record
 
@@ -410,10 +421,10 @@ def brief_report(found, repository):
 CHANGES = {"queue-write": "Not written", "queue-opened": "Not noted", "queue-not-needed": "Not marked"}
 
 
-def _change(args, where, words):
+def _change(args, where, words, session):
     """(the record, the report's title) of queue-write, queue-opened and queue-not-needed."""
     if args.report == "queue-write":
-        record = write_own(where, args.root, args.name, words(), args.by)
+        record = write_own(where, args.root, args.name, words(), args.by, session=session)
         return record, f"Written: {record['id']}, for {record['repository']}"
     record = opened(where, args.id) if args.report == "queue-opened" else not_needed(where, args.id)
     return record, f"{'Noted as opened' if args.report == 'queue-opened' else 'Marked as not needed'}: {record['id']}"
@@ -422,10 +433,10 @@ def _change(args, where, words):
 def run(args, write, environ, prompt_of, words=None):
     """design_progress.main's part for the queue's reports. <write>(report, data) prints; <prompt_of>(roots, slice_id) gives
     (handoff data, its Markdown) or raises design_progress.DesignError; <words>() what stands on standard input. Returns the exit code."""
-    where = folder(environ)
+    where, session = folder(environ), agent_programs.current(environ)
     if args.report in CHANGES:
         try:
-            record, title = _change(args, where, words)
+            record, title = _change(args, where, words, session)
         except (QueueError, OSError, UnicodeDecodeError) as refused:
             write(Report(f"{CHANGES[args.report]}: {refused}"), {"ok": False, "refusal": str(refused)})
             return 1
@@ -439,7 +450,7 @@ def run(args, write, environ, prompt_of, words=None):
     if args.report == "queue-add":
         try:
             data, prompt = prompt_of(args.root, args.id)
-            record = add(where, data, prompt, args.by)
+            record = add(where, data, prompt, args.by, session=session)
         except QueueError as refused:
             write(Report(f"Not queued: {refused}"), {"ok": False, "refusal": str(refused), "existing": refused.existing})
             return 1
@@ -452,7 +463,7 @@ def run(args, write, environ, prompt_of, words=None):
         return 0
     if args.report == "queue-take":
         try:
-            record = take(where, args.id, args.by, args.force)
+            record = take(where, args.id, args.by, args.force, session=session)
         except QueueError as refused:
             write(Report(f"Not taken: {refused}"), {"ok": False, "refusal": str(refused)})
             return 1

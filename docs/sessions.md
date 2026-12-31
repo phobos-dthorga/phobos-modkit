@@ -30,10 +30,34 @@ In `show --json`, `deaf` says why no [message](messages.md) can be left for a se
 ```text
 python -m phobos_modkit sessions show            who has the PC, who waits, and what every session is doing
 python -m phobos_modkit sessions checkouts       whose each unfinished file is, in every repository listed or worked in
+python -m phobos_modkit sessions notices         what is worth saying once
+python -m phobos_modkit sessions family          which session came from which
 python -m phobos_modkit sessions setup           the lines that let your sessions work together
 ```
 
 `checkouts` asks git in every repository, four at a time, so it takes some seconds; `show` takes under one.
+
+## Notices
+
+`sessions notices` (1.388.0) is all plain code, and stops nothing. Each notice has a `key` that stays while its cause does, so a page can say it once and
+remember "Not now".
+
+| Notice | When |
+| --- | --- |
+| `waits` | A session has waited 20 minutes for an answer, while you are at the PC |
+| `question` | An answer ended with a question to you in the last seven days, and you never wrote there again. **One you settled elsewhere still shows** |
+| `stoppedTwice` | Its landing stopped twice running for the same reason, numbers and times aside |
+| `long` | A running session's memory was shortened six times or more |
+| `drive` | A drive is getting full, by [drive-space](drive-space.md)'s own measure |
+| `notStarted` | A handoff has waited a day for a session to take it |
+
+- **A question's one sentence is the only thing said in a conversation that is shown**, read as it is asked for and kept nowhere. AI programs are not offered this report.
+- A question in the middle of an answer is missed. So is one more than half a megabyte back in its session's record.
+
+## Which session came from which
+
+`sessions family` (1.388.0) joins sessions by the [handoffs](design-progress.md#the-handoff-queue) between them: which wrote each, and which took it. **One started from
+another has no say over it, and does not end with it.** A handoff from before 1.388.0, or written by you, names no session's ID.
 
 ## Which repositories it looks in
 
@@ -76,12 +100,15 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | --- | --- | --- |
 | `show` | Who has the PC and who waits, the last runs, every session and what it holds, and whether the person is away. | reads only |
 | `checkouts` | Whose each changed file is, in every repository on the games list and every one a session works in. | reads only |
+| `notices` | What is worth saying once: a session that waits, a question left unanswered, one grown long, a landing stopped twice for one reason, a drive getting full, a handoff never started. | reads only |
+| `family` | Which session came from which, by the handoffs between them. | reads only |
 | `setup` | The lines that let sessions work together on this PC, and which of them are in Claude Code's settings. | reads only |
 | `plugin` | Writes the plugin that holds those lines, and the marketplace that offers it, for its own repository. Writes the plugin's own files in the folder named, and nothing else. | writes |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
 | `--root FOLDER` | `checkouts` | only this checkout (repeatable) |  |
+| `--days N` | `family` | how far back (default: 30) | `30` |
 | `--out FOLDER` | `plugin` | the checkout of that repository. Required. |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).

@@ -3,6 +3,8 @@ phobos-companion's docs/session-coordination.md, SC50 to SC59).
 
     sessions show         who has the PC, who waits, the last runs, every session and what it holds, and whether the person is away
     sessions checkouts    whose each changed file is, in every repository on the games list and every one a session works in
+    sessions notices      what is worth saying once: who waits for the person, what they were asked, a landing stopped twice (session_notices.py, 1.388.0)
+    sessions family       which session came from which, by the handoffs between them (session_family.py, 1.388.0)
     sessions setup        the lines that let sessions work together on this PC, and which of them are in Claude Code's settings (1.376.0)
 
 It gathers what others keep, and changes nothing: the claims board, the line, the landings, the edit notes, and Claude Code's own small file
@@ -317,13 +319,29 @@ def _parser():
     s = sub.add_parser("show", help="who has the PC and who waits, the last runs, every session and what it holds, and whether the person is away")
     c = sub.add_parser("checkouts", help="whose each changed file is, in every repository on the games list and every one a session works in")
     c.add_argument("--root", action="append", metavar="FOLDER", help="only this checkout (repeatable)")
+    n = sub.add_parser("notices", help="what is worth saying once: a session that waits, a question left unanswered, one grown long, a landing stopped "
+                                        "twice for one reason, a drive getting full, a handoff never started")
+    f = sub.add_parser("family", help="which session came from which, by the handoffs between them")
+    f.add_argument("--days", type=int, default=30, metavar="N", help="how far back (default: 30)")
     u = sub.add_parser("setup", help="the lines that let sessions work together on this PC, and which of them are in Claude Code's settings")
     g = sub.add_parser("plugin", help="writes the plugin that holds those lines, and the marketplace that offers it, for its own repository")
     g.add_argument("--out", required=True, metavar="FOLDER", help="the checkout of that repository")
-    for parser in (s, c, u, g):
+    for parser in (s, c, n, f, u, g):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
+
+
+def _notices(args, environ):
+    from . import session_notices
+    data = session_notices.look(environ)
+    return session_notices.report(data), data
+
+
+def _family(args, environ):
+    from . import session_family
+    data = session_family.look(environ, days=args.days, own=own_files(own_folder(environ))[0])
+    return session_family.report(data), data
 
 
 def main(argv=None, out=None, environ=None):
@@ -334,7 +352,8 @@ def main(argv=None, out=None, environ=None):
         return EXIT_USAGE if stop.code else EXIT_OK
     redact = keep if args.no_redact or args.report == "setup" else home_redactor()      # a hook is run as it is written: ~ is no folder to it
     try:
-        report, data = _show(environ) if args.report == "show" else _write_plugin(args.out) if args.report == "plugin" else _setup(environ) if args.report == "setup" else _checkouts(args, environ)
+        report, data = {"show": lambda: _show(environ), "checkouts": lambda: _checkouts(args, environ), "notices": lambda: _notices(args, environ),
+                        "family": lambda: _family(args, environ), "setup": lambda: _setup(environ), "plugin": lambda: _write_plugin(args.out)}[args.report]()
         code = EXIT_OK
     except (claims.ClaimError, games_list.GamesListError) as refused:
         report, data, code = Report(f"Refused: {refused}"), {"ok": False, "refusal": str(refused)}, EXIT_REFUSED
@@ -345,6 +364,8 @@ def main(argv=None, out=None, environ=None):
 MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"show": {"question": "Which agent sessions are at work, who waits, and does one wait for me?"},
                         "checkouts": {"question": "Whose is each unfinished file in my repositories?"},
+                        "notices": {"question": "Is there anything about my agent sessions I should know now?", "offered": False},
+                        "family": {"question": "Which agent session came from which?"},
                         "plugin": {"effect": WRITES, "note": "writes the plugin's own files in the folder named, and nothing else", "offered": False},
                         "setup": {"question": "What must I add to Claude Code's settings so that my sessions work together?"}}}
 

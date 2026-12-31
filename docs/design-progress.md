@@ -472,6 +472,7 @@ is); `PHOBOS_HANDOFFS` names another folder, for tests only. It is not a setting
 | `prompt` | The handoff as Markdown, home folder shown as `~`, as `handoff ID` prints it |
 | `queued` | When it was queued, UTC, ISO 8601 to the second |
 | `queuedBy` | Who queued it: `--by`, else `D'thorga Companion` |
+| `queuedSession` | Only where it was queued inside an agent session: that session, as `{program, id, pid, pc, seen}` (1.388.0). `taken.session` is the same for the one that took it |
 | `taken` | `null` until taken; then `{"by": "the session's name", "time": "UTC ISO 8601"}` |
 
 A file is written whole to `<id>.json.partial` and then moved over, so a reader never sees half of one. A file that is not JSON,

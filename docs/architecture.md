@@ -132,6 +132,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `away.py` | Whether the person is at this PC, and what a session is told that asks them something while they are not ([away](away.md)) |
 | `messages.py` | Words left for a session, and the one line its hook gives ([messages](messages.md)) |
 | `sessions_report.py` | Every agent session in one report, gathered from the board, the line, the landings and Claude Code's own files ([sessions](sessions.md)) |
+| `session_notices.py`, `session_family.py` | What is worth saying once about the sessions, and which came from which ([sessions](sessions.md#notices)) |
 | `night_story.py`, `session_records.py` | The story of a time away: git, the runs, the landings, what was turned back, and what an agent program's own records say, never their words ([story](story.md)) |
 | `this_pc.py` | Which PC wrote a record, by an ID worked out at each start |
 | `phone_summary.py` | What needs the person and how the PC is, with nothing private in it ([phone-summary](phone-summary.md)) |

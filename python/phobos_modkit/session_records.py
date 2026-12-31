@@ -6,7 +6,8 @@ Claude Code writes each session into a file of its own, one JSON object a line. 
 - **None of their words are kept or handed on**, but for the title the program gives a session. What is taken from a line is its time, its
   kind, the paths of files edited, the short names of commits a command made, and which kind of fault stopped an answer. Lines a session
   wrote in commands and files are kept in memory as numbers alone, so a commit's own subject can be found among them (`wrote`).
-  **The one exception is `last_words`** (1.375.0; the owner's yes of 30 Dec 2026, by card: "Yes, on a press, never kept").
+  **Two exceptions, neither ever kept**: `last_words` (1.375.0; the owner's yes of 30 Dec 2026, by card: "Yes, on a press, never kept"), and
+  `left_standing`'s one sentence, a question to the person that nobody answered (1.388.0; their yes of 1 Jan 2027, by card).
 - **They are not a promise**: their shape may change with any version. A line that does not read is passed over, and nothing is ever
   decided by them. `story` says when none could be read.
 
@@ -227,6 +228,118 @@ def last_words(identity, until=None, environ=None):
             break
     cut = any(len(one["text"]) > MOST_WORDS for one in said)
     return {"finished": bool(ended) and not on, "cut": cut, "messages": [{**one, "text": one["text"][:MOST_WORDS]} for one in said]}
+
+
+SHORTENED = b'"subtype":"compact_boundary"'
+END = 512 * 1024                # how much of a file's end is read for a question: a session's last answers, in well under a second for a week of them
+MOST_ASKED, SHORT_ASKED = 300, 40
+MARKS = re.compile(r"^\s*(?:#{1,6}|[-*>]|\d{1,3}[.)])\s+")       # a heading's, a list's or a quotation's
+CLOSING = "*_\"')\u201d\u2019 "
+ASKING = "AskUserQuestion"      # answered on its own card, so it settles a question before it
+
+
+def _file_of(identity, environ=None):
+    from . import sessions_report
+    if not re.fullmatch(r"[\w-]{1,200}", str(identity or "")):
+        return None
+    return next(sessions_report.own_folder(environ).with_name("projects").glob(f"*/{identity}.jsonl"), None)
+
+
+def shortened(identity, environ=None):
+    """How often one session's memory was shortened, or None where no record of it is here. The whole file is read, so ask of few."""
+    file = _file_of(identity, environ)
+    try:
+        with open(file, "rb") as lines:
+            return sum(SHORTENED in line[:1000] for line in lines)
+    except (OSError, TypeError):
+        return None
+
+
+def _question(text):
+    """The question a text ends with, or None. Only its last line counts, and only where a question mark ends that. A few words such as "Yes or no?"
+    bring what stands before them."""
+    lines = [plain for raw in text.strip().splitlines() if (plain := " ".join(MARKS.sub("", raw).replace("**", "").replace("`", "").split()))]
+    if not lines or not lines[-1].rstrip(CLOSING).endswith("?"):
+        return None
+    said = re.split(r"(?<=[.!?])\s+(?=\S)", lines[-1].rstrip(CLOSING))
+    asked = said.pop()
+    before = said or [part for line in lines[-2:-1] for part in re.split(r"(?<=[.!?])\s+(?=\S)", line)]
+    while before and len(asked) < SHORT_ASKED:
+        asked = f"{before.pop()} {asked}"
+    return asked if len(asked) <= MOST_ASKED else "\u2026" + asked[-MOST_ASKED:]
+
+
+def _by_the_person(line, content):
+    """Whether a line is the person's own words: not a tool's answer, another session's message or the program's own note."""
+    if line.get("isMeta") or line.get("isCompactSummary"):
+        return False
+    if isinstance(content, list) and any(isinstance(p, dict) and p.get("type") == "tool_result" for p in content):
+        return False
+    origin = line.get("origin")
+    return origin.get("kind") == "human" if isinstance(origin, dict) else not _text(content).lstrip().startswith("<")
+
+
+def _standing(file):
+    """{"name", "cwd", "question", "at"} from the end of one session's file. A question stands from the answer that ended with it until the person
+    writes again or answers a card, though the session may have said other things since."""
+    found, given, own, asked_in = {"name": None, "cwd": None, "question": None, "at": None}, None, None, None
+    with open(file, "rb") as lines:
+        lines.seek(0, 2)
+        cut = lines.tell() > END
+        lines.seek(max(0, lines.tell() - END))
+        if cut:
+            lines.readline()                                    # the rest of a line cut in two
+        for raw in lines:
+            if raw.startswith(HEAVY):
+                continue
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(line, dict):
+                continue
+            kind = line.get("type")
+            if kind == "ai-title":
+                own = line.get("aiTitle") or own
+            elif kind == "custom-title":
+                given = line.get("customTitle") or given
+            message = line.get("message")
+            if kind not in ("user", "assistant") or not isinstance(message, dict) or line.get("isSidechain") or line.get("isApiErrorMessage"):
+                continue
+            found["cwd"] = line["cwd"] if isinstance(line.get("cwd"), str) else found["cwd"]
+            content = message.get("content")
+            if kind == "user":
+                if _by_the_person(line, content):
+                    found.update(question=None, at=None)
+                continue
+            if message.get("model") == NOBODY or not isinstance(content, list):
+                continue
+            parts = [p for p in content if isinstance(p, dict)]
+            if any(p.get("type") == "tool_use" and p.get("name") == ASKING for p in parts):
+                found.update(question=None, at=None)
+            text = "\n\n".join(p["text"] for p in parts if p.get("type") == "text" and isinstance(p.get("text"), str))
+            if not text.strip() or message.get("stop_reason") not in ("end_turn", "stop_sequence"):
+                continue
+            question = _question(text)
+            if question or (asked_in and asked_in == message.get("id")):    # one answer may be a line for each of its parts: its last part counts
+                found.update(question=question, at=line.get("timestamp") if question else None)
+                asked_in = message.get("id")
+    return {**found, "name": " ".join(str(given or own or "").split())[:120] or None}
+
+
+def left_standing(since, environ=None):
+    """Every session whose file changed since a moment (seconds) and that ended an answer with a question the person never answered there:
+    [{"program", "id", "name", "cwd", "question", "at"}], the newest first. Read when asked, and kept nowhere."""
+    from . import sessions_report
+    found = []
+    for file in sessions_report.own_folder(environ).with_name("projects").glob("*/*.jsonl"):
+        try:
+            told = _standing(file) if file.stat().st_mtime >= since else None
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            continue
+        if told and told["question"]:
+            found.append({"program": "claude-code", "id": file.stem, **told})
+    return sorted(found, key=lambda s: agent_programs.seconds(s["at"]) or 0, reverse=True)
 
 
 READERS = {"claude-code": claude_code}

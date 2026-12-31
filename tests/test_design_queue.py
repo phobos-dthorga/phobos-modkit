@@ -67,6 +67,15 @@ class Queue(unittest.TestCase):
         self.assertEqual(printed.rstrip("\n"), saved["prompt"].rstrip("\n"))
         self.assertEqual([], list(self.queue.glob("*.partial")))
 
+    def test_the_session_that_queued_it_and_the_one_that_took_it_are_kept(self):
+        """1.388.0, slice cc-s26. Outside every session nothing is added, so an older kit reads the file as before."""
+        self.environ.update(CLAUDE_CODE_SESSION_ID="s-1", CLAUDE_PID="4321")
+        record = self.add("ab-s2")[1]["handoff"]
+        self.assertEqual(("claude-code", "s-1", 4321), tuple(record["queuedSession"][k] for k in ("program", "id", "pid")))
+        self.environ["CLAUDE_CODE_SESSION_ID"] = "s-2"
+        taken = self.run_dp("queue-take", "ab-s2", "--by", "session two")[1]["handoff"]
+        self.assertEqual(("s-1", "s-2", "session two"), (taken["queuedSession"]["id"], taken["taken"]["session"]["id"], taken["taken"]["by"]))
+
     def test_modes_a_warning_keeps_its_stops_and_no_go_is_plan(self):
         self.write("config/decisions.json", json.dumps({"schemaVersion": 1, "decisions": [
             {"id": "ab-open", "question": "Which hull?", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],

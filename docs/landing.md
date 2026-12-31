@@ -12,6 +12,7 @@ joins them with what `main` holds by then, runs the repository's gate, commits, 
 - **Your files are kept as they are at that moment**, so the checkout is free for your next piece of work at once.
 - **A file two sessions changed is refused at the start**, naming the other. Then give your part yourself (below). It never guesses.
 - **It says at once where it would [clash](clashes.md)** with another session's unfinished work, and goes on all the same.
+- **It says which files you changed and did not name** (1.388.0), and again when it stops. `resume` takes only named files: `drop`, then `start` with all.
 - **When it stops, it says where and why.** Mend it in the checkout, then `land resume --by SESSION`.
 - **Exit codes**: 0 on main; 1 stopped; 3 refused before anything began; 75 the turn never came.
 

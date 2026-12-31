@@ -10,6 +10,24 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   name; it now looks for a path to a Python. No tool changed.
 - **The session plugin's page names the Companion's panel as it is called**: Let your sessions work together.
 
+## [1.388.0] - 2027-01-01
+
+Slice cc-s26.1 and slice cc-s27.1 of phobos-rimworld's design lists (the owner's go of 1 Jan 2027, by card: "The parts with no
+screen now"). The pages follow the mock-up.
+
+### Added
+
+- **`sessions notices` says what is worth knowing once** ([sessions](docs/sessions.md#notices)): a session that has waited 20 minutes for you, a question left
+  unanswered in a session's last words, a landing stopped twice for one reason, a session whose memory was shortened six times or more, a drive getting
+  full, and a handoff nobody took for a day. All of it is plain code. A question's one sentence is read when asked for, and kept nowhere.
+- **`sessions family` says which session came from which**, by the handoffs between them. A handoff now keeps the ID of the session that wrote it and of
+  the one that took it.
+
+### Changed
+
+- **`land` says which files you changed and did not name** ([land](docs/landing.md)): as it starts, in `look`, and again where it stops, since the file left out is
+  often why. It also keeps each stop, not only the last.
+
 ## [1.387.0] - 2026-12-31
 
 ### Changed
