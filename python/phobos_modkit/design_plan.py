@@ -5,7 +5,8 @@ that has design lists (the owner's card ho-across-repositories, 19 Dec 2026). De
 
 - **Ready**: firm slices not built, with a go, every slice in `after` built, and every other wait cleared (an answered card or a
   picked pick counts as cleared, to act on first; an open card, an open pick or a list's own `waits` words do not), as the handoff's
-  "build" mode reads it, so a slice ready here is one `handoff` hands off without a warning.
+  "build" mode reads it, so a slice ready here is one `handoff` hands off without a warning. **Judged on what is left to build**
+  (1.389.0): a slice whose every unbuilt piece waits is held back with those reasons, and a built piece's files clash with nothing.
 - **Waves**: the ready slices, then those that wait only on slices placed in an earlier wave, sorted greedily in the order the
   lists plan them: each goes in the first wave after its `after` where no slice changes the same files. The best sort is not needed
   for a handful of slices (HO4).
@@ -88,7 +89,9 @@ def plan(repositories, meanings=(), environ=None, crossed=True):
     entries, held_back, waiting = {}, [], []
     for repository in repositories:
         name, root = repository["repository"], repository["root"]
-        built = {s["id"] for p in repository["projects"] for s in p["slices"] if s["steps"]["built"]}
+        built = dp.built_ids(repository["projects"])
+        # A slice may come after one piece of another: until that piece is built, it waits for the slice that holds it.
+        holder = {p["id"]: s["id"] for r in repository["projects"] for s in r["slices"] for p in s["pieces"]}
         for project in repository["projects"]:
             for one in project["slices"]:
                 if one["state"] != dp.FIRM or one["steps"]["built"]:
@@ -102,13 +105,14 @@ def plan(repositories, meanings=(), environ=None, crossed=True):
                 if open_:
                     held_back.append({**base, "waitsOn": [w["words"] for w in open_]})
                     continue
-                touches = dp.slice_touches(one)
+                touches = dp.slice_touches(one, left=True)
                 raises, missing = dp.touched_mods(root, touches, environ, folders)
                 entries[_key(name, one["id"])] = {
                     **base, "file": project["file"].replace("\\", "/"), "touchesRaw": touches,
                     "touches": [dp.touch_words(t, name) for t in touches], "knowsTouches": bool(touches),
                     "raises": raises, "notOnThisPc": missing,
-                    "after": [_key(name, a) for a in one["after"] if a not in built]}
+                    "after": list(dict.fromkeys(_key(name, holder.get(a, a)) for a in one["after"] if a not in built)),
+                    "waitingPieces": [{"id": p["id"], "waitsOn": p["waitsOn"]} for p in one["pieces"] if p["waitsOn"]]}
     # Keep only slices whose unbuilt `after` can itself be built: a slice after one held back waits with it.
     changed = True
     while changed:
@@ -232,6 +236,11 @@ def _name(entry, single):
     return entry["id"] if single else f"{entry['repository']} {entry['id']}"
 
 
+def _not_yet(entry):
+    """The pieces of a ready slice that still wait, so nobody starts one of them."""
+    return "".join(f"; not yet {p['id']}, which waits on {'; '.join(p['waitsOn'])}" for p in entry["waitingPieces"])
+
+
 def _raises(entry):
     return ", ".join(m["mod"] + (f" ({m['repository']})" if m["repository"] else "") for m in entry["raises"]) or (
         "not known" if not entry["knowsTouches"] else "no mod")
@@ -260,7 +269,7 @@ def plan_report(data, how=None):
             rep.section(f"{repository['repository']}: its design lists are refused", Bullets([repository["refusal"]]))
     if data["ready"]:
         rep.section("Ready to build now", Table(["Slice", "Project", "What it builds", "Raises", "Touches"], [
-            [_name(e, single), e["projectTitle"], e["name"], _raises(e), ", ".join(f"`{t}`" for t in e["touches"]) or "none named"]
+            [_name(e, single), e["projectTitle"], e["name"] + _not_yet(e), _raises(e), ", ".join(f"`{t}`" for t in e["touches"]) or "none named"]
             for e in data["ready"]]))
     else:
         rep.section("Ready to build now", Bullets(["No slice has a go with every wait cleared"]))

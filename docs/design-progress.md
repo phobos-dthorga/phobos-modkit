@@ -96,7 +96,7 @@ dp-s1").
 | `tests` | Optional (1.286.0). The test-list rows that show it working, by their `#` (`"1520"`), for "seen in play". A row in another repository's test list is `{"repository": "phobos-companion", "row": "12"}` (1.310.0). [Seen in play](#seen-in-play) |
 | `touches` | Optional (1.289.0). What it changes: paths in its repository, `"record: PATH"`, or `{"repository": ..., "path": ...}`. [What a slice touches](#what-a-slice-touches) |
 | `built` | Where it was built: a list of `{"mod": ..., "version": "1.2.3"}`, `mod` being any name its product goes by (`config/products.json`). Add `"repository": "phobos-modkit"` for a version of another repository (1.284.0). **Work that changed no product's files** (design lists, records) names its commit instead, `{"commit": "2698a1a8e"}` (1.292.0, [built by its commit](#a-slice-built-by-its-commit)). Only on a slice without pieces |
-| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`; from 0 where a record counts from 0, 1.287.0), `name`, `rows`, `tests`, `touches`, `built`, and a `state` of `firm`, `dropped` or `merged` |
+| `pieces` | Optional, one level only. A piece has `id` (the slice's ID, a dot and a number: `wi-s2.3`; from 0 where a record counts from 0, 1.287.0), `name`, `rows`, `tests`, `touches`, `built`, and a `state` of `firm`, `dropped` or `merged`. It may also have its own `go`, `after` and `waits` (read since 1.389.0; the slice's `go` covers a piece that names none) |
 
 ## The steps, and what a slice waits on
 
@@ -108,7 +108,8 @@ dp-s1").
 | Seen in play | Every test row in its `tests` and its firm pieces' `tests` has a passed verdict (1.286.0, `dp-s4`, the owner's card `dp-seen`); `false` while any has not; `null` for a slice that is not firm, names no rows, or none of whose rows' test lists can be read. [Seen in play](#seen-in-play) |
 
 A firm slice not yet built **waits on** "a go" while its `go` is `"waits"`, on each slice in `after` not yet built, and on its
-`waits`. A firm slice or a sketch also waits on each card naming it ("card wi-halls", or "card wi-halls (answered, to act on)") and
+`waits`. **It is judged on what is left to build** (1.389.0): when every piece not yet built waits, the slice waits on them, each with its
+reason; while one piece can be built, it does not, and the others say what they wait on. A firm slice or a sketch also waits on each card naming it ("card wi-halls", or "card wi-halls (answered, to act on)") and
 each pick naming it ("pick wi-hall-art", or "(picked, to apply)"), built or not. The steps need not come in order: a slice may be
 built with a card still open.
 
@@ -117,8 +118,8 @@ beside the words in `waitsOn`, in the same order:
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `go`, `slice` (another slice in `after`), `card`, `pick`, or `words` (a list's own `waits` text) |
-| `id` | The slice, card or pick it names; `null` for a go and for words |
+| `kind` | `go`, `slice` (another slice in `after`), `card`, `pick`, `words` (a list's own `waits` text), or `piece` (one of its own, 1.389.0) |
+| `id` | The slice, card, pick or piece it names; `null` for a go and for words |
 | `done` | `true` for a card already answered or a pick already picked, which waits on a session to act on it |
 | `owner` | `true` when it waits on the owner: a go, a card not answered, a pick not picked |
 | `words` | The same words as in `waitsOn` |
@@ -267,7 +268,7 @@ own reading (`claims.meanings`, `claims.file_of`).
 
 | Part | What it is |
 | --- | --- |
-| Ready | Firm slices not built, with a go, every slice in `after` built, and every other wait cleared: as `handoff` reads "build", so a ready slice hands off without a warning. An answered card or a picked pick counts as cleared (to act on first); an open card, an open pick or a list's own `waits` words hold it back |
+| Ready | Firm slices not built, with a go, every slice in `after` built, and every other wait cleared: as `handoff` reads "build", so a ready slice hands off without a warning. An answered card or a picked pick counts as cleared (to act on first); an open card, an open pick or a list's own `waits` words hold it back, and so does every piece left to build having a wait of its own (1.389.0). `waitingPieces` names those of a ready slice that wait |
 | Waves | The ready slices, then those waiting only on slices placed in an earlier wave. A greedy sort in the order the lists plan them: each slice goes in the first wave after the slices it comes after where no slice changes the same files (HO4: the best sort is not needed for a handful) |
 | Held back | Slices with a go and a wait open, with those waits; a slice after one held back waits with it, and slices after one another in a ring are held back, never looped |
 | Waiting for the owner's go | Firm slices with no go, by repository |

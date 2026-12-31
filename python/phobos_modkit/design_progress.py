@@ -249,11 +249,12 @@ def _touches(item, where):
     return found
 
 
-def slice_touches(one):
-    """What a slice touches: its own `touches` and its firm pieces', each once, in order. [] when none names any."""
+def slice_touches(one, left=False):
+    """What a slice touches: its own `touches` and its firm pieces', each once, in order. [] when none names any. With <left>, what
+    is left to build: a piece already built is passed over (1.389.0)."""
     found = list(one.get("touches") or [])
     for piece in one.get("pieces", []):
-        if piece["state"] == FIRM:
+        if piece["state"] == FIRM and not (left and piece["built"]):
             found += [t for t in piece.get("touches") or [] if t not in found]
     return found
 
@@ -340,6 +341,9 @@ def _piece(item, slice_id, number, where):
     if "pieces" in item:
         raise DesignError(f"{where}: a piece never has pieces of its own (one level only)")
     return {"id": piece_id, "name": _words(item, "name", where, limit=300), **_state_fields(item, where, (FIRM, DROPPED, MERGED)),
+            # None says nothing of a go, so the slice's own covers it.
+            "go": _go(item, where) if "go" in item else None, "after": _list_of_words(item, "after", where),
+            "waits": _list_of_words(item, "waits", where),
             "rows": _list_of_words(item, "rows", where), "tests": _tests(item, where),
             "built": _built(item, where), "touches": _touches(item, where)}
 
@@ -963,6 +967,33 @@ def built_step(one):
     return all(p["built"] for p in live) if live else bool(one["built"])
 
 
+def piece_waits(one, built):
+    """What each piece left to build waits on by itself (1.389.0), {piece ID: [words]}: its own `waits`, a go it says it has not, and
+    each slice or piece it comes after that is not in <built>. A piece after another of its own slice waits only while that one
+    does, since one session builds them in order."""
+    left = {p["id"]: p for p in one["pieces"] if p["state"] == FIRM and not p["built"]}
+    found = {}
+    for piece_id, piece in left.items():
+        found[piece_id] = ["a go"] if piece["go"] == WAITS else []
+        found[piece_id] += [f"slice {a}" for a in piece["after"] if a not in built and a not in left] + piece["waits"]
+    changed = True
+    while changed:
+        changed = False
+        for piece_id, piece in left.items():
+            for after in piece["after"]:
+                words = f"piece {after}"
+                if found.get(after) and words not in found[piece_id]:
+                    found[piece_id].append(words)
+                    changed = True
+    return found
+
+
+def built_ids(projects):
+    """Every slice and piece that is built, by ID."""
+    return {s["id"] for p in projects for s in p["slices"] if built_step(s)} | {
+        piece["id"] for p in projects for s in p["slices"] for piece in s["pieces"] if piece["built"]}
+
+
 def _naming(items, one):
     """The cards or picks whose `slices` name this slice or one of its pieces."""
     wanted = {one["id"], *(p["id"] for p in one["pieces"])}
@@ -975,7 +1006,7 @@ def progress(projects, cards=None, picks=None, standing=None, unread=None, other
     None, with the reason under notYet. "Seen in play" (1.286.0) is worked out from <standing>, each test row's standing as
     test_rows gives it, with the count under `seen`; with standing None it stays None, with <unread> or a reason under notYet.
     <others> holds the same for each other repository whose rows a slice names (1.310.0, other_test_rows)."""
-    built = {s["id"] for p in projects for s in p["slices"] if built_step(s)}
+    built = built_ids(projects)
     out = []
     for project in projects:
         rows = []
@@ -990,13 +1021,18 @@ def progress(projects, cards=None, picks=None, standing=None, unread=None, other
                 waits += [_wait(WORDS, words=w) for w in one["waits"]]
                 waits += [_wait(CARD, c["id"], done=bool(c.get("answer")), owner=not c.get("answer")) for c in blocking]
                 waits += [_wait(PICK, p["id"], done=bool(p.get("answer")), owner=not p.get("answer")) for p in _naming(picks, one)]
+            # A slice is judged on what is left of it (1.389.0): it waits when every piece not built does.
+            of_pieces = piece_waits(one, built) if one["state"] == FIRM else {}
+            if of_pieces and all(of_pieces.values()):
+                waits += [_wait(PIECE, piece_id, owner="a go" in words and one["go"] != WAITS,
+                                words=f"piece {piece_id}: {'; '.join(words)}") for piece_id, words in of_pieces.items()]
             pieces_built = sum(1 for p in one["pieces"] if p["state"] == FIRM and p["built"])
             pieces_live = sum(1 for p in one["pieces"] if p["state"] == FIRM)
             answered = None if cards is None or one["state"] != FIRM else not blocking
             seen, count, why_not = seen_step(one, standing, unread, others)
             not_yet = {**({"seenInPlay": why_not} if why_not else {}),
                        **({"answered": ANSWERED_NO_CARDS} if cards is None else {})}
-            rows.append({**one, "steps": {"designed": one["state"] == FIRM, "answered": answered, "built": built_step(one),
+            rows.append({**one, "pieces": [{**p, "waitsOn": of_pieces.get(p["id"], [])} for p in one["pieces"]], "steps": {"designed": one["state"] == FIRM, "answered": answered, "built": built_step(one),
                                           "seenInPlay": seen},
                          "seen": count, "notYet": not_yet, "cards": [c["id"] for c in blocking],
                          "piecesBuilt": pieces_built, "piecesLive": pieces_live,
@@ -1008,8 +1044,9 @@ def progress(projects, cards=None, picks=None, standing=None, unread=None, other
 
 # What a slice waits on, for a page to link (1.285.0, phobos-rimworld's slice dp-s3, DP10): its kind, the ID it names, whether
 # that card is answered or that pick picked, whether it waits on the owner (a go, an unanswered card, an unpicked pick), and the
-# words `waitsOn` has always given. Another slice and a list's own words wait on no one in particular.
-GO, SLICE, CARD, PICK, WORDS = "go", "slice", "card", "pick", "words"
+# words `waitsOn` has always given. Another slice and a list's own words wait on no one in particular. A piece (1.389.0) is one of
+# the slice's own, told only when every piece left to build waits.
+GO, SLICE, CARD, PICK, WORDS, PIECE = "go", "slice", "card", "pick", "words", "piece"
 _DONE_WORDS = {CARD: " (answered, to act on)", PICK: " (picked, to apply)"}
 
 
@@ -1344,6 +1381,7 @@ def handoff(repositories, wanted, environ=None):
         raise DesignError(f"{one['id']} is {one['state']}" + (f": {one['why']}" if one.get("why") else f" into {one.get('into')}")
                           + ", so there is nothing to hand off")
     every = {s["id"]: s for p in repository["projects"] for s in p["slices"]}
+    every |= {p["id"]: {**p, "steps": {"built": bool(p["built"])}, "pieces": []} for s in list(every.values()) for p in s["pieces"]}
     waits = one["waitsFor"]
     if one["steps"]["built"]:
         mode = BUILT
@@ -1354,6 +1392,8 @@ def handoff(repositories, wanted, environ=None):
     else:
         mode = BUILD
     stops = [w["words"] for w in waits if not w["done"]] if mode == WARN else []
+    if mode == BUILD and piece and piece.get("waitsOn"):
+        mode, stops = WARN, [f"piece {piece['id']}: {'; '.join(piece['waitsOn'])}"]
     cards, picks_ = cards_and_picks(root, environ)
     named_cards, named_picks = _naming(cards, one), _naming(picks_, one)
     records = project["records"]
@@ -1388,7 +1428,8 @@ def handoff(repositories, wanted, environ=None):
         "builtIn": built_in,
         "slice": {"id": one["id"], "handed": {"id": handed["id"], "name": handed["name"]}, "name": one["name"], "state": one["state"], "rows": one["rows"], "tests": one["tests"],
                   "piece": {"id": piece["id"], "name": piece["name"], "rows": piece["rows"]} if piece else None,
-                  "pieces": [{"id": p["id"], "name": p["name"], "state": p["state"], "built": p["built"], "rows": p["rows"]}
+                  "pieces": [{"id": p["id"], "name": p["name"], "state": p["state"], "built": p["built"], "rows": p["rows"],
+                              "waitsOn": p.get("waitsOn", [])}
                              for p in one["pieces"]],
                   "built": [b for e in (one, *one["pieces"]) for b in e["built"]]},
         "project": {"id": project["id"], "title": project["title"], "file": list_file, "records": records},
@@ -1527,7 +1568,8 @@ def handoff_report(data):
     elif one["piece"]:
         build.append(f"Asked for its piece {one['piece']['id']}, {one['piece']['name']}: the handoff is for the whole slice")
     build += [f"Piece {p['id']}: {p['name']}" + (f" (built: {_built_words({'built': p['built'], 'pieces': []})})"
-                                                  if p["built"] else "" if p["state"] == FIRM else f" ({p['state']})")
+                                                  if p["built"] else f" ({p['state']})" if p["state"] != FIRM
+                                                  else f" (not yet: it waits on {'; '.join(p['waitsOn'])})" if p["waitsOn"] else "")
               for p in one["pieces"]]
     if data["readFirst"]["touches"]:
         build.append("Touches: " + ", ".join(f"`{t['words']}`" for t in data["readFirst"]["touches"]))

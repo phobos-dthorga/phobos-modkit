@@ -270,5 +270,69 @@ class Plan(Base):
         self.assertEqual(self.plan(repo), self.plan(repo))
 
 
+class WhatIsLeft(Base):
+    """Ready is judged on the pieces not yet built (1.389.0, phobos-companion's CC100, CC101 and CC111)."""
+
+    def pieces(self, *found, **more):
+        return one("ab-s1", pieces=[{"id": f"ab-s1.{n}", "name": f"P{n}", **p} for n, p in enumerate(found, 1)], **more)
+
+    def lists(self, *slices):
+        self.made = getattr(self, "made", 0) + 1
+        repo = Repo(self.base, f"repo{self.made}")
+        repo.lists(project("ab", list(slices)))
+        return repo
+
+    BUILT = [{"mod": "Alpha Mod", "version": "1.0.0"}]
+
+    def test_every_piece_left_waiting_holds_the_slice_back_with_its_reasons(self):
+        repo = self.lists(self.pieces({"built": self.BUILT}, {"waits": ["the owner's picks"]}, {"go": "waits"}))
+        _, data = self.plan(repo)
+        self.assertEqual([], data["ready"])
+        self.assertEqual(["piece ab-s1.2: the owner's picks", "piece ab-s1.3: a go"], data["heldBack"][0]["waitsOn"])
+        _, listed = self.run_dp("list", "--root", str(repo.root), "--json")
+        waits = listed["repositories"][0]["projects"][0]["slices"][0]["waitsFor"]
+        self.assertEqual([("piece", "ab-s1.2", False), ("piece", "ab-s1.3", True)], [(w["kind"], w["id"], w["owner"]) for w in waits])
+        self.assertEqual("warn", self.run_dp("handoff", "ab-s1", "--root", str(repo.root), "--json")[1]["mode"])
+
+    def test_one_piece_free_keeps_it_ready_and_names_those_that_wait(self):
+        repo = self.lists(self.pieces({}, {"waits": ["the owner's picks"]}))
+        _, data = self.plan(repo)
+        self.assertEqual([{"id": "ab-s1.2", "waitsOn": ["the owner's picks"]}], data["ready"][0]["waitingPieces"])
+        self.assertIn("not yet ab-s1.2, which waits on the owner's picks", self.plan(repo, as_json=False)[1])
+        _, text = self.run_dp("handoff", "ab-s1", "--root", str(repo.root))
+        self.assertIn("P2 (not yet: it waits on the owner's picks)", text)
+        self.assertEqual("warn", self.run_dp("handoff", "ab-s1.2", "--root", str(repo.root), "--json")[1]["mode"])
+
+    def test_a_built_piece_s_wait_and_files_count_no_more(self):
+        repo = self.lists(self.pieces({"built": self.BUILT, "waits": ["long gone"], "touches": ["src/Alpha/"]}, {"touches": ["src/B/"]}),
+                          one("ab-s2", touches=["src/Alpha/x.cs"]))
+        _, data = self.plan(repo)
+        self.assertEqual([["ab-s1", "ab-s2"]], [[e["id"] for e in w] for w in data["waves"]])
+        self.assertEqual(["src/B/"], data["ready"][0]["touches"])
+
+    def test_a_piece_after_another_waits_only_while_that_one_does(self):
+        order = [{}, {"after": ["ab-s1.1"]}]
+        self.assertEqual(["ab-s1"], [e["id"] for e in self.plan(self.lists(self.pieces(*order)))[1]["ready"]])
+        repo = self.lists(self.pieces({"waits": ["a letter"]}, order[1]))
+        self.assertEqual(["piece ab-s1.1: a letter", "piece ab-s1.2: piece ab-s1.1"], self.plan(repo)[1]["heldBack"][0]["waitsOn"])
+        ring = self.lists(self.pieces({"after": ["ab-s1.2"]}, {"after": ["ab-s1.1"]}))
+        self.assertEqual(["ab-s1"], [e["id"] for e in self.plan(ring)[1]["ready"]])
+
+    def test_a_piece_after_an_unbuilt_slice_waits_for_it(self):
+        repo = self.lists(self.pieces({"after": ["ab-s2"]}), one("ab-s2"))
+        self.assertEqual(["piece ab-s1.1: slice ab-s2"], self.plan(repo)[1]["heldBack"][0]["waitsOn"])
+
+    def test_a_slice_after_one_piece_follows_that_piece(self):
+        later = one("ab-s2", after=["ab-s1.1"])
+        _, data = self.plan(self.lists(self.pieces({"built": self.BUILT}, {"waits": ["a letter"]}), later))
+        self.assertEqual(["ab-s2"], [e["id"] for e in data["ready"]])
+        _, data = self.plan(self.lists(self.pieces({}, {}), later))
+        self.assertEqual([["ab-s1"], ["ab-s2"]], [[e["id"] for e in w] for w in data["waves"]])
+
+    def test_an_after_no_list_holds_is_refused_on_a_piece_too(self):
+        with self.assertRaises(dp.DesignError):
+            dp.load(self.lists(self.pieces({"after": ["ab-s9"]})).root, self.environ)
+
+
 if __name__ == "__main__":
     unittest.main()

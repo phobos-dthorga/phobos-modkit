@@ -10,6 +10,26 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
   name; it now looks for a path to a Python. No tool changed.
 - **The session plugin's page names the Companion's panel as it is called**: Let your sessions work together.
 
+## [1.389.0] - 2027-01-01
+
+Slice cc-s25.1 of phobos-rimworld's design lists (the owner's go of 1 Jan 2027, by card: "Yes, build that part"). The
+page follows with a go of its own.
+
+### Added
+
+- **A slice's piece may have its own `waits`, `after` and `go`** ([design progress](docs/design-progress.md#a-slice)). Lists wrote them already, and the reader
+  passed over them without a word. A handoff now says beside each piece what it still waits on.
+
+### Changed
+
+- **"Ready" is judged on what is left to build** ([the plan](docs/design-progress.md#the-plan)). A slice whose every piece not yet built waits is held back, with
+  those reasons, in the plan, the list and its handoff. A ready one names the pieces that must wait. A piece already built no longer makes a clash
+  with another slice's files.
+
+### Fixed
+
+- **A slice that comes after one piece of another is free once that piece is built.** It used to wait for ever, since only whole slices were looked up.
+
 ## [1.388.0] - 2027-01-01
 
 Slice cc-s26.1 and slice cc-s27.1 of phobos-rimworld's design lists (the owner's go of 1 Jan 2027, by card: "The parts with no
