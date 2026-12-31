@@ -364,6 +364,7 @@ def session_start(found, start, environ=None):
     if mine is None:
         if top is not None and _within(start, top):
             return found, None
+        start = Path(start).resolve()               # as write_own keeps it: through a link, and past Windows' short names
         here = [h for h in found if h.get("root") and _within(start, Path(h["root"]))]
         return here, here[0]["repository"] if here else None
     return for_repositories(found, [mine.name]), mine.name

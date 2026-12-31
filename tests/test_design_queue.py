@@ -2,9 +2,11 @@
 design-progress queue-add, queue-list, queue-take and queue-brief, one file per handoff in a folder of the Companion's. Synthetic
 lists, rules files, games lists and throwaway folders only."""
 from datetime import datetime, timezone
+import importlib.util
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
@@ -264,6 +266,19 @@ class OwnWords(Queue):
         self.assertEqual("other", self.run_dp("queue-brief", "--root", str(self.base / "other"), "--session-start")[1]["repository"])
         self.assertEqual(0, self.run_dp("queue-brief", "--root", str(self.root), "--session-start")[1]["open"])
 
+    def test_its_folder_is_known_through_a_link_too(self):
+        """1.383.1: GitHub's Windows gives its temporary folder by a short name, and nothing was told."""
+        self.environ["PHOBOS_COMPANION_GAMES"] = str(self.base / "none.json")
+        self.written()
+        link = self.base / "linked"
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(self.base / "other"), str(link))
+            self.addCleanup(link.rmdir)                             # the link alone, before its folder goes
+        else:
+            link.symlink_to(self.base / "other", target_is_directory=True)
+        self.assertEqual("other", self.run_dp("queue-brief", "--root", str(link), "--session-start")[1]["repository"])
+
     def test_what_is_refused(self):
         self.assertIn("a name", self.written(name="  ")[1]["refusal"])
         self.assertIn("needs words", self.written(words=" \n")[1]["refusal"])
@@ -286,6 +301,7 @@ class OwnWords(Queue):
         self.environ["PHOBOS_HANDOFF_OPENS_IN"] = "both"
         self.assertEqual("both", self.page()["opensIn"])
 
+    @unittest.skipUnless(importlib.util.find_spec("lsprotocol") and importlib.util.find_spec("pygls"), "pygls is not installed")
     def test_the_editors_show_it_before_its_name_as_somebody_s_own_words(self):
         from phobos_modkit.lsp import server
         wanted = self.written()[1]["handoff"]["id"]

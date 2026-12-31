@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.383.1] - 2026-12-31
+
+### Fixed
+
+- **A session hears of a handoff in the person's own words where its project is opened through a link**, or by one of Windows' short folder names.
+  The handoff kept the folder's full name, and the two were compared as written.
+- **A test of the handoff queue needs the editors' library only where that is installed.** It and the fault above failed 1.382.0's and 1.383.0's
+  check on GitHub, and passed on the owner's PC.
+
 ## [1.383.0] - 2026-12-31
 
 ### Added
