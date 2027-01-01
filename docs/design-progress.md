@@ -483,7 +483,7 @@ has another `format` or lacks a field is skipped by `queue-list` and named under
 
 | Report | What it does | `--json` gives, under `data` |
 | --- | --- | --- |
-| `queue-add ID --root REPO [--by NAME]` | Runs the handoff for ID and saves it. Exit 1, with `refusal`, when refused; an untaken one already queued is named in `existing` | `handoff`: the record as saved |
+| `queue-add ID --root REPO [--by NAME] [--with-words]` | Runs the handoff for ID and saves it. With `--with-words`, the words on standard input come first in it, whole, under "From the person, first:" (1.391.0). Exit 1, with `refusal`, when refused; an untaken one already queued is named in `existing` | `handoff`: the record as saved |
 | `queue-list [--all] [--root REPO ...]` | The handoffs not taken yet, newest first (`--all`: taken ones too); with `--root`, only those repositories' | `handoffs`, `open` (how many are not taken), `folder`, `unread` |
 | `queue-take ID --by NAME [--force]` | Marks one taken. ID is a handoff's id, or a slice's ID for its newest untaken handoff. Exit 1 when already taken, unless `--force` | `handoff`: the record as it now reads |
 | `queue-brief --root DIR [--session-start]` | The handoffs not taken for a session's start; nothing when none. `--session-start` reads the folder as `screen-notes brief --session-start` does: inside a repository on the games list, that repository's; in the games list's root, every one; anywhere else, none | `repository`, `open`, `handoffs` |
@@ -552,6 +552,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `--root VALUE` | `plan` | a repository (repeatable; default: every repository on the games list that has design lists, else the current folder) |  |
 | `ID` | `queue-add` | the slice's ID (a piece's ID queues its slice) |  |
 | `--by VALUE` | `queue-add` | who queued it (default: D'thorga Companion) |  |
+| `--with-words` | `queue-add` | put the words on standard input first in it, whole, under "From the person, first:" |  |
 | `--all` | `queue-list` | the taken ones too |  |
 | `--root VALUE` | `queue-list` | only this repository's handoffs (repeatable; default: every one) |  |
 | `ID` | `queue-take` | the handoff's id, or a slice's ID for its newest handoff not taken |  |

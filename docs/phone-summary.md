@@ -13,7 +13,7 @@ leave the PC, for a phone app and for [D'thorga Companion's](https://github.com/
 
 ## What counts as needing you
 
-One count, worked out here and nowhere else:
+One count, worked out here and nowhere else ([next-work](next-work.md) shows the same things whole):
 
 | It counts | It does not |
 | --- | --- |

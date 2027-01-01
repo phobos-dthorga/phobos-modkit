@@ -53,21 +53,22 @@ def _open_waits(one):
     return [w for w in one["waitsFor"] if not w["done"] and w["kind"] != dp.SLICE]
 
 
+def claimed_touch(what, touches, home):
+    """The touch a claim's words cover, or None: they name one file or folder, in the touch's repository or in none, and the two overlap. <home>
+    is the repository of a touch that names none. The one rule for it (next_work.py asks it too, 1.391.0)."""
+    claimed_in, claimed = claims_mod.file_of(what)
+    if not claimed:
+        return None
+    return next((t for t in touches if claimed_in in (None, (t.get("repository") or home).casefold()) and dp.paths_overlap(claimed, t["path"])), None)
+
+
 def _held(entry, meanings):
     """Each claim on the board that covers the slice: its list file, a path or record it touches, or its mod's next version."""
-    repository = entry["repository"].casefold()
-    paths = [entry["file"]] + [t["path"] for t in entry["touchesRaw"] if (t.get("repository") or entry["repository"]) ==
-                               entry["repository"]]
-    others = [(t["repository"].casefold(), t["path"]) for t in entry["touchesRaw"]
-              if t.get("repository") and t["repository"] != entry["repository"]]
+    covered = [{"repository": None, "path": entry["file"]}, *entry["touchesRaw"]]
     found = []
     for claim in meanings:
-        what, why = claim["what"], None
-        claimed_in, claimed = claims_mod.file_of(what)
-        if claimed:
-            if (claimed_in in (None, repository) and any(dp.paths_overlap(claimed, p) for p in paths)) or any(
-                    claimed_in in (None, r) and dp.paths_overlap(claimed, p) for r, p in others):
-                why = what
+        what = claim["what"]
+        why = what if claimed_touch(what, covered, entry["repository"]) else None
         if why is None and claim.get("version"):
             for mod in entry["raises"]:
                 newer = mod["latest"] is None or dp._version_key(claim["version"]) > dp._version_key(mod["latest"])
@@ -80,10 +81,11 @@ def _held(entry, meanings):
     return found
 
 
-def plan(repositories, meanings=(), environ=None, crossed=True):
+def plan(repositories, meanings=(), environ=None, crossed=True, raw=False):
     """The plan (HO4) from <repositories> as design_progress's `_each(... progress ...)` gives them, and <meanings>, the board's
     claims as claims.meanings reads them. Returns data for the report and for D'thorga Companion's Run together view. Without
-    <crossed>, what built slices changed is not asked of git, which is most of the time it takes."""
+    <crossed>, what built slices changed is not asked of git, which is most of the time it takes. With <raw>, each slice keeps its touches as the list
+    reader gives them (`touchesRaw`), for a caller that compares them again."""
     folders = {r["repository"]: Path(r["root"]) for r in repositories}
     single = len(repositories) == 1
     entries, held_back, waiting = {}, [], []
@@ -193,7 +195,7 @@ def plan(repositories, meanings=(), environ=None, crossed=True):
         return found["overlaps"] if found else []
 
     def public(entry):
-        return {k: v for k, v in entry.items() if k not in ("touchesRaw", "single")} | {"builtOverlaps": overlaps(entry)} | {
+        return {k: v for k, v in entry.items() if k != "single" and (raw or k != "touchesRaw")} | {"builtOverlaps": overlaps(entry)} | {
             "after": [a[1] for a in entry["after"]], "wave": placed[(entry["repository"], entry["id"])] + 1,
             "clashes": [_public_clash(c) for c in entry["clashes"] if c["kind"] != MOD]}
 

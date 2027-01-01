@@ -44,6 +44,7 @@ _REST = {
     "sessions": (".sessions_report", "every agent session at work on this PC: who has it, who waits, what each one does and holds, "
                  "and whose each unfinished file is"),
     "phone-summary": (".phone_summary", "what needs the person, and how the PC and its sessions are, small enough for a phone and with nothing private in it"),
+    "next-work": (".next_work", "what needs the person, which designed work can be started side by side now, and why the rest is held back"),
     "messages": (".messages", "words left for an agent session, by the person or another session, which it hears of at its next step"),
     "clashes": (".clashes", "where two agent sessions' unfinished work would clash once both reach main, said before either gets there"),
     "story": (".night_story", "what every agent session did, landed, failed at and had turned back while the person was away, in order"),

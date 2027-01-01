@@ -135,6 +135,7 @@ recorders are out of scope) are in `AGENTS.md`, "What belongs here".
 | `session_notices.py`, `session_family.py` | What is worth saying once about the sessions, and which came from which ([sessions](sessions.md#notices)) |
 | `night_story.py`, `session_records.py` | The story of a time away: git, the runs, the landings, what was turned back, and what an agent program's own records say, never their words ([story](story.md)) |
 | `this_pc.py` | Which PC wrote a record, by an ID worked out at each start |
+| `next_work.py` | What can be started now, in which groups, and why the rest is held back ([next-work](next-work.md)) |
 | `phone_summary.py` | What needs the person and how the PC is, with nothing private in it ([phone-summary](phone-summary.md)) |
 | `agent_plugin.py` | The Claude Code plugin D'thorga Sessions, written from `agent_setup.py`'s table ([sessions](sessions.md)) |
 | `clashes.py` | Every session's unfinished work joined with every other's by `landing_join.py`'s rules, in memory: where they would clash, and who changes theirs ([clashes](clashes.md)) |

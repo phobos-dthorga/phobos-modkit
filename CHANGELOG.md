@@ -4,6 +4,26 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.391.0] - 2027-01-01
+
+What next, in plain code: slice cc-s25.2 of phobos-rimworld's design lists, the half with no screen (the owner's go of 1 Jan 2027: "It looks good, you
+may go ahead with what's next").
+
+### Added
+
+- **`next-work show` answers "what next?"** ([next-work](docs/next-work.md)): what needs you, which designed work can be started side by side now, what
+  comes after something and after what, what names no files so nobody can tell, and why the rest is held back. Slices of one project that change the same
+  files stand together, and each group says which file joined it. Work that changes what a running session has claimed never stands in the first turn.
+- **`next-work mark` keeps your own word about one slice**: it is not ready, with your reason; put it first; it changes these files. Each is taken back by
+  itself.
+- **`next-work show --kept` sorts the last reading again in a second**, and says whether a list changed since. Reading every list can take minutes on a
+  busy PC.
+- **`design-progress queue-add --with-words` puts your own words first in a handoff**, whole, under "From the person, first:".
+
+### Changed
+
+- **A handoff refused because one waits already says who queued that one.**
+
 ## [1.390.0] - 2027-01-01
 
 The copies D'thorga Companion's installer makes before each install had filled 11.45 GB (the owner's four cards of 1 Jan 2027).

@@ -52,6 +52,7 @@ MAYBE = ("root", "opened", "notNeeded", "queuedSession")
 MAX_BY = 200
 MAX_NAME, MAX_WORDS = 120, 60000
 NOBODY = "nobody: it was not needed"
+FROM_PERSON = "From the person, first:"
 OPENS_IN = ("handoffOpensIn", "PHOBOS_HANDOFF_OPENS_IN")
 PROJECT, FRONT, BOTH = "project", "front", "both"
 OPENS_IN_CHOICES = ((PROJECT, "Its project's own window, opened or brought to the front first"),
@@ -157,9 +158,14 @@ def _from(record, session):
     return {**record, "queuedSession": session} if session else record
 
 
-def add(where, data, prompt, by=None, now=None, session=None):
-    """Queues one handoff from `design_progress.handoff`'s <data> and its rendered <prompt>. Refuses a built slice, and a slice
-    with an untaken handoff already (QueueError.existing names it). Returns the record as saved."""
+def _room(words):
+    if len(words) > MAX_WORDS:
+        raise QueueError(f"it has {len(words)} letters, and there is room for {MAX_WORDS}: write the rest in a file, and name that file")
+
+
+def add(where, data, prompt, by=None, now=None, session=None, words=""):
+    """Queues one handoff from `design_progress.handoff`'s <data> and its rendered <prompt>. The person's own <words> come first in it, whole
+    (1.391.0). Refuses a built slice, and a slice with an untaken handoff already (QueueError.existing names it). Returns the record as saved."""
     if data["mode"] == "built":
         raise QueueError(f"{data['slice']['id']} is already built: nothing to hand off")
     slice_id, repository = data["slice"]["id"], data["repository"]
@@ -168,7 +174,11 @@ def add(where, data, prompt, by=None, now=None, session=None):
     waiting = next((h for h in found if h["slice"] == slice_id and h["repository"] == repository and h[LIST] == listed_in
                     and h["taken"] is None), None)
     if waiting:
-        raise QueueError(f"{slice_id} is queued already, not taken: {waiting['id']}", existing=waiting["id"])
+        raise QueueError(f"{slice_id} is queued already, not taken: {waiting['id']}, by {waiting['queuedBy']}", existing=waiting["id"])
+    words = str(words or "").replace("\r\n", "\n").strip()
+    _room(words)
+    if words:
+        prompt = f"{FROM_PERSON}\n\n{words}\n\n{prompt}"
     by = (by or COMPANION).strip()[:MAX_BY] or COMPANION
     now = now or datetime.now(timezone.utc)
     record = {"format": FORMAT, "id": _new_id(where, slice_id, now.astimezone()), "repository": repository,
@@ -188,9 +198,9 @@ def write_own(where, root, name, words, by=None, now=None, session=None):
         raise QueueError(f"{root} is not a folder on this PC")
     if not name or not words:
         raise QueueError("it needs a name" if not name else "it needs words: what the session should do")
-    if len(name) > MAX_NAME or len(words) > MAX_WORDS:
-        raise QueueError(f"its name has {len(name)} letters, and there is room for {MAX_NAME}" if len(name) > MAX_NAME else
-                         f"it has {len(words)} letters, and there is room for {MAX_WORDS}: write the rest in a file, and name that file")
+    if len(name) > MAX_NAME:
+        raise QueueError(f"its name has {len(name)} letters, and there is room for {MAX_NAME}")
+    _room(words)
     now = now or datetime.now(timezone.utc)
     record = {"format": OWN_FORMAT, "id": _new_id(where, "own", now.astimezone()), "repository": root.name, LIST: root.name, "project": "", "slice": "",
               "name": name, "mode": BUILD, "stops": [], "prompt": words + "\n", "queued": _utc(now), "queuedBy": (by or COMPANION).strip()[:MAX_BY] or COMPANION,
@@ -450,7 +460,7 @@ def run(args, write, environ, prompt_of, words=None):
     if args.report == "queue-add":
         try:
             data, prompt = prompt_of(args.root, args.id)
-            record = add(where, data, prompt, args.by, session=session)
+            record = add(where, data, prompt, args.by, session=session, words=words() if args.with_words else "")
         except QueueError as refused:
             write(Report(f"Not queued: {refused}"), {"ok": False, "refusal": str(refused), "existing": refused.existing})
             return 1

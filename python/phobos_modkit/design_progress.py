@@ -1642,6 +1642,7 @@ def _parser():
     qa.add_argument("id", help="the slice's ID (a piece's ID queues its slice)")
     qa.add_argument("--root", action="append", default=[], help="a repository to look in (repeatable; default: the current folder)")
     qa.add_argument("--by", help="who queued it (default: D'thorga Companion)")
+    qa.add_argument("--with-words", action="store_true", help="put the words on standard input first in it, whole, under \"From the person, first:\"")
     ql = sub.add_parser("queue-list", help="the queued handoffs not taken yet, newest first")
     ql.add_argument("--all", action="store_true", help="the taken ones too")
     ql.add_argument("--root", action="append", default=[], help="only this repository's handoffs (repeatable; default: every one)")

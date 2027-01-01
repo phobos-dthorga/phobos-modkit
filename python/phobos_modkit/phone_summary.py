@@ -71,13 +71,19 @@ def _question(project, card):
             "lean": card["lean"], "why": plain(card["why"], LONG) or None, "onlyAtPc": True}
 
 
-def _needs(told, environ):
-    """What needs the person, from the sessions' own report."""
+def needing(told, environ):
+    """(the sessions that wait for the person, [(project, open question)], the landings nobody will mend but them, how many projects did not read),
+    from the sessions' own report. The one reckoning of it: next_work.py shows the same, whole (1.391.0)."""
     questions, unread = _questions(environ)
     waiting = [s for s in told["sessions"] if s["doing"] == sessions_report.YOU]
     # A stopped landing is its session's to mend while that one runs. Once it is gone, nobody will but the person.
     running = {name for s in told["sessions"] if s["state"] == agent_programs.RUNNING for name in map(claims.same_thing, [s["name"], *s["typed"]])}
-    stopped = [x for x in told["landings"] if x["stopped"] and claims.same_thing(x["by"]) not in running]
+    return waiting, questions, [x for x in told["landings"] if x["stopped"] and claims.same_thing(x["by"]) not in running], unread
+
+
+def _needs(told, environ):
+    """What needs the person, cut to what may leave the PC."""
+    waiting, questions, stopped, unread = needing(told, environ)
     counts = {"sessions": len(waiting), "questions": len(questions), "stopped": len(stopped)}
     return {"count": sum(counts.values()), "counts": counts, "unread": unread,
             "sessions": _some([{"name": plain(s["name"], NAME), "since": s["since"]} for s in waiting], SESSIONS),

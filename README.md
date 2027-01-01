@@ -93,6 +93,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`messages`](docs/messages.md) | any | words left for an agent session, by the person or another session, which it hears of at its next step |
 | [`mod-list`](docs/mod-list.md) | any | what is wrong with a game's list of active mods and why; safe changes, each after a backup |
 | [`mod-review`](docs/mod-review.md) | any | which mods are new, switched or updated since the last review, and whether each is safe |
+| [`next-work`](docs/next-work.md) | any | what needs the person, which designed work can be started side by side now, and why the rest is held back |
 | [`patch-watch`](docs/patch-watch.md) | any | our patches waiting on another mod gaining a feature, and whether an update brought it |
 | [`patterns`](docs/patterns.md) | any | floors and other surfaces that repeat, drawn from a description so they meet themselves at every edge; and whether any picture does |
 | [`phone-summary`](docs/phone-summary.md) | any | what needs the person, and how the PC and its sessions are, small enough for a phone and with nothing private in it |
