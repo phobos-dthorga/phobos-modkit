@@ -1,7 +1,8 @@
 """sessions notices: what is worth saying once about the sessions at work (1.388.0; phobos-companion's docs/what-next.md, CC84 to CC91, slice
 cc-s27). D'thorga Companion will show them; this only reckons them, and stops nothing.
 
-Each has a `key` that stays the same while its cause does, so a page can say it once and remember "Not now". **All of it is plain code**: whether a
+Each has a `key` that stays the same while its cause does, so a page can say it once and remember "Not now", and `facts`, its figures and names apart
+from the sentence, so a page can say it in its own words (1.392.0). **All of it is plain code**: whether a
 session has lost its way takes reading, so that is never a notice.
 
     long          its memory was shortened LONG times or more: hand over what is left
@@ -57,11 +58,12 @@ def _landings(environ):
             same += 1
         why = " ".join(str(stops[-1].get("why")).split("\n")[0].split())[:300]
         yield {"kind": "stoppedTwice", "key": f"stoppedTwice:{one.data['id']}", "session": (one.data.get("session") or {}).get("id"), "name": one.data["by"],
-               "at": stops[-1].get("at"), "words": f"its landing in {one.data['repository']} stopped {same} times running for the same reason: {why}"}
+               "at": stops[-1].get("at"), "facts": {"landing": one.data["id"], "repository": one.data["repository"], "times": same, "why": why},
+               "words": f"its landing in {one.data['repository']} stopped {same} times running for the same reason: {why}"}
 
 
 def look(environ=None, now=None, shown=None, drives=drive_space.drives):
-    """{"notices": [{"kind", "key", "session", "name", "at", "words"}], "counts"}, in the order of KINDS and then the oldest first. `shown` is
+    """{"notices": [{"kind", "key", "session", "name", "at", "facts", "words"}], "counts"}, in the order of KINDS and then the oldest first. `shown` is
     sessions_report.show's answer where the caller has it already."""
     now = now or datetime.now(timezone.utc)
     shown = shown or sessions_report.show(environ, now)
@@ -69,26 +71,27 @@ def look(environ=None, now=None, shown=None, drives=drive_space.drives):
     since = lambda when: now.timestamp() - (agent_programs.seconds(when) or now.timestamp())
     for one in shown["sessions"]:
         if one["doing"] == sessions_report.YOU and not shown["away"]["away"] and since(one["since"]) >= WAITS.total_seconds():
-            found.append({"kind": "waits", "key": f"waits:{one['id']}:{one['since']}", "session": one["id"], "name": one["name"], "at": one["since"],
+            found.append({"kind": "waits", "key": f"waits:{one['id']}:{one['since']}", "session": one["id"], "name": one["name"], "at": one["since"], "facts": {},
                           "words": f"it waits for your answer, for {_ago(since(one['since']))}"})
         if one["id"] and one["state"] == agent_programs.RUNNING:
             times = session_records.shortened(one["id"], environ) or 0
             if times >= LONG:
-                found.append({"kind": "long", "key": f"long:{one['id']}", "session": one["id"], "name": one["name"], "at": None,
+                found.append({"kind": "long", "key": f"long:{one['id']}", "session": one["id"], "name": one["name"], "at": None, "facts": {"times": times},
                               "words": f"its memory was shortened {times} times: a handoff of what is left would start fresh"})
     at_work = {s["id"] for s in shown["sessions"] if s["doing"] == sessions_report.WORKING}
     for one in session_records.left_standing((now - ASKED).timestamp(), environ):
         if one["id"] not in at_work and since(one["at"]) <= ASKED.total_seconds():
-            found.append({"kind": "question", "key": f"question:{one['id']}:{one['at']}", "session": one["id"], "at": one["at"],
+            found.append({"kind": "question", "key": f"question:{one['id']}:{one['at']}", "session": one["id"], "at": one["at"], "facts": {"question": one["question"], "folder": one["cwd"]},
                           "name": names.get(one["id"]) or one["name"] or _unnamed(one), "words": f"{_ago(since(one['at']))} ago: {one['question']}"})
     found += _landings(environ)
     for drive in drives():
         if drive.state != drive_space.FINE:
-            found.append({"kind": "drive", "key": f"drive:{drive.id}:{drive.state}", "session": None, "name": drive.name, "at": None,
+            found.append({"kind": "drive", "key": f"drive:{drive.id}:{drive.state}", "session": None, "name": drive.name, "at": None, "facts": {"state": drive.state, "free": drive.free},
                           "words": f"{drive_space.STATES[drive.state]}: {drive_space.gigabytes(drive.free)} free"})
     for handoff in design_queue.read_all(design_queue.folder(environ))[0]:
         if handoff["taken"] is None and since(handoff["queued"]) >= NOT_STARTED.total_seconds():
             found.append({"kind": "notStarted", "key": f"notStarted:{handoff['id']}", "session": None, "name": design_queue.called(handoff), "at": handoff["queued"],
+                          "facts": {"handoff": handoff["id"], "repository": handoff["repository"]},
                           "words": f"this handoff was written {_ago(since(handoff['queued']))} ago, and no session has taken it"})
     order = list(KINDS)
     found.sort(key=lambda n: (order.index(n["kind"]), agent_programs.seconds(n["at"]) or 0, n["name"].casefold(), n["key"]))

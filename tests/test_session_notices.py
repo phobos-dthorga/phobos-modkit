@@ -19,11 +19,11 @@ class Records(SessionsTests):
         self.talks = self.base / "claude" / "projects" / "D--repos-my-mods"
         self.talks.mkdir(parents=True)
 
-    def said(self, name, *lines):
+    def said(self, name, *lines, before=600):
         """One session's record. A line is ("human" or "peer" or "note" or "card" or "short" or "title", words) or ("answer", words)."""
         out = []
         for n, (kind, words) in enumerate(lines):
-            when = {"timestamp": at(600 - n), "cwd": "D:/repos/my-mods"}
+            when = {"timestamp": at(before - n), "cwd": "D:/repos/my-mods"}
             if kind == "answer":
                 out.append({**when, "type": "assistant", "message": {"id": f"m{n}", "model": "a-model", "stop_reason": "end_turn", "content": [{"type": "text", "text": words}]}})
             elif kind == "card":
@@ -32,6 +32,9 @@ class Records(SessionsTests):
                 out.append({"parentUuid": None, "type": "system", "subtype": "compact_boundary", **when})
             elif kind == "title":
                 out.append({"type": "ai-title", "aiTitle": words})
+            elif kind == "offer":
+                out.append({**when, "type": "assistant", "message": {"id": f"m{n}", "model": "a-model", "stop_reason": "tool_use", "content": [
+                    {"type": "tool_use", "name": "mcp__an-editor__suggestSession", "input": {"title": "Any", "prompt": words}}]}})
             else:
                 out.append({**when, "type": "user", "message": {"role": "user", "content": words}, **({} if kind == "old" else {"origin": {"kind": {"note": "task-notification"}.get(kind, kind)}})})
         # As the program writes them: no space after a colon, which is how a shortening is found.
@@ -51,6 +54,7 @@ class Notices(Records):
         self.assertEqual((found["kind"], found["session"], found["name"]), ("question", "s-one", "Huge machines"))
         self.assertTrue(found["words"].endswith("ago: Shall I start on the pilot plant, slice hm-s9?"), found["words"])
         self.assertEqual(found["key"], self.look()[0]["key"], "said once, so its key stays")
+        self.assertEqual(found["facts"], {"question": "Shall I start on the pilot plant, slice hm-s9?", "folder": "D:/repos/my-mods"})
 
     def test_it_stands_until_the_person_writes_or_answers_a_card(self):
         for settled in (("human", "yes"), ("old", "yes"), ("card", "")):
@@ -106,6 +110,7 @@ class Notices(Records):
         found, = self.stopped("words failed", "The gate failed (exit code 1) in 112 s at 3f2a9bc", "The gate failed (exit code 1) in 96 s at 77aa001")
         self.assertIn("stopped 2 times running for the same reason: The gate failed", found["words"])
         self.assertEqual(found["session"], "s-alpha")
+        self.assertEqual((found["facts"]["landing"], found["facts"]["repository"], found["facts"]["times"]), ("ab12", "my-mods", 2))
         self.assertEqual(self.stopped("The gate failed", "main moved"), [])
         self.assertEqual(self.stopped("The gate failed"), [])
         self.assertEqual(self.stopped("The gate failed", "The gate failed", stage="done"), [])
@@ -119,7 +124,10 @@ class Notices(Records):
         for name, days in (("old", 3), ("new", 0), ("had", 3)):
             design_queue.write_own(where, self.base, name, "do it", now=NOW - timedelta(days=days, minutes=1))
         design_queue.take(where, next(h["id"] for h in design_queue.read_all(where)[0] if h["name"] == "had"), "alpha")
-        self.assertEqual([(n["kind"], n["name"]) for n in self.look(drives=drives)], [("drive", "D:"), ("notStarted", "old")])
+        found = self.look(drives=drives)
+        self.assertEqual([(n["kind"], n["name"]) for n in found], [("drive", "D:"), ("notStarted", "old")])
+        self.assertEqual(found[0]["facts"], {"state": "nearly", "free": 6 * gigabyte})
+        self.assertEqual(found[1]["facts"]["repository"], self.base.name)
 
     def test_the_command(self):
         self.said("one", ("title", "Huge machines"), ("answer", ASKED))
@@ -152,6 +160,58 @@ class Family(Records):
         out = io.StringIO()
         self.assertEqual(sessions_report.main(["family"], out, self.environ), 0)
         self.assertIn("| D'thorga Companion | Old | somebody |", out.getvalue())
+
+    WORDS = "In my-mods, build the lamp at night. Read docs/lamp.md first, whole, then {}."
+
+    def tree(self, designs=(), **more):
+        with mock.patch.object(session_family, "_designs", lambda environ: dict(designs)):
+            data = session_family.look(self.environ, NOW, own=session_family_own(self), **more)
+        return {b["title"]: [(x["name"], x["depth"], x["across"]) for x in b["leaves"]] for b in data["branches"]}, data
+
+    def test_offered_words_join_two_sessions(self):
+        one, two, three = (self.WORDS.format(x) for x in ("lamp-s2", "nothing more", "well-s1"))
+        self.said("one", ("title", "One"), ("human", "hello there"), ("offer", one), before=900)
+        self.said("two", ("human", one.replace(". ", ".\n\n")), ("title", "Two"), ("offer", two), ("offer", three), before=800)
+        self.said("three", ("title", "Three"), ("human", two), before=700)
+        self.said("four", ("title", "Four"), ("human", three), before=600)
+        self.said("five", ("title", "Five"), ("human", three + " And paint it."), before=500)
+        found, data = self.tree({"lamp": "The lamp", "well": "The well"})
+        # One takes what came from it, Three its parent's; Four names another design, and says where it came from. Five's words were changed.
+        self.assertEqual(found, {"The lamp": [("One", 0, None), ("Two", 1, None), ("Three", 2, None)], "The well": [("Four", 0, "Two")]})
+        self.assertEqual(data["alone"], 1)
+        self.assertEqual({x["how"] for b in data["branches"] for x in b["leaves"]}, {None, "offered"})
+
+    def test_an_offer_made_later_or_by_itself_joins_nothing(self):
+        words = self.WORDS.format("lamp-s2")
+        self.said("one", ("human", words), ("offer", words), before=900)
+        self.said("two", ("offer", words), before=100)
+        self.assertEqual(self.tree()[0], {})
+        self.said("short", ("offer", "go ahead"), before=900)
+        self.said("short too", ("human", "go ahead"), before=800)
+        self.assertEqual(self.tree()[0], {}, "anybody might write that")
+
+    def test_one_that_runs_is_drawn_and_a_handoff_names_the_design(self):
+        self.said("alpha", ("title", "Alpha"), ("human", "hello there"))
+        self.file("alpha", "waiting")
+        found, data = self.tree(shown=self.show())
+        self.assertEqual(found, {None: [("alpha in full", 0, None)]})
+        self.assertEqual((data["branches"][0]["runs"], data["branches"][0]["leaves"][0]["doing"]), (1, "you"))
+
+    def test_only_what_is_new_is_read_and_no_word_is_kept(self):
+        words = self.WORDS.format("lamp-s2")
+        self.said("one", ("human", "a secret of a person, at some length, that nobody else may read"), ("offer", words), before=900)
+        self.said("two", ("human", words), before=800)
+        first = session_records.origins(0, self.environ)
+        self.assertEqual(first["s-two"]["from"], "s-one")
+        kept = next(Path(session_records.cache.folder("session-origins", environ=self.environ)).glob("*.json"))
+        self.assertNotIn("secret", kept.read_text(encoding="utf-8"))
+        self.assertNotIn("Read docs", kept.read_text(encoding="utf-8"))
+        with open(self.talks / "s-two.jsonl", "a", encoding="utf-8") as more:
+            more.write('{"type":"custom-title","customTitle":"Mine"}\n{"type":"ai-title","aiTitle":"Not this"}\n{"type":"ai-ti')
+        with mock.patch.object(session_records, "_origin", wraps=session_records._origin) as read:
+            again = session_records.origins(0, self.environ)
+        self.assertEqual([c.args[0].stem for c in read.call_args_list], ["s-two"])
+        self.assertEqual((again["s-two"]["name"], again["s-two"]["from"]), ("Mine", "s-one"))
 
 
 def session_family_own(case):

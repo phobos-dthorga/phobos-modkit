@@ -4,7 +4,7 @@ phobos-companion's docs/session-coordination.md, SC50 to SC59).
     sessions show         who has the PC, who waits, the last runs, every session and what it holds, and whether the person is away
     sessions checkouts    whose each changed file is, in every repository on the games list and every one a session works in
     sessions notices      what is worth saying once: who waits for the person, what they were asked, a landing stopped twice (session_notices.py, 1.388.0)
-    sessions family       which session came from which, by the handoffs between them (session_family.py, 1.388.0)
+    sessions family       which session came from which, as a tree with a branch for each design (session_family.py, 1.388.0)
     sessions setup        the lines that let sessions work together on this PC, and which of them are in Claude Code's settings (1.376.0)
 
 It gathers what others keep, and changes nothing: the claims board, the line, the landings, the edit notes, and Claude Code's own small file
@@ -321,7 +321,7 @@ def _parser():
     c.add_argument("--root", action="append", metavar="FOLDER", help="only this checkout (repeatable)")
     n = sub.add_parser("notices", help="what is worth saying once: a session that waits, a question left unanswered, one grown long, a landing stopped "
                                         "twice for one reason, a drive getting full, a handoff never started")
-    f = sub.add_parser("family", help="which session came from which, by the handoffs between them")
+    f = sub.add_parser("family", help="which session came from which, by the handoffs and the offered words between them, as a tree with a branch for each design")
     f.add_argument("--days", type=int, default=30, metavar="N", help="how far back (default: 30)")
     u = sub.add_parser("setup", help="the lines that let sessions work together on this PC, and which of them are in Claude Code's settings")
     g = sub.add_parser("plugin", help="writes the plugin that holds those lines, and the marketplace that offers it, for its own repository")
@@ -340,7 +340,7 @@ def _notices(args, environ):
 
 def _family(args, environ):
     from . import session_family
-    data = session_family.look(environ, days=args.days, own=own_files(own_folder(environ))[0])
+    data = session_family.look(environ, days=args.days, own=own_files(own_folder(environ))[0], shown=show(environ))
     return session_family.report(data), data
 
 

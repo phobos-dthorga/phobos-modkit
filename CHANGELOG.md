@@ -4,6 +4,23 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.392.0] - 2027-01-01
+
+Who came from whom, told from the sessions' own records: for slices cc-s26.2, cc-s27.2 and cc-s30 of phobos-rimworld's design lists (the owner's answer
+on Decisions, 1 Jan 2027: "All three").
+
+### Added
+
+- **`sessions family` is a tree now, with a branch for each design** ([sessions](docs/sessions.md)). It gives each session's parent, how deep it stands,
+  and the session it came from where that one was for another design.
+- **A session that began with the words another one offered is joined to it.** An editor's button to start a suggested session leaves no handoff, so until
+  now such a session stood alone. On the PC it was made on, handoffs joined none of a week's sessions, and this joins 115.
+- **Each notice has `facts`**: its figures and names apart from its sentence, so a page can say it in its own words and language.
+
+### Changed
+
+- **The kit's cache keeps a mark for each first message and each offer**, so a month of records is read whole only once. A mark cannot be read back.
+
 ## [1.391.0] - 2027-01-01
 
 What next, in plain code: slice cc-s25.2 of phobos-rimworld's design lists, the half with no screen (the owner's go of 1 Jan 2027: "It looks good, you

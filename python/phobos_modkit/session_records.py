@@ -7,7 +7,8 @@ Claude Code writes each session into a file of its own, one JSON object a line. 
   kind, the paths of files edited, the short names of commits a command made, and which kind of fault stopped an answer. Lines a session
   wrote in commands and files are kept in memory as numbers alone, so a commit's own subject can be found among them (`wrote`).
   **Two exceptions, neither ever kept**: `last_words` (1.375.0; the owner's yes of 30 Dec 2026, by card: "Yes, on a press, never kept"), and
-  `left_standing`'s one sentence, a question to the person that nobody answered (1.388.0; their yes of 1 Jan 2027, by card).
+  `left_standing`'s one sentence, a question to the person that nobody answered (1.388.0; their yes of 1 Jan 2027, by card). `origins` (1.392.0)
+  keeps marks made from words, which cannot be read back, and the slices a first message names.
 - **They are not a promise**: their shape may change with any version. A line that does not read is passed over, and nothing is ever
   decided by them. `story` says when none could be read.
 
@@ -16,11 +17,13 @@ Another agent program is a reader here, under its ID of agent-programs.json.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
 
-from . import agent_programs
+from . import agent_programs, cache
+from .files import atomic_write
 
 BRIDGED_S = 15 * 60             # a quiet of no more than this is one stretch of work: a check runs so long
 MAX_FILES = 400
@@ -340,6 +343,101 @@ def left_standing(since, environ=None):
         if told and told["question"]:
             found.append({"program": "claude-code", "id": file.stem, **told})
     return sorted(found, key=lambda s: agent_programs.seconds(s["at"]) or 0, reverse=True)
+
+
+# ---------------------------------------------------------------- who came from whom (1.392.0)
+
+OFFERS = b"suggestSession"      # the editor's own button: a session offers words, and a press starts another with just those words
+TITLES = (b'"type":"ai-title"', b'"type":"custom-title"')
+TELLING = 40                    # fewer letters than this may be anybody's
+MOST_SLICES = 8
+SLICE = re.compile(r"\b([a-z][a-z0-9]{0,7})-s\d+(?:\.\d+)*\b")
+ORIGINS_FORMAT = 1
+
+
+def _mark(words):
+    """What stands for some words without keeping them; None for a few that anybody might write."""
+    words = " ".join(words.split())
+    return hashlib.sha256(words.encode("utf-8", "replace")).hexdigest()[:32] if len(words) >= TELLING else None
+
+
+def _origin(file, told):
+    """Reads what was added to one session's file since <told> was made. Of its words only marks and the slices they name are taken."""
+    with open(file, "rb") as lines:
+        lines.seek(told["read"])
+        for raw in lines:
+            if not raw.endswith(b"\n"):
+                break                                           # still being written: read next time
+            told["read"] += len(raw)
+            offer, title = OFFERS in raw, any(mark in raw[:400] for mark in TITLES)
+            if raw.startswith(HEAVY) or not (offer or title or told["first"] is None):
+                continue
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(line, dict):
+                continue
+            if title:
+                given = line.get("type") == "custom-title"
+                if given or not told["given"]:
+                    told.update(name=" ".join(str(line.get("customTitle" if given else "aiTitle") or "").split())[:120] or told["name"], given=given)
+            content = (line.get("message") or {}).get("content") if isinstance(line.get("message"), dict) else None
+            if line.get("type") == "assistant" and isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") == "tool_use" and OFFERS.decode() in str(part.get("name")) and isinstance(part.get("input"), dict):
+                        mark = _mark(str(part["input"].get("prompt") or ""))
+                        if mark:
+                            told["offers"].append([mark, line.get("timestamp")])
+            elif told["first"] is None and line.get("type") == "user" and not line.get("isMeta") and not line.get("isSidechain"):
+                texts = [content] if isinstance(content, str) else [p["text"] for p in content or () if isinstance(p, dict) and isinstance(p.get("text"), str)]
+                texts = [t for t in texts if t.strip() and not t.lstrip().startswith("<")]
+                if texts:
+                    told.update(first=[m for m in map(_mark, texts) if m], began=line.get("timestamp"), cwd=line["cwd"] if isinstance(line.get("cwd"), str) else None,
+                                slices=list(dict.fromkeys(m.group(0) for t in texts for m in SLICE.finditer(t)))[:MOST_SLICES])
+    return told
+
+
+def origins(since, environ=None):
+    """{session ID: {"program", "name", "cwd", "began", "last", "slices", "from"}} for every session whose file changed since a moment (seconds). `from` is
+    the session that offered the words this one began with, as the editor's button to start one does, or None. What was read is kept in the kit's cache,
+    so that only what is new is read again: a mark for each offer and each first message, never a word of them."""
+    from . import sessions_report
+    kept_file = cache.folder("session-origins", environ=environ) / cache.shared_name("read", ORIGINS_FORMAT, ".json")
+    try:
+        kept = json.loads(kept_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        kept = {}
+    kept, found, changed = kept if isinstance(kept, dict) else {}, {}, False
+    for file in sessions_report.own_folder(environ).with_name("projects").glob("*/*.jsonl"):
+        try:
+            info = file.stat()
+            if info.st_mtime < since:
+                continue
+            told = kept.get(file.stem)
+            if not told or told["size"] != info.st_size or told["time"] != info.st_mtime_ns:
+                fresh = {"read": 0, "name": None, "given": False, "cwd": None, "began": None, "first": None, "slices": [], "offers": []}
+                told = _origin(file, told if told and info.st_size >= told["size"] else fresh)
+                told.update(size=info.st_size, time=info.st_mtime_ns)
+                changed = True
+            found[file.stem] = told
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            continue
+    if changed:
+        atomic_write(kept_file, json.dumps({**kept, **found}, separators=(",", ":")).encode("utf-8"))
+    offered = {}
+    for identity, told in found.items():
+        for mark, when in told["offers"]:
+            offered.setdefault(mark, []).append((agent_programs.seconds(when) or 0, identity))
+    out = {}
+    for identity, told in found.items():
+        if told["began"] is None:
+            continue
+        began = agent_programs.seconds(told["began"]) or 0
+        offers = [o for mark in told["first"] for o in offered.get(mark, ()) if o[0] <= began and o[1] != identity]
+        out[identity] = {"program": "claude-code", **{k: told[k] for k in ("name", "cwd", "began", "slices")}, "last": _stamp(told["time"] / 1e9),
+                         "from": max(offers)[1] if offers else None}
+    return out
 
 
 READERS = {"claude-code": claude_code}

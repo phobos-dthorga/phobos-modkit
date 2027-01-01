@@ -40,7 +40,7 @@ python -m phobos_modkit sessions setup           the lines that let your session
 ## Notices
 
 `sessions notices` (1.388.0) is all plain code, and stops nothing. Each notice has a `key` that stays while its cause does, so a page can say it once and
-remember "Not now".
+remember "Not now". `facts` has its figures and names, so a page can say it in its own words and language.
 
 | Notice | When |
 | --- | --- |
@@ -56,8 +56,15 @@ remember "Not now".
 
 ## Which session came from which
 
-`sessions family` (1.388.0) joins sessions by the [handoffs](design-progress.md#the-handoff-queue) between them: which wrote each, and which took it. **One started from
-another has no say over it, and does not end with it.** A handoff from before 1.388.0, or written by you, names no session's ID.
+`sessions family` draws a tree, with a branch for each design. **A session started from another does not end with it, and neither has a say over the other.**
+Two things join them:
+
+- **A [handoff](design-progress.md#the-handoff-queue)**: who wrote it, and who took it. One from before 1.388.0 names no session.
+- **Offered words** (1.392.0): a session that began with exactly what another one offered, as Visual Studio Code's button to start one does. Words you
+  changed first are not joined.
+
+**A branch** is the design of the handoff, else of the first slice the first words name, else the parent's. A session nothing joins is only counted.
+**No words are kept**, only marks that cannot be read back. The first reading of a month takes some seconds; after that only what is new is read.
 
 ## Which repositories it looks in
 
@@ -101,7 +108,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `show` | Who has the PC and who waits, the last runs, every session and what it holds, and whether the person is away. | reads only |
 | `checkouts` | Whose each changed file is, in every repository on the games list and every one a session works in. | reads only |
 | `notices` | What is worth saying once: a session that waits, a question left unanswered, one grown long, a landing stopped twice for one reason, a drive getting full, a handoff never started. | reads only |
-| `family` | Which session came from which, by the handoffs between them. | reads only |
+| `family` | Which session came from which, by the handoffs and the offered words between them, as a tree with a branch for each design. | reads only |
 | `setup` | The lines that let sessions work together on this PC, and which of them are in Claude Code's settings. | reads only |
 | `plugin` | Writes the plugin that holds those lines, and the marketplace that offers it, for its own repository. Writes the plugin's own files in the folder named, and nothing else. | writes |
 
