@@ -29,6 +29,12 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   `claims run "PC heavy run" --by SESSION -- COMMAND` waits in order, passes your command's exit code on (75: it never ran) and lets go.
 - **The shell's folder resets after every call**: give scripts and commands absolute paths into the tree you mean. A relative path
   in a scratch script has edited the owner's checkout instead of a worktree.
+- **A new Def-facing class takes a name no other part of the same mod uses**: two classes of one short name, in different namespaces, are read as
+  one another by the checks and by a modder's XML (2 Jan 2027: a plants `CompPhobosFeeder` was read as the vehicles' fuel-bridge one, and a gate
+  step refused the whole landing). Before naming one, `grep -rn "class <Name>\b" --include=*.cs src/`.
+- **Never put `cmd /c` in a Bash command**: Git Bash turns the `/c` into `C:/`, so `cmd` opens with nothing to do, **exits 0, and the
+  run passes having built and tested nothing** (2 Jan 2027, a whole place in the heavy-run line spent for no work). Put the steps in a
+  Python file and run that file instead; the same goes for a `.cmd` or `.bat` wrapper.
 - **Paths with spaces, as the owner's GitHub folder has**: quote them whole (`"D:/SynologyDrive/.../Google Drive/..."`). Never pass a
   shell-escaped path (`Google\ Drive`) to Read, Grep, Glob or Edit, which take the path as it is; and copy the path, never retype it
   (`Google Guide` has been typed). About 350 reads failed on a wrong folder or a mangled path.
