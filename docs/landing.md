@@ -31,9 +31,11 @@ python -m phobos_modkit land forward --root D:/repos/my-mods
 
 | Your way round | For |
 | --- | --- |
-| `--rows 3800-3805,3810` | A numbered list (a test list and the like): only these rows are yours. Words outside the rows must be unchanged |
+| `--rows 3800-3805,3810` | A list numbered by plain whole numbers, as a test list is: only these rows are yours. Words outside them must be unchanged. A changelog beside it is taken as if `--rows` were not there (1.394.2) |
 | `--own PATH=FILE` | Anything else: `FILE` is a copy you made with only your changes in it |
 | `--whole PATH` | All of it is to go, and the other session agrees |
+
+A file you name of which nothing would land is refused, with the reason; one in a folder you name is said ("LEFT OUT"), and the landing goes on.
 
 Who works on a file comes from the claims and from the notes a hook makes at each edit ([claims](claims.md#whose-each-changed-file-is)).
 

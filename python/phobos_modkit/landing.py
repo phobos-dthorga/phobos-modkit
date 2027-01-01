@@ -15,6 +15,8 @@ What a repository's landing needs is data, config/landing.json: its gate, and ho
 - **The files are kept as they are at `start`**, so the checkout is free for the next piece of work at once.
 - **A file two sessions changed is never split by guess.** It is refused at `start`, naming who: `--rows` takes a session's own rows of a
   numbered list, `--own PATH=COPY` a copy the session made itself, `--whole PATH` says that all of it goes.
+- **A named file of which nothing would land is never dropped in silence** (1.394.2): it is refused, or said where only its folder was named.
+  `--rows` cuts only lists numbered by plain whole numbers; a changelog, whose things are versions, is taken as any other file.
 - **The quick checks come before the wait** (1.384.0, slice sc-s11): the files joined with main in a small clean copy of their own, and the steps
   the gate marks `quick` run there. A fault stops the landing in seconds. The whole gate still decides, in its turn.
 - **A file this session changed and did not name is said** (1.388.0, slice cc-s27): at once, in `look`, and again where the landing stops, since the
@@ -342,11 +344,14 @@ def top_of(root):
         raise Refused(f"{root} is in no git checkout") from None
 
 
-def own_rows(rules, path, mine, base, rows):
+def has_rows(rule, path, *sides):
+    """Whether a list's things are known by plain whole numbers, which is what --rows gives. A changelog's are versions, another list's file names."""
+    return any(name is not None and name.isdecimal() for side in sides if isinstance(side, bytes)
+               for name, _ in rule.split(path, lf(side).decode("utf-8")))
+
+
+def own_rows(rule, path, mine, base, rows):
     """A numbered list with only this session's rows changed: the rest as the last commit has it."""
-    rule = rules.items_of(path)
-    if rule is None:
-        raise Refused(f"{path} is no numbered list {CONFIG.as_posix()} knows, so --rows cannot take part of it")
     before, now = ("" if side is None else lf(side).decode("utf-8") for side in (base, mine))
     was, new = ({n: t for n, t in rule.split(path, text) if n is not None} for text in (before, now))
     words = ["".join(t for n, t in rule.split(path, text) if n is None) for text in (before, now)]
@@ -375,19 +380,24 @@ def numbers(words):
     return found
 
 
+def _in_git(top, named):
+    """A path as git writes it, of one given in any way."""
+    at = Path(named)
+    if at.is_absolute():
+        try:
+            named = at.resolve().relative_to(top.resolve()).as_posix()
+        except ValueError:
+            raise Refused(f"{named} is outside {top}") from None
+    return named.replace("\\", "/").removeprefix("./").rstrip("/")
+
+
 def chosen(top, paths, everything):
     """The changed files the named paths mean: a file, or every changed file of a folder."""
     if not paths:
         raise Refused("name the files, or folders, that are yours after --")
     found = []
     for named in paths:
-        at = Path(named)
-        if at.is_absolute():
-            try:
-                named = at.resolve().relative_to(top.resolve()).as_posix()
-            except ValueError:
-                raise Refused(f"{named} is outside {top}") from None
-        word = named.replace("\\", "/").removeprefix("./").rstrip("/")
+        word = _in_git(top, named)
         hits = [p for p in everything if p == word or p.startswith(word + "/")]
         if not hits:
             raise Refused(f"nothing is changed at {named}")
@@ -396,7 +406,8 @@ def chosen(top, paths, everything):
 
 
 def take_sides(args, config, top, whose):
-    """{path: (mine, base)} of the named files; Refused where a file holds another session's work too."""
+    """({path: (mine, base)} of the named files, {path: why} of those in a named folder of which nothing would land). Refused where a file holds
+    another session's work too, or where nothing would land of a file named itself."""
     everything, own, rows = changed(top), {}, numbers(args.rows)
     for given in args.own or ():
         path, _, copy = given.partition("=")
@@ -404,13 +415,14 @@ def take_sides(args, config, top, whose):
             raise Refused(f"--own takes PATH=FILE, and FILE must be there: {given}")
         own[path.replace("\\", "/").removeprefix("./")] = Path(copy).read_bytes()
     whole = {w.replace("\\", "/").removeprefix("./") for w in args.whole or ()}
-    sides, mixed = {}, []
+    sides, mixed, empty = {}, [], {}
     for path in chosen(top, [*args.paths, *own, *whole], everything):
         mine, base = disk_side(top, path), tree_side(top, "HEAD", path)
+        rule, why = config.rules.items_of(path), "only its line endings differ from the last commit"
         if path in own:
-            mine = own[path]
-        elif rows and config.rules.items_of(path) and isinstance(mine, bytes):
-            mine = own_rows(config.rules, path, mine, base, rows)
+            mine, why = own[path], "the copy --own gives for it is the same as the last commit"
+        elif rows and rule and isinstance(mine, bytes) and has_rows(rule, path, mine, base):
+            mine, why = own_rows(rule, path, mine, base, rows), "no row that --rows names is changed in it"
         elif path not in whole:
             others = whose.others(path)
             if others:
@@ -418,13 +430,23 @@ def take_sides(args, config, top, whose):
                 continue
         if not same(mine, base):
             sides[path] = (mine, base)
+        else:
+            empty[path] = why
     if mixed:
         raise Refused("a file with another session's work in it is never split by guess. " + "; ".join(mixed) + ". Give your own rows of a "
                       "numbered list (--rows 3800-3805), a copy with only your changes (--own PATH=FILE), or, when all of it is to go and "
                       "they agree, --whole PATH")
+    itself = {*own, *whole, *(_in_git(top, named) for named in args.paths)}
+    lost = {path: why for path, why in empty.items() if path in itself}
+    if lost:
+        raise Refused(f"nothing would land of {_reasons(lost)}. Give its changes another way, or leave it out of the files you name")
     if not sides:
-        raise Refused("nothing of yours differs from the last commit")
-    return sides
+        raise Refused("nothing of yours differs from the last commit" + (f": {_reasons(empty)}" if empty else ""))
+    return sides, empty
+
+
+def _reasons(empty):
+    return "; ".join(f"{path} ({why})" for path, why in empty.items())
 
 
 # ---------------------------------------------------------------- bringing a checkout forward
@@ -946,7 +968,7 @@ def start(args, environ):
     config, session = Config(top), agent_programs.current(environ)
     waiting = [x for x in Landing.all(environ) if x.unfinished and Path(x.data["root"]) == top and x.data["by"] == args.by]
     whose = Whose(top, claims.board_file(environ), args.by, session)
-    sides = take_sides(args, config, top, whose)
+    sides, empty = take_sides(args, config, top, whose)
     clash = sorted({f["path"] for x in waiting for f in x.data["files"]} & set(sides))
     if clash:
         raise Refused(f"landing {waiting[0].data['id']} of yours holds {', '.join(clash[:5])} already: land resume goes on with it, land drop "
@@ -958,6 +980,7 @@ def start(args, environ):
         "began": claims_run._stamp(), "message": _message(args.message_file), "lands": _versions(args.lands, environ), "landsAs": args.lands,
         "more": args.more, "tag": args.tag, "named": args.paths, "rows": args.rows, "own": args.own, "whole": args.whole, "steps": []})
     landing.keep_files(sides)
+    landing.save(leftOut=empty)
     landing.did(f"Landing {identity}: took {len(sides)} file{'' if len(sides) == 1 else 's'}. This checkout is free for other work now")
     _foreseen(landing, top, environ)
     return _in_the_line(landing, args, environ) if _quickly(landing, config, top, args, environ) else EXIT_STOPPED
@@ -970,7 +993,10 @@ def _foreseen(landing, top, environ):
         print(f"land: WOULD CLASH. {said}", flush=True)
     if landing.data["stage"] == "taken":
         whose = Whose(top, claims.board_file(environ), landing.data["by"], landing.data.get("session"))
-        left = not_named(top, whose, {f["path"] for f in landing.data["files"]}, environ)
+        empty = landing.data.get("leftOut") or {}
+        if empty:
+            print(f"land: LEFT OUT. Nothing lands of {_reasons(empty)}, though a folder you named holds {'it' if len(empty) == 1 else 'them'}", flush=True)
+        left = not_named(top, whose, {*(f["path"] for f in landing.data["files"]), *empty}, environ)
         landing.save(notNamed=left)
         if left:
             print(f"land: NOT NAMED. You changed {_and_more(left)} too, and did not name {'it' if len(left) == 1 else 'them'}. It goes on without. Where "
@@ -991,9 +1017,10 @@ def resume(args, environ):
     if data["stage"] == "taken" and not args.as_taken:
         given = argparse.Namespace(paths=data["named"], rows=data["rows"], own=data["own"], whole=data["whole"])
         config = Config(top)
-        sides, old = take_sides(given, config, top, Whose(top, claims.board_file(environ), args.by, session)), landing.sides()
+        (sides, empty), old = take_sides(given, config, top, Whose(top, claims.board_file(environ), args.by, session)), landing.sides()
         new = [p for p in sides if p not in old or not same(sides[p][0], old[p][0])]
         landing.keep_files(sides)
+        landing.save(leftOut=empty)
         landing.did(f"Took the files again: {len(new)} changed since" if new else "The files are as they were taken")
     if args.message_file:
         landing.save(message=_message(args.message_file))
@@ -1010,12 +1037,14 @@ def _look(args, environ):
     top = top_of(args.root)
     config = Config(top)
     whose = Whose(top, claims.board_file(environ), args.by, agent_programs.current(environ))
-    sides = take_sides(args, config, top, whose)
+    sides, empty = take_sides(args, config, top, whose)
     where, why = where_from(None, top, whose, sides)
     report = Report(f"{len(sides)} file{'' if len(sides) == 1 else 's'} would land, from {'this checkout' if where == HERE else 'a clean copy'}")
     report.lines.append(f"{why[0].upper()}{why[1:]}.")
     report.section("Files", Table(["File", "Change"], [[p, "deleted" if mine is None else "new" if base is None else "changed"]
                                                        for p, (mine, base) in sides.items()]))
+    if empty:
+        report.section("In a folder you named, and nothing of it would land", Bullets([f"{path}: {reason}" for path, reason in empty.items()]))
     from . import clashes
     clash = clashes.told(top, claims.board_file(environ), environ, begun=(sides, agent_programs.current(environ), args.by))
     if clash:
@@ -1023,12 +1052,12 @@ def _look(args, environ):
     pins = newer_pins(top, sides, environ)
     if pins:
         report.section("A newer version is coming", Bullets(pins))
-    left, forgot = [p for p in changed(top) if p not in sides], not_named(top, whose, sides, environ)
+    left, forgot = [p for p in changed(top) if p not in sides], not_named(top, whose, {*sides, *empty}, environ)
     if forgot:
         report.section("Yours too, and not named", Bullets(forgot[:40]))
     if left:
         report.section("Left alone", Bullets([*left[:40], *([f"and {len(left) - 40} more"] if len(left) > 40 else [])]))
-    return report, {"where": where, "why": why, "files": list(sides), "left": left, "notNamed": forgot, "clashes": clash, "newerPins": pins}
+    return report, {"where": where, "why": why, "files": list(sides), "left": left, "leftOut": empty, "notNamed": forgot, "clashes": clash, "newerPins": pins}
 
 
 def _list(environ):

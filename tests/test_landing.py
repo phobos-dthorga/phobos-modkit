@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import support
-from landing_case import LONG, ME, OTHER, LandingTests as Case, rows
+from landing_case import LONG, ME, OTHER, LandingTests as Case, changelog, rows
 from phobos_modkit import claims, landing
 
 
@@ -98,6 +98,55 @@ class WhatIsRefused(Case):
         code, said = self.start("list.md", options=("--rows", "3,5"))
         self.assertEqual((code, self.on_main("list.md")), (0, rows(1, 2, 3, 5)), said)
         self.assertEqual(self.read("list.md"), rows(1, 2, 3, 4, 5, r1="theirs"))
+
+    def test_rows_leave_a_changelog_whole(self):
+        # The fault of 1 Jan 2027: a changelog is a numbered list too, and no version is among the rows, so its entry was put back and dropped.
+        both = ("list.md", "CHANGELOG.md")
+        self.edit("list.md", rows(1, 2, 3, 4))
+        self.note("list.md", OTHER)
+        self.edit("CHANGELOG.md", changelog("2.0.0", "1.0.0", v1="Said better"))
+        said = self.land("look", "--by", ME, "--root", str(self.repo), "--rows", "3", "--", *both)[1]
+        self.assertIn("2 files would land", said)
+        code, said = self.start(*both, options=("--rows", "3"))
+        self.assertEqual((code, self.on_main("list.md"), self.on_main("CHANGELOG.md")),
+                         (0, rows(1, 2, 3), changelog("2.0.0", "1.0.0", v1="Said better")), said)
+
+    def test_rows_never_take_another_sessions_changelog_entry(self):
+        self.edit("list.md", rows(1, 2, 3))
+        self.edit("CHANGELOG.md", changelog("3.0.0", "2.0.0", "1.0.0"))
+        self.note("CHANGELOG.md", OTHER)
+        code, said = self.start("list.md", "CHANGELOG.md", options=("--rows", "3"))
+        self.assertEqual(code, 3, said)
+        self.assertIn("never split by guess. CHANGELOG.md:", said)
+
+    def test_a_named_file_of_which_nothing_would_land_is_refused(self):
+        self.edit("a.txt", "mine\n")
+        self.edit("list.md", rows(1, 2, 3))
+        for report in (("start", "-F", str(self.message)), ("look",)):
+            code, said = self.land(*report, "--by", ME, "--root", str(self.repo), "--rows", "7", "--", "a.txt", "./list.md")
+            self.assertEqual(code, 3, said)
+            self.assertIn("nothing would land of list.md (no row that --rows names is changed in it)", said)
+        own = self.base / "own.txt"
+        own.write_bytes(b"one\n")
+        code, said = self.start("list.md", options=("--own", f"a.txt={own}"))
+        self.assertEqual(code, 3, said)
+        self.assertIn("nothing would land of a.txt (the copy --own gives for it is the same as the last commit)", said)
+        self.assertEqual((self.commits(), self.landings()), (["first"], []))
+
+    def test_one_in_a_named_folder_is_said_and_holds_nothing_up(self):
+        self.config["items"].append({"path": "docs/*.md", "start": r"\| (\d+) \|"})
+        self.edit("config/landing.json", json.dumps(self.config))
+        self.edit("docs/rows.md", rows())
+        self.assertEqual(self.start("config", "docs")[0], 0)
+        self.edit("docs/rows.md", rows(1))
+        self.edit("docs/new.txt", "mine\n")
+        code, said = self.land("look", "--by", ME, "--root", str(self.repo), "--rows", "7", "--", "docs")
+        self.assertEqual(code, 0, said)
+        self.assertIn("docs/rows.md: no row that --rows names is changed in it", said)
+        code, said = self.start("docs", options=("--rows", "7"))
+        self.assertEqual((code, self.on_main("docs/new.txt"), self.on_main("docs/rows.md")), (0, "mine\n", rows()), said)
+        self.assertIn("LEFT OUT. Nothing lands of docs/rows.md", said)
+        self.assertNotIn("NOT NAMED", said)
 
     def test_nothing_changed_and_no_configuration(self):
         self.assertIn("nothing is changed at b.txt", self.start("b.txt")[1])

@@ -53,6 +53,9 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 - **Windows Python prints in the console's old code page**: a script printing arrows or other non-Latin text fails with
   `UnicodeEncodeError` at its first such line. Start it with `sys.stdout.reconfigure(encoding="utf-8")`.
 
+- **`land start --rows` leaves out a changelog named with it, without a word, in a kit older than 1.394.2** (1 Jan 2027), as a repository's pinned copy may
+  be: there, give `--own PATH=COPY` for the numbered lists instead, or run `land` from the kit's own checkout (`--root` names yours).
+
 ## Files and edits
 
 - **Read a file before you Write or Edit it**, even one you made earlier with a shell command, and Read again after anything else

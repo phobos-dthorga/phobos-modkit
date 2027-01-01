@@ -4,6 +4,18 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.394.2] - 2027-01-01
+
+A landing keeps its changelog beside `--rows`: found when phobos-rimworld's hoist and stacker were to land without their entries.
+
+### Fixed
+
+- **`land start --rows` no longer leaves out a changelog named with it.** A changelog is a list too, and its things are versions, never among the rows, so
+  every change in it was put back to the last commit and the file dropped without a word. `--rows` now cuts only lists numbered by plain whole numbers.
+  Any other file is taken as it is without `--rows`: whole, or refused where another session works on it too.
+- **A file named itself of which nothing would land is refused, with the reason**, in `start`, `resume` and `look`: no row that `--rows` names is changed
+  in it, or the copy `--own` gives is the same as the last commit. One in a folder you named is said instead ("LEFT OUT"), and the landing goes on.
+
 ## [1.394.1] - 2027-01-01
 
 A landing of hundreds of files: found when 540 files of phobos-rimworld stopped one.

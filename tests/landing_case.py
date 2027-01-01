@@ -19,6 +19,10 @@ LONG = "docs/" + "/".join(["a folder with quite a long name"] * 3) + "/page.md"
 LIST = "# List\n\n| Row | What |\n| --- | --- |\n"
 
 
+def changelog(*versions, **words):
+    return "# Changelog\n\n" + "".join(f"## [{v}] - 2026-12-01\n\n- {words.get(f'v{v[0]}', 'As it was')}.\n\n" for v in versions)
+
+
 def rows(*numbers, **changed):
     return LIST + "".join(f"| {n} | {changed.get(f'r{n}', 'as it was')} |\n" for n in numbers)
 
@@ -41,11 +45,13 @@ class LandingTests(unittest.TestCase):
             self.environ[name] = value
         self.git(self.base, "init", "-q", "--bare", "-b", "main", "origin.git")
         self.git(self.base, "init", "-q", "-b", "main", str(self.repo))
-        self.config = {"gate": {"run": ["{python}", "gate.py"]}, "items": [{"path": "list.md", "start": r"\| (\d+) \|", "order": "up"}],
+        self.config = {"gate": {"run": ["{python}", "gate.py"]}, "items": [
+            {"path": "list.md", "start": r"\| (\d+) \|", "order": "up"},
+            {"path": "CHANGELOG.md", "start": r"## \[(\d+\.\d+\.\d+)\]", "until": r"## \[", "order": "down"}],
                        "versions": [{"path": "README.md", "line": r"^Version (\d+\.\d+\.\d+), built .*$"}]}
         self.write("config/landing.json", json.dumps(self.config))
         self.write("gate.py", "import pathlib, sys\nsys.exit('# A check failed' if 'BROKEN' in pathlib.Path('a.txt').read_text() else 0)\n")
-        for file, text in (("a.txt", "one\n"), ("b.txt", "one\n"), ("gone.txt", "one\n"), (LONG, "one\n"), ("list.md", rows(1, 2)),
+        for file, text in (("a.txt", "one\n"), ("b.txt", "one\n"), ("gone.txt", "one\n"), (LONG, "one\n"), ("list.md", rows(1, 2)), ("CHANGELOG.md", changelog("1.0.0")),
                            ("README.md", "# A\n\nVersion 0.1.0, built 1 December.\n\nWords.\n"), (".gitattributes", "* text=auto eol=lf\n")):
             self.write(file, text)
         self.git(self.repo, "add", ".")
