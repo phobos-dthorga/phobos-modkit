@@ -5,6 +5,10 @@
     records restore --copy NAME --into FOLDER     writes one copy out, plain, into an empty folder of the owner's naming
     records pack [--apply]                        turns copies made as plain folders into store copies, each checked first
     records tidy [--apply]                        lets go of kept files that no copy names any more
+    records installs [--from FOLDER]              the copies made before each install of the Companion, and which thinning would take
+    records fold [--from FOLDER] [--apply]        keeps those copies' repeated files once, each checked before its folder goes
+    records thin --plan P --typed N               deletes the copies `installs` named, once their number was typed
+    records originals [--root REPO ...]           whether every picture and sound a plugin had made stands on GitHub
 
 The records are what the owner's own clicks and the tools' history wrote, and nothing else can rebuild: test verdicts and their
 word on notes, the history log, the "looked at" marks, screen notes, keyboard shortcuts and the central settings file. They live in
@@ -16,7 +20,7 @@ The folder is the setting recordsBackupPath (PHOBOS_RECORDS_BACKUP), set on the 
 once** (1.149.0; the owner's choice by card, 28 Nov 2026, "Store-once"): its bytes go into the folder's `store/` under their SHA-256,
 compressed (`packed.Store`), and each copy is one small `<local time>.json` listing its files. 24 copies as plain folders measured
 155 MB on 28 Nov 2026, of which 23 MB was distinct; kept once and compressed, about 10.5 MB. `restore` writes a copy out plain to
-browse or put back. **No copy is ever deleted by the kit**: the owner prunes by deleting a copy's `.json`, and `tidy --apply` then
+browse or put back. **No such copy is ever deleted by the kit**: the owner prunes by deleting its `.json`, and `tidy --apply` then
 lets go of the kept files no copy names. Copies made before 1.149.0 are plain folders with a backup.json; `pack --apply` turns them
 into store copies (the owner's choice by card, the same day: "Convert, checked first"), removing each folder only once every one of
 its files reads back the same from the store.
@@ -391,6 +395,9 @@ def tidy(explicit=None, environ=None, apply=False, now=None):
         read = _read_copy(child)
         if read is not None and read[1] == STORE_FORM:
             named.update(e["sha256"] for e in read[2].get("entries", []))
+        elif read is None and child.name.endswith(COPY_SUFFIX) and COPY_NAME.match(child.name[: -len(COPY_SUFFIX)]):
+            raise RecordsError(f"the list of the copy {child.name} cannot be read, so the files it names are not known; nothing "
+                               "was let go")
     cutoff = (now if now is not None else time.time()) - TIDY_GRACE_SECONDS
     loose = {sha: size for sha, size in store.kept().items()
              if sha not in named and store.path_of(sha).stat().st_mtime < cutoff}
@@ -407,10 +414,25 @@ def _parser():
                            ("backup", "keeps the records in the store as a new dated copy"),
                            ("restore", "writes one copy out, plain, into an empty folder"),
                            ("pack", "turns copies made as plain folders into store copies, each checked before its folder goes"),
-                           ("tidy", "lets go of kept files no copy names any more")):
+                           ("tidy", "lets go of kept files no copy names any more"),
+                           ("installs", "the copies made before each install, which of them thinning keeps, and what it would free"),
+                           ("fold", "keeps the repeated files of the copies made before installs once, each copy checked before its "
+                            "folder goes"),
+                           ("thin", "deletes the older copies made before installs, as installs listed them"),
+                           ("originals", "whether every picture and sound an AI service made for a plugin is on GitHub")):
         s = sub.add_parser(name, help=helptext)
-        s.add_argument("--to", help="the backup folder (default: recordsBackupPath)")
-        if name == "status":
+        if name in ("installs", "fold", "thin"):
+            s.add_argument("--from", dest="folder", help="the folder of those copies (default: where the installer puts them)")
+        elif name != "originals":
+            s.add_argument("--to", help="the backup folder (default: recordsBackupPath)")
+        if name == "thin":
+            s.add_argument("--plan", required=True, help="the plan's name, as installs gives it")
+            s.add_argument("--typed", type=int, required=True, help="how many copies go, as the person typed it")
+        elif name == "originals":
+            s.add_argument("--root", action="append", default=[], help="a repository to look in (repeatable)")
+        elif name == "installs":
+            pass
+        elif name == "status":
             s.add_argument("--every-hours", type=float, help="also say whether a copy is due: none yet, or the newest this old")
         elif name == "backup":
             s.add_argument("--automatic", action="store_true", help="mark the copy as made by the Companion's own timer")
@@ -473,7 +495,65 @@ def _tidy_action(args, environ):
     return report, {"tidy": done}
 
 
-_ACTIONS = {"backup": _backup_action, "restore": _restore_action, "pack": _pack_action, "tidy": _tidy_action}
+def _installs_action(args, environ):
+    from . import install_copies
+    found = install_copies.plan(args.folder, environ)
+    made = found["copies"]
+    report = Report(f"Copies made before installs: {len(made)}, in {_kb(found['bytes'])}")
+    why = {"newest": "one of the newest", "day": "the last of its day", None: "no"}
+    if made:
+        report.section("Copies", Table(["Copy", "Files", "Size", "Kept as", "Kept by thinning"],
+                                       [[c["name"], c["files"], _kb(c["bytes"]), c["form"], why[c["kept"]]] for c in made]))
+    report.section("Where", Bullets([found["folder"]]))
+    if found["going"]:
+        report.lines.append(f"Thinning would delete {len(found['going'])} of them and give back {_kb(found['frees'])}: thin --plan "
+                            f"{found['plan']} --typed {len(found['going'])}.")
+    else:
+        report.lines.append("Thinning would take none of them.")
+    if found["plain"]:
+        report.lines.append(f"{found['plain']} are plain folders; fold --apply keeps their repeated files once.")
+    return report, {"installs": found}
+
+
+def _fold_action(args, environ):
+    from . import install_copies
+    done = install_copies.fold(args.folder, environ, apply=args.apply)
+    folded = sum(1 for c in done["copies"] if c["folded"])
+    report = Report(f"Copies made before installs: {folded} of {len(done['copies'])} plain folders folded")
+    if done["copies"]:
+        report.section("Copies", Table(["Copy", "Files", "Size", "Folded", "Why not"],
+                                       [[c["name"], c["files"], _kb(c["bytes"]), "yes" if c["folded"] else "no",
+                                         c.get("refusal", "")] for c in done["copies"]]))
+    report.lines.append(f"The store holds {done['store']['files']} files in {_kb(done['store']['bytes'])}.")
+    return report, {"fold": done}
+
+
+def _thin_action(args, environ):
+    from . import install_copies
+    done = install_copies.thin(args.plan, args.typed, args.folder, environ)
+    report = Report(f"Copies made before installs: {len(done['deleted'])} deleted, {_kb(done['freed'])} given back")
+    report.section("Deleted", Bullets(done["deleted"] or ["None"]))
+    if done["left"]:
+        report.section("Could not be deleted", Bullets([f"{c['name']}: {c['why']}" for c in done["left"]]))
+    return report, {"thin": done}
+
+
+def _originals_action(args, environ):
+    from . import made_originals
+    found = made_originals.check(args.root, environ)
+    report = Report(f"Paid originals: {found['onGitHub']} of {found['originals']} are on GitHub")
+    if found["places"]:
+        report.section("Where", Table(["Branch", "Files"], [[p["place"], p["files"]] for p in found["places"]]))
+    if found["missing"]:
+        report.section("Not on GitHub", Table(["File", "Size"], [[m["path"], _kb(m["bytes"])] for m in found["missing"]]))
+    if found["cut"]:
+        report.lines.append(f"{found['cut']} more were cut from an original and can be cut again.")
+    report.lines.append("Read from what this PC last saw of GitHub, with no network.")
+    return report, {"originals": found}
+
+
+_ACTIONS = {"backup": _backup_action, "restore": _restore_action, "pack": _pack_action, "tidy": _tidy_action,
+            "installs": _installs_action, "fold": _fold_action, "thin": _thin_action, "originals": _originals_action}
 
 
 def main(argv=None, out=None, environ=None):
@@ -528,4 +608,10 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
                         "pack": {"effect": WRITES, "note": "with --apply, keeps each folder copy in the store and removes the folder "
                                  "only once every file reads back the same; without, only says"},
                         "tidy": {"effect": WRITES, "note": "with --apply, lets go of kept files no copy names, never one kept in "
-                                 "the last day; without, only says"}}}
+                                 "the last day; without, only says"},
+                        "installs": {"note": "the copies made before each install, and which of them thinning would take"},
+                        "fold": {"effect": WRITES, "note": "with --apply, keeps those copies' repeated files once and removes a plain "
+                                 "folder only once every file reads back the same; without, only says"},
+                        "thin": {"effect": WRITES, "note": "deletes the copies installs named, only with their number typed and the "
+                                 "newest copy read whole"},
+                        "originals": {"note": "whether every picture and sound made for a plugin is on GitHub, as last fetched"}}}

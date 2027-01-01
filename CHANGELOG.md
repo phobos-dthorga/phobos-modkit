@@ -4,8 +4,20 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.390.0] - 2027-01-01
+
+The copies D'thorga Companion's installer makes before each install had filled 11.45 GB (the owner's four cards of 1 Jan 2027).
+
+### Added
+
+- **`records installs`, `fold` and `thin`: the copies made before each install are listed, kept once, and thinned**
+  ([records](docs/records.md#the-copies-made-before-each-install)). Two real copies of 456 MB fold into 125 MB. Thinning keeps the newest 5 and the last of
+  each day for two weeks, and deletes only what was listed, with its number typed, after reading the newest copy whole.
+- **`records originals`: whether every picture and sound made for a plugin is on GitHub**, byte for byte, as this PC last saw it.
+
 ### Fixed
 
+- **`records tidy` lets nothing go while the list of a copy cannot be read.** It took that copy's files for ones no copy names.
 - **The kit's own tests pass on Linux again.** One looked for the bare word "python" in what the reports server says, where the plugin's option has that
   name; it now looks for a path to a Python. No tool changed.
 - **The session plugin's page names the Companion's panel as it is called**: Let your sessions work together.

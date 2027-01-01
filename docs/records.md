@@ -18,7 +18,7 @@ The Companion's Settings page and Home use it, and the Companion also copies by 
   about 10.5 MB, as the screen-note pictures and logs repeat in every copy.
 - **To look inside a copy, write it out**: `records restore --copy NAME --into FOLDER`, into an empty folder of its own. It never
   writes into the Companion's folder or the backup folder: putting records back is done by hand, with the Companion closed.
-- **The kit never deletes a copy.** Prune one by deleting its `.json`; `records tidy --apply` then lets go of the kept files no copy
+- **The kit never deletes one of these copies.** Prune one by deleting its `.json`; `records tidy --apply` then lets go of the kept files no copy
   names (never one kept in the last day, in case a backup is writing its list at that moment).
 - **Copies made before 1.149.0 are plain folders.** `records pack` says which; `pack --apply` keeps each in the store and removes its
   folder only once every file reads back the same (the owner's choice by card, 28 Nov 2026: "Convert, checked first").
@@ -37,6 +37,9 @@ python -m phobos_modkit records backup --to "N:\Backups\Companion"
 python -m phobos_modkit records restore --copy 20261128-030818 --into "C:\Temp\records-look"
 python -m phobos_modkit records pack                     # which copies are still plain folders; --apply packs them
 python -m phobos_modkit records tidy                     # kept files no copy names; --apply lets them go
+python -m phobos_modkit records installs                 # the copies made before each install, and which thinning would take
+python -m phobos_modkit records fold --apply             # keeps their repeated files once
+python -m phobos_modkit records originals --root REPO    # is every paid picture and sound on GitHub?
 ```
 
 ## Reports and options
@@ -51,19 +54,39 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `restore` | Writes one copy out, plain, into an empty folder. Writes one copy out into an empty folder the owner names; never into the Companion's folder or the backup folder. | writes |
 | `pack` | Turns copies made as plain folders into store copies, each checked before its folder goes. With `--apply`, keeps each folder copy in the store and removes the folder only once every file reads back the same; without, only says. | writes |
 | `tidy` | Lets go of kept files no copy names any more. With `--apply`, lets go of kept files no copy names, never one kept in the last day; without, only says. | writes |
+| `installs` | The copies made before each install, which of them thinning keeps, and what it would free. The copies made before each install, and which of them thinning would take. | reads only |
+| `fold` | Keeps the repeated files of the copies made before installs once, each copy checked before its folder goes. With `--apply`, keeps those copies' repeated files once and removes a plain folder only once every file reads back the same; without, only says. | writes |
+| `thin` | Deletes the older copies made before installs, as installs listed them. Deletes the copies installs named, only with their number typed and the newest copy read whole. | writes |
+| `originals` | Whether every picture and sound an AI service made for a plugin is on GitHub. Whether every picture and sound made for a plugin is on GitHub, as last fetched. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--to VALUE` | all | the backup folder (default: recordsBackupPath) |  |
+| `--to VALUE` | `status`, `backup`, `restore`, `pack`, `tidy` | the backup folder (default: recordsBackupPath) |  |
 | `--every-hours N` | `status` | also say whether a copy is due: none yet, or the newest this old |  |
 | `--automatic` | `backup` | mark the copy as made by the Companion's own timer |  |
 | `--copy VALUE` | `restore` | the copy's name, as status lists it. Required. |  |
 | `--into VALUE` | `restore` | an empty folder, or one not there yet, to write it into. Required. |  |
-| `--apply` | `pack`, `tidy` | do it; without this, only say what would be done |  |
+| `--apply` | `pack`, `tidy`, `fold` | do it; without this, only say what would be done |  |
+| `--from VALUE` | `installs`, `fold`, `thin` | the folder of those copies (default: where the installer puts them) |  |
+| `--plan VALUE` | `thin` | the plan's name, as installs gives it. Required. |  |
+| `--typed N` | `thin` | how many copies go, as the person typed it. Required. |  |
+| `--root VALUE` | `originals` | a repository to look in (repeatable) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
-- [Common options](common-options.md) explains `--json` and `--no-redact`, which many commands share.
+- [Common options](common-options.md) explains `--root`, `--json` and `--no-redact`, which many commands share.
 <!-- end generated -->
+
+## The copies made before each install
+
+The Companion's installer copies its data folder, plain, into `Before installs` in `Documents\Dthorga Companion records`, where Windows
+keeps Documents (1.390.0; the owner's cards of 1 Jan 2027). **No installer runs any of this.**
+
+- **`fold --apply` keeps each repeated file once.** A plain folder goes only after every file read back the same. One with a link in it,
+  changed meanwhile, or perhaps still being written is left. Empty folders are not recorded. `restore --to` that folder writes a copy out.
+- **`thin` deletes only what `installs` listed**, given the plan's name and the number of copies typed. It always keeps the newest 5 and the last
+  of each day for 14 days, and deletes nothing unless the newest copy reads whole. Files kept in the last day go at a later thinning.
+- **`originals` names each paid picture or sound on no GitHub branch**, since the installer leaves them out. It reads the branches as last
+  fetched. What was cut from an original (`2.png` beside `2-original.png`) is only counted. **A remote elsewhere than GitHub is not looked at.**
 
 ## Inputs
 
