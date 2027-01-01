@@ -8,7 +8,8 @@ words, through the Model Context Protocol: the first part (A1) of D'thorga Compa
 - **Not yet tried from any AI program.** It is checked by its tests and by one real run over standard input and output.
 - **Only reports that read are ever run.** The server offers a report only when its manifest effect is `reads` (and
   `reads-online` when started with `--online`), checked at every call. Never `writes`, `runs`, `owner-press` or `owner-only`, and
-  never itself. **Nor a command that keeps itself back** (`offered` false in its manifest, 1.336.0).
+  never itself. **Nor a command that keeps itself back** (`offered` false in its manifest, 1.336.0). Agents' notes and past conversations
+  come only while the person lets sessions search them, asked at each call, and never to `mcp call` ([record-search](record-search.md)).
 - **Mods' saved settings only with `--mod-settings`** (1.341.0; the owner's card of 23 Dec 2026), since a mod may save a key or a password.
   The server then shows **only true or false, numbers and short plain words**. Everything else reads as hidden and is counted, and no
   option a program can send changes that ([rimworld-settings](rimworld-settings.md)). A program's own maker keeps what it is sent.

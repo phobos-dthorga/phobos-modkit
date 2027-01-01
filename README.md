@@ -76,7 +76,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`drive-space`](docs/drive-space.md) | any | what fills a drive, opened level by level, what changed since the last look, and how full each drive is; never deletes |
 | [`effects`](docs/effects.md) | any | what a repository's data says a thing does, and whether anything reads it |
 | [`feeds`](docs/feeds.md) | any | a feed folder's index and checks, and reading feeds from GitHub with the last good copy kept |
-| [`game-files`](docs/game-files.md) | any | what a game writes and what Steam records: what changed since you last played, saves, screenshots, space |
+| [`game-files`](docs/game-files.md) | any | what a game writes and what Steam records: what changed since you last played, saves, screenshots, space, how long it takes to start, what you made in it and its crashes |
 | [`game-runs`](docs/game-runs.md) | any | the game started by the tools to check itself at start-up, and what its log said; refuses an upload while a finding stands |
 | [`game-tools`](docs/game-tools.md) | any | a game's own tools as a package apart from the kit: make, check, sign, list and fetch one |
 | [`gate`](docs/gate.md) | any | run a repository's checks before a commit and report only what failed |
@@ -85,6 +85,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`ideas`](docs/ideas.md) | any | unlisted ideas, which no design list holds: one a session leaves as it ends, or an AI is asked for; nothing starts one |
 | [`installs`](docs/installs.md) | any | what each installed mod would gain or lose by updating or going back to a backup; backs up, goes back, installs |
 | [`issue-links`](docs/issue-links.md) | any | where a fault in a mod is reported, and GitHub's new-issue form filled in for a person to send |
+| [`known`](docs/known.md) | any | what is known about a test row, a version, an error or a mod, joined from the tools that hold each part, and how sure |
 | [`land`](docs/landing.md) | any | a session's finished work checked, committed and pushed to main as one command, from a clean copy when others have work there |
 | [`licence-texts`](docs/licence-texts.md) | any | the licence texts that must travel with a program, from what it was built with; fails when one is missing |
 | [`lsp`](docs/editors.md) | any | the kit's knowledge inside an editor (VS Code, Visual Studio) through the Language Server Protocol, and whether it has what it needs |
@@ -105,9 +106,11 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`place-trips`](docs/place-trips.md) | any | whether a place put away (closed, rested, asleep) comes back as it went: one trip, a run of many, and a series of saves followed |
 | [`plugins`](docs/plugins.md) | any | plugins for D'thorga Companion: start, check, try, pack and sign one, and the public list of them |
 | [`power-cut`](docs/power-cut.md) | any | after a power cut, which files came back empty or full of zero bytes, and how each comes back |
+| [`private-search`](docs/record-search.md) | any | the same with agents' notes and your past conversations, for you alone, and the switches for those two |
 | [`products`](docs/products.md) | any | each mod, tool and program under one fixed ID, with every name it goes by, and what is installed |
 | [`programs`](docs/programs.md) | any | which other programs the tools use, whether each is on this PC, and where to get it |
 | [`python-tests`](docs/python-tests.md) | any | a repository's Python tests, a test file to a process, several at once |
+| [`record-search`](docs/record-search.md) | any | what your own records say: design records, changelogs, handoffs and decision cards, over every repository |
 | [`records`](docs/records.md) | any | a copy of D'thorga Companion's own records in a folder of your choosing, and how old the newest is |
 | [`release`](docs/release.md) | any | changelog checks, version constants kept in step, history screen |
 | [`replay`](docs/replay.md) | any | a repository's own rule run over a history, to tune its figures: each place's state period by period, and what a changed figure would do |

@@ -28,6 +28,8 @@ python -m phobos_modkit game-files report --name RimWorld --since 2026-11-18
 python -m phobos_modkit game-files steam-games
 python -m phobos_modkit game-files screenshots --name RimWorld
 python -m phobos_modkit game-files log --name Barotrauma
+python -m phobos_modkit game-files extras --name Kenshi
+python -m phobos_modkit game-files crashes --name RimWorld
 python -m phobos_modkit game-files report --name "Sample Colony" --known "saves=locallow:Sample Studio/Sample Colony/Saves"
 ```
 
@@ -42,22 +44,25 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `steam-games` | Every game Steam has installed on this PC. Every game Steam has installed on this PC. | reads only |
 | `screenshots` | Only one game's screenshots, quickly: the same folders as the report. Only one game's screenshots, quickly, for a gallery. | reads only |
 | `log` | One game's log, its messages grouped and compared with the run before, by the signs most logs share. Any game's log, for a game with no reader of its own. | reads only |
+| `extras` | What only some games have: how long it takes to start, start after start, and what you made in it. How long a game takes to start, and what you made in it, for a game that has either. | reads only |
+| `crashes` | One game's crashes that left a file on this PC, each with its time and what failed in a sentence. A game's crashes, each with its time and what failed in a sentence. | reads only |
 
 | Option | Reports | What it does | Default |
 | --- | --- | --- | --- |
-| `--name VALUE` | `report`, `screenshots`, `log` | the game's name, as Steam shows it. Required. |  |
-| `--app-id N` | `report`, `screenshots`, `log` | its Steam app ID, when its name is not enough |  |
-| `--data VALUE` | `report`, `screenshots`, `log` | its data folder (default: guessed from its name) |  |
+| `--name VALUE` | all but `steam-games` | the game's name, as Steam shows it. Required. |  |
+| `--app-id N` | all but `steam-games` | its Steam app ID, when its name is not enough |  |
+| `--data VALUE` | all but `steam-games` | its data folder (default: guessed from its name) |  |
 | `--saves VALUE` | `report` | its saves folder (default: inside the data folder) |  |
 | `--screenshots VALUE` | `report`, `screenshots` | its own screenshots folder (default: inside the data folder) |  |
 | `--since VALUE` | `report` | list Workshop items updated since this time (default: the last launch); 'previous' for the launch before the last, as far as the kit has seen (1.51.0: while the game runs) |  |
-| `--known KIND=HOME:PATH` | `report`, `screenshots`, `log` | a place a program knows of the game, such as saves=locallow:Maker/Game/Saves, used when that kind is not given and it is on this PC (kinds: data, saves, screenshots, log; homes: locallow, local, roaming, documents, saved-games, home, install; repeatable) |  |
+| `--known KIND=HOME:PATH` | all but `steam-games` | a place a program knows of the game, such as saves=locallow:Maker/Game/Saves, used when that kind is not given and it is on this PC (kinds: data, saves, screenshots, log; homes: locallow, local, roaming, documents, saved-games, home, install; repeatable) |  |
 | `--known-data APP=HOME:PATH` | `steam-games` | a data folder a program knows, by the game's Steam app ID, offered first when it is on this PC (repeatable) |  |
 | `--log VALUE` | `log` | the log itself (default: where most games keep theirs, in the data folder or the game's own) |  |
 | `--show ID` | `log` | one signature in full (an ID, or the start of one) |  |
 | `--top N` | `log` | signatures to list (default 20) | `20` |
 | `--levels VALUE` | `log` | levels to list, comma-separated (default FATAL,ERROR,WARN,UNKNOWN) | `FATAL,ERROR,WARN,UNKNOWN` |
 | `--brief` | `log` | with `--json`, keep only the `--top` signatures of the listed levels: a page's worth |  |
+| `--without GAME` | `extras`, `crashes` | pass over what the kit knows of this game (its name in the kit, such as zomboid): for a program where that game's tools are switched off (repeatable) |  |
 
 - Every report also takes `--json` (print JSON instead of Markdown) and `--no-redact` (show the home folder instead of ~).
 - [Common options](common-options.md) explains `--top`, `--json` and `--no-redact`, which many commands share.
@@ -109,6 +114,23 @@ Lists hold up to 200 entries; the counts and sizes cover everything. `places` sa
 **`screenshots` lists only the pictures**, from the same folders the report reads, without sizing the data folder or the
 saves: 0.3 s for the owner's 330 RimWorld screenshots, where the report walks gigabytes. `data` holds `folders`, `list` (up to 2,000,
 newest first: `path`, `name`, `bytes`, `taken`, `source`), `count` and `bytes`. D'thorga Companion's screenshot gallery reads it.
+
+### What only some games have
+
+`extras` and `crashes` read `games/<game>/extras.json`, a row for each place, in the kit or in the game's own tools. **With no row,
+`starts` and `made` are null.** A game Steam lists no longer is read where its folder was left.
+
+| Part | RimWorld | Kenshi | Workers & Resources | Project Zomboid |
+| --- | --- | --- | --- | --- |
+| `starts` | the Loading Progress mod's sessions: from the game being started to its main menu | its log: from the first line to the title screen | | |
+| `made` | xenotypes, scenarios, characters, gravship blueprints, missile designs, Empire squads and units, loadouts, vehicle raid presets | | your own Workshop items, with their pictures | sandbox presets |
+| own crash files | `Crashes` | `crashDump*` in its folder | | |
+
+- **Starts are kept in the kit's cache** (`game-files/starts-<game>.json`, the newest 500), because games keep few; `report` keeps them too. `since` says
+  when the record begins. One not timed says `why`.
+- **Any game's crashes are found in Windows' crash dumps too**, when the program that failed ran from the game's folder. Two files within two
+  minutes are one crash. `says` is what failed, in a sentence; `nearShutdown` is set when Windows stopped without warning beside it.
+- **A next game needs only its own file of rows.**
 
 ## Limits
 

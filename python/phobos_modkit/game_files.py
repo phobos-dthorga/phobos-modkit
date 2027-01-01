@@ -4,8 +4,10 @@
     game-files steam-games                       every game Steam has installed on this PC
     game-files screenshots --name NAME [--app-id N] [--data DIR] [--screenshots DIR]   only the screenshots, quickly (1.59.0)
     game-files log --name NAME [--app-id N] [--data DIR] [--log FILE]   the game's log, for a game with no reader of its own (1.173.0)
+    game-files extras --name NAME [--app-id N] [--data DIR]    how long the game takes to start, and what you made in it (1.394.0)
+    game-files crashes --name NAME [--app-id N] [--data DIR]   the crashes of it that left a file, each in a sentence (1.394.0)
 
-One report, in four parts, read only:
+`report`, in four parts, read only:
 
 - **What changed since you last played**: the game's build and when Steam last updated it, and every Workshop item updated since
   the last launch (Steam's own LastPlayed), or since --since.
@@ -49,6 +51,8 @@ SHOTS_LISTED = 2000   # screenshots one `screenshots` answer lists (1.59.0); the
 # since this launch. Each report remembers the launch it sees; --since previous then means the one before.
 LAUNCHES_KEPT = 30
 PREVIOUS = "previous"
+CACHE_POLICIES = [{"folder": "game-files", "keep": "when each game was started and how long it took: games and Steam keep only the last "
+                                                  "few, so it cannot be made again"}]
 WORKSHOP_TITLE_FILES = (("About/About.xml", re.compile(r"<name>\s*(.*?)\s*</name>", re.S)),
                         ("mod.info", re.compile(r"^name\s*=\s*(.+)$", re.M)))
 TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
@@ -414,6 +418,30 @@ def _places(name, game, given, known, kinds, environ):
     return places, how
 
 
+# ---------------------------------------------------------------- what only some games have (1.394.0)
+
+def _beside(name, app_id, data, known, without, environ):
+    """(the game's data folder, its own folder) for its extras. Its own folder is also found where Steam lists the game no longer and
+    left it behind, as its crashes and its log are then still there."""
+    from .game_extras import table_for
+    steam = steam_root(environ)
+    game = find_game(steam, name, app_id)
+    install = Path(game["install"]) if game else None
+    if install is None:
+        folder = table_for(name, app_id, without, environ)[1].get("game", {}).get("installFolder")
+        left = [library / "steamapps" / "common" / folder for library in libraries(steam)] if folder else []
+        install = next((each for each in left if each.is_dir()), None)
+    return _places(name, game, {DATA: data}, known, (DATA,), environ)[0][DATA], install
+
+
+def _remember_starts(name, app_id, data, known, environ):
+    """Keeps the starts the game still holds, whenever its page is read: a game keeps only the last few."""
+    from .game_extras import remember_starts, table_for
+    game, table = table_for(name, app_id, (), environ)
+    if game and table.get("starts"):
+        remember_starts(game, table, *_beside(name, app_id, data, known, (), environ), environ)
+
+
 # ---------------------------------------------------------------- the game's log (1.173.0)
 
 def _logs_in(folder):
@@ -579,14 +607,23 @@ def _parser():
     l.add_argument("--top", type=int, default=20, help="signatures to list (default 20)")
     l.add_argument("--levels", default=",".join(render.DEFAULT_LEVELS), help="levels to list, comma-separated (default %(default)s)")
     l.add_argument("--brief", action="store_true", help="with --json, keep only the --top signatures of the listed levels: a page's worth")
-    for parser in (r, g, l):
+    e = sub.add_parser("extras", help="what only some games have: how long it takes to start, start after start, and what you made in it")
+    c = sub.add_parser("crashes", help="one game's crashes that left a file on this PC, each with its time and what failed in a sentence")
+    for parser in (e, c):
+        parser.add_argument("--name", required=True, help="the game's name, as Steam shows it")
+        parser.add_argument("--app-id", type=int, help="its Steam app ID, when its name is not enough")
+        parser.add_argument("--data", help="its data folder (default: guessed from its name)")
+        parser.add_argument("--without", action="append", default=[], metavar="GAME",
+                            help="pass over what the kit knows of this game (its name in the kit, such as zomboid): for a program where that "
+                                 "game's tools are switched off (repeatable)")
+    for parser in (r, g, l, e, c):
         parser.add_argument("--known", action="append", default=[], metavar="KIND=HOME:PATH",
                             help=f"a place a program knows of the game, such as saves=locallow:Maker/Game/Saves, used when that kind is not "
                                  f"given and it is on this PC (kinds: {', '.join(game_places.PLACES)}; homes: "
                                  f"{', '.join(game_places.HOMES)}; repeatable)")
     s.add_argument("--known-data", action="append", default=[], metavar="APP=HOME:PATH",
                    help="a data folder a program knows, by the game's Steam app ID, offered first when it is on this PC (repeatable)")
-    for parser in (r, s, g, l):
+    for parser in (r, s, g, l, e, c):
         parser.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
         parser.add_argument("--no-redact", action="store_true", help="show the home folder instead of ~")
     return p
@@ -629,6 +666,13 @@ def main(argv=None, out=None, environ=None):
         found, data = log_report(args, redact, environ)
         out.write((envelope_text("game-files", found, redact, data) if args.json else render_markdown(found, redact)) + "\n")
         return EXIT_OK
+    if args.report in ("extras", "crashes"):
+        from . import game_crashes, game_extras
+        data, install = _beside(args.name, args.app_id, args.data, args.known, args.without, environ)
+        answer = game_extras.extras if args.report == "extras" else game_crashes.crashes
+        found, data = answer(args.name, args.app_id, data, install, args.without, environ)
+        out.write((envelope_text("game-files", found, redact, data) if args.json else render_markdown(found, redact)) + "\n")
+        return EXIT_OK
     if args.report == "screenshots":
         shots = shots_only(args.name, args.app_id, args.data, args.screenshots, environ, args.known)
         found = Report(f"{args.name}: {shots['count']} screenshots, {_size_words(shots['bytes'])}")
@@ -637,6 +681,7 @@ def main(argv=None, out=None, environ=None):
         out.write((envelope_text("game-files", found, redact, shots) if args.json else render_markdown(found, redact)) + "\n")
         return EXIT_OK
     data = report(args.name, args.app_id, args.data, args.saves, args.screenshots, since, environ, args.known)
+    _remember_starts(args.name, args.app_id, args.data, args.known, environ)
     game = data["game"]
     found = Report(f"{args.name}: what it writes, and what Steam records")
     changed = data["changed"]
@@ -670,4 +715,6 @@ MANIFEST = {"game": None, "parser": _parser, "effect": READS,
             "reports": {"report": {"note": "what changed since you last played, saves, screenshots and space, for one game"},
                         "steam-games": {"note": "every game Steam has installed on this PC"},
                         "screenshots": {"note": "only one game's screenshots, quickly, for a gallery"},
-                        "log": {"note": "any game's log, for a game with no reader of its own"}}}
+                        "log": {"note": "any game's log, for a game with no reader of its own"},
+                        "extras": {"note": "how long a game takes to start, and what you made in it, for a game that has either"},
+                        "crashes": {"note": "a game's crashes, each with its time and what failed in a sentence"}}}

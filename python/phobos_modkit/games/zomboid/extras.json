@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "description": "What game-files extras and game-files crashes read of this game, as data (docs/game-files.md). A place is data:FOLDER in the game's data folder, or a home every PC has (game_places.HOMES). A row is here only where its folder was seen on a PC and its meaning is certain.",
+  "game": {"title": "Project Zomboid", "appId": 108600, "installFolder": "ProjectZomboid"},
+  "made": [
+    {"id": "sandbox", "kind": "Sandbox preset", "place": "data:Sandbox Presets", "files": "*.cfg"}
+  ]
+}

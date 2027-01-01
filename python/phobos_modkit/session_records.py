@@ -8,7 +8,9 @@ Claude Code writes each session into a file of its own, one JSON object a line. 
   wrote in commands and files are kept in memory as numbers alone, so a commit's own subject can be found among them (`wrote`).
   **Two exceptions, neither ever kept**: `last_words` (1.375.0; the owner's yes of 30 Dec 2026, by card: "Yes, on a press, never kept"), and
   `left_standing`'s one sentence, a question to the person that nobody answered (1.388.0; their yes of 1 Jan 2027, by card). `origins` (1.392.0)
-  keeps marks made from words, which cannot be read back, and the slices a first message names.
+  keeps marks made from words, which cannot be read back, and the slices a first message names. **And `talk` (1.394.0), for the person's own
+  search of their conversations**: it gives every word they and the agent wrote, and only search_records.py asks for it, only while the person
+  has switched that on.
 - **They are not a promise**: their shape may change with any version. A line that does not read is passed over, and nothing is ever
   decided by them. `story` says when none could be read.
 
@@ -438,6 +440,94 @@ def origins(since, environ=None):
         out[identity] = {"program": "claude-code", **{k: told[k] for k in ("name", "cwd", "began", "slices")}, "last": _stamp(told["time"] / 1e9),
                          "from": max(offers)[1] if offers else None}
     return out
+
+
+# ---------------------------------------------------------------- what was said, for the person's own search (1.394.0)
+
+PERSON, AGENT = "person", "agent"
+TOOL_ANSWER = b'"type":"tool_result"'       # what a tool answered is never anybody's words
+SPOKEN = (b'"type":"user"', b'"type":"assistant"', b'"queued_command"')
+INTERRUPTED = "[Request interrupted"
+
+
+def _asked_on_a_card(part):
+    """The questions of a card the agent put to the person, with their choices. What was chosen comes back as a tool's answer, so it is not here."""
+    questions = part["input"].get("questions") if isinstance(part.get("input"), dict) else None
+    for one in questions if isinstance(questions, list) else ():
+        if isinstance(one, dict) and isinstance(one.get("question"), str):
+            choices = [o for o in one.get("options") or () if isinstance(o, dict)]
+            yield "\n".join([one["question"], *(f"- {o.get('label') or ''}: {o.get('description') or ''}".rstrip(": ") for o in choices)])
+
+
+def _persons(content):
+    """The person's own words in a message, without what the program put beside them, which it writes between tags."""
+    texts = [content] if isinstance(content, str) else [p["text"] for p in content or () if isinstance(p, dict) and isinstance(p.get("text"), str)]
+    return "\n\n".join(t.strip() for t in texts if t.strip() and not t.lstrip().startswith(("<", INTERRUPTED)))
+
+
+def _claude_talk(file, start=0):
+    """{"name", "given", "cwd", "read", "said": [(where its line begins, when, whose, the words)]} of one session's file from a place in it. `name` is
+    the last the program gave it and `given` the last a person did, each None where none was met. What a tool was told or answered, what the program itself wrote and what another session sent are left out."""
+    found = {"name": None, "given": None, "cwd": None, "read": start, "said": []}
+    with open(file, "rb") as lines:
+        lines.seek(start)
+        for raw in lines:
+            if not raw.endswith(b"\n"):
+                break                                           # still being written: read next time
+            spot, found["read"] = found["read"], found["read"] + len(raw)
+            if raw.startswith(HEAVY) or TOOL_ANSWER in raw:
+                continue
+            title = any(mark in raw[:400] for mark in TITLES)
+            if not title and not any(mark in raw for mark in SPOKEN):
+                continue
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(line, dict):
+                continue
+            kind = line.get("type")
+            if kind == "ai-title":
+                found["name"] = " ".join(str(line.get("aiTitle") or "").split())[:120] or found["name"]
+            elif kind == "custom-title":
+                found["given"] = " ".join(str(line.get("customTitle") or "").split())[:120] or found["given"]
+            if line.get("isSidechain") or line.get("isApiErrorMessage"):
+                continue
+            message = line.get("message") if isinstance(line.get("message"), dict) else {}
+            content, words, whose = message.get("content"), "", PERSON
+            if kind == "user" and _by_the_person(line, content):
+                words = _persons(content)
+            elif kind == "attachment" and isinstance(line.get("attachment"), dict):     # written while the agent was at work
+                told = line["attachment"]
+                origin = told.get("origin") if isinstance(told.get("origin"), dict) else {}
+                if told.get("type") == "queued_command" and origin.get("kind") == "human":
+                    words = _persons(told.get("prompt"))
+            elif kind == "assistant" and message.get("model") != NOBODY and isinstance(content, list):
+                whose, parts = AGENT, [p for p in content if isinstance(p, dict)]
+                words = "\n\n".join([*(p["text"].strip() for p in parts if p.get("type") == "text" and isinstance(p.get("text"), str)),
+                                     *(q for p in parts if p.get("type") == "tool_use" and p.get("name") == ASKING for q in _asked_on_a_card(p))])
+            if words.strip():
+                found["cwd"] = line["cwd"] if isinstance(line.get("cwd"), str) else found["cwd"]
+                found["said"].append((spot, line.get("timestamp"), whose, words.strip()))
+    return found
+
+
+def _claude_files(environ=None):
+    from . import sessions_report
+    return sorted(sessions_report.own_folder(environ).with_name("projects").glob("*/*.jsonl"))
+
+
+TALKS = {"claude-code": (_claude_files, _claude_talk)}
+
+
+def talks(environ=None):
+    """[(program, session ID, its file)] for every session an agent program keeps here. Its helpers' own files are not among them."""
+    return [(program, file.stem, file) for program, (files, _) in TALKS.items() for file in files(environ)]
+
+
+def talk(program, file, start=0):
+    """What was said in one session's file, from a place in it that an earlier reading reached (`read`)."""
+    return TALKS[program][1](file, start)
 
 
 READERS = {"claude-code": claude_code}

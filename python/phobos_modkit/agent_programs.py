@@ -22,7 +22,7 @@ import json
 import os
 from pathlib import Path
 
-from . import file_lock, this_pc
+from . import file_lock, paths, this_pc
 
 TABLE = Path(__file__).with_name("agent-programs.json")
 RUNNING, NOT_RUNNING, UNKNOWN = "running", "notRunning", "unknown"
@@ -75,6 +75,20 @@ def at_start(environ=None):
     """The same for a line that runs as a session starts, which reads no input: by the variable alone."""
     found = current(environ)
     return next((p for p in programs() if found and p["id"] == found["program"] and p.get("hookSession")), None)
+
+
+def note_files(environ=None):
+    """[(the program, its folder of notes, a note)]: what agents wrote down for later sessions, where a program's row says it keeps such notes
+    (1.394.0). The project's name in the path is the program's own way of writing its folder."""
+    environ = os.environ if environ is None else environ
+    home = Path(environ.get("USERPROFILE") or environ.get("HOME") or Path.home())
+    found = []
+    for program in programs():
+        kept = program.get("notes")
+        if kept:
+            folder = Path(paths.resolve(kept["setting"], kept["variable"], home / kept["folder"], None, environ))
+            found += [(program["id"], folder, file) for file in sorted(folder.glob(kept["files"])) if file.is_file()]
+    return found
 
 
 def seconds(when):

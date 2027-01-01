@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "description": "What game-files extras and game-files crashes read of this game, as data (docs/game-files.md). A place is data:FOLDER in the game's data folder, or a home every PC has (game_places.HOMES). A row is here only where its folder was seen on a PC and its meaning is certain.",
+  "game": {"title": "Workers & Resources: Soviet Republic", "appId": 784150, "installFolder": "SovietRepublic"},
+  "made": [
+    {"id": "workshop-item", "kind": "Workshop item of your own", "place": "install:media_soviet/workshop_wip", "holds": "workshopconfig.ini", "name": "^\\$ITEM_NAME\\s+\"([^\"]+)\"", "picture": "previewimage.png"}
+  ]
+}

@@ -22,13 +22,15 @@ python -m phobos_modkit search all --game rimworld --words "ste" --mode letters
 | `settings` | The mods' settings each repository lists as a `mod-settings` table in `config/doc-tables.json`, read by the game's adapter | Every game with such a table and an adapter that reads them |
 | `recordings` | **Methods in your performance recordings** (1.255.0): every method each kept recording saw on its stacks for a millisecond or more, by the mod it belongs to (or the game, or its engine; .NET's and libraries' own are left out), with its time in that recording. Only the method's name is searched, never the recording's label, so a word in a label does not match every method in it; which recording it was is in the match's `target` (`recording`, `label`, `method`). Built again only when the set of recordings changes (about 10 s for the owner's 80,000 methods, 15 Dec 2026) | RimWorld (`rimworld-perf`'s recordings); a game whose tools cannot record is told so. A next game's adapter names its recordings folder and index file, as `sampling` writes them |
 
+**What you wrote and decided yourself** belongs to no game: [record-search](record-search.md).
+
 D'thorga Companion adds its own sources (Go to anything's, counted in the window) and the Explorer's held snapshot (the heap
 reader's `types` request, through rimworld-perf's `look-serve` `search` request), neither of which is an index here.
 
 ## How it answers while a person types
 
 - **Indexes are built ahead**, one SQLite file a source and game in the kit's cache (`search/<game>-<source>.sqlite`), with the
-  kit's `meta` table of provenance, built under `cache.one_builder`, rebuilt by `build` when what it was built from changes.
+  kit's `meta` table of provenance, kept and asked by `search_engine.py` alone, built under `cache.one_builder`, rebuilt by `build` when what it was built from changes.
   `overview`, `group` and `all` never build and never read a raw file: each says when its index was built.
 - **Two full-text tables over the same rows** (SQLite's FTS5): `words` (`unicode61`, diacritics removed) for **Whole words**, a
   name's parts counting as words (`ChunkGranite` holds `Granite`); `letters` (`trigram`) for **Any letters**, three at least.

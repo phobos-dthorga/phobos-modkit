@@ -17,9 +17,10 @@ LIMIT_CEILING = 500     # the most commits one request may ask for
 _PATH = re.compile(r"^\+\+\+ b/(.+)$")
 
 
-def commits_touching(root, file, start, end, limit=MAX_COMMITS):
-    """[(hash, unix time, subject)] of the commits that changed lines start to end of a file, newest first."""
-    out = changes.git(root, "log", f"-L{start},{end}:{file}", f"--max-count={limit + 1}", "--format=%x00%H%x1f%at%x1f%s",
+def commits_touching(root, file, start, end, limit=MAX_COMMITS, since=None):
+    """[(hash, unix time, subject)] of the commits that changed lines start to end of a file, newest first; only those after the
+    commit `since`, when one is given (1.394.0)."""
+    out = changes.git(root, "log", *([f"{since}..HEAD"] if since else []), f"-L{start},{end}:{file}", f"--max-count={limit + 1}", "--format=%x00%H%x1f%at%x1f%s",
                       "--no-color", check=False)
     found = []
     for line in out.splitlines():

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "description": "What game-files extras and game-files crashes read of this game, as data (docs/game-files.md). A place is data:FOLDER in the game's data folder, or a home every PC has (game_places.HOMES). A row is here only where its folder was seen on a PC and its meaning is certain.",
+  "game": {"title": "Kenshi", "appId": 233860, "installFolder": "Kenshi"},
+  "starts": {
+    "log": {
+      "place": "install:kenshi_info.log",
+      "time": "^\\{[^}]*\\} (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})",
+      "begins": "Kenshi start",
+      "ready": "Starting Title Screen"
+    },
+    "measures": "From the first line of the game's log to its title screen.",
+    "source": "The game's own log, which each start writes over."
+  },
+  "crashes": [
+    {"place": "install:", "files": "crashDump*.zip"},
+    {"place": "install:", "files": "crashDump*.dmp"}
+  ]
+}

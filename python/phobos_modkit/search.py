@@ -3,25 +3,19 @@
 Game-free. A *source* is one kind of thing the tools can read for a game (its data files as mods change them, a save, the log, the
 mods' settings), with a stamp of what it was built from and the rows it yields. Each source's rows go into one SQLite file in the
 kit's cache (`search/<game>-<source>.sqlite`), with the kit's `meta` table of provenance (`cache.py`), built under
-`cache.one_builder` so two runs never build one file at once, and rebuilt when the stamp changes. The file holds two full-text
-tables over the same rows (SQLite's FTS5, in Python's own sqlite3):
-
-- `words`, tokenised `unicode61` (diacritics removed): **Whole words**. A name's parts count as words too (`ChunkGranite` holds
-  `Chunk` and `Granite`), through a hidden column of its parts.
-- `letters`, tokenised `trigram`: **Any letters**, three at least.
-
-Answers rank with bm25, a name before a label before a description (`WEIGHTS`), and in Any letters whole words first. Asking never
-builds and never reads a raw file: it reads the indexes as they stand, and each says how old it is. `build` brings them up to date,
-ahead of the typing (D'thorga Companion asks it when Search opens).
+`cache.one_builder` so two runs never build one file at once, and rebuilt when the stamp changes. How an index is kept, asked and
+ranked is `search_engine.py`'s alone: **Whole words**, or **Any letters** (three at least), a name before a label before a description.
+Asking never builds and never reads a raw file: it reads the indexes as they stand, and each says how old it is. `build` brings them up
+to date, ahead of the typing (D'thorga Companion asks it when Search opens). Sources of no game at all, a person's own records, are
+`search_records.py`'s, which brings its indexes up to date a file at a time and asks them through the functions here.
 
 A person's words may carry filters, borrowed from the RimWorld mod Needle (ZIPender) where they fit: `mod:` (the mod, or one
 that changes it), `kind:`, `in:` (a source), `id:` (a package ID or Workshop number) and `def:` (a data type, such as a Def type). A value with
-spaces goes in double quotes. What a match opens is a `target`, a small dict saying what it is (`def`, `save`, `log`, `file`), never
+spaces goes in double quotes; `repo:` is `mod:` by another name. What a match opens is a `target`, a small dict saying what it is (`def`, `save`, `log`, `file`), never
 a page: the program that shows it decides where it goes.
 """
 from __future__ import annotations
 
-from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -33,18 +27,17 @@ from typing import Callable, Iterable
 
 from . import __version__
 from . import cache as derived
-from .query import like
+from . import search_engine as engine
+from .search_engine import LETTERS, PART, WORDS, name_parts
 
 CACHE_FOLDER = "search"
-INDEX_FORMAT = "2"          # 2 (1.335.0): each entry has its mod's Workshop number
+INDEX_FORMAT = "3"          # 2 (1.335.0): each entry has its mod's Workshop number; 3 (1.394.0): and its unit
 # Sources, in the order an overview lists them; each a `Source` id. A game adapter gives the ones it can read.
 DATA, SAVE, LOG, SETTINGS, RECORDINGS = "data", "save", "log", "settings", "recordings"
 SOURCE_IDS = (DATA, SAVE, LOG, SETTINGS, RECORDINGS)
-WORDS, LETTERS = "words", "letters"
 MODES = (WORDS, LETTERS)
 FILTER_KEYS = ("mod", "kind", "in", "id", "def")
-# bm25's weights for the indexed columns, in their order: name, its parts, label, description (agent default: names first).
-WEIGHTS = (10.0, 6.0, 4.0, 1.0)
+ALIASES = {"repo": "mod"}       # a person's own records stand under a repository, not a mod (1.394.0)
 MIN_LETTERS = 3                 # the trigram index matches three letters at least
 MAX_WORDS_LENGTH = 300          # what a person may type, as a check here as well as in the program
 GROUPS_LISTED = 30              # groups an overview lists per source, biggest first; the rest are counted
@@ -52,19 +45,6 @@ PER_PAGE = (25, 50, 100)
 SNIPPET = 200                   # characters of a description shown around its first match
 BATCH = 2000
 NO_GROUP = ""                   # a row no mod or repository is known for
-
-SCHEMA = """
-CREATE TABLE entry (id INTEGER PRIMARY KEY, grp TEXT NOT NULL, mods TEXT NOT NULL, package TEXT NOT NULL,
-                    workshop TEXT NOT NULL, kind TEXT NOT NULL,
-                    def_type TEXT NOT NULL, name TEXT NOT NULL, parts TEXT NOT NULL, label TEXT NOT NULL,
-                    description TEXT NOT NULL, target TEXT NOT NULL);
-CREATE INDEX entry__grp ON entry (grp);
-CREATE VIRTUAL TABLE words USING fts5(name, parts, label, description, content='entry', content_rowid='id',
-                                      tokenize='unicode61 remove_diacritics 2');
-CREATE VIRTUAL TABLE letters USING fts5(name, parts, label, description, content='entry', content_rowid='id',
-                                        tokenize='trigram remove_diacritics 1');
-"""
-
 
 class SearchError(ValueError):
     """A request refused, with the reason in words."""
@@ -87,6 +67,7 @@ class Entry:
     def_type: str = ""              # its data type, for `def:`
     target: dict = field(default_factory=dict)
     workshop: str = ""              # the group's Workshop number, for `id:` too (1.335.0)
+    spot: int = 0                   # where it stands in its unit (`search_engine`), for what stands around it (1.394.0)
 
 
 @dataclass
@@ -100,6 +81,9 @@ class Source:
     rows: Callable[..., Iterable[Entry]] = None
     missing: str = ""               # set when the game's tools have no such source at all
     context: str = "play"
+    index: str = ""                 # its index's own file name, where no game is in it (1.394.0)
+    off: bool = False               # switched off by the person; `missing` says so in words (1.394.0)
+    plain: Callable[[str], str] = None      # how a piece of its text is shown in a list, where that is not as it is written (1.394.0)
 
 
 def unavailable(source_id, title, reason):
@@ -110,7 +94,6 @@ def unavailable(source_id, title, reason):
 # ---- Words and filters ----
 
 TOKEN = re.compile(r'(?P<key>[A-Za-z]+):(?:"(?P<quoted_value>[^"]*)"|(?P<value>\S+))|"(?P<phrase>[^"]*)"|(?P<word>\S+)')
-PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+|[^\W\d_]+", re.UNICODE)
 
 
 @dataclass
@@ -140,6 +123,7 @@ def parse(words, mode=WORDS):
     terms, filters, dropped = [], {}, []
     for found in TOKEN.finditer(words):
         key = (found.group("key") or "").lower()
+        key = ALIASES.get(key, key)
         if key:
             value = found.group("quoted_value") if found.group("quoted_value") is not None else found.group("value")
             if key in FILTER_KEYS:
@@ -157,16 +141,6 @@ def parse(words, mode=WORDS):
             continue
         terms.append(text)
     return Query(words, mode, terms, filters, dropped)
-
-
-def name_parts(text):
-    """A name's words, its parts of mixed case split apart: `ChunkGranite` gives `Chunk Granite`, `HTTPServer` `HTTP Server`."""
-    return " ".join(PART.findall(text or ""))
-
-
-def _fts(terms):
-    """An FTS5 expression: every term must match; each is quoted, so nothing in it is read as syntax."""
-    return " ".join('"' + term.replace('"', '""') + '"' for term in terms)
 
 
 def _word_spans(text):
@@ -227,6 +201,11 @@ def index_path(cache, game, source_id):
     return Path(cache) / f"{_plain(game)}-{source_id}.sqlite"
 
 
+def file_of(source, cache, game):
+    """Where a source's index is: under its own name, or the game's and its own."""
+    return Path(cache) / source.index if source.index else index_path(cache, game, source.id)
+
+
 def _plain(text):
     return re.sub(r"[^a-z0-9-]+", "-", str(text or "any").lower()).strip("-") or "any"
 
@@ -246,39 +225,22 @@ def build(source, target, expected, progress=None, now=None):
     temporary = target.with_suffix(".building")
     derived.remove(temporary)
     count = 0
-    with closing(sqlite3.connect(temporary)) as conn:
-        conn.executescript(SCHEMA)
+    with engine.Writer(temporary, fresh=True) as index:
         batch = []
         for entry in source.rows(progress):
-            batch.append(_row(entry))
+            batch.append(entry)
             if len(batch) >= BATCH:
-                count += _insert(conn, batch)
+                count += index.add(batch)
                 batch = []
                 progress(detail=f"  {count:,} read")
-        count += _insert(conn, batch)
+        count += index.add(batch)
         progress(f"Indexing {source.title.lower()}: {count:,} things")
-        conn.execute("INSERT INTO words(words) VALUES ('rebuild')")
-        conn.execute("INSERT INTO letters(letters) VALUES ('rebuild')")
         seconds = time.monotonic() - started
-        derived.write_meta(conn, {**expected, "entries": count, "built_seconds": f"{seconds:.2f}",
-                                  "built_at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
-                                  "title": source.title})
-        conn.commit()
+        index.finish({**expected, "entries": count, "built_seconds": f"{seconds:.2f}",
+                      "built_at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds"), "title": source.title})
     derived.remove(target)
     temporary.replace(target)
     return count, seconds
-
-
-def _row(entry):
-    return (entry.group or NO_GROUP, "; ".join(m for m in entry.mods if m), entry.package or "", entry.workshop or "",
-            entry.kind or "", entry.def_type or "", entry.name or "", name_parts(entry.name), entry.label or "", entry.description or "",
-            json.dumps(entry.target or {}, ensure_ascii=False, sort_keys=True))
-
-
-def _insert(conn, batch):
-    conn.executemany("INSERT INTO entry (grp, mods, package, workshop, kind, def_type, name, parts, label, description, "
-                     "target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", batch)
-    return len(batch)
 
 
 def ensure(source, cache, game, rebuild=False, progress=None):
@@ -319,62 +281,6 @@ def state(source, cache, game):
 
 # ---- Asking ----
 
-class Asked:
-    """One question to one source's index: the WHERE clause and its parameters, for overview, group and every match."""
-
-    def __init__(self, query):
-        self.query = query
-        self.table = LETTERS if query.mode == LETTERS else WORDS
-        self.expression = _fts(query.terms) if query.terms else None
-        self.filters, self.filter_params = [], []
-        for key, column in (("kind", "e.kind"), ("def", "e.def_type")):
-            if key in query.filters:
-                self.filters.append(f"{column} LIKE ? ESCAPE '\\'")
-                self.filter_params.append(like(f"*{query.filters[key]}*"))
-        if "id" in query.filters:
-            self.filters.append("(e.package LIKE ? ESCAPE '\\' OR e.workshop = ?)")
-            self.filter_params += [like(f"*{query.filters['id']}*"), query.filters["id"]]
-        if "mod" in query.filters:
-            self.filters.append("(e.grp LIKE ? ESCAPE '\\' OR e.mods LIKE ? ESCAPE '\\')")
-            self.filter_params += [like(f"*{query.filters['mod']}*")] * 2
-
-    @staticmethod
-    def _where(clauses):
-        return (" WHERE " + " AND ".join(clauses)) if clauses else ""
-
-    @property
-    def where(self):
-        """The WHERE clause over `entry e` alone (for counting), with `params`."""
-        terms = [f"e.id IN (SELECT rowid FROM {self.table} WHERE {self.table} MATCH ?)"] if self.expression else []
-        return self._where(terms + self.filters)
-
-    @property
-    def params(self):
-        return ([self.expression] if self.expression else []) + self.filter_params
-
-    def ranked(self, extra_clause="", extra_params=()):
-        """(SQL for the matches best first, its parameters)."""
-        clauses = self.filters + ([extra_clause] if extra_clause else [])
-        params = self.filter_params + list(extra_params)
-        if not self.expression:
-            return (f"SELECT e.*, 0.0 AS score, 0 AS part FROM entry e{self._where(clauses)} "
-                    f"ORDER BY e.name COLLATE NOCASE, e.id", params)
-        whole, first = "0", []
-        if self.table == LETTERS:
-            # Whole words before parts of words: a match the words index finds too comes first.
-            whole = "CASE WHEN e.id IN (SELECT rowid FROM words WHERE words MATCH ?) THEN 0 ELSE 1 END"
-            first = [self.expression]
-        weights = ", ".join(str(w) for w in WEIGHTS)
-        sql = (f"SELECT e.*, s.score, {whole} AS part FROM entry e "
-               f"JOIN (SELECT rowid, bm25({self.table}, {weights}) AS score FROM {self.table} WHERE {self.table} MATCH ?) s "
-               f"ON s.rowid = e.id{self._where(clauses)} ORDER BY part, s.score, e.id")
-        return sql, first + [self.expression] + params
-
-
-def _open(target):
-    return derived.open_read_only(target)
-
-
 def _sources_asked(sources, query):
     """The sources a question goes to: all, or only those `in:` names (by id or title, any part of it)."""
     wanted = query.filters.get("in", "").casefold()
@@ -384,16 +290,15 @@ def _sources_asked(sources, query):
 def overview(sources, cache, game, query, groups_listed=GROUPS_LISTED):
     """Counts by source, then by group within each, biggest first. Reads only the indexes as they stand."""
     started = time.monotonic()
-    asked = Asked(query)
     rows, total = [], 0
     chosen = {s.id for s in _sources_asked(sources, query)}
     for source in sources:
         row = {"id": source.id, "title": source.title, "context": source.context, "asked": source.id in chosen}
-        target = index_path(cache, game, source.id)
+        target = file_of(source, cache, game)
         if source.missing:
-            rows.append({**row, "available": False, "reason": source.missing, "count": 0, "groups": []})
+            rows.append({**row, "available": False, "reason": source.missing, **({"off": True} if source.off else {}), "count": 0, "groups": []})
             continue
-        meta = derived.read_meta(target)
+        meta = engine.meta(target)
         if not meta:
             rows.append({**row, "available": True, "built": False, "count": 0, "groups": []})
             continue
@@ -401,9 +306,8 @@ def overview(sources, cache, game, query, groups_listed=GROUPS_LISTED):
         if not row["asked"] or query.short:
             rows.append({**row, "count": 0, "groups": []})
             continue
-        with closing(_open(target)) as conn:
-            counted = conn.execute(f"SELECT e.grp, COUNT(*) FROM entry e{asked.where} GROUP BY e.grp "
-                                   f"ORDER BY COUNT(*) DESC, e.grp", asked.params).fetchall()
+        with engine.Reader(target) as index:
+            counted = index.groups(query)
         count = sum(n for _, n in counted)
         total += count
         rows.append({**row, "count": count, "groups": [{"name": g, "count": n} for g, n in counted[:groups_listed]],
@@ -412,17 +316,21 @@ def overview(sources, cache, game, query, groups_listed=GROUPS_LISTED):
             "short": query.short, "total": total, "sources": rows, "ms": round((time.monotonic() - started) * 1000, 1)}
 
 
-def _item(row, source, query):
-    data = dict(row)
+def _item(data, source, query):
     terms = query.terms
-    text, text_marks = snippet(data["description"], terms, query.mode)
+    text, text_marks = snippet(source.plain(data["description"]) if source.plain else data["description"], terms, query.mode)
     return {"source": source.id, "name": data["name"], "label": data["label"], "text": text, "group": data["grp"],
             "mods": [m for m in data["mods"].split("; ") if m], "package": data["package"],
             "workshop": data["workshop"], "kind": data["kind"],
-            "defType": data["def_type"], "target": json.loads(data["target"] or "{}"), "whole": not data["part"],
+            "defType": data["def_type"], "target": json.loads(data["target"] or "{}"), **_stands(data), "whole": not data["part"],
             "score": round(float(data["score"] or 0), 4),
             "marks": {"name": marks(data["name"], terms, query.mode), "label": marks(data["label"], terms, query.mode),
                       "text": text_marks}}
+
+
+def _stands(data):
+    """Where an entry stands, for `search_records.open_at`; nothing for one whose source keeps no units."""
+    return {"unit": data["unit"], "spot": data["spot"]} if data["unit"] else {}
 
 
 def _per(per):
@@ -438,18 +346,15 @@ def group(sources, cache, game, query, source_id, group_name, page=1, per=PER_PA
     source = next((s for s in sources if s.id == source_id), None)
     if source is None:
         raise SearchError(f"there is no source {source_id!r}")
-    target = index_path(cache, game, source.id)
-    if source.missing or not derived.read_meta(target) or query.short:
+    target = file_of(source, cache, game)
+    if source.missing or not engine.meta(target) or query.short:
         return {"source": source_id, "group": group_name, "count": 0, "page": 1, "per": per, "items": [],
                 "ms": round((time.monotonic() - started) * 1000, 1)}
-    asked = Asked(query)
-    sql, params = asked.ranked("e.grp = ?", (group_name,))
-    with closing(_open(target)) as conn:
-        conn.row_factory = sqlite3.Row
-        count = conn.execute(f"SELECT COUNT(*) FROM ({sql})", params).fetchone()[0]
+    with engine.Reader(target) as index:
+        count = index.count(query, group_name)
         pages = max(1, -(-count // per))
         page = min(max(1, int(page)), pages)
-        rows = conn.execute(f"{sql} LIMIT ? OFFSET ?", (*params, per, (page - 1) * per)).fetchall()
+        rows = index.best(query, per, (page - 1) * per, group_name)
     return {"source": source_id, "title": source.title, "group": group_name, "count": count, "page": page, "pages": pages,
             "per": per, "items": [_item(r, source, query) for r in rows], "ms": round((time.monotonic() - started) * 1000, 1)}
 
@@ -461,22 +366,18 @@ def every(sources, cache, game, query, page=1, per=PER_PAGE[0]):
     page = max(1, int(page))
     wanted = page * per
     found, count = [], 0
-    asked = Asked(query)
     if not query.short:
         for source in _sources_asked(sources, query):
-            target = index_path(cache, game, source.id)
-            if source.missing or not derived.read_meta(target):
+            target = file_of(source, cache, game)
+            if source.missing or not engine.meta(target):
                 continue
-            sql, params = asked.ranked()
-            with closing(_open(target)) as conn:
-                conn.row_factory = sqlite3.Row
-                count += conn.execute(f"SELECT COUNT(*) FROM entry e{asked.where}", asked.params).fetchone()[0]
-                found += [(r["part"], float(r["score"] or 0), source.id, r["id"], _item(r, source, query))
-                          for r in conn.execute(f"{sql} LIMIT ?", (*params, wanted)).fetchall()]
+            with engine.Reader(target) as index:
+                count += index.count(query)
+                found += [(r["part"], float(r["score"] or 0), source.id, r["id"], r, source) for r in index.best(query, wanted)]
     found.sort(key=lambda f: f[:4])
     pages = max(1, -(-count // per))
     page = min(page, pages)
-    items = [f[4] for f in found[(page - 1) * per:page * per]]
+    items = [_item(row, source, query) for *_, row, source in found[(page - 1) * per:page * per]]
     return {"count": count, "page": page, "pages": pages, "per": per, "items": items,
             "ms": round((time.monotonic() - started) * 1000, 1)}
 

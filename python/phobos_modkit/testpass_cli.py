@@ -30,7 +30,7 @@ from pathlib import Path
 import sys
 
 from . import cache as derived, changes, checks as check_engine, checks_live, connections, testpass, testpass_accept, testpass_brief, testpass_spot, \
-    testpass_code, testpass_saved, testpass_tally
+    testpass_code, testpass_saved, testpass_tally, known_rows, products
 from .progress import Progress
 from .manifest import READS, WRITES
 from .paths import COMPANION_ID, companion_data, resolve  # noqa: F401  (COMPANION_ID: read by callers)
@@ -568,6 +568,47 @@ def _brief(args, root, config, evidence, out, redact):
     return EXIT_OK
 
 
+@dataclass
+class Reading:
+    """A test list read whole: its evidence, what the saves gave, and the files it was read from."""
+    evidence: object
+    saved: Saved
+    seen: list
+    verdicts: Path
+    decisions: Path
+
+
+def read_evidence(root, config, environ=None, settings=None, now=None, args=None):
+    """Everything the test list's reports judge by. `args` are the report's own options; None reads it all, as the report does by
+    itself (1.394.0, for `known`)."""
+    moment = now or datetime.now(timezone.utc)
+    option = (lambda name: getattr(args, name, None))
+    seen = seen_paths(config, option("seen"), environ, settings)
+    verdicts = verdicts_path(root, option("verdicts"), environ, settings)
+    decisions = decisions_path(root, option("decisions"), environ, settings)
+    given = [testpass.parse_verdict(text, moment.isoformat()) for text in option("verdict") or []]
+    if option("saves") is not None and args.saves < 1:
+        raise testpass.TestPassError("--saves is how many of the newest saves to read, at least 1")
+    saved = saved_notes(config, environ, settings, bool(option("no_saves")), root, option("saves"), moment.astimezone(
+        timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    # The saves' notes alone would otherwise stand for every note there is, and each row the game's own log had shown be taken back.
+    saved.unread += [f"There is no notes file at {path}." for path in seen if not path.is_file()]
+    evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], saved.all.notes,
+                               None if option("fresh") or not seen else testpass_tally.Kept(root, seen[0], environ, settings),
+                               lambda: _methods(root, config, environ), saved.unread, saved.all.began)
+    return Reading(evidence, saved, seen, verdicts, decisions)
+
+
+def _known(args, root, config, evidence, environ, moment):
+    """(each row's one line, the rows still waiting by product and version): what joining the rows with the versions installed says
+    (1.394.0, `known`). Kept for one row's focus when this reading left nothing out."""
+    accounts = known_rows.accounts_of(evidence)
+    if args.report == "report" and not (args.no_saves or args.verdict or args.seen or args.verdicts):
+        known_rows.keep(root, config, accounts, moment, environ, args.settings)
+    installed = known_rows.by_name(root, products.installed(root, args.settings, environ))
+    return known_rows.lines(accounts, installed, known_rows.iso(moment)), known_rows.waiting(accounts)
+
+
 def main(argv=None, environ=None, out=None, now=None):
     out = out or sys.stdout
     environ = os.environ if environ is None else environ
@@ -589,21 +630,9 @@ def main(argv=None, environ=None, out=None, now=None):
         return EXIT_OK
     try:
         config = testpass.load_config(root)
-        seen = seen_paths(config, args.seen, environ, args.settings)
-        verdicts = verdicts_path(root, args.verdicts, environ, args.settings)
-        decisions = decisions_path(root, args.decisions, environ, args.settings)
         moment = now or datetime.now(timezone.utc)
-        stamp = moment.isoformat()
-        given = [testpass.parse_verdict(text, stamp) for text in args.verdict]
-        if args.saves is not None and args.saves < 1:
-            raise testpass.TestPassError("--saves is how many of the newest saves to read, at least 1")
-        saved = saved_notes(config, environ, args.settings, args.no_saves, root, args.saves, moment.astimezone(timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"))
-        # The saves' notes alone would otherwise stand for every note there is, and each row the game's own log had shown be taken back.
-        saved.unread += [f"There is no notes file at {path}." for path in seen if not path.is_file()]
-        evidence = testpass.gather(root, seen, [verdicts], config, given, [decisions], saved.all.notes,
-                                   None if args.fresh or not seen else testpass_tally.Kept(root, seen[0], environ, args.settings),
-                                   lambda: _methods(root, config, environ), saved.unread, saved.all.began)
+        reading = read_evidence(root, config, environ, args.settings, moment, args)
+        evidence, saved, seen, verdicts, decisions = (reading.evidence, reading.saved, reading.seen, reading.verdicts, reading.decisions)
         problems = testpass.map_problems(config) + testpass.repeated_evidence(root)
         row_problems = testpass.row_problems(evidence.rows)
     except (testpass.TestPassError, connections.ConnectionsError) as error:
@@ -623,8 +652,10 @@ def main(argv=None, environ=None, out=None, now=None):
     held_back, held_new = evidence.held()
     for n, sentence in enumerate(saved.sentences + _held_words(saved.unread, held_back, held_new)):
         report.lines.insert(2 + n, sentence)
+    lines, waiting = _known(args, root, config, evidence, environ, moment) if args.json else ({}, {})
     data = {"doc": config["doc"], "seen_files": [str(p) for p in seen], "verdicts_file": str(verdicts),
-            "decisions_file": str(decisions), "rows": [_row_data(r, evidence) for r in evidence.rows],
+            "decisions_file": str(decisions), "rows": [{**_row_data(r, evidence), "line": lines[r.id].short() if r.id in lines else None}
+                                                       for r in evidence.rows], "waiting": waiting,
             "order_problems": [_order_data(o) for o in evidence.order], "unchecked_order": evidence.unchecked_order,
             "unrowed": _unrowed_data(evidence), "map_problems": problems, "row_problems": row_problems,
             "accepted": accepted_counts(evidence), "spot_check": testpass_spot.data(evidence, moment), "own_errors": [_error_data(e) for e in evidence.errors],

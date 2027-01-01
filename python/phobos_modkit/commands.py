@@ -27,6 +27,7 @@ _REST = {
     "bills": (".bill_tree", "what a work built in stages really costs: its goods opened down to raw goods and days at each bench"),
     "cleanup": (".cleanup_cli", "what the tools, builds and tests left behind; deletes only with --apply"),
     "drive-space": (".drive_space", "what fills a drive, opened level by level, what changed since the last look, and how full each drive is; never deletes"),
+    "known": (".known_cli", "what is known about a test row, a version, an error or a mod, joined from the tools that hold each part, and how sure"),
     "changes": (".changes_cli", "what the changelogs say changed lately, and the code behind any one entry"),
     "connections": (".connections_cli", "how a repository's code fits together: calls, holds, builds on, overrides, patches, uses"),
     "history": (".history_cli", "what happened to a game's products over time, and any changelog as it stood at any moment"),
@@ -66,7 +67,9 @@ _REST = {
     "words": (".words_cli", "every text a repository shows its players: what asks for it, what looks wrong, and what was judged of it"),
     "reviews": (".reviews", "what the owner has marked as read, so a check stops asking about it until a newer build"),
     "search": (".search_cli", "everything the tools read for a game, overview first: counts by source and by mod, then the matches"),
-    "game-files": (".game_files", "what a game writes and what Steam records: what changed since you last played, saves, screenshots, space"),
+    "record-search": (".record_search", "what your own records say: design records, changelogs, handoffs and decision cards, over every repository"),
+    "private-search": (".private_search", "the same with agents' notes and your past conversations, for you alone, and the switches for those two"),
+    "game-files": (".game_files", "what a game writes and what Steam records: what changed since you last played, saves, screenshots, space, how long it takes to start, what you made in it and its crashes"),
     "mod-review": (".mod_review", "which mods are new, switched or updated since the last review, and whether each is safe"),
     "place-trips": (".place_trips", "whether a place put away (closed, rested, asleep) comes back as it went: one trip, a run of many, "
                     "and a series of saves followed"),

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "description": "What game-files extras and game-files crashes read of this game, as data (docs/game-files.md). A place is data:FOLDER in the game's data folder, or a home every PC has (game_places.HOMES). A row is here only where its folder was seen on a PC and its meaning is certain.",
+  "game": {"title": "RimWorld", "appId": 294100, "installFolder": "RimWorld"},
+  "starts": {
+    "module": "startup",
+    "place": "data:StartupImpactSessions",
+    "measures": "From the game being started to its main menu.",
+    "source": "The Loading Progress mod times each start and keeps about the last ten."
+  },
+  "crashes": [
+    {"place": "data:Crashes", "files": "*.zip"},
+    {"place": "data:Crashes", "files": "*.dmp"}
+  ],
+  "made": [
+    {"id": "xenotype", "kind": "Xenotype", "place": "data:Xenotypes", "files": "*.xtp"},
+    {"id": "scenario", "kind": "Scenario", "place": "data:Scenarios", "files": "*.rsc"},
+    {"id": "character", "kind": "Character (Prepare Carefully)", "place": "data:PrepareCarefully", "files": "*.pcc"},
+    {"id": "party", "kind": "Starting party (Prepare Carefully)", "place": "data:PrepareCarefully", "files": "*.pcp"},
+    {"id": "gravship", "kind": "Gravship blueprint", "place": "data:Config/Gravship Blueprints", "files": "*.btd", "name": "^label:(.+)$"},
+    {"id": "missile", "kind": "Missile design", "place": "data:Config/DMSE_MissileDesigns", "files": "*.xml", "name": "<name>([^<]+)</name>"},
+    {"id": "squad", "kind": "Empire squad", "place": "data:Empire/Squads", "files": "*.xml", "name": "<name>([^<]+)</name>"},
+    {"id": "unit", "kind": "Empire unit", "place": "data:Empire/Units", "files": "*.xml", "name": "<name>([^<]+)</name>"},
+    {"id": "loadout", "kind": "Loadout", "place": "data:SaveStorageSettings/loadout", "files": "*.xml", "name": "<label>([^<]+)</label>"},
+    {"id": "vehicle-raids", "kind": "Vehicle raid preset", "place": "data:Config/VehicleRaidFramework/Presets", "files": "*.xml"}
+  ]
+}

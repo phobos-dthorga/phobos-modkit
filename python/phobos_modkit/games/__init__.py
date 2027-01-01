@@ -90,6 +90,25 @@ def log_file(game, environ=None):
     return None
 
 
+# The games whose own records `known` can join (1.394.0, docs/known.md): (id, module). The module's functions may each be missing, and
+# what a missing one would have said is told in words. A next game adds a row.
+KNOWN_GAMES = (
+    ("rimworld", ".rimworld.known"),
+)
+
+
+def known_adapter(game):
+    """The game's side of `known`, or None when it has none or its own tools are not in this kit."""
+    from importlib import import_module
+    for row in KNOWN_GAMES:
+        if game and _plain(game) == _plain(row[0]):
+            try:
+                return import_module(row[1], __name__)
+            except ImportError:
+                return None
+    return None
+
+
 # The games whose own .NET assemblies a code tool may read for the method bodies a reference package leaves empty (1.116.0,
 # `connections calls`' rings through the game's code): (id, module with real_assemblies(environ)). A next game adds a row.
 REAL_ASSEMBLY_GAMES = (

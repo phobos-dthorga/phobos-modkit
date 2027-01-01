@@ -196,13 +196,13 @@ def kit_folder():
     return Path(__file__).resolve().parent.parent
 
 
-def run_report(argv, cwd, timeout=TIMEOUT, environ=None):
+def run_report(argv, cwd, timeout=TIMEOUT, environ=None, served="1"):
     """(exit code, standard output, standard error) of one kit command, run as its own process. Its input is closed, so it can
-    never read the messages meant for the server."""
+    never read the messages meant for the server. `served` tells it who asked: a program's server, or a page's Help (1.394.0)."""
     environ = dict(os.environ if environ is None else environ)
     environ["PYTHONPATH"] = os.pathsep.join(p for p in (str(kit_folder()), environ.get("PYTHONPATH")) if p)
     environ["PYTHONIOENCODING"] = "utf-8"
-    environ[agent_setup.SERVED] = "1"
+    environ[agent_setup.SERVED] = served
     environ.pop("PHOBOS_MODKIT_PROGRESS", None)
     try:
         done = subprocess.run([sys.executable, "-m", "phobos_modkit", *argv], cwd=cwd, env=environ, stdin=subprocess.DEVNULL,
@@ -523,6 +523,11 @@ def call_tool(server, tool, arguments):
     return "\n".join(c.get("text", "") for c in result["result"]["content"]), bool(result["result"]["isError"])
 
 
+def helped(argv, cwd):
+    """A report run for a page's Help: what a person keeps private stays closed to it, whatever they let sessions search (`search_records`)."""
+    return run_report(argv, cwd, served=agent_setup.HELP)
+
+
 def _call(args, out):
     """`mcp call`: the program that started it (D'thorga Companion) hands the model's call over whole and reads the answer."""
     if len(args.arguments) > MAX_ARGUMENTS:
@@ -533,7 +538,7 @@ def _call(args, out):
         except ValueError:
             text, failed = "the arguments are not JSON", True
         else:
-            text, failed = call_tool(Server(online=args.online, settings=args.settings), args.tool, arguments)
+            text, failed = call_tool(Server(online=args.online, settings=args.settings, runner=helped), args.tool, arguments)
     report = Report(f"{args.tool}: " + ("refused or failed" if failed else "answered"))
     report.lines.extend(text.splitlines() or [""])
     data = {"text": text, "isError": failed}

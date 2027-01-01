@@ -9,12 +9,14 @@ milliseconds, and a keys-and-values metrics table.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 import xml.etree.ElementTree as ET
 
 METRIC_PREFIX = "LoadingProgress.StartupImpact."
 INDEX_FILE = "index.xml"
+FILE_TIME = "%Y%m%d-%H%M%S"        # a session's file name: when it was written, in UTC
 
 
 class StartupError(RuntimeError):
@@ -101,6 +103,38 @@ def read_sessions(folder):
         except (ValueError, OSError):
             unreadable.append(path.name)
     return sessions, unreadable
+
+
+def starts(folder, kept=()):
+    """Each start of the game this folder holds and `kept` does not, for `game-files extras` (game_extras.py): {"id", "ready" (UTC seconds:
+    when its menu was reached), "seconds" or None, "why" (when it could not be timed), "mods"}.
+
+    The whole of a start is earlyLaunchTime (from the game being started until the mod began timing) and timeToMenu together: their sum
+    is the loadingTime of that start in the mod's own index, checked on ten sessions, 1 Jan 2027."""
+    found = []
+    for path in sorted(Path(folder).glob("*.xml")):
+        if path.name.lower() == INDEX_FILE or path.stem in kept:
+            continue
+        try:
+            ready = datetime.strptime(path.stem, FILE_TIME).replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            continue
+        start = {"id": path.stem, "ready": int(ready), "seconds": None, "why": "", "mods": None}
+        try:
+            data = ET.parse(path).getroot().find("sessionData")
+        except (ET.ParseError, OSError):
+            data = None
+        if data is None:
+            start["why"] = "its record is damaged"
+        else:
+            menu = _number(data, "timeToMenu")
+            start["mods"] = int(_number(data, "modsLoaded")) or None
+            if menu > 0:
+                start["seconds"] = round((_number(data, "earlyLaunchTime") + menu) / 1000, 1)
+            else:
+                start["why"] = "the main menu was not reached"
+        found.append(start)
+    return found
 
 
 def list_change(before, after):

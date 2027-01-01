@@ -99,12 +99,30 @@ def _modules(view, streams):
     for i in range(count):
         at = rva + 4 + i * MODULE_SIZE
         base, size = struct.unpack_from("<QI", view, at)
-        name_rva = struct.unpack_from("<I", view, at + 20)[0]
-        length = struct.unpack_from("<I", view, name_rva)[0]
-        name = bytes(view[name_rva + 4:name_rva + 4 + length]).decode("utf-16-le", "replace").replace("/", "\\").rsplit("\\", 1)[-1]
-        modules.append((base, base + size, name))
+        modules.append((base, base + size, _module_path(view, at).rsplit("\\", 1)[-1]))
     modules.sort()
     return modules
+
+
+def _module_path(view, at):
+    """A module's whole path as the dump gives it, with Windows' slashes."""
+    name_rva = struct.unpack_from("<I", view, at + 20)[0]
+    length = struct.unpack_from("<I", view, name_rva)[0]
+    return bytes(view[name_rva + 4:name_rva + 4 + length]).decode("utf-16-le", "replace").replace("/", "\\")
+
+
+def main_program(path):
+    """The whole path of the program a dump is of (the first .exe among its modules, which Windows lists first), or ""."""
+    try:
+        with open(path, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as view:
+            size_and_place = _streams(view).get(STREAM_MODULES)
+            if size_and_place is None:
+                return ""
+            rva = size_and_place[1]
+            paths = (_module_path(view, rva + 4 + i * MODULE_SIZE) for i in range(struct.unpack_from("<I", view, rva)[0]))
+            return next((each for each in paths if each.lower().endswith(".exe")), "")
+    except (OSError, ValueError, struct.error, DumpError):
+        return ""
 
 
 def _in_memory64(view, streams, address, size):

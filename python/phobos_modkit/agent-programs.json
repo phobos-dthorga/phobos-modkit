@@ -1,8 +1,9 @@
 {
   "schemaVersion": 1,
-  "description": "The agent programs whose sessions the claims board can tell apart: which environment variable holds a session's own ID, and which its process number. A program with no row works as before, by the name a session gives itself. hookSession is the field of a hook's input that holds the same ID: only a row that has it is answered by our hooks. Read by agent_programs.py and claude-hooks/lib/guard.js; docs/claims.md explains it.",
+  "description": "The agent programs whose sessions the claims board can tell apart: which environment variable holds a session's own ID, and which its process number. A program with no row works as before, by the name a session gives itself. hookSession is the field of a hook's input that holds the same ID: only a row that has it is answered by our hooks. notes says where the program keeps what its agents noted for later sessions: a folder of its own in the home folder, or where a setting or a variable names one, and the files in it. Read by agent_programs.py and claude-hooks/lib/guard.js; docs/claims.md explains it.",
   "programs": [
     {"id": "claude-code", "name": "Claude Code", "session": "CLAUDE_CODE_SESSION_ID", "process": "CLAUDE_PID", "hookSession": "session_id",
+     "notes": {"folder": ".claude", "setting": "claudeHomePath", "variable": "CLAUDE_CONFIG_DIR", "files": "projects/*/memory/**/*.md"},
      "source": "https://code.claude.com/docs/en/env-vars"},
     {"id": "codex", "name": "Codex", "session": "CODEX_THREAD_ID",
      "source": "Seen in a Codex session's own environment; it gives no process number"}

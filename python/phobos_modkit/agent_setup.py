@@ -47,6 +47,7 @@ FIXED = re.compile(r"--root[ =]+[\"']?(?![\"'$%.])")     # one repository by its
 START = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from phobos_modkit.__main__ import main; sys.exit(1 if main() else 0)")
 # The same for a command a session types: it ends as the command does, since `claims run` passes on how its own command ended.
 SERVED = "PHOBOS_MODKIT_SERVED"     # set by the reports server for its runs: it hides the home folder in all that is said, so no line may hold a path to run
+HELP = "help"                       # its value where the one that asks is a page's Help (`mcp call`), which never gets a private source (1.394.0)
 # Claude Code shows a session at most 10,000 characters of what a hook says, and of a longer text only its first 2,000. So what to do, and what a
 # command begins with, stand first, and what is told below them is kept to this.
 ROOM = 7000

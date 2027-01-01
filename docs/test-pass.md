@@ -127,7 +127,8 @@ has ever fitted whole, with the detail to ask for instead: `"*: leaks*"`. With n
 **Every row says the versions it names** (`versions`), with evidence mapped or not (1.177.0). Verdicts and this tool's sentences are left
 out: any bold text that says "the owner", so never name a row's version inside one. `row_problems` (and "Left out") names a
 number two rows share, and `map_problems` evidence written twice for one row, of which JSON keeps only the last. A verdict carries
-`versions`, what was installed when it was given, where D'thorga Companion kept it.
+`versions`, what was installed when it was given, where D'thorga Companion kept it. From [known](known.md) (1.394.0): each row's `line`, and `waiting`,
+`{product: {version: [ids]}}`.
 
 A row's status is read from its last cell: `Passed in part` or a lower-case "passed: the owner" (part of a row) is passed in
 part, `Passed` is passed, `**Failed` is failed, "Seen working by the game" is seen; the last of these in the cell decides. A row nobody can run now, its feature gone or another row

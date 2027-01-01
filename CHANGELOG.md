@@ -4,6 +4,35 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.394.0] - 2027-01-01
+
+Your own records and what you wrote can be searched, several tools' facts are joined into one line about a thing, and what only some games have is read from a
+file of data: for the Companion's 0.253.0 (the owner's cards of 1 Jan 2027, four pieces in one version).
+
+### Added
+
+- **`record-search` finds where something was decided, designed or answered** ([record-search](docs/record-search.md)): the design records, docs,
+  changelogs, handoffs and decision cards of every repository on the games list, cards long gone too. Each build reads only what changed.
+- **Agents' notes and past conversations can be searched too, once the person switches each on.** Both are off at first, and switching one off deletes its
+  index. `private-search` is the person's own command: no AI program is offered it, and it refuses inside an agent session. A third switch, also off at
+  first, lets sessions search whichever is on; it is checked at every call. Help on a page never gets either.
+- **`known` says what several tools know together about one thing** ([known](docs/known.md)): a test row, a version, a fault in the log, or a mod in the mod
+  list. Each statement says how sure it is, where it came from and when that was read, and one is marked as the line worth showing. Where a join can't be made
+  it says why. `--json` gives the links too. It only reads. Another game joins by its adapter's `known` part; until then it says what it lacks.
+- **`game-files extras` says what only some games have: how long each start took, and what the person made in the game** ([game-files](docs/game-files.md)).
+  Each game's own `extras.json` says where to look, in the kit or in that game's package: RimWorld (starts from the Startup Impact mod's records, and ten kinds
+  of things made), Kenshi (starts from its log), Workers & Resources (your own Workshop items) and Project Zomboid (sandbox presets). A game with no such
+  file gives nothing. A start that can't be timed says why. `--without GAME` leaves out a game whose tools are switched off.
+- **Starts are kept from now on**, the newest 500 for each game, in the kit's own cache, so the chart outlives the game's own records. The report says when
+  the record begins.
+- **`game-files crashes` lists a game's crashes that left a file**, each with its time and one plain sentence from the dump. Copies of one crash are counted
+  once. One that came within a minute before, or two minutes after, the PC went off without shutting down says that may be the cause.
+
+### Changed
+
+- **Search's indexes stand behind one engine** (`search_engine.py`), and `repo:` narrows by repository as `mod:` does. The games' indexes are built again once.
+- **`test-pass report --json` says what each waiting row waits on** (`waiting`), and each row's line in the list, so no window works it out.
+
 ## [1.393.0] - 2027-01-01
 
 Several slices in one handoff, an AI's sorting held to the lists, and ideas that no list holds: for slice cc-s28 and slice cc-s29 of phobos-rimworld's design
