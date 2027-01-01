@@ -52,7 +52,7 @@ def beside(where, environ=None):
     queued = {}
     for h in reversed(found):                                   # the newest of a slice's handoffs is the one that counts
         if not design_queue.own(h) and not h.get("notNeeded"):
-            queued[h[design_queue.LIST].casefold(), h["slice"]] = h
+            queued |= {(h[design_queue.LIST].casefold(), s): h for s in design_queue.slices_of(h)}
     lists = {h[design_queue.LIST].casefold() for h in waiting if not design_queue.own(h)}
     roots = [p["root"] for p in projects(environ) if p["name"].casefold() in lists] if lists else []
     entries, clashes = {}, []
@@ -70,15 +70,15 @@ def beside(where, environ=None):
     def one(h):
         if design_queue.own(h):
             return {"id": h["id"], "unknown": OWN, "clashes": [], "held": []}
-        mine = h[design_queue.LIST].casefold(), h["slice"]
-        entry, told, held = entries.get(mine), [], []
+        mine = [(h[design_queue.LIST].casefold(), s) for s in design_queue.slices_of(h)]
+        known, told, held = [entries.get(m) for m in mine], [], []
         for c in clashes:
             if c["kind"] == design_plan.HELD:
-                held += [c["words"]] if key(c["slice"]) == mine else []
+                held += [c["words"]] if key(c["slice"]) in mine else []
                 continue
-            if c["kind"] == design_plan.MOD or mine not in (key(c["slice"]), key(c["with"])):
-                continue
-            first = key(c["slice"]) == mine
+            first = key(c["slice"]) in mine
+            if c["kind"] == design_plan.MOD or first == (key(c["with"]) in mine):
+                continue                                        # nothing of ours, or two slices of this one handoff
             other = c["with"] if first else c["slice"]
             its = queued.get(key(other))
             if its is None and not (first and c["kind"] == design_plan.AFTER):
@@ -86,7 +86,9 @@ def beside(where, environ=None):
             told.append({"kind": c["kind"] if first or c["kind"] != design_plan.AFTER else WAITS_FOR_IT, "with": other["id"],
                          "handoff": its["id"] if its else None, "taken": (its["taken"] or {}).get("by") if its else None,
                          "words": c["words"].split(" (with ")[0] if c["kind"] == design_plan.FILES else c["words"]})
-        return {"id": h["id"], "unknown": UNPLANNED if entry is None else None if entry["knowsTouches"] else NO_TOUCHES, "clashes": told, "held": held}
+        once = list({(t["kind"], t["with"]): t for t in told}.values())
+        return {"id": h["id"], "unknown": UNPLANNED if None in known else None if all(e["knowsTouches"] for e in known) else NO_TOUCHES, "clashes": once,
+                "held": list(dict.fromkeys(held))}
 
     return {"handoffs": [one(h) for h in waiting]}
 

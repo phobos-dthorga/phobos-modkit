@@ -419,6 +419,8 @@ has it. Deterministic, with no AI.
 - **One untaken handoff per slice**: adding a slice already queued and not taken is refused, naming the one queued. A handoff
   that is already built is refused too; a dropped or merged slice and an ID no list holds, as for `handoff`.
 - **Modes**: `build` (the handoff's "build", and its "warn", whose waits not cleared are kept under `stops`) or `plan`.
+- **Several slices can be one handoff** (1.393.0): `queue-add ID ID ...`, for up to six slices with a go and nothing open, in one repository. The first is
+  `slice` and the others `slices`; any of their IDs finds it. Each slice's own handoff follows whole.
 - **The editors show the queue too** (1.306.0, slice ho-s6): D'thorga Editor Link asks the language server for it, with Copy, Start
   in Claude Code, Open the record at its rows and Mark taken ([editors](editors.md#handoffs-13060)).
 
@@ -468,6 +470,8 @@ is); `PHOBOS_HANDOFFS` names another folder, for tests only. It is not a setting
 | `repository` | The folder name of the repository the session works in, as the games list and claims board name it: [another than the list's](#a-slice-built-wholly-in-another-repository-ho10) for a slice built wholly there |
 | `listRepository` | The repository whose list and record hold the slice (1.312.0). A file saved before then has none, and is read as its `repository` |
 | `project`, `slice`, `name` | The project's ID, the slice's ID (a piece's ID queues its slice, as `handoff` does) and its name |
+| `slices` | Only for several slices in one: the IDs after the first (1.393.0) |
+| `prepared` | `true` where [next-work prepare](next-work.md#prepared-by-itself) made it with nobody's press. A person's press for the same slices replaces one that nobody opened |
 | `mode` | `build` or `plan` |
 | `stops` | The waits not cleared, for a build handed off with a warning; empty otherwise |
 | `prompt` | The handoff as Markdown, home folder shown as `~`, as `handoff ID` prints it |
@@ -483,7 +487,7 @@ has another `format` or lacks a field is skipped by `queue-list` and named under
 
 | Report | What it does | `--json` gives, under `data` |
 | --- | --- | --- |
-| `queue-add ID --root REPO [--by NAME] [--with-words]` | Runs the handoff for ID and saves it. With `--with-words`, the words on standard input come first in it, whole, under "From the person, first:" (1.391.0). Exit 1, with `refusal`, when refused; an untaken one already queued is named in `existing` | `handoff`: the record as saved |
+| `queue-add ID [ID ...] --root REPO [--name WORDS] [--by NAME] [--with-words]` | Runs the handoff for each ID and saves them as one. With `--with-words`, the words on standard input come first in it, whole, under "From the person, first:" (1.391.0). Exit 1, with `refusal`, when refused; an untaken one already queued is named in `existing` | `handoff`: the record as saved |
 | `queue-list [--all] [--root REPO ...]` | The handoffs not taken yet, newest first (`--all`: taken ones too); with `--root`, only those repositories' | `handoffs`, `open` (how many are not taken), `folder`, `unread` |
 | `queue-take ID --by NAME [--force]` | Marks one taken. ID is a handoff's id, or a slice's ID for its newest untaken handoff. Exit 1 when already taken, unless `--force` | `handoff`: the record as it now reads |
 | `queue-brief --root DIR [--session-start]` | The handoffs not taken for a session's start; nothing when none. `--session-start` reads the folder as `screen-notes brief --session-start` does: inside a repository on the games list, that repository's; in the games list's root, every one; anywhere else, none | `repository`, `open`, `handoffs` |
@@ -533,7 +537,7 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `brief` | A few lines for a session's start: slices with a go still to build, and slices waiting for a go; nothing when none. | reads only |
 | `handoff` | One slice's ready prompt for a session: what to build, where it stands, its cards, what to read first, what to claim and what finishing means; a planning handoff with no go. | reads only |
 | `plan` | The slices ready to build, the waves they can be built in side by side, and where two would clash: one after the other, the same mod, the same files, or held now on the claims board. | reads only |
-| `queue-add` | Saves one slice's handoff in the queue in D'thorga Companion's folder, for a session to take; refused for a built slice, or one queued already and not taken. Writes one handoff's file in D'thorga Companion's handoffs folder. | writes |
+| `queue-add` | Saves one handoff in the queue in D'thorga Companion's folder, for a session to take: one slice's, or several slices' together; refused for a built slice, or one queued already and not taken. Writes one handoff's file in D'thorga Companion's handoffs folder. | writes |
 | `queue-list` | The queued handoffs not taken yet, newest first. | reads only |
 | `queue-take` | Marks a queued handoff taken, saying by whom, and prints its prompt. Rewrites one handoff's file, saying who took it and when; nothing is deleted. | writes |
 | `queue-brief` | The queued handoffs not taken yet, for a session's start; nothing when none. | reads only |
@@ -550,7 +554,8 @@ Generated from the command's own parser by `python -m phobos_modkit command-docs
 | `ID` | `handoff` | the slice's ID (a piece's ID hands off its slice) |  |
 | `--root VALUE` | `handoff`, `queue-add` | a repository to look in (repeatable; default: the current folder) |  |
 | `--root VALUE` | `plan` | a repository (repeatable; default: every repository on the games list that has design lists, else the current folder) |  |
-| `ID` | `queue-add` | the slice's ID (a piece's ID queues its slice) |  |
+| `ID ...` | `queue-add` | the slice's ID (a piece's ID queues its slice); several are built by one session, in this order |  |
+| `--name VALUE` | `queue-add` | what the handoff is called (default: its first slice's name) |  |
 | `--by VALUE` | `queue-add` | who queued it (default: D'thorga Companion) |  |
 | `--with-words` | `queue-add` | put the words on standard input first in it, whole, under "From the person, first:" |  |
 | `--all` | `queue-list` | the taken ones too |  |

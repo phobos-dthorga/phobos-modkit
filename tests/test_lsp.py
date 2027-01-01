@@ -448,11 +448,11 @@ class ServerTests(unittest.TestCase):
             environ = {**support.isolated_environ(tmp), dq.VARIABLE: str(queue),
                        "PHOBOS_COMPANION_GAMES": str(Path(tmp) / "games.json")}
             self.assertEqual(([], 0), (server.handoffs(environ)["handoffs"], server.handoffs(environ)["open"]))
-            record = dq.add(queue, {"mode": "build", "slice": {"id": "ab-s1", "name": "A lamp"}, "repository": "sample repo",
-                                    "project": {"id": "ab"}, "stops": []}, "# Build it\n")
+            record = dq.add(queue, [({"mode": "build", "slice": {"id": "ab-s1", "name": "A lamp"}, "repository": "sample repo",
+                                      "project": {"id": "ab"}, "stops": []}, "# Build it\n")])
             said = server.handoffs(environ)
             self.assertEqual((1, str(queue)), (said["open"], said["folder"]), "the folder, for the add-on's watch")
-            self.assertTrue(said["handoffs"][0]["give"].endswith("# Build it\n"))
+            self.assertIn("\n\n# Build it\n", said["handoffs"][0]["give"])
             found = server.handoff_record(record["id"], environ)
             self.assertEqual([("AB1", 2, 5, 8), ("AB2", 4, 4, 7)],
                              [(p["row"], p["line"], p["character"], p["endCharacter"]) for p in found["places"]],

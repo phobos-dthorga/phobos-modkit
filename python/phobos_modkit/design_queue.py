@@ -21,6 +21,10 @@ an editor, and notes that (`queue-opened`): opened is not taken. handoff_page.py
 **Which session wrote it, and which took it** (1.388.0; phobos-companion's docs/what-next.md, slice cc-s26): `queuedSession` and `taken.session`,
 each as agent_programs keeps a session, only where the command ran inside one. session_family.py joins sessions by them. An older kit passes
 over `queuedSession`, and leaves it out of a file it writes again.
+
+**Several slices, one handoff** (1.393.0; phobos-companion's docs/what-next.md, CC73, slice cc-s28): `queue-add ID ID ...` joins their prompts in the
+order given, each slice with a commit of its own. `slice` is the first and `slices` the rest, which an older kit passes over. **`prepared` marks one
+that next_work.prepare put there with nobody's press**: a press on the same slices takes its place, and prepare may take it back until it is opened.
 """
 from __future__ import annotations
 
@@ -48,10 +52,11 @@ FIELDS = ("format", "id", "repository", "listRepository", "project", "slice", "n
           "taken")
 LIST = "listRepository"     # since 1.312.0 (HO10): the repository whose list holds the slice; a file without it, its `repository`
 # Only where there is something to say: the project's folder (own words), when an editor last opened it, and that nobody needs it any more.
-MAYBE = ("root", "opened", "notNeeded", "queuedSession")
+MAYBE = ("root", "opened", "notNeeded", "queuedSession", "slices", "prepared")
 MAX_BY = 200
 MAX_NAME, MAX_WORDS = 120, 60000
 NOBODY = "nobody: it was not needed"
+MAX_TOGETHER = 6            # slices in one handoff: an agent's choice, as a session given more forgets the first by the last
 FROM_PERSON = "From the person, first:"
 OPENS_IN = ("handoffOpensIn", "PHOBOS_HANDOFF_OPENS_IN")
 PROJECT, FRONT, BOTH = "project", "front", "both"
@@ -85,9 +90,14 @@ def own(record):
     return record.get("format") == OWN_FORMAT
 
 
+def slices_of(record):
+    """The ID of every slice a handoff is for, in the order they are built; none for one in somebody's own words."""
+    return [] if own(record) else [record["slice"], *record.get("slices", [])]
+
+
 def called(record):
-    """A handoff in a few words: its slice and name, or its name alone."""
-    return record["name"] if own(record) else f"{record['slice']}: {record['name']}"
+    """A handoff in a few words: its slices and name, or its name alone."""
+    return record["name"] if own(record) else f"{', '.join(slices_of(record))}: {record['name']}"
 
 
 def _problem(record, name):
@@ -108,6 +118,8 @@ def _problem(record, name):
             return f"{key} is not text"
     if not isinstance(record.get(LIST, ""), str):
         return f"{LIST} is not text"
+    if not isinstance(record.get("slices", []), list) or not all(isinstance(s, str) for s in record.get("slices", [])):
+        return "slices is not a list of text"
     if not isinstance(record["stops"], list) or not all(isinstance(s, str) for s in record["stops"]):
         return "stops is not a list of text"
     taken = record["taken"]
@@ -163,31 +175,66 @@ def _room(words):
         raise QueueError(f"it has {len(words)} letters, and there is room for {MAX_WORDS}: write the rest in a file, and name that file")
 
 
-def add(where, data, prompt, by=None, now=None, session=None, words=""):
-    """Queues one handoff from `design_progress.handoff`'s <data> and its rendered <prompt>. The person's own <words> come first in it, whole
-    (1.391.0). Refuses a built slice, and a slice with an untaken handoff already (QueueError.existing names it). Returns the record as saved."""
-    if data["mode"] == "built":
-        raise QueueError(f"{data['slice']['id']} is already built: nothing to hand off")
-    slice_id, repository = data["slice"]["id"], data["repository"]
+def _together(parts):
+    """One prompt for several slices: what the session is asked, then each slice's own, whole."""
+    named = [f"{n}. {data['slice']['id']}: {data['slice']['name']}" for n, (data, _) in enumerate(parts, 1)]
+    return "\n".join([f"# One handoff for {len(parts)} slices, built one after another", "", "This session builds all of these, in this order:", "", *named, "",
+                      "**Each slice keeps a commit of its own**, with its own checks, its own changelog entry and its own mark in the design list. Finish one before you "
+                      "begin the next. Where one cannot be finished, say so and leave it: the others stand without it.", "",
+                      *(line for n, (_, prompt) in enumerate(parts, 1) for line in ("---", "", f"The handoff of slice {n} of {len(parts)}:", "", prompt.rstrip(), ""))])
+
+
+def _one_place(parts):
+    """Refuses slices that one session could not build as they stand."""
+    ids = [data["slice"]["id"] for data, _ in parts]
+    if len(set(ids)) != len(ids):
+        raise QueueError("the same slice is named twice")
+    if len(parts) > MAX_TOGETHER:
+        raise QueueError(f"{len(parts)} slices in one handoff, and there is room for {MAX_TOGETHER}")
+    for data, _ in parts if len(parts) > 1 else ():
+        if data["mode"] == PLAN:
+            raise QueueError(f"{data['slice']['id']} has no go to be built, so it is not joined with others")
+        if data["repository"] != parts[0][0]["repository"]:
+            raise QueueError(f"{ids[0]} is built in {parts[0][0]['repository']} and {data['slice']['id']} in {data['repository']}: one session works in one of them")
+
+
+def add(where, parts, by=None, now=None, session=None, words="", name=None, prepared=False):
+    """Queues one handoff for the slices of <parts>, each `design_progress.handoff`'s data and its rendered prompt, in the order they are built. The
+    person's own <words> come first in it, whole (1.391.0). Refuses a built slice, and a slice with an untaken handoff already (QueueError.existing
+    names it), unless that one was <prepared> by itself and nobody opened it: then this takes its place. Returns the record as saved."""
+    for data, _ in parts:
+        if data["mode"] == "built":
+            raise QueueError(f"{data['slice']['id']} is already built: nothing to hand off")
+    _one_place(parts)
+    data, prompt = parts[0]
+    ids, repository = [d["slice"]["id"] for d, _ in parts], data["repository"]
     listed_in = data.get(LIST) or repository
-    found, _ = read_all(where)
-    waiting = next((h for h in found if h["slice"] == slice_id and h["repository"] == repository and h[LIST] == listed_in
-                    and h["taken"] is None), None)
-    if waiting:
-        raise QueueError(f"{slice_id} is queued already, not taken: {waiting['id']}, by {waiting['queuedBy']}", existing=waiting["id"])
+    replaced = []
+    for h in read_all(where)[0]:
+        same = [i for i in ids if i in slices_of(h)] if h["repository"] == repository and h[LIST] == listed_in and h["taken"] is None else []
+        if same and h.get("prepared") and not h.get("opened") and not prepared:
+            replaced.append(h)
+        elif same:
+            raise QueueError(f"{same[0]} is queued already, not taken: {h['id']}, by {h['queuedBy']}", existing=h["id"])
     words = str(words or "").replace("\r\n", "\n").strip()
     _room(words)
+    if len(parts) > 1:
+        prompt = _together(parts)
     if words:
         prompt = f"{FROM_PERSON}\n\n{words}\n\n{prompt}"
     by = (by or COMPANION).strip()[:MAX_BY] or COMPANION
     now = now or datetime.now(timezone.utc)
-    record = {"format": FORMAT, "id": _new_id(where, slice_id, now.astimezone()), "repository": repository,
-              LIST: listed_in, "project": data["project"]["id"], "slice": slice_id,
-              "name": (data["slice"].get("handed") or data["slice"])["name"],
-              "mode": PLAN if data["mode"] == PLAN else BUILD, "stops": list(data["stops"]), "prompt": prompt,
-              "queued": _utc(now), "queuedBy": by, "taken": None}
+    first = (data["slice"].get("handed") or data["slice"])["name"]
+    more = len(parts) - 1
+    record = {"format": FORMAT, "id": _new_id(where, ids[0], now.astimezone()), "repository": repository,
+              LIST: listed_in, "project": data["project"]["id"], "slice": ids[0],
+              "name": " ".join(str(name or "").split())[:MAX_NAME] or (f"{first}, and {more} more" if more else first),
+              "mode": PLAN if data["mode"] == PLAN else BUILD, "stops": [s for d, _ in parts for s in d["stops"]], "prompt": prompt,
+              "queued": _utc(now), "queuedBy": by, "taken": None, **({"slices": ids[1:]} if more else {}), **({"prepared": True} if prepared else {})}
     record = _from(record, session)
     _write(where, record)
+    for h in replaced:
+        not_needed(where, h["id"], now)
     return record
 
 
@@ -243,9 +290,9 @@ def take(where, wanted, by, force=False, now=None, session=None):
     found, _ = read_all(where)
     record = next((h for h in found if h["id"] == wanted), None)
     if record is None:
-        record = next((h for h in found if wanted and h["slice"] == wanted and h["taken"] is None), None)
+        record = next((h for h in found if wanted in slices_of(h) and h["taken"] is None), None)
         if record is None:
-            taken = next((h for h in found if wanted and h["slice"] == wanted), None)
+            taken = next((h for h in found if wanted in slices_of(h)), None)
             if taken is None:
                 raise QueueError(f"no queued handoff is {wanted}, by its id or its slice")
             if not force:
@@ -268,12 +315,18 @@ def listed(where, found, unread, every=True):
 def to_give(record):
     """A handoff's prompt as an editor gives it to a session: one first line telling the session to take it, then the prompt (the
     owner's card ho-ide-copy-takes, 20 Dec 2026: the session that gets it marks it taken, so a copy never pasted stays open)."""
-    return f"{_first(record)}\n\n{record['prompt']}"
+    return f"{_first(record)}\n\n{record['prompt'].rstrip()}\n\n{_last()}"
 
 
 def _first(record):
     return (f"Before anything else, take this handoff: run `{agent_setup.typed()} design-progress queue-take {record['id']} --by "
             f"\"<your session's name>\"` (in PowerShell, with & in front). If it says another has taken it, stop and say so.")
+
+
+def _last():
+    """What a session is told of unlisted ideas (phobos-companion's docs/what-next.md, CC77)."""
+    return (f"As you end: if you saw something worth doing that no design list holds, leave it for the person, one at most: `{agent_setup.typed()} ideas leave --by "
+            f"\"<your session's name>\"`, with the idea in a sentence on standard input's first line and why under it. Do not start it. Where you saw none, leave none.")
 
 
 def to_give_short(record):
@@ -331,12 +384,13 @@ def record_places(where, wanted, environ=None):
         projects = design_progress.load(root, environ)
     except (ValueError, OSError) as refused:
         raise QueueError(f"{name}'s design lists could not be read: {refused}") from None
-    project, one = next(((p, s) for p in projects for s in p["slices"] if s["id"] == record["slice"]), (None, None))
-    if one is None:
+    held = {s["id"]: (p, s) for p in projects for s in p["slices"]}
+    found = [held[i] for i in slices_of(record) if i in held]
+    if not found:
         raise QueueError(f"no design list in {name} holds {record['slice']} now")
-    rows = list(dict.fromkeys([*one["rows"], *(r for piece in one["pieces"] for r in piece["rows"])]))
+    rows = list(dict.fromkeys(r for _, one in found for r in [*one["rows"], *(r for piece in one["pieces"] for r in piece["rows"])]))
     texts, missing = {}, []
-    for path in project["records"]:
+    for path in dict.fromkeys(path for project, _ in found for path in project["records"]):
         file = (root / path).resolve()
         try:
             if not file.is_relative_to(root.resolve()):
@@ -459,16 +513,15 @@ def run(args, write, environ, prompt_of, words=None):
         return 0
     if args.report == "queue-add":
         try:
-            data, prompt = prompt_of(args.root, args.id)
-            record = add(where, data, prompt, args.by, session=session, words=words() if args.with_words else "")
+            parts = [prompt_of(args.root, wanted) for wanted in args.ids]
+            record = add(where, parts, args.by, session=session, words=words() if args.with_words else "", name=args.name)
         except QueueError as refused:
             write(Report(f"Not queued: {refused}"), {"ok": False, "refusal": str(refused), "existing": refused.existing})
             return 1
         except ValueError as refused:  # design_progress.DesignError, without importing it in a loop
             write(Report(f"Not queued: {refused}"), {"ok": False, "refusal": str(refused), "existing": None})
             return 1
-        rep = Report(f"Queued: {record['id']}", [f"{record['slice']}: {record['name']} ({record['mode']}), for "
-                                                 f"{record['repository']}, by {record['queuedBy']}."])
+        rep = Report(f"Queued: {record['id']}", [f"{called(record)} ({record['mode']}), for {record['repository']}, by {record['queuedBy']}."])
         write(rep, {"ok": True, "handoff": record})
         return 0
     if args.report == "queue-take":

@@ -89,6 +89,8 @@ def look(environ=None, now=None, shown=None, drives=drive_space.drives):
             found.append({"kind": "drive", "key": f"drive:{drive.id}:{drive.state}", "session": None, "name": drive.name, "at": None, "facts": {"state": drive.state, "free": drive.free},
                           "words": f"{drive_space.STATES[drive.state]}: {drive_space.gigabytes(drive.free)} free"})
     for handoff in design_queue.read_all(design_queue.folder(environ))[0]:
+        if handoff.get("prepared"):                         # nobody asked for it, so nobody left it
+            continue
         if handoff["taken"] is None and since(handoff["queued"]) >= NOT_STARTED.total_seconds():
             found.append({"kind": "notStarted", "key": f"notStarted:{handoff['id']}", "session": None, "name": design_queue.called(handoff), "at": handoff["queued"],
                           "facts": {"handoff": handoff["id"], "repository": handoff["repository"]},

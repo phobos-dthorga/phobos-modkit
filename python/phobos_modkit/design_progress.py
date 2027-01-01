@@ -1637,9 +1637,10 @@ def _parser():
                                      "clash: one after the other, the same mod, the same files, or held now on the claims board")
     pl.add_argument("--root", action="append", default=[], help="a repository (repeatable; default: every repository on the games "
                                                                 "list that has design lists, else the current folder)")
-    qa = sub.add_parser("queue-add", help="saves one slice's handoff in the queue in D'thorga Companion's folder, for a session to "
-                                          "take; refused for a built slice, or one queued already and not taken")
-    qa.add_argument("id", help="the slice's ID (a piece's ID queues its slice)")
+    qa = sub.add_parser("queue-add", help="saves one handoff in the queue in D'thorga Companion's folder, for a session to take: one slice's, or "
+                                          "several slices' together; refused for a built slice, or one queued already and not taken")
+    qa.add_argument("ids", nargs="+", metavar="ID", help="the slice's ID (a piece's ID queues its slice); several are built by one session, in this order")
+    qa.add_argument("--name", help="what the handoff is called (default: its first slice's name)")
     qa.add_argument("--root", action="append", default=[], help="a repository to look in (repeatable; default: the current folder)")
     qa.add_argument("--by", help="who queued it (default: D'thorga Companion)")
     qa.add_argument("--with-words", action="store_true", help="put the words on standard input first in it, whole, under \"From the person, first:\"")

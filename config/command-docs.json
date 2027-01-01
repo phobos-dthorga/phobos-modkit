@@ -57,6 +57,7 @@
     "messages": "docs/messages.md",
     "phone-summary": "docs/phone-summary.md",
     "next-work": "docs/next-work.md",
+    "ideas": "docs/ideas.md",
     "decisions": "docs/decisions.md",
     "design-progress": "docs/design-progress.md",
     "patterns": "docs/patterns.md",

@@ -52,6 +52,9 @@ theirs by the agent that moved them, for the owner to revise.
   2026, card rv-brief-rule: "Make the short list a shared rule for every repository"): `python -m phobos_modkit test-pass brief
   --root REPO --since REV`, where REV is the commit its work started from, so the owner can give a yes or no in a line. A
   repository with no test list (`config/test-evidence.json`) skips it.
+- **An idea no design list holds may be left for the owner as a session ends**, one at most, and none is a good answer (owner, 1 Jan 2027, by card:
+  "Both ways"; the wording is the agent's): `python -m phobos_modkit ideas leave --by "<your session's name>"`, the idea in a sentence on standard
+  input's first line, why under it. It stands on the Companion's What next page. Never start it.
 - **Never control the owner's mouse or keyboard**; give instructions for interactive steps. **Never edit, replace or delete the
   owner's saves**; read-only copies for diagnosis are fine, and are deleted afterwards.
 - **The owner compiles and installs everything themself, in D'thorga Companion** (owner, 4 Dec 2026: "I actually do all of my

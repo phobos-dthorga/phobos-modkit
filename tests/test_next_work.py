@@ -105,6 +105,19 @@ class Sorting(unittest.TestCase):
         own = lambda n, **more: {**handoff("x", **more), "format": design_queue.OWN_FORMAT, "id": n, "queued": n}
         self.assertEqual(["1", "2"], [h["id"] for h in self.sort(plan(), queue=[own("2"), own("1"), own("0", taken={"by": "x", "time": "t"})])["own"]])
 
+    def test_one_kept_apart_is_joined_with_none(self):
+        told = plan(piece("ab-s1", "a"), piece("ab-s2", "a"), piece("ab-s3", "a"))
+        self.assertEqual({"ab-s1+ab-s3": 1, "ab-s2": 2}, self.waves(self.sort(told, {"ab-s2": {"apart": "t"}})))
+
+    def test_an_ai_s_sorting_changes_the_groups_and_never_the_turns(self):
+        told = plan(piece("ab-s1", "a"), piece("ab-s2", "a"), piece("cd-s1", "c", project="cd"), piece("ef-s1", "c", project="ef"))
+        sorting = {"by": "An AI", "at": "t", "groups": [{"name": "Both", "why": "One subject.", "slices": ["repo ab-s2", "repo cd-s1", "repo gone-s1"]}]}
+        found = self.sort(told, sorting=sorting)
+        self.assertEqual({"ab-s1": 1, "ef-s1": 1, "ab-s2+cd-s1": 2}, self.waves(found))      # each has a file of the two joined, so those wait their turn
+        [both] = [g for g in found["groups"] if len(g["slices"]) == 2]
+        self.assertEqual(("Both", "An AI"), (both["suggested"]["name"], both["suggested"]["by"]))
+        self.assertEqual({"ab-s1": 1, "ab-s2": 2, "cd-s1": 1, "ef-s1": 2}, self.waves(self.sort(told, {"cd-s1": {"apart": "t"}, "ab-s1": {"apart": "t"}}, sorting=sorting)))
+
     def test_three_thousand_random_evenings(self):
         """Every ready slice is offered once, no two groups of one wave share a file, and none in the first changes what a running session holds."""
         dice = random.Random(5)
@@ -113,9 +126,13 @@ class Sorting(unittest.TestCase):
             for n in range(1, dice.randint(2, 12)):
                 name = f"p{dice.randint(1, 3)}"
                 slices.append(piece(f"{name}-s{n}", *([f"f{dice.randint(0, 8)}", f"d{dice.randint(0, 2)}/", f"d{dice.randint(0, 2)}/x"][:dice.randint(0, 3)]), project=name))
-                marks[slices[-1]["id"]] = dice.choice([{}, {}, {}, {"first": f"2027-01-01T0{dice.randint(0, 9)}"}, {"notReady": {"words": "w", "at": "t"}}])
+                marks[slices[-1]["id"]] = dice.choice([{}, {}, {}, {"apart": "t"}, {"first": f"2027-01-01T0{dice.randint(0, 9)}"}, {"notReady": {"words": "w", "at": "t"}}])
             shown = at_work("Busy", *dice.sample(["repo f1", "repo d1/x", "d2/"], dice.randint(0, 2)))
-            found = self.sort(plan(*slices), marks, shown, groups=dice.random() > 0.2)
+            ids = [f"repo {s['id']}" for s in slices]
+            dice.shuffle(ids)
+            at = dice.randint(0, len(ids))
+            sorting = dice.choice([None, {"by": "An AI", "at": "t", "groups": [{"name": "One", "why": "", "slices": ids[:at]}, {"name": "Two", "why": "", "slices": ids[at:]}]}])
+            found = self.sort(plan(*slices), marks, shown, groups=dice.random() > 0.2, sorting=sorting)
             offered = [s["id"] for g in found["groups"] for s in g["slices"]]
             self.assertEqual(sorted(offered), sorted(s["id"] for s in slices if s["touches"] and "notReady" not in marks[s["id"]]))
             self.assertEqual(len(slices), len(offered) + len(found["unknown"]) + len(found["heldBack"]))
@@ -237,6 +254,62 @@ class Showing(Base):
         prompt = design_queue.read_all(self.base / "handoffs")[0][0]["prompt"]
         self.assertTrue(prompt.startswith(f"From the person, first:\n\n{words.strip()}\n\n# "))
         self.assertEqual("D'thorga Companion", self.show()["groups"][0]["slices"][0]["queued"]["by"])
+
+    def joined(self):
+        self.repo.lists(project("ab", [one("ab-s1", touches=["src/a"]), one("ab-s2", touches=["src/a"]), one("ab-s3", touches=["src/c"]), one("ab-s4", touches=["src/d"])]))
+        self.show()
+
+    def run_it(self, *argv, given=""):
+        out = io.StringIO()
+        code = next_work.main([*argv, "--json"], out, self.environ, io.BytesIO(given.encode()))
+        return code, json.loads(out.getvalue())["data"]
+
+    def test_an_ai_is_given_names_waits_and_files_and_its_answer_is_held_to_the_lists(self):
+        self.joined()
+        _, asked = self.run_it("sort-ask")
+        self.assertEqual(4, asked["slices"])
+        self.assertIn("slice: repo/ab-s1", asked["text"])
+        self.assertNotIn(str(self.base), asked["text"])
+        sort = lambda *groups: "Here it is:\n```json\n" + json.dumps({"groups": [{"name": f"G{n}", "why": "w", "slices": list(g)} for n, g in enumerate(groups, 1)]}) + "\n```"
+        self.assertEqual((0, []), ((found := self.run_it("sort-check", given=sort(["repo/ab-s3", "repo/ab-s4"], ["repo/ab-s1"], ["Repo/ab-s2"])))[0], found[1]["problems"]))
+        code, said = self.run_it("sort-use", given=sort(["repo/ab-s3", "repo/ab-s9"], ["repo/ab-s3", "repo/ab-s1"]))
+        self.assertEqual(3, code)
+        for words in ("G1 names repo/ab-s9", "ab-s3 is in two groups, G1 and G2", "ab-s2, ab-s4 are in no group"):
+            self.assertIn(words, " ".join(said["problems"]))
+        self.assertIsNone(self.show(kept=True)["sorting"])
+        self.assertIn("no list of groups", self.run_it("sort-check", given="I would join them all.")[1]["problems"][0])
+
+    def test_a_sorting_in_use_stands_until_the_plain_one_is_asked_for(self):
+        self.joined()
+        answer = json.dumps({"groups": [{"name": "Odds and ends", "why": "Small.", "slices": ["repo/ab-s3", "repo/ab-s4"]}, {"name": "A", "slices": ["repo/ab-s1", "repo/ab-s2"]}]})
+        self.assertEqual(0, self.run_it("sort-use", "--by", "An AI", given=answer)[0])
+        found = self.show(kept=True)
+        self.assertEqual(("An AI", ["ab-s1+ab-s2", "ab-s3+ab-s4"]), (found["sorting"]["by"], [g["id"] for g in found["groups"]]))
+        next_work.mark("first", "repo", "ab-s3", "", self.environ)                  # a mark leaves the sorting alone
+        self.assertEqual("Odds and ends", self.show(kept=True)["groups"][0]["suggested"]["name"])
+        self.assertEqual(0, self.run_it("sort-plain")[0])
+        self.assertEqual((None, 3), (self.show(kept=True)["sorting"], len(self.show(kept=True)["groups"])))
+
+    def test_it_prepares_what_can_start_now_and_takes_back_only_its_own_unopened(self):
+        self.joined()
+        queue = self.base / "handoffs"
+        waiting = lambda: {design_queue.called(h).split(":")[0]: h for h in design_queue.read_all(queue)[0] if h["taken"] is None}
+        self.assertEqual((3, 0), tuple(len(self.run_it("prepare")[1][k]) for k in ("prepared", "takenBack")))
+        self.assertEqual({"ab-s1, ab-s2", "ab-s3", "ab-s4"}, set(waiting()))
+        self.assertEqual((0, 0), tuple(len(self.run_it("prepare")[1][k]) for k in ("prepared", "takenBack")))
+        design_queue.opened(queue, waiting()["ab-s4"]["id"])
+        for sid in ("ab-s2", "ab-s4"):
+            next_work.mark("not-ready", "repo", sid, "later", self.environ)
+        said = self.run_it("prepare")[1]
+        self.assertEqual((["ab-s1"], ["ab-s1"]), ([h["slice"] for h in said["prepared"]], [h["slice"] for h in said["takenBack"]]))
+        self.assertEqual({"ab-s1", "ab-s3", "ab-s4"}, set(waiting()))
+        self.repo.lists(project("ab", [one("ab-s1", touches=["src/"])]))
+        self.assertIn("changed", self.run_it("prepare")[1]["why"])
+
+    def test_it_keeps_no_more_than_the_first_four(self):
+        self.repo.lists(project("ab", [one(f"ab-s{n}", touches=[f"src/{n}"]) for n in range(1, 8)]))
+        self.show()
+        self.assertEqual(4, len(self.run_it("prepare")[1]["prepared"]))
 
 
 if __name__ == "__main__":

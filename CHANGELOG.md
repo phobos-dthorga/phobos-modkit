@@ -4,6 +4,28 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.393.0] - 2027-01-01
+
+Several slices in one handoff, an AI's sorting held to the lists, and ideas that no list holds: for slices cc-s28 and cc-s29 of phobos-rimworld's design
+lists (the owner's cards of 1 Jan 2027: "All of it" and "Both ways").
+
+### Added
+
+- **`design-progress queue-add` takes several slices for one handoff** ([design-progress](docs/design-progress.md#the-handoff-queue)), up to six in one
+  repository, with a name and your own words first. Any of their IDs finds it.
+- **`next-work mark apart` keeps a slice by itself**, and `together` takes that back.
+- **`next-work sort-ask`, `sort-check`, `sort-use` and `sort-plain`: an AI may say which slices make one evening's work**
+  ([next-work](docs/next-work.md#an-ais-sorting)). Plain code holds its answer to the lists and names each fault; what can run side by side is still
+  reckoned from the files alone. The kit asks no AI itself.
+- **`next-work prepare` puts a handoff in the queue for each of the first four groups that can start now**, and takes back its own, unopened, once they no
+  longer can. It starts nothing.
+- **`ideas`: work that no design list holds** ([ideas](docs/ideas.md)). A session may leave one as it ends, or an AI is asked for one; the newest five
+  stand, and one waved away is not offered again.
+
+### Changed
+
+- **Each handoff's last line says how a session leaves an idea as it ends**, and the rules every session reads say so too.
+
 ## [1.392.0] - 2027-01-01
 
 Who came from whom, told from the sessions' own records: for slices cc-s26.2, cc-s27.2 and cc-s30 of phobos-rimworld's design lists (the owner's answer

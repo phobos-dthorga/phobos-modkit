@@ -82,6 +82,7 @@ Generated from the manifest by `python -m phobos_modkit command-docs --write`. E
 | [`gate`](docs/gate.md) | any | run a repository's checks before a commit and report only what failed |
 | [`guide`](docs/guide.md) | any | a repository's player guide as its in-game guide reads it: the pages each mod ships, what opens them, checks |
 | [`history`](docs/history.md) | any | what happened to a game's products over time, and any changelog as it stood at any moment |
+| [`ideas`](docs/ideas.md) | any | unlisted ideas, which no design list holds: one a session leaves as it ends, or an AI is asked for; nothing starts one |
 | [`installs`](docs/installs.md) | any | what each installed mod would gain or lose by updating or going back to a backup; backs up, goes back, installs |
 | [`issue-links`](docs/issue-links.md) | any | where a fault in a mod is reported, and GitHub's new-issue form filled in for a person to send |
 | [`land`](docs/landing.md) | any | a session's finished work checked, committed and pushed to main as one command, from a clean copy when others have work there |

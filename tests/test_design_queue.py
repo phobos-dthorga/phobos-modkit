@@ -117,8 +117,8 @@ class Queue(unittest.TestCase):
         early = datetime(2026, 12, 20, 1, 0, tzinfo=timezone.utc)
         data, prompt = {"mode": "build", "stops": [], "repository": "repo", "project": {"id": "ab"},
                         "slice": {"id": "ab-s2", "name": "Two"}}, "# A prompt"
-        one = dq.add(self.queue, data, prompt, now=early)
-        two = dq.add(self.queue, {**data, "repository": "other", "slice": {"id": "cd-s1", "name": "Other"}}, prompt,
+        one = dq.add(self.queue, [(data, prompt)], now=early)
+        two = dq.add(self.queue, [({**data, "repository": "other", "slice": {"id": "cd-s1", "name": "Other"}}, prompt)],
                      now=early.replace(hour=2))
         dq.take(self.queue, one["id"], "someone")
         (self.queue / "20261220-030000-ab-s7.json").write_text("{not json", encoding="utf-8")
@@ -134,17 +134,17 @@ class Queue(unittest.TestCase):
     def test_two_in_one_second_get_their_own_files(self):
         now = datetime(2026, 12, 20, 1, 0, tzinfo=timezone.utc)
         data = {"mode": "plan", "stops": [], "repository": "repo", "project": {"id": "ab"}, "slice": {"id": "ab-s2", "name": "x"}}
-        first = dq.add(self.queue, data, "p", now=now)
+        first = dq.add(self.queue, [(data, "p")], now=now)
         dq.take(self.queue, first["id"], "someone")
-        second = dq.add(self.queue, data, "p", now=now)
+        second = dq.add(self.queue, [(data, "p")], now=now)
         self.assertNotEqual(first["id"], second["id"])
         self.assertRegex(second["id"], r"^[0-9]{8}-[0-9]{6}-2-ab-s2$")
         self.assertTrue(dq.HANDOFF_ID.match(second["id"]))
 
     def test_brief_and_session_start_read_the_folder_as_screen_notes_does(self):
         self.add("ab-s2")
-        dq.add(self.queue, {"mode": "build", "stops": [], "repository": "other", "project": {"id": "cd"},
-                            "slice": {"id": "cd-s1", "name": "Other"}}, "p")
+        dq.add(self.queue, [({"mode": "build", "stops": [], "repository": "other", "project": {"id": "cd"},
+                              "slice": {"id": "cd-s1", "name": "Other"}}, "p")])
         _, text = self.run_dp("queue-brief", "--root", str(self.root), as_json=False)
         self.assertIn("Handoffs: 1 queued for repo, not taken yet", text)
         self.assertNotIn("cd-s1", text)
@@ -234,10 +234,47 @@ class Queue(unittest.TestCase):
         first, rest = given.split("\n\n", 1)
         self.assertNotIn("\n", first, "one line")
         self.assertIn(f"queue-take {record['id']} --by", first)
-        self.assertEqual(record["prompt"], rest, "the prompt follows whole")
+        self.assertTrue(rest.startswith(record["prompt"].rstrip() + "\n\n"), "the prompt follows whole")
+        self.assertIn(" ideas leave --by ", rest.splitlines()[-1], "an unlisted idea may be left as it ends")
         short = dq.to_give_short(record)
         self.assertEqual((2, first), (len(short.splitlines()), short.splitlines()[0]))
         self.assertNotIn(record["prompt"], short)
+
+    def test_several_slices_are_one_handoff_found_by_any_of_them(self):
+        project = json.loads(json.dumps(PROJECT))
+        next(s for s in project["slices"] if s["id"] == "ab-s3")["go"] = {"date": "2026-12-18", "words": "Go"}
+        self.write("config/designs/ab.json", json.dumps(project))
+        code, said = self.run_dp("queue-add", "ab-s2", "ab-s3", "--root", str(self.root), "--name", "Two in one")
+        self.assertEqual(0, code, said)
+        record = said["handoff"]
+        self.assertEqual(("ab-s2", ["ab-s3"], "Two in one", "ab-s2, ab-s3: Two in one"), (record["slice"], record["slices"], record["name"], dq.called(record)))
+        self.assertTrue(record["prompt"].startswith("# One handoff for 2 slices"))
+        self.assertIn("The handoff of slice 2 of 2:", record["prompt"])
+        code, said = self.run_dp("queue-add", "ab-s3", "--root", str(self.root))
+        self.assertEqual((1, record["id"]), (code, said["existing"]))
+        self.assertEqual(1, self.run_dp("queue-add", "ab-s2", "ab-s2", "--root", str(self.root))[0])
+        self.assertEqual(record["id"], self.run_dp("queue-take", "ab-s3", "--by", "A")[1]["handoff"]["id"])
+
+    def test_a_press_takes_the_place_of_one_that_was_prepared_by_itself_until_it_is_opened(self):
+        data = {"mode": "build", "stops": [], "repository": "repo", "slice": {"id": "ab-s2", "name": "Two"}, "project": {"id": "ab"}}
+        first = dq.add(self.queue, [(data, "p")], prepared=True)
+        with self.assertRaises(dq.QueueError):
+            dq.add(self.queue, [(data, "p")], prepared=True)
+        second = dq.add(self.queue, [(data, "p")], words="My way")
+        found = {h["id"]: h for h in dq.read_all(self.queue)[0]}
+        self.assertEqual((True, None), (found[first["id"]]["notNeeded"], found[second["id"]]["taken"]))
+        dq.not_needed(self.queue, second["id"])
+        third = dq.add(self.queue, [(data, "p")], prepared=True)
+        dq.opened(self.queue, third["id"])
+        with self.assertRaises(dq.QueueError):
+            dq.add(self.queue, [(data, "p")])
+
+    def test_what_one_session_could_not_build_is_not_joined(self):
+        part = lambda sid, where="repo", mode="build": ({"mode": mode, "stops": [], "repository": where, "slice": {"id": sid, "name": sid}, "project": {"id": "ab"}}, "p")
+        for parts, words in (([part("ab-s1"), part("ab-s2", "other")], "one session works in one of them"), ([part("ab-s1"), part("ab-s2", mode="plan")], "no go"),
+                             ([part(f"ab-s{n}") for n in range(1, 8)], "room for 6")):
+            with self.assertRaisesRegex(dq.QueueError, words):
+                dq.add(self.queue, parts)
 
 
 class OwnWords(Queue):
@@ -304,7 +341,7 @@ class OwnWords(Queue):
         self.assertEqual([("other", True), ("repo", False)], sorted((h["repository"], h["own"]) for h in data["handoffs"]))
         for h in data["handoffs"]:
             self.assertEqual(Path(h["folder"]).resolve(), (self.base / h["repository"]).resolve())
-            self.assertTrue(h["give"].endswith(h["prompt"]))
+            self.assertIn(h["prompt"].rstrip(), h["give"])
         self.assertEqual({"repo", "other"}, {p["name"] for p in data["projects"]})
         self.assertEqual("project", data["opensIn"])
         self.environ["PHOBOS_HANDOFF_OPENS_IN"] = "both"
