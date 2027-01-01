@@ -56,6 +56,11 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
 - **`land start --rows` leaves out a changelog named with it, without a word, in a kit older than 1.394.2** (1 Jan 2027), as a repository's pinned copy may
   be: there, give `--own PATH=COPY` for the numbered lists instead, or run `land` from the kit's own checkout (`--root` names yours).
 
+- **On Ubuntu 24.04, never end a group of programs with the `kill` program** (1 Jan 2027: `kill -TERM -19999` there is read as `-1`, every program the
+  person has, and ended all of Ubuntu in WSL). In a script `kill -TERM -- -19999`; in code the system's own call (`killpg`, `kill_process_group`).
+- **Before a large build in WSL look at the drive its disk file is on** (`df -h /k` on the owner's PC; 1 Jan 2027: it filled K: to nothing, and Ubuntu's disk
+  broke until `wsl --shutdown`). Linux shows its own, far larger free space. Build there with `CARGO_INCREMENTAL=0` and no debug information.
+
 ## Files and edits
 
 - **Read a file before you Write or Edit it**, even one you made earlier with a shell command, and Read again after anything else
