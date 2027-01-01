@@ -780,14 +780,19 @@ def _before(landing):
     return keep_it
 
 
+def known(folder, names):
+    """Those of the names git's index holds. Asked for whole: 540 names as words are more than Windows takes on one command line."""
+    return set(nul(git(folder, "ls-files", "-z"))).intersection(names)
+
+
 def commit(landing, folder, where, joined):
     message = landing.folder / "message.txt"
     message.write_bytes(landing.data["message"].encode("utf-8"))
     named = "".join(p + "\0" for p in joined).encode("utf-8")
     words = ["--pathspec-from-file=-", "--pathspec-file-nul"]
     # A deletion that is staged already is known to git's last commit alone, and `add` would not find it.
-    known = set(nul(git(folder, "ls-files", "-z", "--", *joined)))
-    git(folder, "add", "-A", *words, data="".join(p + "\0" for p in joined if p in known or disk_side(folder, p) is not None).encode("utf-8"))
+    held = known(folder, joined)
+    git(folder, "add", "-A", *words, data="".join(p + "\0" for p in joined if p in held or disk_side(folder, p) is not None).encode("utf-8"))
     # In a shared checkout only the named paths go, whatever another session has staged; a clean copy holds nothing else.
     git(folder, "commit", "--quiet", "-F", str(message), *(words if where == HERE else ()), data=named if where == HERE else None)
     landing.save(commit=line(folder, "rev-parse", "HEAD"), stage="committed")

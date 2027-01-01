@@ -4,6 +4,15 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.394.1] - 2027-01-01
+
+A landing of hundreds of files: found when 540 files of phobos-rimworld stopped one.
+
+### Fixed
+
+- **`land start` no longer stops with "The filename or extension is too long"** when it takes several hundred files. The names went to git as words on one
+  command line, and Windows takes 32,767 letters there. A landing that stopped so goes on with `land resume`.
+
 ## [1.394.0] - 2027-01-01
 
 Your own records and what you wrote can be searched, several tools' facts are joined into one line about a thing, and what only some games have is read from a

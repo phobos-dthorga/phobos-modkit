@@ -54,6 +54,10 @@ class WhereItLandsFrom(Case):
         self.assertEqual((self.on_main("a.txt"), self.read("a.txt")), ("taken\nend\n", "taken\nend\nand more since\n"))
         self.assertEqual(self.unfinished(), [" M a.txt", " M b.txt"])
 
+    def test_more_names_than_windows_takes_on_one_command_line(self):
+        names = ["a.txt", *(f"many/{'a long name ' * 8}{n}.txt" for n in range(400))]    # over 32,767 letters together
+        self.assertEqual(landing.known(self.repo, names), {"a.txt"})
+
     def test_a_worktree_of_its_own_brings_the_shared_checkout_along(self):
         tree = self.base / "tree"
         self.git(self.repo, "worktree", "add", "-q", "--detach", str(tree), "main")
