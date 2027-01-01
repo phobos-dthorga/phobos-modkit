@@ -89,3 +89,5 @@ next start or resume, with no pin to move. The counts are from the owner's 1,794
   is kept by id and showed as the new card's. `git log --oneline -S'"the-id"' -- config/decisions.json` must print nothing first.
 - **A free claim does not mean a free number**: the board forgets a test row or version once it is committed and released (8 and 28 Dec
   2026: three sessions claimed used rows). Before `claims take`, look for the number itself in the test list (`| 3260 |`) and in the changelog.
+- **A changelog names each slice with its own word**: "slice cc-s28 and slice cc-s29", never "slices cc-s28 and cc-s29", which the design-progress check
+  does not read (31 Dec 2026 and 1 Jan 2027: each time a second landing, only to mend the wording).

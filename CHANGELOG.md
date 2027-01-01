@@ -6,7 +6,7 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [1.393.0] - 2027-01-01
 
-Several slices in one handoff, an AI's sorting held to the lists, and ideas that no list holds: for slices cc-s28 and cc-s29 of phobos-rimworld's design
+Several slices in one handoff, an AI's sorting held to the lists, and ideas that no list holds: for slice cc-s28 and slice cc-s29 of phobos-rimworld's design
 lists (the owner's cards of 1 Jan 2027: "All of it" and "Both ways").
 
 ### Added
@@ -28,7 +28,7 @@ lists (the owner's cards of 1 Jan 2027: "All of it" and "Both ways").
 
 ## [1.392.0] - 2027-01-01
 
-Who came from whom, told from the sessions' own records: for slices cc-s26.2, cc-s27.2 and cc-s30 of phobos-rimworld's design lists (the owner's answer
+Who came from whom, told from the sessions' own records: for slice cc-s26.2, slice cc-s27.2 and slice cc-s30 of phobos-rimworld's design lists (the owner's answer
 on Decisions, 1 Jan 2027: "All three").
 
 ### Added
