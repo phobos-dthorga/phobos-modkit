@@ -444,19 +444,40 @@ def origins(since, environ=None):
 
 # ---------------------------------------------------------------- what was said, for the person's own search (1.394.0)
 
-PERSON, AGENT = "person", "agent"
-TOOL_ANSWER = b'"type":"tool_result"'       # what a tool answered is never anybody's words
+PERSON, AGENT, PICKED = "person", "agent", "picked"     # PICKED: the person too, by a choice on a card the agent put to them (1.395.0)
+TOOL_ANSWER = b'"type":"tool_result"'       # what a tool answered is never anybody's words, but for a card, whose answer comes back as one
+CARD_ANSWER = b'"answers":{'               # inside another tool's text its quotes are written \", so this is not found there
 SPOKEN = (b'"type":"user"', b'"type":"assistant"', b'"queued_command"')
 INTERRUPTED = "[Request interrupted"
 
 
 def _asked_on_a_card(part):
-    """The questions of a card the agent put to the person, with their choices. What was chosen comes back as a tool's answer, so it is not here."""
+    """The questions of a card the agent put to the person, with their choices. What was chosen comes back later (`_picked_on_a_card`)."""
     questions = part["input"].get("questions") if isinstance(part.get("input"), dict) else None
     for one in questions if isinstance(questions, list) else ():
         if isinstance(one, dict) and isinstance(one.get("question"), str):
             choices = [o for o in one.get("options") or () if isinstance(o, dict)]
             yield "\n".join([one["question"], *(f"- {o.get('label') or ''}: {o.get('description') or ''}".rstrip(": ") for o in choices)])
+
+
+def _picked_on_a_card(told):
+    """What the person chose on a card, each choice under its question: the label of one that was offered, or what they typed in its place, with any
+    note of theirs. Empty for what any other tool answered: only a card's answer holds its own questions, each with choices, and answers named after
+    them."""
+    questions, answers = (told.get("questions"), told.get("answers")) if isinstance(told, dict) else (None, None)
+    if not (isinstance(questions, list) and isinstance(answers, dict)):
+        return ""
+    notes, found = told.get("annotations") if isinstance(told.get("annotations"), dict) else {}, []
+    for one in questions:
+        if not (isinstance(one, dict) and isinstance(one.get("question"), str) and isinstance(one.get("options"), list)):
+            return ""
+        given = answers.get(one["question"])
+        chosen = [c.strip() for c in (given if isinstance(given, list) else [given]) if isinstance(c, str) and c.strip()]
+        note = notes.get(one["question"])
+        note = note.get("notes") if isinstance(note, dict) else None
+        if chosen:
+            found.append("\n".join([one["question"].strip(), *(f"\u2192 {c}" for c in chosen), *([note.strip()] if isinstance(note, str) and note.strip() else [])]))
+    return "\n\n".join(found)
 
 
 def _persons(content):
@@ -467,7 +488,8 @@ def _persons(content):
 
 def _claude_talk(file, start=0):
     """{"name", "given", "cwd", "read", "said": [(where its line begins, when, whose, the words)]} of one session's file from a place in it. `name` is
-    the last the program gave it and `given` the last a person did, each None where none was met. What a tool was told or answered, what the program itself wrote and what another session sent are left out."""
+    the last the program gave it and `given` the last a person did, each None where none was met. What the person chose on a card is told as PICKED. What any
+    other tool was told or answered, what the program itself wrote and what another session sent are left out."""
     found = {"name": None, "given": None, "cwd": None, "read": start, "said": []}
     with open(file, "rb") as lines:
         lines.seek(start)
@@ -475,7 +497,7 @@ def _claude_talk(file, start=0):
             if not raw.endswith(b"\n"):
                 break                                           # still being written: read next time
             spot, found["read"] = found["read"], found["read"] + len(raw)
-            if raw.startswith(HEAVY) or TOOL_ANSWER in raw:
+            if raw.startswith(HEAVY) or (TOOL_ANSWER in raw and CARD_ANSWER not in raw):
                 continue
             title = any(mark in raw[:400] for mark in TITLES)
             if not title and not any(mark in raw for mark in SPOKEN):
@@ -497,6 +519,8 @@ def _claude_talk(file, start=0):
             content, words, whose = message.get("content"), "", PERSON
             if kind == "user" and _by_the_person(line, content):
                 words = _persons(content)
+            elif kind == "user" and not line.get("isMeta"):
+                whose, words = PICKED, _picked_on_a_card(line.get("toolUseResult"))
             elif kind == "attachment" and isinstance(line.get("attachment"), dict):     # written while the agent was at work
                 told = line["attachment"]
                 origin = told.get("origin") if isinstance(told.get("origin"), dict) else {}

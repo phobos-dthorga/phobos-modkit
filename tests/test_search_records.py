@@ -56,6 +56,18 @@ def said(words, *parts):
     return line("assistant", message={"role": "assistant", "model": "a-model", "content": [{"type": "text", "text": words}, *parts]})
 
 
+def put(*questions):
+    """A card the agent put to the person: each question with the labels of its choices."""
+    return {"type": "tool_use", "id": "card", "name": "AskUserQuestion", "input": {"questions": [
+        {"question": q, "header": "Hall", "multiSelect": False, "options": [{"label": label, "description": ""} for label in labels]} for q, *labels in questions]}}
+
+
+def picked(card, answers, **more):
+    """The line a card's answer comes back in: a tool's answer in words, and the same apart."""
+    return line("user", message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": card["id"], "content": "Your questions have been answered"}]},
+                toolUseResult={"questions": card["input"]["questions"], "answers": answers, **more})
+
+
 class Made(unittest.TestCase):
     """A made-up PC: one listed repository, one folder nobody listed, an agent program's notes and sessions."""
 
@@ -278,6 +290,36 @@ class Private(Made):
         self.refresh("chats")
         self.assertEqual((self.found("hoist", "chats"), len(self.found("short", "chats"))), ([], 1))
 
+    def test_what_was_picked_on_a_card_is_found_as_the_persons_even_when_it_was_answered_after_the_last_reading(self):
+        card = put(("Shall the crane have a cabin?", "Yes", "No"), ("Which roof?", "Tin", "Slate"))
+        self.session("one", said("Two questions.", card), mode="a")
+        self.switch(chats=True)
+        self.refresh("chats")
+        self.assertEqual([i["kind"] for i in self.found("yes", "chats")], ["The agent"])        # offered, not chosen yet
+        self.session("one", picked(card, {"Shall the crane have a cabin?": "Yes", "Which roof?": "Copper, as the old one had"}), mode="a")
+        self.assertEqual(self.refresh("chats")["read"], 1)
+        one, = self.found("kind:pick yes", "chats")
+        self.assertEqual((one["kind"], one["target"]["who"], one["target"]["picked"]), ("Your pick on a card", "person", True))
+        self.assertIn("cabin? \u2192 Yes", one["text"])
+        self.assertEqual(len(self.found("copper", "chats")), 1)          # typed in place of a choice
+        self.assertEqual(self.found("kind:pick slate", "chats"), [])     # offered, never chosen
+        opened = search_records.open_at(self.source("chats"), self.cache, one["unit"], one["spot"], 1, 0)
+        self.assertEqual([i["kind"] for i in opened["items"]], ["The agent", "Your pick on a card"])
+
+    def test_a_pick_is_kept_from_sessions_and_gone_with_the_switch_as_the_rest_of_a_conversation(self):
+        card = put(("Which roof?", "Tin", "Slate"))
+        self.session("one", said("", card), picked(card, {"Which roof?": "Tin"}), mode="a")
+        self.switch(chats=True)
+        self.refresh("chats")
+        self.assertEqual(len(self.found("kind:pick tin", "chats")), 1)
+        self.assertEqual(self.found("kind:pick tin", "chats", search_records.SESSION), [])
+        self.switch(sessions=True)
+        self.assertEqual(len(self.found("kind:pick tin", "chats", search_records.SESSION)), 1)
+        self.assertEqual(self.found("kind:pick tin", "chats", search_records.HELPER), [])
+        self.switch(chats=False)
+        self.assertEqual(self.found("kind:pick tin", "chats"), [])
+        self.assertFalse((self.cache / search_records.index_name("chats")).exists())
+
     def test_a_line_still_being_written_waits(self):
         self.switch(chats=True)
         whole = asked("The last words")
@@ -416,6 +458,21 @@ class Words(unittest.TestCase):
             told = session_records.talk("claude-code", file)
         self.assertEqual([(whose, words) for _, _, whose, words in told["said"]],
                          [(session_records.AGENT, "One question.\n\nWhich roof?\n- Tin"), (session_records.PERSON, "Make it red")])
+
+    def test_what_was_chosen_on_a_card_is_told_under_its_question_and_no_other_tools_answer_is(self):
+        card = put(("Which colours?", "Red", "Blue", "Green"), ("Which roof?", "Tin"), ("How high?", "Low"))
+        answers = {"Which colours?": ["Red", "Blue"], "Which roof?": "Tin", "Not asked?": "hidden"}
+        refused = line("user", message={"content": [{"type": "tool_result", "content": "declined", "is_error": True}]}, toolUseResult="Error: declined")
+        like = [{"answers": {"Which roof?": "hidden"}}, {"questions": ["Which roof?"], "answers": {"Which roof?": "hidden"}},
+                {"questions": [{"question": "Which roof?"}], "answers": {"Which roof?": "hidden"}}, {"questions": card["input"]["questions"], "answers": {}},
+                {"stdout": picked(card, {"Which roof?": "hidden"})}]
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "s.jsonl"
+            file.write_text(picked(card, answers, annotations={"Which roof?": {"preview": "hidden", "notes": "painted"}}) + refused + "".join(
+                line("user", message={"content": [{"type": "tool_result", "content": "x"}]}, toolUseResult=one) for one in like), encoding="utf-8")
+            told = session_records.talk("claude-code", file)
+        self.assertEqual([(whose, words) for _, _, whose, words in told["said"]],
+                         [(session_records.PICKED, "Which colours?\n\u2192 Red\n\u2192 Blue\n\nWhich roof?\n\u2192 Tin\npainted")])
 
 
 if __name__ == "__main__":

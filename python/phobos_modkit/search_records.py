@@ -6,7 +6,8 @@ game, over every repository on the games list, each with its index brought up to
 - **answers**: every decision card, waiting or long acted on, with the person's answer. The question of a card that was taken off the list is read
   from git's history of config/decisions.json, since the answers file holds only the id, the choice and the words.
 - **notes**: what agents wrote down for later sessions, where a program's row in agent-programs.json says it keeps such notes.
-- **chats**: what the person and the agent wrote in past sessions, through `session_records.talk`, never what a tool was told or answered.
+- **chats**: what the person and the agent wrote in past sessions, and what the person chose on a question card (1.395.0), through
+  `session_records.talk`; never what any other tool was told or answered.
 
 **notes and chats are private** (`PRIVATE`), behind three switches kept in `private-search.json` in D'thorga Companion's folder, each off at first:
 
@@ -49,15 +50,17 @@ SESSIONS = "sessions"
 SWITCHES = (*PRIVATE, SESSIONS)
 PERSON, SESSION, HELPER = "person", "session", "helper"
 CONTEXT = "records"
-FORMAT = 1                      # raised when what is read, or how it is cut, changes: the index is then made anew
+# A source's number is raised when what is read of it, or how it is cut, changes: its index is then made anew. 2: what was chosen on a card (1.395.0).
+FORMATS = {RECORDS: 1, ANSWERS: 1, NOTES: 1, CHATS: 2}
 CHOICE_FILE = "private-search.json"
 TITLES = {RECORDS: "Design records, docs, changelogs and handoffs", ANSWERS: "Decision cards and your answers",
           NOTES: "Agents' notes for later sessions", CHATS: "Your past conversations with agents"}
 BUILT_FROM = {RECORDS: "docs, rules, AGENTS.md, README.md and CHANGELOG.md in every repository on the games list, and the handoff queue",
               ANSWERS: "config/decisions.json as it is and as it was, and your answers", NOTES: "the notes agent programs keep on this PC",
-              CHATS: "what you and the agent wrote in each session on this PC"}
+              CHATS: "what you and the agent wrote in each session on this PC, and what you chose on question cards"}
 OFF = {NOTES: "Switched off. Agents' notes are read only once you switch them on in D'thorga Companion's Settings.",
        CHATS: "Switched off. Your conversations are read only once you switch them on in D'thorga Companion's Settings."}
+WHOSE = {session_records.PERSON: "You", session_records.PICKED: "Your pick on a card", session_records.AGENT: "The agent"}
 NOT_SESSIONS = "Kept for the person: they have not let agent sessions search this. Ask them if it is needed; only they can switch it on."
 NEVER_HELP = "Kept for the person: Help on a page never searches this."
 NOT_FOR_AGENTS = ("private-search is the person's own: an agent session, or a program that answers one, asks record-search. That answers from design "
@@ -423,8 +426,9 @@ def _chat(program, identity, file, known):
         said = told["said"]
         began = left.get("began") or (said[0][1] if said else None)
         target = {"kind": "chat", "program": program, "session": identity, "title": title, "began": began}
-        entries = [Entry(name="", description=words[:MAX_TEXT], group=project, kind="You" if whose == session_records.PERSON else "The agent",
-                         spot=spot + 1, target={**target, "at": when, "who": whose}) for spot, when, whose, words in said]
+        entries = [Entry(name="", description=words[:MAX_TEXT], group=project, kind=WHOSE[whose], spot=spot + 1,
+                         target={**target, "at": when, "who": session_records.AGENT if whose == session_records.AGENT else session_records.PERSON,
+                                 **({"picked": True} if whose == session_records.PICKED else {})}) for spot, when, whose, words in said]
         if not left and said:
             entries.insert(0, Entry(name=title, group=project, kind="Session", spot=0, target={**target, "at": began}))
         return entries, not left, {"read": told["read"], "name": own, "given": given, "project": project, "began": began}
@@ -443,7 +447,7 @@ UNITS = {RECORDS: record_units, ANSWERS: answer_units, NOTES: note_units, CHATS:
 # ---------------------------------------------------------------- the sources, and keeping their indexes
 
 def index_name(source):
-    return derived.shared_name(f"own-{source}", f"{search.INDEX_FORMAT}-{FORMAT}")
+    return derived.shared_name(f"own-{source}", f"{search.INDEX_FORMAT}-{FORMATS[source]}")
 
 
 def _closed(source, on, who):

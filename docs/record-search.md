@@ -30,7 +30,7 @@ python -m phobos_modkit private-search all --words "what did we say about the ho
 | `records` | Every AGENTS.md and README.md, and the Markdown under `docs/` and `rules/`, cut at its headings; each changelog entry with its version; each handoff in the queue | The file and line of the section; the version and entry; the handoff's ID |
 | `answers` | Every decision card, waiting, answered or long taken off the list, with your answer and its day. A card that was taken off is read from git's history of `config/decisions.json` | The card's ID, and whether it still stands |
 | `notes` (private) | What agents wrote down for later sessions, where a program's row in `agent-programs.json` says where its `notes` lie | The note, its project and day |
-| `chats` (private) | What you and the agent wrote in each session, and the questions an agent put on a card. Never what a tool was told or answered, nor a helper agent's own file | The session's name, the time and who wrote it |
+| `chats` (private) | What you and the agent wrote in each session, the questions an agent put on a card, and what you chose or typed there (1.395.0; `kind:pick` finds only those). Never what any other tool was told or answered, nor a helper agent's own file | The session's name, the time and who wrote it |
 
 Another repository inside one, worktrees, and what was fetched or built are left out, as is any repository not on the games list. A section or message
 past 60,000 characters is cut there, and says so. The home folder is written `~` before it is indexed.

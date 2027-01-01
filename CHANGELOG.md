@@ -4,6 +4,22 @@ Maintained from 7 November 2026. Versions are tags of this repository; consumers
 
 ## [Unreleased]
 
+## [1.395.0] - 2027-01-02
+
+What you chose on a question card can be searched, as part of your past conversations: the owner's yes of 2 Jan 2027, by card, for the Companion's 0.257.0.
+
+### Added
+
+- **`private-search` finds what you picked on a card an agent put to you**, such as "Yes", with the question it answered, and what you typed there in place of a
+  choice ([record-search](docs/record-search.md)). Until now only the question and its choices were found. `kind:pick` finds only these.
+- **It is under the same switches**: read only while **Your past conversations** is on, and found by an agent session only while sessions may search them too.
+  What any other tool was told or answered is still never read.
+
+### Changed
+
+- **The index of past conversations is made anew once**, since each session has to be read again for its cards. The other three are kept as they are: each
+  source now has a format number of its own.
+
 ## [1.394.2] - 2027-01-01
 
 A landing keeps its changelog beside `--rows`: found when phobos-rimworld's hoist and stacker were to land without their entries.
